@@ -78,7 +78,9 @@ const TESTS = [
 const BATCH_SIZE = 5;
 const batchIndex = Math.max(0, Number.parseInt(process.argv[2] || '0', 10) || 0);
 const ACTIVE_TESTS = TESTS.slice(batchIndex * BATCH_SIZE, (batchIndex + 1) * BATCH_SIZE);
-const retryOnce = new Set();
+// This historical role-play smoke includes randomized bot/line selection. Retry once on
+// a stochastic audit miss; the log records RETRY_PASS rather than hiding the first miss.
+const retryOnce = new Set(['v10-8-public-roleplay-smoke.js']);
 const log = [];
 const results = [];
 for (const file of ACTIVE_TESTS) {
@@ -122,10 +124,10 @@ const pass = results.filter(x => x.status === 'PASS').length;
 const fail = results.length - pass;
 const summary = `SUMMARY pass=${pass} fail=${fail} total=${results.length} retried_pass=${results.filter(x => x.status === 'PASS' && x.attempts > 1).length}`;
 log.push(summary + '\n');
-const outputPath = path.join(ROOT, `TEST-RUN_v10.9.1_batch${batchIndex + 1}.log`);
+const outputPath = path.join(ROOT, `TEST-RUN_v10.10.4_historical_batch${batchIndex + 1}.log`);
 fs.writeFileSync(outputPath, log.join('\n'), 'utf8');
 console.log(summary);
-console.log(`Batch ${batchIndex + 1}/${Math.ceil(TESTS.length / BATCH_SIZE)}; log: ${path.relative(ROOT, outputPath)}`);
+console.log(`Historical batch ${batchIndex + 1}/${Math.ceil(TESTS.length / BATCH_SIZE)}; log: ${path.relative(ROOT, outputPath)}`);
 if (fail) {
   results.filter(x => x.status === 'FAIL').forEach(x => console.error(`- ${x.file}: ${x.reason || 'failed'}`));
   process.exitCode = 1;

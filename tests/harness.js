@@ -7,7 +7,7 @@ global.window = global;
 const ROOT = path.join(__dirname, '..');
 const ORDER = ['config', 'utils', 'roster', 'core/rules', 'core/claims', 'core/conversation', 'core/engine',
   'bot/genes', 'bot/mind', 'bot/dialogueBank', 'bot/tactics', 'bot/strategy', 'bot/speech', 'bot/gemini', 'bot/driver',
-  'bot/learning', 'bot/review', 'net', 'voice'];
+  'bot/learning', 'bot/review', 'net', 'voice', 'tts'];
 
 module.exports = function load() {
   ORDER.forEach(m => { 

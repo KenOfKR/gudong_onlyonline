@@ -15,8 +15,8 @@ for (let batch = 0; batch < batchCount; batch++) {
   if (run.status !== 0) failed = true;
 }
 if (failed) {
-  console.error('v10.9.1 regression suite: one or more batches failed. Inspect TEST-RUN_v10.9.1_batch*.log.');
+  console.error('v10.10.4 historical regression suite: one or more batches failed. Inspect TEST-RUN_v10.10.4_historical_batch*.log.');
   process.exitCode = 1;
 } else {
-  console.log(`v10.9.1 regression suite: PASS ${totalTests}/${totalTests}, FAIL 0`);
+  console.log(`v10.10.4 historical regression suite: PASS ${totalTests}/${totalTests}, FAIL 0`);
 }

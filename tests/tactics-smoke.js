@@ -36,7 +36,7 @@ function acknowledgesHuman(text, humanName, beastName) {
 }
 
 try {
-  assert.strictEqual(GD.CONFIG.VERSION, '10.9.1', 'application version must be updated consistently to v10.9.1');
+  assert.strictEqual(GD.CONFIG.VERSION, '10.10.4', 'application version must be updated consistently to v10.10.4');
   assert(DialogueBank && DialogueBank.count() >= 100, 'dialogue bank should contain at least 100 lines');
   assert.strictEqual(DialogueBank.count(), 1118, 'v10.8.0 doubles the dialogue bank to 1,118 lines');
   assert.strictEqual(DialogueBank.categories().length, 54, 'v10.8.0 adds seventeen strategy and human-response categories');
@@ -458,7 +458,8 @@ try {
       scenario.label + ': a bot speaking after earlier public speakers must not use the first-speaker line; generated=' + JSON.stringify(generated)
     );
 
-    const generatedCalls = Claims.parse(generated, simRoom, U.curRound(simRoom)).callBeasts || [];
+    const generatedParsed = Claims.parse(generated, simRoom, U.curRound(simRoom));
+    const generatedCalls = generatedParsed.speakerCalls || generatedParsed.callBeasts || [];
     assert(
       generatedCalls.includes(simTargetBeast),
       scenario.label + ': response did not state its own voting choice; generated=' + JSON.stringify(generated) + '; calls=' + JSON.stringify(generatedCalls) + '; target=' + simTargetBeast
@@ -553,8 +554,8 @@ try {
   };
   const trueFangText = Speech.localSpeech(trueFang, room, trueFangPlanResult.plan, trueFangPlanResult.A);
   assert(!trueFangText.includes('方震'), 'true Fang local speech must omit evidence lines mentioning its forbidden role name');
-  assert(Speech.validate(trueFangText, trueFang, room, trueFangPlanResult.plan, trueFangPlanResult.A).ok,
-    'sanitized true Fang local speech should pass the existing validator');
+  const trueFangValidation = Speech.validate(trueFangText, trueFang, room, trueFangPlanResult.plan, trueFangPlanResult.A);
+  assert(trueFangValidation.ok, 'sanitized true Fang local speech should pass the existing validator');
   if (originalTestRole !== null) trueFang.role = originalTestRole;
 
   // False role claim by an evil bot is valid only when it is in the explicit plan.

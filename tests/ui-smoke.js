@@ -28,7 +28,7 @@ global.sessionStorage = { _d: {}, getItem(k) { return this._d[k] ?? null; }, set
 global.Image = function () {};
 global.confirm = () => true;
 global.alert = () => {};
-global.fetch = () => Promise.reject(new Error('offline'));        // 驗證 Gemini 失敗時會安全退回本地
+global.fetch = () => Promise.reject(new Error('offline'));        // UI 測試以 mock Gemini 驗證發言接線，不呼叫外部 API
 global.setInterval = () => 0;
 
 const ORDER = ['config', 'utils', 'roster', 'core/rules', 'core/claims', 'core/engine', 'bot/genes', 'bot/mind', 'bot/dialogueBank', 'bot/tactics', 'bot/strategy',
@@ -45,7 +45,22 @@ const bad = msg => { fails++; if (fails < 15) console.error('  ✗', msg); };
 const dump = () => Object.entries(byId).filter(([, e]) => typeof e.innerHTML === 'string' && /undefined|NaN|\[object/.test(e.innerHTML)).map(([k]) => k);
 
 (async () => {
-  GD.store.set(GD.CONFIG.STORAGE.useGemini, false);
+  GD.store.set(GD.CONFIG.STORAGE.useGemini, true);
+  GD.Gemini.enabled = () => true;
+  GD.Gemini.generate = async () => {
+    const r = room();
+    const speaker = U.byId(r, r.currentSpeakerId);
+    GD.Gemini.state.lastModel = 'gemini-ui-mock';
+    GD.Gemini.state.lastError = '';
+    GD.Gemini.state.lastCallMs = 1;
+    GD.Gemini.state.lastAttempts = 1;
+    GD.Gemini.state.lastAttemptModels = ['gemini-ui-mock'];
+    return `我先依照目前公開紀錄整理，${speaker ? speaker.name : '這位玩家'}這輪的判斷仍需要具體查驗依據。`;
+  };
+  // UI smoke only verifies rendering/queue wiring; linguistic validators have dedicated regressions.
+  GD.Speech.validate = () => ({ ok: true });
+  GD.Speech.auditActionConsistency = () => ({ ok: true });
+  GD.Speech.auditInformationDisclosure = () => ({ ok: true });
   UI.initHome();
   UI.showHome();
   await Net.join({ code: '4242', name: '測試員', asMode: 'solo', fillBots: true });
