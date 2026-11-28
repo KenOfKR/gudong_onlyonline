@@ -493,7 +493,7 @@
 
     const directive = addressed
       ? `【公開發言回應狀態】${tag}本輪已被後續發言實質回應；不要再複述同一組內容，接續尚未處理的新線索或提出新增證據。`
-      : `【必須回應前手發言】請直接回應${tag}本輪的原話，不可改談別的事來迴避。${topics.join('')} 依內容複雜度完整說明，不限定字數，也不限制證據項目數；優先講清楚具體對象、證據、矛盾與自己的判斷，不要重複空泛套句。`;
+      : `【必須回應前手發言】請直接回應${tag}本輪的原話，不可改談別的事來迴避。${topics.join('')} 請用 2～4 句短句回應，約 80～130 個中文字即可；先回應前手，再講一項最關鍵的新證據，最後說清楚本輪票向。每尊獸首只講一次真偽，每種技能線索只提一次；已經公開過的資訊不要重新報告，不要把查驗、角色技能和票型逐條念成報表。`;
     return { speech, parsed, tag, index, addressed: !!addressed, correction, defense, claims, stances, roleComparisons, voteAvoids, call, targetId, targetTag, role, unanswered, directive };
   }
 
@@ -810,6 +810,7 @@
         const group = ids.length ? ids.join('、') : '三名電腦玩家（目前無法完整對應個別座位）';
         return `數量型陣營假設：有玩家推測${group}之中約有 ${item.min}–${item.max} 名壞人。這是低權重的群體數量推測，不是位置 1–${item.max}、也不是對任何具名玩家的直接指控；只能用來檢查陣營組合，不能把每個群體成員都當成壞人。`;
       }).join(' '),
+      plan.trustDefense && !plan.confess ? `你已進入信任劣勢解釋模式（${plan.trustDefense.triggerCount}/5 項成立）。不要透露自己是真正的壞人，也不要說出內部評分；必須針對下列已核對的公開攻擊盲點，用自然口語回應，最多三個重點，不能捏造當時不存在的查驗或隊友資訊：${(plan.trustDefense.lines || []).join(' ')}` : '',
       plan.explain ? `${plan.explain.callerName}請你說明過去把票投在贗品上的原因。只引用當時可見的公開發言和實際票數；不要補寫不存在的理由。` : '',
       plan.askId ? (() => {
         const target = U.byId(room, plan.askId), e = plan.askEvidence || {};
@@ -828,7 +829,7 @@
       })() : '',
       plan.xuYuanLine ? `可以自然使用這句公開話術一次：「${plan.xuYuanLine}」。不要藉此暗示其他未核准的查驗結果。` : '',
       plan.withholdInfo ? '只陳述上方列出的核准公開結果，不得自行增加其他獸首的真偽宣稱。' : '',
-      plan.roleBluff && plan.roleBluff.role === '許願' && plan.roleBluff.abilityProfile ? `假扮許願的能力輪廓：兩尊不同獸首來源為 ${plan.roleBluff.abilityProfile.beastNames.join('、')}；本輪可公開 ${plan.roleBluff.abilityProfile.publicBeastNames.join('、')}，其餘來源可以保留。不得把推論說成系統驗證，也不得洩漏 withheld 資訊。` : '',
+      plan.roleBluff && plan.roleBluff.role === '許願' && plan.roleBluff.abilityProfile ? `假扮許願的能力輪廓：本輪策略核准公開 ${plan.roleBluff.abilityProfile.publicBeastNames.join('、')}；其他查驗來源屬於內部保留，不得列出名稱、真偽或數量。不得把推論說成系統驗證，也不得洩漏 withheld 資訊。` : '',
       plan.followHuman ? `可以回應${plan.followHuman.callerName}的公開主張，並說明是否支持。` : '',
       plan.publicRolePressure ? (() => { const speaker = U.byId(room, plan.publicRolePressure.speakerId); const speakerTag = speaker ? U.tag(speaker) : plan.publicRolePressure.speakerName; return `前手${speakerTag}把你指為【${plan.publicRolePressure.role}】（${plan.publicRolePressure.polarity === 'fake' ? '假冒指控' : '角色指認'}）。必須直接回應：指出這項角色判斷尚缺哪些可核對的技能時點；若你有核准的角色偽裝版本，可明確對跳；不可假裝這項指控沒有發生。`; })() : '',
       plan.roleBluff && plan.roleBluff.motive === 'protect_pressured_ally' && plan.roleBluff.protectedAllyId ? (() => { const ally = U.byId(room, plan.roleBluff.protectedAllyId); return ally ? `目前${U.tag(ally)}正在承受公開質疑。你的角色主張必須有自然的公開理由：要求大家先核對對方被指控的技能時點、行動和票型，再決定是否集火。不要說自己在保護盟友、假跳或轉移焦點，也不要只丟下一句身分宣稱。` : ''; })() : '',
@@ -862,11 +863,11 @@
         ];
 
     return [
-      `你正在玩《古董局中局》八人桌遊。請以第一人稱產生第 ${ctx.t + 1} 輪自然口語發言，使用繁體中文。發言長短依本輪證據與議題複雜度決定，不限定字數或句數，也不限制證據項目數；不要為了短而省略關鍵推理，也不要為了顯得完整而重複空話。只輸出台詞，不要加引號或說明。`,
+      `你正在玩《古董局中局》八人桌遊。請以第一人稱產生第 ${ctx.t + 1} 輪自然口語發言，使用繁體中文。發言最多 4 句，約 80～130 個中文字；只講一個主要焦點、一項必要證據和最後票向。相同獸首的真偽只說一次，同一項特殊技能線索不得反覆報告。不要逐條朗讀歷史紀錄，不要重複解釋已經說過的內容。只輸出台詞，不要加引號或說明。`,
       '',
       `[玩家與公開人設]`,
       `你是${U.tag(bot)}；說話風格：${meta.title || '理性推演'}。自然、具體，避免重複固定口頭禪。`,
-      `本輪傳遞順位：${U.nth(ctx.myPos)}。場上獸首：${(rd.beasts || []).map(beast => B(beast.name)).join('、')}。`,
+      `本輪場上獸首：${(rd.beasts || []).map(beast => B(beast.name)).join('、')}。內部傳牌順位只供策略計算，不得向其他玩家報出自己的傳牌順位、查驗位置或私密操作時點。`,
       '',
       '[本輪允許對外表達的內容]',
       publicIdentity,
@@ -1271,6 +1272,12 @@
     if (plan.trueRoleSignal && plan.trueRoleSignal.line) {
       const signal = unique.find(item => item.text.includes(String(plan.trueRoleSignal.line).trim()));
       if (signal) add(signal);
+    }
+    // A selected evil skill-cover statement is a public-action contract, not optional filler.
+    // Keep it through focus filtering unless the strategy has explicitly switched to confession.
+    if (!plan.confess && plan.skillCoverStory && plan.skillCoverStory.line) {
+      const cover = unique.find(item => item.text.includes(String(plan.skillCoverStory.line).trim()));
+      if (cover) add(cover);
     }
     if (plan.xuYuanLine) {
       const xuLine = unique.find(item => item.text.includes(String(plan.xuYuanLine).trim()));
@@ -1818,6 +1825,15 @@
       parts.push(askPublicLine(q));
     }
 
+    /* 信任劣勢：不跳壞時，針對實際成立的攻擊盲點作有限、可核對的解釋。 */
+    if (plan.trustDefense && !plan.confess && Array.isArray(plan.trustDefense.lines) && plan.trustDefense.lines.length) {
+      parts.push(choosePhrase([
+        `我知道目前對我的信任不高，但先把幾個判斷拆開：${plan.trustDefense.lines.join(' ')}`,
+        `現在有幾項紀錄對我不利，我不迴避；只是這些事情要分開看：${plan.trustDefense.lines.join(' ')}`,
+        `我理解大家為什麼會懷疑我，不過這幾個理由還有需要核對的地方：${plan.trustDefense.lines.join(' ')}`
+      ]));
+    }
+
     /* ①-c 被質問時的回應（好人照實；壞人維持偽裝；認壞見下方 ②）*/
     if (plan.explain && !plan.confess) {
       const f = plan.explain.votes[plan.explain.votes.length - 1];
@@ -1959,6 +1975,8 @@
         if (group.limitedView) countParts.push(`${group.limitedView}人視野受限`);
         if (countParts.length) parts.push(`關於【${group.beast}】的說法，有人提到親自查驗，也有人只是推測或沿用前手；查驗仍是玩家自述，重複說法不能直接當成新證據。`);
       });
+    } else if (plan.zhengOpeningConcealment && plan.zhengOpeningConcealment.source === 'no-safe-target') {
+      parts.push('我這輪先不公開具體真偽判斷，避免在資訊尚未核對前帶錯方向；先對照大家的公開回報與票型。');
     } else if (plan.roleAbilityCover === 'unreadable') {
       parts.push(`這輪我遇到無法辨別真偽的情況，沒有直接獸首結果；我的票向是依其他公開線索另行判斷，不能把推論當成親自查驗。`);
     } else if (plan.evilRolePerformance) {
@@ -2130,7 +2148,7 @@
           return !String(part || '').includes('方震');
         })
       : parts;
-    // 保留有證據價值的主張、人物回應、角色承諾與票向；只移除重複模板，不按字數刪除內容。
+    // 保留主要焦點、必要公開證據與票向；去除重複資訊，避免報表式長篇發言。
     const voteTag = B(plan.beast);
     const primaryVotePart = safeParts.find(part => String(part || '').includes(voteTag) && /(?:投|落票)/.test(String(part || ''))) || null;
     const mandatory = part => {
@@ -2215,15 +2233,22 @@
         !assembled.includes(B(socialTactic.coverBeast))) {
       assembled += `我也會把${B(socialTactic.coverBeast)}納入票型考量，不會只跟著單一風向走。`;
     }
-    // 確保公開主票方向存在；即使補上後較長，也不截斷原有推理內容。
-    const finalCallParse = Claims.parse(assembled, room, ctx.rd);
-    if (plan.beast && !(finalCallParse.callBeasts || []).includes(plan.beast)) {
-      assembled += `我投${B(plan.beast)}。`;
+    // 保留本人的公開票向即可；群體號召與個人承諾由 Claims 分欄紀錄，
+    // 不因為策略選了主票，就替發言者額外捏造「請大家一起投」的群體指令。
+    assembled = compactForPublicSpeech(assembled, plan, bot, room);
+    // 指定的技能偽裝是策略層的公開行動契約；不得被對話焦點精簡器刪除。
+    // 僅保留策略明確核准的原句，不自行從私有行動紀錄拼造技能目擊。
+    if (!ctx.isGood && !plan.confess && plan.skillCoverStory && plan.skillCoverStory.line &&
+        (!plan.roleBluff || ['藥不然', '鄭國渠'].includes(plan.roleBluff.role)) &&
+        !(plan.trueRoleSignal && plan.trueRoleSignal.reveal) && !plan.roleDiscussionEvent &&
+        !assembled.includes(String(plan.skillCoverStory.line).trim())) {
+      assembled += String(plan.skillCoverStory.line).trim();
     }
     const localAudit = auditPublicConsistency(assembled, room, bot, plan, A);
     const localHumanAudit = publicResponseAudit(assembled, publicThreadForSpeech, bot, plan);
-    const localPerformanceAudit = auditPublicPerformanceClaim(plan, Claims.parse(assembled, room, ctx.rd).claims,
-      Claims.parse(assembled, room, ctx.rd).callBeasts);
+    const localParsed = Claims.parse(assembled, room, ctx.rd);
+    const localPerformanceAudit = auditPublicPerformanceClaim(plan, localParsed.claims,
+      localParsed.speakerCalls || localParsed.callBeasts);
     const localLeakAudit = auditPrivateThoughtLeakage(assembled);
     const localActionAudit = auditActionConsistency(assembled, bot, room, plan, A);
     if (!localAudit.ok || !localHumanAudit.ok || !localPerformanceAudit.ok || !localLeakAudit.ok || !localActionAudit.ok) {
@@ -2236,7 +2261,7 @@
       const sanitizedParsed = sanitized ? Claims.parse(sanitized, room, ctx.rd) : {};
       if (sanitized && auditPublicConsistency(sanitized, room, bot, plan, A).ok &&
           publicResponseAudit(sanitized, publicThreadForSpeech, bot, plan).ok &&
-          auditPublicPerformanceClaim(plan, sanitizedParsed.claims, sanitizedParsed.callBeasts).ok &&
+          auditPublicPerformanceClaim(plan, sanitizedParsed.claims, sanitizedParsed.speakerCalls || sanitizedParsed.callBeasts).ok &&
           auditPrivateThoughtLeakage(sanitized).ok &&
           auditActionConsistency(sanitized, bot, room, plan, A).ok) return distinctLocalSpeech(sanitized, bot, room, plan);
 
@@ -2285,6 +2310,14 @@
       }
       if (plan.publicSuspectBrief && !safeParts.some(part => part.includes(plan.publicSuspectBrief))) safeParts.push(plan.publicSuspectBrief);
       if (roleDiscussionLine) safeParts.push(roleDiscussionLine);
+      // Emergency local fallback is a separate construction path; it must preserve the
+      // same explicitly approved skill-cover line as the normal focused-speech path.
+      if (!plan.confess && !ctx.isGood && plan.skillCoverStory && plan.skillCoverStory.line &&
+          (!plan.roleBluff || ['藥不然', '鄭國渠'].includes(plan.roleBluff.role)) &&
+          !(plan.trueRoleSignal && plan.trueRoleSignal.reveal) && !plan.roleDiscussionEvent &&
+          !safeParts.some(part => String(part || '').includes(String(plan.skillCoverStory.line).trim()))) {
+        safeParts.push(String(plan.skillCoverStory.line).trim());
+      }
       if (plan.xuYuanLine && !safeParts.some(part => part.includes(plan.xuYuanLine))) safeParts.push(plan.xuYuanLine);
       if (plan.confess) {
         safeParts.push('我認壞，不再裝了。');
@@ -2583,6 +2616,141 @@
     return { ok: true };
   }
 
+  function plannedRoleDiscussionLine(plan, room) {
+    const event = plan && plan.roleDiscussionEvent;
+    if (!event || !event.candidateId || !event.candidateRole) return '';
+    const candidate = U.byId(room, event.candidateId);
+    if (!candidate) return '';
+    const source = U.byId(room, event.sourceSpeakerId);
+    const who = U.tag(candidate);
+    const sourceTag = source ? U.tag(source) : '前面的發言';
+    if (event.act === 'probe') return `${sourceTag}懷疑${who}可能是【${event.candidateRole}】，你是根據哪次技能或傳牌時點判斷？我想先核對具體紀錄。`;
+    if (event.act === 'counterpoint') return `${sourceTag}提出${who}可能是【${event.candidateRole}】的角色懷疑，但目前還有別的解釋；這項猜測得再對照技能時序。`;
+    return `${who}可能是【${event.candidateRole}】嗎？${sourceTag}提出的角色懷疑，我先留作候選，還要看公開行動能不能對上。`;
+  }
+
+  // 生成後再做一次短句收斂，Gemini 即使輸出長篇，也不讓每名 AI 逐條念完所有紀錄。
+  function compactForPublicSpeech(text, plan = {}, bot = null, room = null) {
+    let clean = simplifyDialogue(text);
+    // False Huang/Yan role-play must preserve its one unreadable round even if a generated
+    // line forgets to say it; otherwise the role's public ability profile becomes invalid.
+    if (plan.roleAbilityCover === 'unreadable' && !/(?:無法辨別真偽|看不清|驗不到)/.test(clean)) {
+      clean = `${clean}${clean && !/[。！？!?]$/.test(clean) ? '。' : ''}這輪我無法辨別真偽，沒有直接獸首查驗結果。`;
+    }
+    const plannedDiscussionLine = plannedRoleDiscussionLine(plan, room);
+    if (plannedDiscussionLine && !clean.includes(plannedDiscussionLine)) {
+      clean = `${clean}${clean && !/[。！？!?]$/.test(clean) ? '。' : ''}${plannedDiscussionLine}`;
+    }
+    const earlierAbilityReports = new Set();
+    (room && room.rounds || []).forEach((round, roundIndex) => {
+      (round && round.speeches || []).forEach(sp => {
+        if (!sp || (roundIndex === Number(room.currentRoundIdx) && String(sp.playerId) === String(bot && bot.id))) return;
+        let parsed = sp.p || {};
+        if (GD.Claims && GD.Claims.parseRecord) {
+          try { parsed = GD.Claims.parseRecord(sp, room, round) || parsed; } catch (_) {}
+        }
+        (parsed.abilityReports || []).forEach(report => { if (report && report.role) earlierAbilityReports.add(String(report.role)); });
+        const raw = String(sp.text || '');
+        if (/(?:藥不然攻擊|藥不然偷襲|受到藥不然)/.test(raw)) earlierAbilityReports.add('藥不然');
+        if (/(?:鄭國渠封印|鄭國渠封鎖|受到鄭國渠)/.test(raw)) earlierAbilityReports.add('鄭國渠');
+      });
+    });
+
+    const ownRole = bot && bot.role ? String(bot.role) : '';
+    const allowedCoverRole = plan.skillCoverStory && plan.skillCoverStory.role
+      ? String(plan.skillCoverStory.role) : '';
+    const isAllowedSkillLine = value => {
+      const reportsYao = /(?:藥不然攻擊|藥不然偷襲|受到藥不然)/.test(value);
+      const reportsZheng = /(?:鄭國渠封印|鄭國渠封鎖|受到鄭國渠)/.test(value);
+      if (ownRole === '藥不然' && reportsYao) return false;
+      if (ownRole === '鄭國渠' && reportsZheng) return false;
+      if (reportsYao && earlierAbilityReports.has('藥不然') && allowedCoverRole !== '藥不然') return false;
+      if (reportsZheng && earlierAbilityReports.has('鄭國渠') && allowedCoverRole !== '鄭國渠') return false;
+      if (reportsYao && allowedCoverRole && allowedCoverRole !== '藥不然') return false;
+      if (reportsZheng && allowedCoverRole && allowedCoverRole !== '鄭國渠') return false;
+      return true;
+    };
+
+    // Strategy-selected public contracts are indivisible; comma splitting must not delete
+    // a true-role micro-signal, Xu Yuan's approved line, or the one permitted fake skill cover.
+    const requiredLines = [
+      plan.trueRoleSignal && plan.trueRoleSignal.line,
+      bot && bot.role === '許願' && !plan.roleBluff && !plan.fakeFangClaim && !plan.confess ? plan.xuYuanLine : null,
+      !plan.confess && plan.skillCoverStory && plan.skillCoverStory.line,
+      plan.roleBluff && plan.roleBluff.explicitClaim !== false ? `我是${plan.roleBluff.role}` : null,
+      plan.fakeFangClaim ? '我是方震' : null,
+      plannedDiscussionLine
+    ].map(value => String(value || '').trim()).filter((value, index, all) => value && all.indexOf(value) === index && clean.includes(value) && isAllowedSkillLine(value));
+    const protectedRanges = requiredLines.map(value => ({ text: value, index: clean.indexOf(value), end: clean.indexOf(value) + value.length }));
+
+    const units = (clean.match(/[^。！？!?；;，,、]+[。！？!?；;，,、]?/gu) || [clean])
+      .map((value, index) => ({ text: String(value || '').trim(), index, start: clean.indexOf(String(value || '').trim()) }))
+      .filter(item => item.text && !protectedRanges.some(range => item.start >= range.index && item.start < range.end));
+
+    const target = plan.dialogueFocus && plan.dialogueFocus.targetId ? U.byId(room, plan.dialogueFocus.targetId) : null;
+    const targetTag = target ? U.tag(target) : '';
+    const ambushFirst = plan.ambushFrameHypothesis && U.byId(room, plan.ambushFrameHypothesis.firstId);
+    const ambushSecond = plan.ambushFrameHypothesis && U.byId(room, plan.ambushFrameHypothesis.secondId);
+    const ambushFirstTag = ambushFirst ? U.tag(ambushFirst) : '';
+    const ambushSecondTag = ambushSecond ? U.tag(ambushSecond) : '';
+    const score = item => {
+      const value = item.text;
+      let points = 0;
+      if (targetTag && value.includes(targetTag) && /(?:你剛才|你說|你主張|你喊|請.*說明|請.*解釋|票單|查驗|指控|懷疑)/.test(value)) points += 9;
+      if (plan.suspectId && targetTag && value.includes(targetTag) && /可能是【(?:老朝奉|藥不然|鄭國渠|方震|許願)】/.test(value)) points += 24;
+      if (/(?:這只是推測|只是待驗假設|還不是定論|必須明說這只是)/.test(value)) points += 22;
+      if (plan.ambushFrameHypothesis && ambushFirstTag && value.includes(ambushFirstTag) && /藥不然/.test(value)) points += 28;
+      if (plan.ambushFrameHypothesis && ambushSecondTag && value.includes(ambushSecondTag) && /老朝奉/.test(value)) points += 28;
+      if (plan.confess && /認壞|我承認|不裝了/.test(value)) points += 14;
+      if (plan.roleBluff && plan.roleBluff.role && value.includes(plan.roleBluff.role)) points += 8;
+      if (plan.beast && value.includes(`【${plan.beast}】`) && /(?:投|落票|主票|票向)/.test(value)) points += 12;
+      if ((plan.claims || []).some(claim => claim && claim.beast && value.includes(`【${claim.beast}】`) &&
+        (claim.real ? /真品|真貨|是真/.test(value) : /贗品|假品|是假/.test(value)))) points += 8;
+      if (/(?:投|主票|票向)/.test(value)) points += 5;
+      if (/(?:查驗|技能|時序|票單|票型|前後矛盾|公開結果)/.test(value)) points += 2;
+      if (plan.withholdInfo && /(?:不重複|不再重複|保留|攤開)/.test(value)) points += 20;
+      if (value.length > 42) points -= 2;
+      return points;
+    };
+    const eligible = units.filter(item => isAllowedSkillLine(item.text));
+    const chosen = protectedRanges.map(range => ({ text: range.text, index: range.index, required: true }));
+    const maxChars = chosen.length > 0 ? 180 : 132;
+    let length = chosen.reduce((sum, item) => sum + item.text.length, 0);
+    const optional = eligible.slice().sort((a, b) => score(b) - score(a) || a.index - b.index);
+    for (const item of optional) {
+      if (chosen.length >= 4) break;
+      const value = item.text.replace(/[，,；;、]+$/g, '').trim();
+      if (!value) continue;
+      const extra = value.length + (chosen.length ? 1 : 0);
+      if (length + extra > maxChars) continue;
+      chosen.push({ ...item, text: value });
+      length += extra;
+    }
+
+    chosen.sort((a, b) => a.index - b.index);
+    let output = chosen.map((item, index) => {
+      if (!index) return item.text;
+      const previous = chosen[index - 1].text;
+      return `${/[。！？!?]$/.test(previous) ? '' : '，'}${item.text}`;
+    }).join('');
+    if (output && !/[。！？!?]$/.test(output)) output += '。';
+
+    // Keep the actual vote visible if room remains; never trade away a required role signal.
+    if (plan.beast && !output.includes(`【${plan.beast}】`) && /(?:vote|ballot)/i.test(String(plan.dialogueFocus && plan.dialogueFocus.type || ''))) {
+      const voteLine = `我投【${plan.beast}】。`;
+      if (output.length + voteLine.length <= maxChars) output += `${output && !/[。！？!?]$/.test(output) ? '，' : ''}${voteLine}`;
+      else if (chosen.length > protectedRanges.length) {
+        const removable = chosen.filter(item => !item.required).sort((a, b) => score(a) - score(b))[0];
+        if (removable) {
+          const kept = chosen.filter(item => item !== removable).sort((a, b) => a.index - b.index);
+          output = kept.map((item, index) => `${index && !/[。！？!?]$/.test(kept[index - 1].text) ? '，' : ''}${item.text}`).join('');
+          output += `${output && !/[。！？!?]$/.test(output) ? '，' : ''}${voteLine}`;
+        }
+      }
+    }
+    return output;
+  }
+
   /* ------------------------------------------------------------------ 驗證 Gemini 輸出 */
 
   function auditPrivateThoughtLeakage(text) {
@@ -2650,13 +2818,37 @@
     // 去掉逐字重複的句子，但保留相同句子中帶有不同獸首／人物的獨立內容。
     const sentences = value.match(/[^。！？!?；;]+[。！？!?；;]?/g) || [value];
     const seen = new Set();
+    const seenVerdicts = new Map();
+    const seenAbilityKinds = new Set();
     const kept = [];
+    const beasts = ['鼠','牛','虎','兔','龍','蛇','馬','羊','猴','雞','狗','豬'];
     for (const sentence of sentences) {
-      const one = String(sentence || '').trim();
+      let one = String(sentence || '').trim();
       if (!one) continue;
       const key = one.replace(/[，,、\s]/g, '').toLowerCase();
       if (seen.has(key)) continue;
-      seen.add(key); kept.push(one);
+      seen.add(key);
+
+      // 同一技能線索一段發言只保留一次，避免「藥不然攻擊」反覆刷屏。
+      const abilityKind = /藥不然攻擊|藥不然偷襲|受到藥不然/.test(one) ? 'yao-ambush'
+        : /鄭國渠封印|鄭國渠封鎖|受到鄭國渠/.test(one) ? 'zheng-seal' : '';
+      if (abilityKind && seenAbilityKinds.has(abilityKind)) continue;
+      if (abilityKind) seenAbilityKinds.add(abilityKind);
+
+      // 同一獸首同一真偽在同一段發言只允許陳述一次；後面若還有投票理由，保留理由但刪掉重複判真偽句。
+      const beast = beasts.find(name => one.includes(`【${name}】`));
+      const verdict = /(?:贗品|假品|是假|判假)/.test(one) ? 'fake'
+        : /(?:真品|真貨|是真|判真)/.test(one) ? 'real' : '';
+      if (beast && verdict) {
+        const verdictKey = `${beast}|${verdict}`;
+        if (seenVerdicts.has(verdictKey)) {
+          const escaped = beast.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          one = one.replace(new RegExp(`(?:我(?:自己|目前|這邊)?(?:查到|認為|主張|判斷|站)|就目前線索[，,]?我(?:站|認為)|我手上的查驗顯示)\\s*【${escaped}】[^，。！？!?；;]{0,24}(?:是真品|真貨|真|是贗品|是假品|贗品|假)[^，。！？!?；;]*[，,；;]?`), '').trim();
+          one = one.replace(/^[，,、；;\s]+/, '').trim();
+          if (one.length < 8 || !/(?:投|票|因為|所以|但是|不過|理由|根據|查驗|回報|時序|票型)/.test(one)) continue;
+        } else seenVerdicts.set(verdictKey, true);
+      }
+      kept.push(one);
     }
     value = kept.join('');
     value = value.replace(/^[，,；;。！？!?\s]+|[，,；;\s]+$/g, '').trim();
@@ -2720,7 +2912,19 @@
   }
 
   function distinctLocalSpeech(text, bot, room, plan) {
-    let result = simplifyDialogue(text);
+    const ensureUnreadableContract = value => {
+      let candidate = simplifyDialogue(value);
+      if (plan && plan.roleAbilityCover === 'unreadable' &&
+          !/(?:無法辨別真偽|看不清|驗不到)/.test(candidate)) {
+        candidate = simplifyDialogue(`${candidate}${candidate && !/[。！？!?]$/.test(candidate) ? '。' : ''}這輪我無法辨別真偽，沒有直接獸首查驗結果。`);
+      }
+      const discussionLine = plannedRoleDiscussionLine(plan, room);
+      if (discussionLine && !candidate.includes(discussionLine)) {
+        candidate = simplifyDialogue(`${candidate}${candidate && !/[。！？!?]$/.test(candidate) ? '。' : ''}${discussionLine}`);
+      }
+      return candidate;
+    };
+    let result = ensureUnreadableContract(text);
     if (!similarBotSpeech(result, bot, room)) return result;
     const variants = [
       `我把票投向【${plan.beast}】，先看看能不能推進前二。`,
@@ -2746,10 +2950,10 @@
     let index = GD.DialogueBank ? GD.DialogueBank.hash(`${identity}:${room.currentRoundIdx}:${text}`) % variants.length : 0;
     for (let attempt = 0; attempt < variants.length; attempt++, index = (index + 1) % variants.length) {
       const freshVoteLine = chooseDistinctLine(variants, index, bot, room);
-      const candidate = simplifyDialogue(replaced ? result.replace(voteTail, freshVoteLine) : `${result}${freshVoteLine}`);
+      const candidate = ensureUnreadableContract(replaced ? result.replace(voteTail, freshVoteLine) : `${result}${freshVoteLine}`);
       if (!similarBotSpeech(candidate, bot, room, 0.52)) return candidate;
     }
-    return simplifyDialogue(`${result}${variants[index % variants.length]}`);
+    return ensureUnreadableContract(`${result}${variants[index % variants.length]}`);
   }
 
   function auditActionConsistency(text, bot, room, plan, A) {
@@ -2757,18 +2961,37 @@
     if (!s || !bot || !plan || !A) return { ok: true };
     const rd = U.curRound(room);
     const parsed = Claims.parse(s, room, rd, bot.id);
+    if (plan.zhengOpeningConcealment && plan.zhengOpeningConcealment.applied &&
+        Array.isArray(plan.zhengOpeningConcealment.protectedRealBeasts)) {
+      const leaked = (parsed.claims || []).find(item => item && item.real === true &&
+        plan.zhengOpeningConcealment.protectedRealBeasts.includes(item.beast));
+      if (leaked) return { ok: false, why: `第三輪鄭國渠首家策略禁止公開洩漏已確認真品【${leaked.beast}】` };
+    }
     if (bot.role === '方震' && !plan.fakeFangClaim && !plan.revealFang && (parsed.claims || []).length) {
       return { ok: false, why: '真正方震只能公開陣營查驗，不能捏造獸首查驗結果' };
     }
     if (bot.role === '方震' && plan.hideBlind && (parsed.blind || /被偷襲|遭偷襲|偷襲成功|視野被中斷/.test(s))) {
       return { ok: false, why: '方震不得透過失明台詞洩漏自己遭偷襲' };
     }
-    if (plan.skillCoverStory && plan.skillCoverStory.role &&
+    if (!GD.isGood(bot.role) && plan.skillCoverStory && plan.skillCoverStory.role &&
         (!plan.roleBluff || ['藥不然', '鄭國渠'].includes(plan.roleBluff.role)) && !(plan.trueRoleSignal && plan.trueRoleSignal.reveal) && !plan.roleDiscussionEvent) {
       const reports = (parsed.abilityReports || []).filter(item => item && item.role === plan.skillCoverStory.role);
       if (!reports.length) return { ok: false, why: '已選定藥不然攻擊／鄭國渠封印偽裝，但台詞沒有留下對應公開線索' };
       if (plan.skillCoverStory.beast && !s.includes(`【${plan.skillCoverStory.beast}】`)) {
         return { ok: false, why: '技能偽裝台詞漏掉指定獸首，無法核對其公開說法' };
+      }
+    }
+    const focusPlan = plan.dialogueFocus || null;
+    const focusNeedsTargetedReply = focusPlan && focusPlan.targetId &&
+      ['challenge', 'reply_claim', 'inspection_conflict', 'claim_shift', 'role_question', 'vote_conflict'].includes(focusPlan.type);
+    if (focusNeedsTargetedReply) {
+      const focusTarget = U.byId(room, focusPlan.targetId);
+      const focusTag = focusTarget ? U.tag(focusTarget) : String(focusPlan.targetTag || '');
+      if (focusTag && !s.includes(focusTag)) {
+        return { ok: false, why: `對話焦點已指定${focusTag}，但公開台詞沒有回應該玩家` };
+      }
+      if (!/(?:請問|請.*(?:說明|解釋|交代)|為什麼|為何|原因|依據|怎麼看|回應|交代|說明|解釋)/.test(s)) {
+        return { ok: false, why: `對話焦點指定追問${focusTag || '特定玩家'}，但台詞沒有提出可回答的問題` };
       }
     }
     const tactic = plan.socialTactic || null;
@@ -2790,11 +3013,83 @@
     return { ok: true, parsed };
   }
 
+  // 最終資訊揭露閘門：所有生成路徑（Gemini、本地生成、緊急備援）都必須走這裡。
+  // plan.claims 是核准公開白名單；withheldClaims 的獸首無論真偽都不得從本人口中洩漏。
+  function auditInformationDisclosure(text, bot, room, plan = {}) {
+    const s = String(text || '').trim();
+    if (!s) return { ok: false, why: '資訊揭露稽核收到空白台詞' };
+    const rd = U.curRound(room);
+    let parsed = {};
+    try { parsed = Claims.parse(s, room, rd, bot && bot.id); } catch (_) {}
+    const claims = (parsed.claims || []).filter(item => item && item.beast && typeof item.real === 'boolean');
+    const withheld = Array.isArray(plan.withheldClaims) ? plan.withheldClaims.filter(item => item && item.beast) : [];
+    const hiddenNames = new Set(withheld.map(item => String(item.beast)));
+
+    for (const claim of claims) {
+      if (hiddenNames.has(String(claim.beast))) {
+        return { ok: false, why: `資訊揭露違規：發言觸及已保留的【${claim.beast}】查驗結果` };
+      }
+    }
+    // 解析器無法識別的口語寫法也不能繞過隱藏資訊閘門。
+    for (const beast of hiddenNames) {
+      const escaped = beast.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const directVerdict = new RegExp(`(?:【${escaped}】|${escaped})[^。！？；;\n]{0,20}(?:真品|贗品|假品|真貨|假貨|是真|是假|真|假)|(?:真品|贗品|假品|真貨|假貨|是真|是假)[^。！？；;\n]{0,20}(?:【${escaped}】|${escaped})`);
+      if (directVerdict.test(s)) return { ok: false, why: `資訊揭露違規：口語台詞洩漏保留的【${beast}】查驗結果` };
+    }
+
+    if (plan.withholdInfo && Array.isArray(plan.claims)) {
+      const allow = new Map(plan.claims.filter(item => item && item.beast && typeof item.real === 'boolean')
+        .map(item => [String(item.beast), !!item.real]));
+      for (const claim of claims) {
+        if (!allow.has(String(claim.beast))) {
+          return { ok: false, why: `資訊揭露違規：發言新增了未核准公開的【${claim.beast}】真偽主張` };
+        }
+        if (allow.get(String(claim.beast)) !== !!claim.real) {
+          return { ok: false, why: `資訊揭露違規：發言反轉了核准公開的【${claim.beast}】真偽` };
+        }
+      }
+    }
+
+    if (bot && bot.role === '許願') {
+      // 查驗順位會直接暴露許願的雙查驗線索，不因本輪是否公開兩尊而放寬。
+      if (/(?:我在|我排在|傳到我|輪到我).{0,8}(?:第[一二三四五六七八12345678]位|[一二三四五六七八12345678]位).{0,8}(?:查驗|掌眼)|(?:第[一二三四五六七八12345678]位|[一二三四五六七八12345678]位).{0,8}(?:查驗|掌眼)/.test(s)) {
+        return { ok: false, why: '許願身份保護違規：不應公開自己的傳牌順位或查驗位置' };
+      }
+      if (/(?:雙查驗|兩筆查驗|兩次查驗|第二尊查驗|第二筆查驗|我查了兩尊)/.test(s)) {
+        return { ok: false, why: '許願身份保護違規：不應直接暗示雙查驗能力' };
+      }
+      if (withheld.length && new Set(claims.map(item => item.beast)).size > 1) {
+        return { ok: false, why: '許願身份保護違規：同一段發言公開了策略要求保留的雙查驗細節' };
+      }
+    }
+    return { ok: true, parsed };
+  }
+
+  function safeFallbackSpeech(bot, room, plan = {}) {
+    const rd = U.curRound(room);
+    const thread = latestPublicThread(room, rd, bot);
+    const tag = thread && thread.tag ? thread.tag : '';
+    const raw = String(thread && thread.speech && thread.speech.text || '').trim();
+    let line;
+    if (tag && /(?:驗不到|看不懂|無法辨別|沒驗到|看不到)/.test(raw)) {
+      line = `${tag}剛才提到這輪驗不到；這是當下的個人回報，還需要對照本輪實際行動與其他公開紀錄，不能直接當成已證實的技能結果。`;
+    } else if (tag) {
+      line = `${tag}剛才的原話我有聽到；我會先核對目前能公開確認的紀錄，再判斷哪些說法有獨立依據，不把推測直接當成結論。`;
+    } else {
+      line = '我目前先依能公開核對的紀錄判斷；尚未確認的部分先保留，不把推測當成事實。';
+    }
+    const disclosure = auditInformationDisclosure(line, bot, room, plan);
+    if (!disclosure.ok) return '我目前先依能公開核對的紀錄判斷；尚未確認的部分先保留，不把推測當成事實。';
+    return line;
+  }
+
   function validate(text, bot, room, plan, A) {
     if (!text || typeof text !== 'string') return { ok: false, why: '空回應' };
     const s = text.trim();
     if (!s) return { ok: false, why: '空白回應' };
     if (isFillerAcknowledgement(s)) return { ok: false, why: '含有空泛承接語，應直接回應立場或證據' };
+    const disclosureAudit = auditInformationDisclosure(s, bot, room, plan || {});
+    if (!disclosureAudit.ok) return disclosureAudit;
     // 允許回顧「已經出現過」的前輪獸首（每隻生肖整局只會出現一次），但不得提到從未出現的生肖
     const seen = new Set(room.rounds.slice(0, room.currentRoundIdx + 1).flatMap(r => r.beasts.map(b => b.name)));
     const mentioned = [...s.matchAll(/【([鼠牛虎兔龍蛇馬羊猴雞狗豬])】/g)].map(m => m[1]);
@@ -2928,12 +3223,12 @@
     }
     const claims = parsed.claims;
     if (plan.withholdInfo && (plan.withheldClaims || []).some(hidden =>
-      claims.some(c => c && c.beast === hidden.beast && c.real === hidden.real)
+      claims.some(c => c && c.beast === hidden.beast)
     )) {
-      return { ok: false, why: '保留資訊策略被違反：發言洩漏了已決定隱藏的重複查驗結果' };
+      return { ok: false, why: '保留資訊策略被違反：發言觸及已決定隱藏的獸首真偽' };
     }
     // 認壞／跳壞以「贗品主張＋同目標號召」為硬性契約；一般壞人偽裝好人維持原本帶風向規則。
-    const performanceAudit = auditPublicPerformanceClaim(plan, claims, parsed.callBeasts);
+    const performanceAudit = auditPublicPerformanceClaim(plan, claims, parsed.speakerCalls || parsed.callBeasts);
     if (!performanceAudit.ok) return performanceAudit;
     if (!plan.confess && !plan.evilRolePerformance && !plan.roleAbilityCover && !GD.isGood(bot.role) && ['lie', 'follow'].includes(plan.mode)) {
       const targetClaims = claims.filter(c => c && c.beast === plan.beast && typeof c.real === 'boolean');
@@ -2956,7 +3251,7 @@
       }
     }
     // 必須號召落票，且落在計畫的獸首
-    if (!parsed.callBeasts.includes(plan.beast)) return { ok: false, why: `沒有號召投【${plan.beast}】` };
+    if (!(parsed.speakerCalls || parsed.callBeasts || []).includes(plan.beast)) return { ok: false, why: `沒有公開表態投【${plan.beast}】` };
     if (plan.bluff && (parsed.unsure || /驗不到|看不懂|看不到|無法辨別/.test(s))) return { ok: false, why: '方震不可說自己驗不到' };
     if (plan.hideBlind && (parsed.blind || /被偷襲|遭偷襲|眼前一片黑|一片黑|偷襲/.test(s))) return { ok: false, why: '被偷襲者不輕易說出被偷襲' };
     // 不得自曝真實角色；預先計畫的真方震終局揭露是有多筆能力紀錄支撐的明確例外。
@@ -3018,8 +3313,9 @@
     return { ok: true, parsed };
   }
 
-  GD.Speech = { buildPrompt, localSpeech, concreteVoteReply, concreteVoteReplyForLatestSpeaker, validate, auditActionConsistency, isFillerAcknowledgement, history, publicVoteCommitmentHistory, auditPublicConsistency,
-    latestPublicThread, compactPublicReply, publicResponseAudit, disclosesFangIdentity, normalizeRepeatedAttribution, simplifyDialogue,
+  GD.Speech = { buildPrompt, localSpeech, safeFallbackSpeech, validate, auditInformationDisclosure, auditActionConsistency, isFillerAcknowledgement, history, publicVoteCommitmentHistory, auditPublicConsistency,
+    concreteVoteReply, concreteVoteReplyForLatestSpeaker,
+    latestPublicThread, compactPublicReply, publicResponseAudit, disclosesFangIdentity, normalizeRepeatedAttribution, simplifyDialogue, compactForPublicSpeech,
     buildPublicPerformanceContract, auditPublicPerformanceClaim, auditPrivateThoughtLeakage, dialogueSimilarity, similarBotSpeech, chooseDistinctLine,
     focusDrivenSelectParts };
   if (typeof module !== 'undefined' && module.exports) module.exports = GD.Speech;

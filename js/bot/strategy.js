@@ -98,6 +98,10 @@
       targetId = plan.publicRolePressure.speakerId || null;
       source = 'public_role_pressure';
       priority = 100;
+    } else if (plan.trustDefense && !plan.confess) {
+      type = 'defend_vote';
+      source = 'trust_disadvantage';
+      priority = 99;
     } else if (plan.explain) {
       type = 'defend_vote';
       source = 'direct_question';
@@ -366,8 +370,19 @@
         if (!sp) return;
         const parsed = publicSpeechData(sp, room, round);
         (parsed.abilityReports || []).forEach(report => publicAbilityReports.push({ ...report, speakerId: sp.playerId }));
+        const raw = String(sp.text || '');
+        if (/(?:藥不然攻擊|藥不然偷襲|受到藥不然)/.test(raw) && !(parsed.abilityReports || []).some(x => x && x.role === '藥不然')) {
+          publicAbilityReports.push({ role: '藥不然', kind: 'ambush', speakerId: sp.playerId, stance: 'assertion', provenance: 'public-text-fallback' });
+        }
+        if (/(?:鄭國渠封印|鄭國渠封鎖|受到鄭國渠)/.test(raw) && !(parsed.abilityReports || []).some(x => x && x.role === '鄭國渠')) {
+          publicAbilityReports.push({ role: '鄭國渠', kind: 'seal', speakerId: sp.playerId, stance: 'assertion', provenance: 'public-text-fallback' });
+        }
       });
     });
+    // 技能偽裝是一次性的煙幕，不是每回合重播的角色介紹。
+    // 同一玩家整局最多提出一次；全場每種技能角色最多公開出現一次。
+    if (publicAbilityReports.some(report => String(report.speakerId) === String(bot.id))) return null;
+    const alreadyReportedRoles = new Set(publicAbilityReports.map(report => String(report.role || '')).filter(Boolean));
     const preferredRole = plan && plan.roleBluff && ['藥不然', '鄭國渠'].includes(plan.roleBluff.role)
       ? plan.roleBluff.role : null;
     const options = [
@@ -378,8 +393,9 @@
     ];
     let candidates = options.filter(item => item.beast && (rd.beasts || []).some(beast => beast.name === item.beast));
     if (preferredRole) candidates = candidates.filter(item => item.role === preferredRole);
-    // 不可無故在假稱中點出自己的真實角色；只有自己當輪確有該技能行動時才可如實報告。
-    candidates = candidates.filter(item => item.role !== bot.role || item.ownAction);
+    // 公開說出「藥不然攻擊／鄭國渠封印」會直接暴露對應角色。
+    // 壞人只能借用另一個角色版本做掩護，絕不宣稱自己的真實角色技能。
+    candidates = candidates.filter(item => item.role !== bot.role && !alreadyReportedRoles.has(item.role));
     if (!candidates.length) return null;
     const genes = bot.genes || GD.Genes.load(bot.botId);
     const deception = U.clamp(Number(genes.deception) || 0.5, 0, 1);
@@ -391,7 +407,7 @@
     const selected = candidates.slice().sort((a, b) => {
       const aPublic = publicAbilityReports.filter(report => report.role === a.role && report.stance !== 'denial').length;
       const bPublic = publicAbilityReports.filter(report => report.role === b.role && report.stance !== 'denial').length;
-      const scoreDelta = (Number(b.ownAction) * 4 + bPublic) - (Number(a.ownAction) * 4 + aPublic);
+      const scoreDelta = bPublic - aPublic;
       return scoreDelta || (a.role === roleTieBreak ? -1 : b.role === roleTieBreak ? 1 : 0);
     })[0];
     if (!selected) return null;
@@ -399,18 +415,12 @@
       .filter(rec => rec && rec.player && rec.player.id !== bot.id && !(A.ctx && A.ctx.partner && rec.player.id === A.ctx.partner.id))
       .sort((a, b) => Number(b.evil || 0) - Number(a.evil || 0))[0]?.player.id : null) || null;
     const target = targetId && U.byId(room, targetId);
-    const isOwnVerifiedAction = !!selected.ownAction;
+    const isOwnVerifiedAction = false;
     const priorPublicSupport = publicAbilityReports.filter(report => report.role === selected.role).length;
     const styleRoll = stableRoll(`${seed}:stance`);
     let stance, truthMode, line;
     const targetText = target ? U.tag(target) : '相關玩家';
-    if (isOwnVerifiedAction) {
-      stance = 'assertion';
-      truthMode = 'verified-own-action';
-      line = selected.role === '藥不然'
-        ? `我能確認，${U.tag(ownAmbushTarget || target)}本輪受到藥不然攻擊；【${selected.beast}】的回報必須連同失明時序一起核對。`
-        : `我能確認，【${selected.beast}】本輪確實受到鄭國渠封印影響，不能直接當成一般查驗結果。`;
-    } else if (styleRoll < 0.24 + deception * 0.38) {
+    if (styleRoll < 0.24 + deception * 0.38) {
       // 壞人可故意提出未經證實、甚至錯誤的技能斷言；推理端仍只記為公開說法。
       stance = 'assertion';
       truthMode = 'fabricated-public-assertion';
@@ -543,6 +553,297 @@
     }
     hideP = U.clamp(hideP + ((genes && genes.camouflage != null ? genes.camouflage : 0.5) - 0.5) * 0.25, 0.08, 0.88);
     return rnd() < hideP ? 'conceal' : 'aggressive';
+  }
+
+  // 壞人自我評估「信任劣勢」：只讀自己可見的公開發言／票單、自己的 Mind 輸出與已知隊友；
+  // 不讀其他玩家的私有 mind。三項成立才進入劣勢狀態。
+  function assessTrustDisadvantage(bot, room, A) {
+    const ctx = A && A.ctx || {};
+    if (!bot || !room || ctx.isGood !== false) return null;
+    const throughRound = Math.max(0, Number.isInteger(ctx.t) ? ctx.t : Number(room.currentRoundIdx) || 0);
+    const teamIds = new Set([String(bot.id)]);
+    if (ctx.partner && ctx.partner.id) teamIds.add(String(ctx.partner.id));
+    const inferred = inferEvilTeammate(bot, A, room);
+    if (inferred && inferred.player && inferred.player.id) teamIds.add(String(inferred.player.id));
+    Object.values(A.prof || {}).forEach(rec => {
+      if (rec && rec.player && (rec.knownEvil || rec.knownCamp === 'evil' || rec.isPartner)) {
+        teamIds.add(String(rec.player.id));
+      }
+    });
+
+    const ballotCount = (rd, playerId, beast) => {
+      const maps = [rd && rd.votes, rd && rd.ballots];
+      for (const map of maps) {
+        if (!map || typeof map !== 'object' || !Object.prototype.hasOwnProperty.call(map, playerId)) continue;
+        const ballot = map[playerId];
+        if (ballot && typeof ballot === 'object') {
+          const n = Number(ballot[beast]);
+          return Number.isFinite(n) ? Math.max(0, n) : 0;
+        }
+      }
+      const chips = rd && rd.voteResults && rd.voteResults.chips;
+      if (chips && typeof chips === 'object' && Object.prototype.hasOwnProperty.call(chips, beast)) {
+        const entries = chips[beast];
+        if (Array.isArray(entries)) {
+          return entries.filter(item => item && String(item.voterId || item.playerId || item.id) === String(playerId))
+            .reduce((sum, item) => sum + Math.max(1, Number(item.count || item.votes || item.chips) || 1), 0);
+        }
+        if (entries && typeof entries === 'object') {
+          const n = Number(entries[playerId]);
+          if (Number.isFinite(n)) return Math.max(0, n);
+        }
+      }
+      return null;
+    };
+    const hasBallots = rd => !!(rd && ((rd.votes && Object.keys(rd.votes).length) ||
+      (rd.ballots && Object.keys(rd.ballots).length) ||
+      (rd.voteResults && rd.voteResults.chips && Object.keys(rd.voteResults.chips).length)));
+
+    // 1. 公開開出贗品且自己在該贗品上投入「當輪可用票數至少一半、且不少於兩票」。
+    // rank1 是規則封存名次，不可當成公開揭曉；只採 rank2 的公開結果。
+    let fakeVoteEvidence = null;
+    const chipsPerRound = Math.max(1, Number(GD.CONFIG && GD.CONFIG.CHIPS_PER_ROUND) || 2);
+    for (let r = 0; r < throughRound; r++) {
+      const rd = room.rounds && room.rounds[r];
+      if (!rd || !rd.voteResults) continue;
+      const revealedFake = rd.voteResults.rank2 && rd.voteResults.rank2.name &&
+        rd.voteResults.rank2.isReal === false && rd.voteResults.rank2.hidden !== true
+        ? rd.voteResults.rank2 : null;
+      if (!revealedFake) continue;
+      let spentBefore = 0;
+      let priorBallotsComplete = true;
+      for (let prior = 0; prior < r; prior++) {
+        const previousRound = room.rounds && room.rounds[prior];
+        const beasts = (previousRound && previousRound.beasts || []).map(item => item && item.name).filter(Boolean);
+        for (const name of beasts) {
+          const count = ballotCount(previousRound, bot.id, name);
+          if (count === null) { priorBallotsComplete = false; break; }
+          spentBefore += count;
+        }
+        if (!priorBallotsComplete) break;
+      }
+      if (!priorBallotsComplete) continue;
+      const grantedByRound = (r + 1) * chipsPerRound;
+      const availableAtRoundStart = Math.max(0, grantedByRound - spentBefore);
+      const threshold = Math.max(2, Math.ceil(availableAtRoundStart * 0.5));
+      const count = ballotCount(rd, bot.id, revealedFake.name);
+      if (count !== null && count >= threshold &&
+          (!fakeVoteEvidence || count / Math.max(1, availableAtRoundStart) > fakeVoteEvidence.ratio)) {
+        fakeVoteEvidence = { round: r + 1, votes: count, threshold, availableAtRoundStart,
+          ratio: Number((count / Math.max(1, availableAtRoundStart)).toFixed(3)),
+          targets: [{ beast: revealedFake.name, votes: count }] };
+      }
+    }
+    const criterion1 = { key: 'fake-vote-on-revealed-counterfeit', label: '公開開出贗品且自己在該贗品上投入至少一半可用票數（至少兩票）', met: !!fakeVoteEvidence, evidence: fakeVoteEvidence };
+
+    // 2. 第二輪由目前最受信任的非壞人候選傳牌，自己接牌位置為第 3–7 位。
+    let passEvidence = null;
+    const secondRound = room.rounds && room.rounds[1];
+    if (secondRound && Array.isArray(secondRound.passOrder)) {
+      const passIndex = secondRound.passOrder.findIndex(id => String(id) === String(bot.id));
+      if (passIndex >= 2 && passIndex <= 6) {
+        const senderId = secondRound.passOrder[passIndex - 1];
+        const candidates = Object.values(A.prof || {}).filter(rec => rec && rec.player &&
+          String(rec.player.id) !== String(bot.id) && !teamIds.has(String(rec.player.id)) &&
+          !rec.knownEvil && rec.knownCamp !== 'evil').map(rec => {
+            const score = (Number(rec.ally) || 0) - (Number(rec.evil) || 0) * 0.65 +
+              (rec.knownGood || rec.knownCamp === 'good' ? 120 : 0);
+            return { id: String(rec.player.id), score, ally: Number(rec.ally) || 0,
+              knownGood: !!(rec.knownGood || rec.knownCamp === 'good') };
+          }).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+        const best = candidates[0];
+        const sender = candidates.find(item => item.id === String(senderId));
+        if (best && sender && sender.id === best.id && (sender.knownGood || sender.ally >= 12 || sender.score >= 18)) {
+          const player = U.byId(room, senderId);
+          passEvidence = { round: 2, position: passIndex + 1, senderId: String(senderId),
+            senderTag: player ? U.tag(player) : String(senderId), trustScore: Number(sender.score.toFixed(2)) };
+        }
+      }
+    }
+    const criterion2 = { key: 'second-round-top-good-pass-at-position-3-to-7', label: '第二輪由最受信任的好人傳牌，自己位於第 3–7 位', met: !!passEvidence, evidence: passEvidence };
+
+    // 收集公開的支持／反對；每個來源玩家每個目標只計一次，且不把已知隊友算進場面信任。
+    const publicStanding = new Map((room.players || []).map(player => [String(player.id), { supporters: new Set(), accusers: new Set() }]));
+    const directAccusers = new Set();
+    for (let r = 0; r <= throughRound; r++) {
+      const rd = room.rounds && room.rounds[r];
+      if (!rd) continue;
+      (rd.speeches || []).forEach(sp => {
+        if (!sp || !sp.playerId || teamIds.has(String(sp.playerId))) return;
+        const sourceId = String(sp.playerId);
+        const data = publicSpeechData(sp, room, rd) || {};
+        const stances = Array.isArray(data.playerStances) ? data.playerStances : [];
+        const evilTargets = new Set();
+        const goodTargets = new Set();
+        stances.forEach(item => {
+          if (!item || !item.targetId) return;
+          if (item.camp === 'evil') evilTargets.add(String(item.targetId));
+          else if (item.camp === 'good') goodTargets.add(String(item.targetId));
+        });
+        if (data.callSuspectId) evilTargets.add(String(data.callSuspectId));
+        (data.accuse || []).forEach(item => {
+          if (!item || !item.playerId || item.polarity === 'deny') return;
+          const roleDef = item.role && GD.ROLES && GD.ROLES[item.role];
+          if (roleDef && roleDef.camp === 'evil') evilTargets.add(String(item.playerId));
+        });
+        evilTargets.forEach(targetId => {
+          const row = publicStanding.get(targetId);
+          if (row && targetId !== sourceId) row.accusers.add(sourceId);
+          if (targetId === String(bot.id)) directAccusers.add(sourceId);
+        });
+        goodTargets.forEach(targetId => {
+          const row = publicStanding.get(targetId);
+          if (row && targetId !== sourceId) row.supporters.add(sourceId);
+        });
+      });
+    }
+
+    // 3. 至少五名非隊友的公開支持／指控平衡，比自己更有利。
+    const ownStanding = publicStanding.get(String(bot.id)) || { supporters: new Set(), accusers: new Set() };
+    const standingScore = row => row.supporters.size * 2 - row.accusers.size * 3;
+    const ownStandingScore = standingScore(ownStanding);
+    const betterStanding = (room.players || []).filter(player => {
+      const id = String(player.id);
+      if (id === String(bot.id) || teamIds.has(id)) return false;
+      const row = publicStanding.get(id) || { supporters: new Set(), accusers: new Set() };
+      return standingScore(row) >= ownStandingScore + 1;
+    });
+    const criterion3 = { key: 'five-players-have-better-public-standing', label: '至少五名非隊友的公開信任情勢比自己有利',
+      met: betterStanding.length >= 5, evidence: { count: betterStanding.length, ownStandingScore,
+        betterStandingTags: betterStanding.map(player => U.tag(player)).filter(Boolean).slice(0, 7) } };
+
+    // 4. 前兩位公開號票，完整公開票單卻沒有任何非隊友跟投。
+    let failedEarlyCall = null;
+    for (let r = 0; r < throughRound; r++) {
+      const rd = room.rounds && room.rounds[r];
+      if (!rd || !Array.isArray(rd.speechOrder) || !hasBallots(rd)) continue;
+      const speechIndex = rd.speechOrder.findIndex(id => String(id) === String(bot.id));
+      if (speechIndex < 0 || speechIndex > 1) continue;
+      const speech = (rd.speeches || []).find(item => item && String(item.playerId) === String(bot.id));
+      if (!speech) continue;
+      const data = publicSpeechData(speech, room, rd) || {};
+      const validBeasts = new Set((rd.beasts || []).map(item => item && item.name).filter(Boolean));
+      const calls = [...new Set([
+        ...(Array.isArray(data.speakerCalls) ? data.speakerCalls : []),
+        ...(Array.isArray(data.voteCommitments) ? data.voteCommitments.filter(item => item && item.kind !== 'probe').map(item => item.beast) : []),
+        data.callBeast
+      ].filter(name => name && validBeasts.has(name)))];
+      if (!calls.length) continue;
+      const nonTeamVoters = (room.players || []).filter(player => {
+        const playerId = String(player.id);
+        return playerId !== String(bot.id) && !teamIds.has(playerId);
+      });
+      let observedAll = nonTeamVoters.length > 0;
+      let followVotes = 0;
+      calls.forEach(beast => nonTeamVoters.forEach(player => {
+        const count = ballotCount(rd, player.id, beast);
+        if (count === null) observedAll = false;
+        else followVotes += count;
+      }));
+      if (observedAll && followVotes === 0) {
+        failedEarlyCall = { round: r + 1, position: speechIndex + 1, targets: calls,
+          nonTeamBallotsChecked: nonTeamVoters.length, followVotes };
+        break;
+      }
+    }
+    const criterion4 = { key: 'early-public-call-no-nonteammate-followers', label: '第一或第二位號票但沒有非隊友跟投',
+      met: !!failedEarlyCall, evidence: failedEarlyCall };
+
+    // 5. 至少三名不同的非隊友，在公開發言中直接把自己指為壞人／壞人角色。
+    const accuserPlayers = [...directAccusers].map(id => U.byId(room, id)).filter(Boolean);
+    const criterion5 = { key: 'three-independent-nonteammate-accusers', label: '至少三名非隊友公開指認自己是壞人',
+      met: directAccusers.size >= 3, evidence: { count: directAccusers.size,
+        accuserTags: accuserPlayers.map(player => U.tag(player)).filter(Boolean).slice(0, 8) } };
+
+    const criteria = [criterion1, criterion2, criterion3, criterion4, criterion5];
+    const satisfied = criteria.filter(item => item.met);
+    return {
+      active: satisfied.length >= 3,
+      triggerCount: satisfied.length,
+      threshold: 3,
+      criteria,
+      directAccuserCount: directAccusers.size,
+      currentRound: throughRound + 1,
+      provenance: 'own-private-inspection-and-public-speech-ballot-only',
+      teamExclusionCount: Math.max(0, teamIds.size - 1)
+    };
+  }
+
+  function buildTrustDefenseLines(assessment) {
+    const byKey = Object.fromEntries((assessment && assessment.criteria || []).map(item => [item.key, item]));
+    const lines = [];
+    if (byKey['three-independent-nonteammate-accusers'] && byKey['three-independent-nonteammate-accusers'].met) {
+      lines.push('現在有三位以上的人把我直接列成壞人，但要把每個人的理由拆開核對；如果只是沿用同一條推測，不能把重複轉述當成三份獨立證據。');
+    }
+    if (byKey['fake-vote-on-revealed-counterfeit'] && byKey['fake-vote-on-revealed-counterfeit'].met) {
+      const e = byKey['fake-vote-on-revealed-counterfeit'].evidence || {};
+      lines.push(`第${e.round}輪那尊贗品是在投票後才公開結果，不能用事後答案倒推我當時就知道它是假、還故意灌票；應該回頭看當時我能看到的資訊和前手說法。`);
+    }
+    if (byKey['early-public-call-no-nonteammate-followers'] && byKey['early-public-call-no-nonteammate-followers'].met) {
+      lines.push('我在前兩位喊票卻沒人跟，能證明的是當時沒有形成共識，不代表我明知方向錯誤或故意帶壞票；還要看後面的人各自根據什麼改票。');
+    }
+    if (byKey['second-round-top-good-pass-at-position-3-to-7'] && byKey['second-round-top-good-pass-at-position-3-to-7'].met) {
+      lines.push('第二輪的傳牌位置只代表當時的傳遞安排，不等於我因此掌握了額外真品資訊，也不能單靠誰把手機傳給我就推定陣營。');
+    }
+    if (byKey['five-players-have-better-public-standing'] && byKey['five-players-have-better-public-standing'].met) {
+      lines.push('目前場上確實有至少五人的公開支持情勢比我好，但人氣和票勢不是技能查驗；要看每個人的資訊來源是否獨立、能不能和傳牌時序對上。');
+    }
+    return lines.slice(0, 3);
+  }
+
+  function applyTrustDisadvantage(plan, bot, room, ctx, A, myIns, ranked) {
+    const assessment = assessTrustDisadvantage(bot, room, A);
+    if (!assessment || !assessment.active) return assessment;
+    // 即使原計畫已想認壞，也重新驗證目標；絕不能把自己確認真品拿去當贗品認領。
+    const privatelyConfirmedFake = (myIns || []).find(item => item && GD.Mind.inspectionTruth(item) === false && item.beastName);
+    const target = chooseCounterfeitTarget(myIns, ranked, privatelyConfirmedFake && privatelyConfirmedFake.beastName || plan.padBeast || null);
+    const alreadyConfessing = !!plan.confess;
+    const canJump = !!target && (assessment.triggerCount >= 4 || ctx.t >= 2 ||
+      (assessment.triggerCount >= 3 && assessment.criteria[0].met && assessment.criteria[4].met));
+    const shouldJump = !!target && (alreadyConfessing || canJump);
+    if (alreadyConfessing && !target) {
+      // 舊有認壞候選若經重新檢查沒有任何安全贗品，撤回錯誤的贗品主張並保留資訊。
+      plan.confess = false;
+      plan.mode = 'withhold';
+      plan.claims = [];
+      plan.avoid = [];
+      plan.withholdInfo = true;
+      plan.withheldClaims = [];
+      plan.evilRolePerformance = false;
+      plan.skillCoverStory = null;
+      plan.why.unshift('原本的認壞目標無法通過安全性檢查；沒有可合理主張的贗品時，撤回認壞表演，不以已確認真品冒充贗品。');
+    }
+    assessment.decision = shouldJump ? 'jump-bad' : 'explain-attack-blind-spots';
+    assessment.targetBeast = shouldJump ? target : null;
+    assessment.overrodePersistentRoleBluff = !!(shouldJump && plan.roleBluff && plan.roleBluff.persist);
+    if (assessment.decision === 'jump-bad') {
+      plan.mode = 'confess';
+      plan.confess = true;
+      plan.beast = target;
+      plan.claims = [{ beast: target, real: false }];
+      plan.avoid = [];
+      plan.partnerBeast = null;
+      plan.padBeast = null;
+      plan.withholdInfo = false;
+      plan.withheldClaims = [];
+      plan.roleBluff = null;
+      plan.evilRolePerformance = false;
+      plan.fakeFangClaim = null;
+      plan.skillCoverStory = null;
+      plan.roleAbilityCover = null;
+      plan.explain = null;
+      plan.publicRolePressure = null;
+      plan.counterAccuseId = null;
+      plan.evilPosture = 'desperate';
+      plan.evilStyle = 'aggressive';
+      plan.trustDefense = null;
+      plan.why.unshift(`我已確認自己符合 ${assessment.triggerCount}/5 項信任劣勢訊號，且目前有安全的贗品目標【${target}】；可挽回的偽裝空間已低，這輪直接認壞，明確推贗品與票向，為壞人陣營爭取額外得分機會，不透露真正角色或隊友。`);
+    } else {
+      plan.trustDefense = { source: 'trust-disadvantage', triggerCount: assessment.triggerCount,
+        lines: buildTrustDefenseLines(assessment) };
+      plan.why.unshift(`我已確認自己符合 ${assessment.triggerCount}/5 項信任劣勢訊號，但目前仍有解釋空間或缺少安全的贗品目標；本輪先拆解指控中的盲點，要求其他人把事後結果、傳牌位置與獨立證據分開看。`);
+    }
+    return assessment;
   }
 
   // 終局角色候選只建立一次排序；決策、前三名與覆盤共用同一份分數和證據。
@@ -1884,6 +2185,91 @@
 
   S.selectInteractionChallenge = selectInteractionChallenge;
 
+  // 第三輪第一位公開發言的鄭國渠，不應把自己已確認的真品免費交給好人。
+  // 優先拿自己已確認的贗品作「假真品」掩護；沒有時才選後驗最低的未確認獸首。
+  // 這只改變公開策略，不改變封印技能、真實查驗或遊戲規則。
+  function applyZhengThirdRoundOpeningPolicy(plan, bot, ctx, A) {
+    if (!plan || !bot || bot.role !== '鄭國渠' || !ctx || Number(ctx.t) !== 2) return null;
+    const rd = ctx.rd || {};
+    const speechOrder = Array.isArray(rd.speechOrder) ? rd.speechOrder : [];
+    const passOrder = Array.isArray(rd.passOrder) ? rd.passOrder : [];
+    const firstSpeakerId = speechOrder.length ? speechOrder[0] : passOrder[0];
+    const alreadySpoken = (rd.speeches || []).some(sp => sp && sp.playerId != null);
+    if (String(firstSpeakerId || '') !== String(bot.id) || alreadySpoken) return null;
+
+    // 若已選擇認壞或明確跳壞角色，該表演本身不會洩漏真品，保留原本戰術。
+    if (plan.confess || plan.evilRolePerformance || plan.roleAbilityCover === 'unreadable') return null;
+
+    const truthOf = item => GD.Mind && typeof GD.Mind.inspectionTruth === 'function'
+      ? GD.Mind.inspectionTruth(item) : (item && item.real === true);
+    const knownReal = [...new Set((ctx.myIns || []).filter(item => truthOf(item) === true)
+      .map(item => item.beastName).filter(Boolean))];
+    const knownFake = [...new Set((ctx.myIns || []).filter(item => truthOf(item) === false)
+      .map(item => item.beastName).filter(Boolean))];
+    const available = new Set((rd.beasts || []).map(item => item && item.name).filter(Boolean));
+    const posterior = new Map((A && A.post || []).map(item => [item.name,
+      Number.isFinite(Number(item.pReal)) ? Number(item.pReal) :
+        (Number.isFinite(Number(item.p)) ? Number(item.p) : 0.5)]));
+
+    const verifiedFakeTarget = knownFake.find(name => available.has(name) && !knownReal.includes(name));
+    const unverifiedTarget = [...available]
+      .filter(name => !knownReal.includes(name) && !knownFake.includes(name))
+      .sort((a, b) => (posterior.get(a) ?? 0.5) - (posterior.get(b) ?? 0.5) ||
+        zIdx(a) - zIdx(b))[0] || null;
+    const target = verifiedFakeTarget || unverifiedTarget;
+    const source = verifiedFakeTarget ? 'own-confirmed-counterfeit' : unverifiedTarget ? 'lowest-unverified-posterior' : 'no-safe-target';
+    const previousClaims = Array.isArray(plan.claims) ? plan.claims.slice() : [];
+
+    if (target) {
+      plan.mode = 'lie';
+      plan.beast = target;
+      plan.claims = [{ beast: target, real: true }];
+      plan.avoid = [...new Set([...(plan.avoid || []).filter(name => name !== target), ...knownReal])];
+      plan.padBeast = null;
+      plan.partnerBeast = null;
+      // 若正在假扮許願，保留「兩尊不同來源」的角色輪廓，但不得把真正查驗過的真品列為公開或隱藏來源。
+      if (plan.roleBluff && plan.roleBluff.role === '許願' && plan.roleBluff.abilityProfile) {
+        const profile = plan.roleBluff.abilityProfile;
+        const secondSource = [...available].filter(name => name !== target && !knownReal.includes(name))
+          .sort((a, b) => (posterior.get(a) ?? 0.5) - (posterior.get(b) ?? 0.5) || zIdx(a) - zIdx(b))[0] || null;
+        profile.beastNames = [target, secondSource].filter(Boolean);
+        profile.publicBeastNames = [target];
+        profile.withheldBeastNames = secondSource ? [secondSource] : [];
+        profile.secondSourceType = 'inferred-cover-story';
+      }
+      plan.withholdInfo = !!(plan.roleBluff && plan.roleBluff.role === '許願');
+      plan.withheldClaims = plan.withholdInfo ? (plan.roleBluff.abilityProfile.withheldBeastNames || []).map(beast => ({ beast, real: true, source: 'withheld-roleplay-source' })) : [];
+      plan.zhengOpeningConcealment = {
+        applied: true, round: 3, firstSpeaker: true, target, source,
+        protectedRealCount: knownReal.length, protectedRealBeasts: knownReal.slice(),
+        replacedRealClaimCount: previousClaims.filter(item => item && item.real === true && knownReal.includes(item.beast)).length
+      };
+      (plan.why || (plan.why = [])).push(
+        `第三輪由我第一位公開發言，不能把親自確認的真品直接送給好人；改以${verifiedFakeTarget ? '已確認贗品' : '目前後驗最低、尚未親自確認的獸首'}作假真品掩護，真正查驗結果留在私有資訊中。`
+      );
+    } else {
+      // 極端資料不完整時採保守隱匿，絕不退回公開已確認真品。
+      plan.mode = 'withhold';
+      plan.claims = previousClaims.filter(item => !(item && item.real === true && knownReal.includes(item.beast)));
+      if (knownReal.includes(plan.beast)) {
+        const fallback = [...available].filter(name => !knownReal.includes(name))
+          .sort((a, b) => (posterior.get(a) ?? 0.5) - (posterior.get(b) ?? 0.5) || zIdx(a) - zIdx(b))[0];
+        if (fallback) plan.beast = fallback;
+      }
+      plan.withholdInfo = true;
+      plan.withholdReason = 'zheng-round3-opening-no-safe-cover-target';
+      plan.zhengOpeningConcealment = {
+        applied: true, round: 3, firstSpeaker: true, target: null, source,
+        protectedRealCount: knownReal.length, protectedRealBeasts: knownReal.slice(),
+        replacedRealClaimCount: previousClaims.filter(item => item && item.real === true && knownReal.includes(item.beast)).length
+      };
+      (plan.why || (plan.why = [])).push('第三輪首家沒有可安全使用的掩護目標；保留已確認真品，不公開任何與私有查驗一致的真品宣稱。');
+    }
+    return plan.zhengOpeningConcealment;
+  }
+
+  S.applyZhengThirdRoundOpeningPolicy = applyZhengThirdRoundOpeningPolicy;
+
   S.plan = function (bot, room) {
     const A = Mind.analyze(bot, room), { ctx } = A;
     const { genes, rd, myIns, names, t } = ctx;
@@ -2226,6 +2612,11 @@
       } else {
         why.unshift(`${U.tag(U.byId(room, A.askedMe.callerId))}點名要我說明投贗品的理由，我照當時的發言與依據解釋${ctx.isGood ? '：我是真的被騙了' : '，維持好人的樣子'}`);
       }
+    }
+
+    // 依五項公開劣勢訊號進行自我評估；三項成立才改變戰略姿態。
+    if (!ctx.isGood) {
+      plan.trustDisadvantage = applyTrustDisadvantage(plan, bot, room, ctx, A, myIns, ranked);
     }
 
     /* 方震踩人節奏 */
@@ -2633,6 +3024,9 @@
     }
 
     /* ---- 全局算票、保真得分估值與條件式台詞 ---- */
+    // 首家策略在所有角色偽裝／技能掩護調整之後執行，避免後續分支又把真品宣稱加回來。
+    applyZhengThirdRoundOpeningPolicy(plan, bot, ctx, A);
+
     if (GD.Tactics && typeof GD.Tactics.publicNarrative === 'function') {
       const seedText = `${bot.botId || bot.id}:${t}:${ctx.myPos}:${plan.mode}:${plan.beast}:${plan.roleBluff ? plan.roleBluff.role : ''}`;
       const seed = GD.DialogueBank && GD.DialogueBank.hash ? GD.DialogueBank.hash(seedText) : undefined;
@@ -2691,8 +3085,13 @@
     }
 
     // v10.9 social tactical layer: derive one public-information-only tactic after belief/skill planning.
-    plan.socialTactic = GD.Tactics && typeof GD.Tactics.chooseSocialTactic === 'function'
-      ? GD.Tactics.chooseSocialTactic(room, bot, A, plan) : null;
+    plan.socialTactic = plan.confess ? {
+      name: 'trust-disadvantage-confession', mode: 'all-in', focus: 'vote',
+      targetBeast: plan.beast, ballotMode: 'all-in', ballotBeast: plan.beast,
+      confidence: 1, riskTolerance: 1, reason: 'self-aware-trust-disadvantage-convert-exposure-into-evil-score',
+      publicDirective: `已公開認壞；贗品宣稱與實際票向必須一致，優先把可用籌碼集中推動【${plan.beast}】進入前二，不透露真正角色與隊友`
+    } : (GD.Tactics && typeof GD.Tactics.chooseSocialTactic === 'function'
+      ? GD.Tactics.chooseSocialTactic(room, bot, A, plan) : null);
     if (plan.socialTactic && plan.socialTactic.targetId && plan.socialTactic.focus === 'attack') {
       const socialTarget = U.byId(room, plan.socialTactic.targetId);
       plan.socialTactic.targetTag = socialTarget ? U.tag(socialTarget) : plan.socialTactic.targetTag || '';
@@ -2701,7 +3100,7 @@
     // It shapes phrasing and focus only; voting, skills, and all game rules remain unchanged.
     plan.dialogueFocus = deriveDialogueFocus(bot, room, plan, A);
     // 壞人可把真正技能或未核實的技能假說當成公開掩護；不改動任何技能執行與查驗結果。
-    plan.skillCoverStory = plan.trueRoleSignal && plan.trueRoleSignal.reveal ||
+    plan.skillCoverStory = GD.isGood(bot.role) || plan.confess || (plan.trueRoleSignal && plan.trueRoleSignal.reveal) ||
       (plan.roleBluff && !['藥不然', '鄭國渠'].includes(plan.roleBluff.role))
       ? null : chooseAbilityCoverStory(bot, room, plan, A);
     plan.tacticalPlan = {
@@ -2716,6 +3115,26 @@
       riskTolerance: Number(plan.socialTactic && plan.socialTactic.riskTolerance) || U.clamp(0.34 * (Number(ctx.genes.assertiveness) || 0.5) + 0.34 * (Number(ctx.genes.deception) || 0.5) + 0.20 * (1 - (Number(ctx.genes.skepticism) || 0.5)) + 0.12 * (Number(ctx.genes.camouflage) || 0.5), 0, 1),
       status: 'planned', actualBallot: null
     };
+
+    // 真許願的雙查驗資訊控制必須在所有戰術覆寫之後再次落實。
+    // 只把策略核准的公開主張留在 plan.claims；未公開查驗只留在本次發言流程的暫存 plan，
+    // 持久化 mind 僅記數量與原因，避免把私密獸首名稱寫進公開可讀的診斷資料。
+    if (ctx.isGood && bot.role === '許願' && !plan.confess && !plan.roleBluff && !plan.fakeFangClaim) {
+      const publicKeys = new Set((plan.claims || []).map(item => `${item.beast}|${!!item.real}`));
+      const withheldInspections = (myIns || []).filter(item => item && item.beastName &&
+        !publicKeys.has(`${item.beastName}|${!!GD.Mind.inspectionTruth(item)}`));
+      if (withheldInspections.length) {
+        plan.withholdInfo = true;
+        const existing = Array.isArray(plan.withheldClaims) ? plan.withheldClaims : [];
+        const merged = new Map(existing.filter(item => item && item.beast).map(item => [item.beast, item]));
+        withheldInspections.forEach(item => merged.set(item.beastName, {
+          beast: item.beastName, real: !!GD.Mind.inspectionTruth(item), source: 'private-xu-inspection'
+        }));
+        plan.withheldClaims = [...merged.values()];
+        plan.withholdReason = plan.withholdReason || '許願雙查驗身份保護：只公開本輪選定的一項查驗，其餘查驗保留';
+        why.push(`許願資訊保護：本輪核准公開 ${plan.claims.length} 項，另有 ${withheldInspections.length} 項私密查驗不進入公開台詞`);
+      }
+    }
 
     /* ---- 寫入覆盤用紀錄 ---- */
     const top = Object.values(A.prof).filter(r => !r.knownGood && r.knownCamp !== 'good').sort((a, b) => (Number(b.pEvil) - Number(a.pEvil)) || (b.evil - a.evil)).slice(0, 2);
@@ -2733,6 +3152,13 @@
       roleDiscussionEvent: plan.roleDiscussionEvent || null,
       roleDiscussionAudit: plan.roleDiscussionAudit || null,
       zhengBlindSignal: plan.zhengBlindSignal || null,
+      // Private confirmed-real names stay in the in-memory plan only; diagnostics persist counts, never the names.
+      zhengOpeningConcealment: plan.zhengOpeningConcealment ? {
+        applied: !!plan.zhengOpeningConcealment.applied, round: plan.zhengOpeningConcealment.round,
+        firstSpeaker: !!plan.zhengOpeningConcealment.firstSpeaker, target: plan.zhengOpeningConcealment.target || null,
+        source: plan.zhengOpeningConcealment.source || null, protectedRealCount: plan.zhengOpeningConcealment.protectedRealCount || 0,
+        replacedRealClaimCount: plan.zhengOpeningConcealment.replacedRealClaimCount || 0
+      } : null,
       roleSwapTrap: plan.roleSwapTrap || null,
       ambushFrame: plan.ambushFrame || null,
       ambushFrameHypothesis: plan.ambushFrameHypothesis || null,
@@ -2772,6 +3198,8 @@
       askId: plan.askId || null, askKind: plan.askKind || null,
       askEvidence: plan.askEvidence || null, askRound: plan.askRound || null,
       confess: !!plan.confess, explained: !!plan.explain,
+      trustDisadvantage: plan.trustDisadvantage ? { ...plan.trustDisadvantage, criteria: (plan.trustDisadvantage.criteria || []).map(item => ({ ...item, evidence: item.evidence ? JSON.parse(JSON.stringify(item.evidence)) : null })) } : null,
+      trustDefense: plan.trustDefense ? { source: plan.trustDefense.source, triggerCount: plan.trustDefense.triggerCount, lines: (plan.trustDefense.lines || []).slice() } : null,
       followHuman: plan.followHuman ? plan.followHuman.callerId : null,
       insText: (log.inspect || []).map(i => i.resultText),
       blind: !!log.blind,
@@ -3164,8 +3592,11 @@
   S.roleBluffFeasibility = roleBluffFeasibility;
   S.committedFalseRoleBluff = committedFalseRoleBluff;
   S.evilStrategicState = evilStrategicState;
+  S.assessTrustDisadvantage = assessTrustDisadvantage;
+  S.applyTrustDisadvantage = applyTrustDisadvantage;
   S.buildPublicSuspectBrief = buildPublicSuspectBrief;
   S.hasPublicSuspectAssessment = hasPublicSuspectAssessment;
+  S._test = { chooseAbilityCoverStory };
   function Engine() { return GD.Engine; }
   GD.Strategy = S;
   if (typeof module !== 'undefined' && module.exports) module.exports = GD.Strategy;

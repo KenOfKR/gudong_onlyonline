@@ -4,8 +4,7 @@
  * 代理位址：CONFIG.PROXY_URL。因為不同 Worker 的路由寫法不一，採「自動偵測 + 記憶」：
  *   模式 A  POST {proxy}/v1beta/models/{model}:generateContent   （Gemini 原生路徑，舊版 Worker 同此格式）
  *   模式 B  POST {proxy}/                                        （根路徑，body 為 {model, contents, generationConfig}）
- * 先試 A，遇到 404/405 再試 B，成功的模式會記住。任何失敗都回傳 null，
- * 由呼叫端退回本地說服型發言，所以代理掛掉或被限流時遊戲不會卡住。
+ * 先試 A，遇到 404/405 再試 B，成功的模式會記住。任何失敗都回傳 null。v10.10.3 起，公開發言呼叫端不再退回本地台詞，而是保留當前發言順位並等待重試。
  * ========================================================================== */
 (function (GD) {
   'use strict';
@@ -90,13 +89,12 @@
   }
 
   /**
-   * 傳入完整 Prompt，回傳文字。單次發言有總等待上限，避免多模型逐個逾時，
-   * 導致一名 BOT 卡住數十秒甚至數分鐘；快速的 429/模型錯誤仍可繼續 fallback。
+   * 傳入完整 Prompt，回傳文字。單次發言有總等待上限，避免多模型逐個逾時造成無限制請求；快速的 429／模型錯誤仍可嘗試其他 Gemini 模型。若整輪請求失敗，交由 Driver 保留發言順位並重試。
    */
   async function generate(prompt, opts = {}) {
     if (!enabled()) { state.lastError = '已在設定中關閉雲端大腦'; state.lastCallMs = 0; state.lastAttempts = 0; state.lastAttemptModels = []; state.lastModel = ''; return null; }
     if (Date.now() < state.cooldownUntil) { state.lastError = '雲端大腦冷卻中（429）'; state.lastCallMs = 0; state.lastAttempts = 0; state.lastAttemptModels = []; state.lastModel = ''; return null; }
-    if (Date.now() < state.circuitUntil) { state.lastError = '雲端大腦逾時熔斷中，暫時改用本地發言'; state.lastCallMs = 0; state.lastAttempts = 0; state.lastAttemptModels = []; state.lastModel = ''; return null; }
+    if (Date.now() < state.circuitUntil) { state.lastError = 'Gemini 逾時熔斷中，等待冷卻後重試'; state.lastCallMs = 0; state.lastAttempts = 0; state.lastAttemptModels = []; state.lastModel = ''; return null; }
     const base = C.PROXY_URL.replace(/\/+$/, '');
     const models = [...new Set((Array.isArray(C.GEMINI_MODELS) ? C.GEMINI_MODELS : []).filter(Boolean))];
     if (!models.length) { state.lastError = '沒有設定可用的 Gemini 模型'; state.lastCallMs = 0; state.lastAttempts = 0; return null; }
@@ -125,7 +123,7 @@
     for (let modelIndex = 0; modelIndex < models.length && attemptModels.length < maxAttempts; modelIndex++) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
-        lastFailure = `Gemini 單次等待已達 ${totalBudget}ms 上限，改用本地發言`;
+        lastFailure = `Gemini 單次等待已達 ${totalBudget}ms 上限，等待 Driver 排程重試`;
         break;
       }
       const model = models[modelIndex];
@@ -194,7 +192,7 @@
       const threshold = Math.max(1, Number(C.GEMINI_CIRCUIT_FAILURES) || 1);
       if (state.timeoutStreak >= threshold) {
         state.circuitUntil = Date.now() + Math.max(1000, Number(C.GEMINI_CIRCUIT_OPEN_MS) || 90000);
-        state.lastError = `Gemini 連續逾時，熔斷 ${Math.round((state.circuitUntil - Date.now()) / 1000)} 秒，改用本地發言`;
+        state.lastError = `Gemini 連續逾時，熔斷 ${Math.round((state.circuitUntil - Date.now()) / 1000)} 秒，等待 Driver 排程重試`;
       }
     } else if (maxRetryMs > 0) {
       // 配額冷卻獨立於網路逾時熔斷；不把 429 當成逾時樣本。

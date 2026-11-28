@@ -11,6 +11,8 @@
   let pendingTaskKey = null;
   const inflight = new Set();
   const attempts = new Map();
+  // AI 發言採 Gemini-only：失敗時保留 currentSpeakerId，退避重試，不送出本地罐頭句。
+  const speechRetries = new Map();
 
   const Driver = { thinking: null };
 
@@ -77,7 +79,14 @@
 
     switch (room.status) {
       case 'playing': { const b = bot(room.currentTurnPlayerId); return b && { type: 'turn', bot: b, key: key(b.id, U.curRound(room).passOrder.length), delay: D.turn }; }
-      case 'discussion': { const b = bot(room.currentSpeakerId); return b && { type: 'speech', bot: b, key: key(b.id), delay: D.speech }; }
+      case 'discussion': {
+        const b = bot(room.currentSpeakerId);
+        if (!b) return null;
+        const taskKey = key(b.id);
+        const retry = speechRetries.get(taskKey);
+        const waitMs = retry ? Math.max(0, Number(retry.nextAt || 0) - Date.now()) : 0;
+        return { type: 'speech', bot: b, key: taskKey, delay: Math.max(D.speech, waitMs) };
+      }
       case 'voting': {
         const rd = U.curRound(room);
         if (rd.voteResults) {
@@ -112,30 +121,49 @@
     });
   }
 
-  async function doSpeech(botId) {
+  async function doSpeech(botId, taskKey) {
     const cur = activeRoom();
     if (!cur) return false;
-    const snap = JSON.parse(JSON.stringify(cur));        // 在副本上推理，避免污染即時房間
+    const snap = JSON.parse(JSON.stringify(cur));
     const bot = U.byId(snap, botId);
     if (!bot || snap.currentSpeakerId !== botId) return false;
     const restoreConversation = GD.Conversation && GD.Conversation.injectTemporary ? GD.Conversation.injectTemporary(snap) : () => {};
 
-    let plan = null, A = null, mind = null;
-    let text = null, source = 'bot', gemFail = '';
-    // Per-speaker metrics must start empty; never leak the previous BOT's Gemini latency.
+    let plan = null, A = null, mind = null, text = null;
+    let failure = '';
     let geminiMetrics = { elapsedMs: 0, attempts: 0, models: [], usedModel: null };
+    const prior = speechRetries.get(taskKey) || { attempt: 0, elapsedMs: 0, totalAttempts: 0, models: [], lastFailure: '' };
 
-    Driver.thinking = { botId, name: bot.name, via: Gemini.enabled() ? 'gemini' : 'local' };
+    Driver.thinking = { botId, name: bot.name, via: 'gemini', waiting: false };
     GD.bus.emit('thinking', Driver.thinking);
     try {
-      const res = Strategy.plan(bot, snap);
-      plan = res.plan;
-      A = res.A;
-      mind = snap.rounds[snap.currentRoundIdx].mind[botId];
+      if (!Gemini || !Gemini.enabled || !Gemini.enabled()) {
+        failure = 'Gemini 雲端發言目前未啟用；本輪 AI 發言暫停，啟用 Gemini 後會自動重試。';
+      } else if (!Speech || !Speech.buildPrompt || !Speech.validate) {
+        failure = '發言驗收模組未載入，不能安全產生 AI 發言。';
+      } else {
+        // 每次重試沿用同一份策略計畫，避免等待期間因重新抽樣而改變公開立場。
+        if (prior.plan && prior.A) {
+          plan = prior.plan;
+          A = prior.A;
+          snap.rounds[snap.currentRoundIdx].mind[botId] = prior.mind || snap.rounds[snap.currentRoundIdx].mind[botId];
+        } else {
+          const res = Strategy.plan(bot, snap);
+          plan = res.plan;
+          A = res.A;
+          prior.plan = plan;
+          prior.A = A;
+          prior.mind = snap.rounds[snap.currentRoundIdx].mind[botId] || null;
+        }
+        mind = snap.rounds[snap.currentRoundIdx].mind[botId];
 
-      if (Gemini.enabled() && Speech && Speech.buildPrompt) {
-        // 不指定固定輸出 token／字數上限；內容由證據複雜度決定，總等待時間仍由 Gemini timeout 控制。
-        const raw = await Gemini.generate(Speech.buildPrompt(bot, snap, plan, A), { temperature: 0.48 + 0.22 * A.ctx.genes.deception * (A.ctx.isGood ? 0 : 1) });
+        let prompt = Speech.buildPrompt(bot, snap, plan, A);
+        if (prior.lastFailure) {
+          prompt += `\n\n【上一版 Gemini 回覆未通過程式驗收，請重新生成完整台詞】\n失敗原因：${prior.lastFailure}\n請針對這項原因直接修正台詞。必須回應目前指定的前手／對話焦點，不能使用空泛承接句、不能複製前手台詞，也不能改用本地模板。只輸出可直接在遊戲中公開說出的繁體中文台詞。`;
+        }
+        const raw = await Gemini.generate(prompt, {
+          temperature: 0.48 + 0.22 * A.ctx.genes.deception * (A.ctx.isGood ? 0 : 1)
+        });
         geminiMetrics = {
           elapsedMs: Number(Gemini.state.lastCallMs) || 0,
           attempts: Number(Gemini.state.lastAttempts) || 0,
@@ -143,128 +171,130 @@
           usedModel: Gemini.state.lastModel || null
         };
         const rawCleaned = raw && Gemini.clean(raw);
-        const cleaned = rawCleaned && Speech.simplifyDialogue ? Speech.simplifyDialogue(rawCleaned) : rawCleaned;
-        let candidateText = cleaned;
-        // 若前手明確喊票，而 Gemini 沒有用具體查驗／票單理由回應，
-        // 由程式在生成後補上可核實的第一人稱戰術句；私密查驗不會提前送進 Gemini prompt。
+        let candidateText = rawCleaned && Speech.simplifyDialogue ? Speech.simplifyDialogue(rawCleaned) : rawCleaned;
+
         if (candidateText && Speech.concreteVoteReplyForLatestSpeaker) {
           const tactical = Speech.concreteVoteReplyForLatestSpeaker(bot, snap, plan, A);
           const hasConcreteReply = tactical && candidateText.includes(tactical.speakerTag) &&
             candidateText.includes(`【${tactical.beast}】`) && /(?:查驗|親自查過|回報|票單|實際投|自述|公開說)/.test(candidateText);
           if (tactical && tactical.line && !hasConcreteReply) candidateText = `${candidateText.trim()}\n${tactical.line}`;
         }
-        const v = candidateText ? Speech.validate(candidateText, bot, snap, plan, A) : { ok: false, why: Gemini.state.lastError || '無回應' };
-        if (v.ok) { text = candidateText; source = 'gemini'; } else gemFail = v.why;
-      }
-      if (!text && Speech && Speech.localSpeech) {
-        text = Speech.localSpeech(bot, snap, plan, A);
-        const localValidation = Speech.validate ? Speech.validate(text, bot, snap, plan, A) : { ok: true };
-        if (!localValidation.ok) {
-          gemFail = `本地備援發言未通過一致性檢查：${localValidation.why}`;
-          text = null;
+        if (candidateText && Speech.compactForPublicSpeech) {
+          candidateText = Speech.compactForPublicSpeech(candidateText, plan, bot, snap);
+        }
+
+        if (!candidateText) {
+          failure = Gemini.state.lastError || 'Gemini 沒有回傳可用台詞。';
+        } else {
+          const validation = Speech.validate(candidateText, bot, snap, plan, A);
+          if (!validation.ok) {
+            failure = `Gemini 台詞未通過內容驗收：${validation.why || 'unknown'}`;
+          } else {
+            const actionAudit = Speech.auditActionConsistency
+              ? Speech.auditActionConsistency(candidateText, bot, snap, plan, A)
+              : { ok: true };
+            if (!actionAudit.ok) {
+              failure = `Gemini 台詞未落實策略目標：${actionAudit.why || 'unknown'}`;
+            } else {
+              const disclosureAudit = Speech.auditInformationDisclosure
+                ? Speech.auditInformationDisclosure(candidateText, bot, snap, plan)
+                : { ok: true };
+              if (!disclosureAudit.ok) {
+                failure = `Gemini 台詞違反資訊揭露規則：${disclosureAudit.why || 'unknown'}`;
+              } else {
+                text = candidateText;
+                if (mind) {
+                  mind.source = 'gemini';
+                  mind.gemini = {
+                    elapsedMs: prior.elapsedMs + geminiMetrics.elapsedMs,
+                    attempts: prior.totalAttempts + geminiMetrics.attempts,
+                    models: [...new Set([...(prior.models || []), ...geminiMetrics.models])],
+                    usedModel: geminiMetrics.usedModel
+                  };
+                  mind.geminiNote = prior.attempt > 0 ? `經 ${prior.attempt} 次修正重試後通過驗收` : null;
+                  const parsedFinal = GD.Claims && GD.Claims.parse ? GD.Claims.parse(text, snap, U.curRound(snap), botId) : {};
+                  mind.speechActionAudit = {
+                    ok: true,
+                    why: null,
+                    focus: plan && plan.dialogueFocus ? plan.dialogueFocus.type : null,
+                    focusTargetId: plan && plan.dialogueFocus ? plan.dialogueFocus.targetId || null : null,
+                    downgraded: false,
+                    originalFailure: prior.lastFailure || null,
+                    safeFallback: false,
+                    disclosureAudit: true,
+                    disclosureFailure: null,
+                    publicClaims: (parsedFinal.claims || []).map(item => ({ beast: item.beast, real: item.real })),
+                    publicCalls: [...new Set([...(parsedFinal.speakerCalls || parsedFinal.callBeasts || []), parsedFinal.callBeast].filter(Boolean))],
+                    roleClaim: parsedFinal.selfRole || null
+                  };
+                }
+              }
+            }
+          }
         }
       }
     } catch (err) {
-      console.error('[driver doSpeech error]', bot.name, err);
-      gemFail = err.message || '發言生成異常';
+      console.error('[driver Gemini-only speech]', bot.name, err);
+      failure = err && err.message ? err.message : 'Gemini 發言流程發生未知錯誤。';
     } finally {
+      restoreConversation();
       Driver.thinking = null;
       GD.bus.emit('thinking', null);
     }
-    restoreConversation();
 
-    // 緊急備援：萬一 Speech 模組未載入或報錯，直接根據查驗紀錄生成基礎發言，絕不假裝成真人過麥
     if (!text) {
-      const rd = U.curRound(snap);
-      const log = (rd && rd.turnLogs && rd.turnLogs[botId]) || { inspect: [] };
-      const posTxt = rd ? U.nth(rd.passOrder.indexOf(botId)) : '';
-      if (log.blind) {
-        text = `我在${posTxt}，這輪先保留看法，聽聽大家怎麼分析。`;
-      } else if (log.inspect && log.inspect.length && GD.isGood(bot.role)) {
-        const seenStr = log.inspect.map(i => `【${i.beastName}】是${GD.Mind.inspectionTruth(i) ? '真品' : '贗品'}`).join('、');
-        text = `我在${posTxt}查驗，看到${seenStr}，提供給大家參考。`;
-      } else {
-        text = `我在${posTxt}，目前資訊還不夠明朗，先聽後面掌眼人的分析。`;
-      }
-    }
-
-    let auditPlan = plan || {};
-    let actionAudit = Speech && Speech.auditActionConsistency
-      ? Speech.auditActionConsistency(text, bot, snap, auditPlan, A || { ctx: { genes: bot.genes || {} } })
-      : { ok: true };
-    if (!actionAudit.ok && Speech && Speech.localSpeech && plan && A) {
-      const fallback = Speech.localSpeech(bot, snap, plan, A);
-      const fallbackAudit = Speech.auditActionConsistency(fallback, bot, snap, plan, A);
-      if (fallbackAudit.ok) {
-        text = fallback;
-        source = 'bot';
-        actionAudit = fallbackAudit;
-      }
-    }
-    // 嚴格閘門：原始話術與戰術不一致時，不能仍執行那個戰術；撤銷社會戰術後重新生成。
-    if (!actionAudit.ok && Speech && Speech.localSpeech && plan && A) {
-      const initialAuditFailure = actionAudit.why || 'speech-action-mismatch';
-      const downgradedPlan = {
-        ...plan, socialTactic: null, skillCoverStory: null, dialogueFocus: null,
-        revealBlind: false,
-        tacticalPlan: { ...(plan.tacticalPlan || {}), status: 'downgraded', downgradeReason: actionAudit.why || 'speech-action-mismatch' }
+      // 不把未通過驗收的文字送進 Engine.speak；currentSpeakerId 與 speechIndex 保持不變。
+      const attempt = Number(prior.attempt || 0) + 1;
+      const now = Date.now();
+      const apiRetryAt = Math.max(Number(Gemini && Gemini.state && Gemini.state.cooldownUntil) || 0,
+        Number(Gemini && Gemini.state && Gemini.state.circuitUntil) || 0);
+      const exponentialBackoff = Math.min(30000, 1500 * Math.pow(2, Math.min(5, attempt - 1)));
+      const retryAt = Math.max(apiRetryAt, now + exponentialBackoff);
+      speechRetries.set(taskKey, {
+        ...prior,
+        attempt,
+        elapsedMs: Number(prior.elapsedMs || 0) + geminiMetrics.elapsedMs,
+        totalAttempts: Number(prior.totalAttempts || 0) + geminiMetrics.attempts,
+        models: [...new Set([...(prior.models || []), ...geminiMetrics.models])],
+        lastFailure: failure || 'Gemini 尚未產生通過驗收的台詞。',
+        nextAt: retryAt
+      });
+      Driver.thinking = {
+        botId,
+        name: bot.name,
+        via: 'gemini',
+        waiting: true,
+        attempt,
+        reason: failure || 'Gemini 尚未產生通過驗收的台詞。',
+        retryAt
       };
-      const downgradedSpeech = Speech.localSpeech(bot, snap, downgradedPlan, A);
-      const downgradedAudit = Speech.auditActionConsistency(downgradedSpeech, bot, snap, downgradedPlan, A);
-      if (downgradedAudit.ok) {
-        text = downgradedSpeech;
-        source = 'bot';
-        auditPlan = downgradedPlan;
-        actionAudit = { ...downgradedAudit, downgraded: true, originalFailure: actionAudit.why || null };
-      } else {
-        // 最後一道不含攻擊焦點／技能斷言的中性備援，確保不會帶著失敗的計畫照常執行。
-        text = '我先保留尚未核實的部分；這輪只依目前能公開核對的資料判斷，不把傳聞當成已查證結果。';
-        source = 'bot';
-        auditPlan = downgradedPlan;
-        actionAudit = Speech.auditActionConsistency(text, bot, snap, downgradedPlan, A);
-        actionAudit = { ...actionAudit, downgraded: true, neutralFallback: true, originalFailure: initialAuditFailure };
-      }
-      if (mind && mind.tacticalPlan) {
-        mind.tacticalPlan = { ...mind.tacticalPlan, status: 'downgraded', downgradeReason: initialAuditFailure };
-      }
+      GD.bus.emit('thinking', Driver.thinking);
+      return false;
     }
 
-    // 最終硬閘：任何稽核仍未通過的句子都不能帶著原戰術進入 Engine.speak。
-    // 中性句不宣稱查驗、技能或投票承諾，並同步撤銷所有需對應的公開戰術。
-    if (!actionAudit.ok) {
-      const lastFailure = actionAudit.why || 'speech-action-mismatch';
-      text = '我先保留尚未核實的部分；這輪只依目前能公開核對的資料判斷，不把傳聞當成已查證結果。';
-      source = 'bot';
-      auditPlan = { ...auditPlan, socialTactic: null, skillCoverStory: null, dialogueFocus: null, revealBlind: false,
-        tacticalPlan: { ...(auditPlan.tacticalPlan || {}), status: 'forced-neutral-fallback', downgradeReason: lastFailure } };
-      actionAudit = { ok: true, downgraded: true, forcedSafeFallback: true, originalFailure: lastFailure,
-        why: 'forced-neutral-fallback-no-action-claim' };
-      if (mind && mind.tacticalPlan) mind.tacticalPlan = { ...mind.tacticalPlan, status: 'forced-neutral-fallback', downgradeReason: lastFailure };
-    }
+    const voicePerformance = GD.TTS && typeof GD.TTS.performanceForBot === 'function'
+      ? GD.TTS.performanceForBot(bot, text, { plan, mind, audit: { ok: true } }) : null;
 
-    if (mind) {
-      mind.source = source;
-      mind.gemini = geminiMetrics;
-      if (gemFail) mind.geminiNote = gemFail;
-      const parsedFinal = GD.Claims && GD.Claims.parse ? GD.Claims.parse(text, snap, U.curRound(snap), botId) : {};
-      mind.speechActionAudit = {
-        ok: !!actionAudit.ok,
-        why: actionAudit.why || null,
-        focus: auditPlan && auditPlan.dialogueFocus ? auditPlan.dialogueFocus.type : null,
-        focusTargetId: auditPlan && auditPlan.dialogueFocus ? auditPlan.dialogueFocus.targetId || null : null,
-        downgraded: actionAudit.downgraded === true, originalFailure: actionAudit.originalFailure || null,
-        publicClaims: (parsedFinal.claims || []).map(item => ({ beast: item.beast, real: item.real })),
-        publicCalls: [...new Set([...(parsedFinal.speakerCalls || parsedFinal.callBeasts || []), parsedFinal.callBeast].filter(Boolean))],
-        roleClaim: parsedFinal.selfRole || null
-      };
-    }
-
-    return GD.Net.act(room => {
+    const committed = await GD.Net.act(room => {
       if (room.currentSpeakerId !== botId) return false;
       const rd = U.curRound(room);
       if (mind) rd.mind[botId] = mind;
-      return Engine.speak(room, botId, { text, source });
+      return Engine.speak(room, botId, { text, source: 'gemini', performance: voicePerformance });
     });
+
+    if (committed) {
+      speechRetries.delete(taskKey);
+      Driver.thinking = null;
+      GD.bus.emit('thinking', null);
+    }
+
+    if (committed && GD.TTS && GD.TTS.settings && GD.TTS.settings().syncPlayback && GD.TTS.waitForSpeech) {
+      const latestRoom = activeRoom();
+      const latestRound = latestRoom && U.curRound(latestRoom);
+      const posted = latestRound && [...(latestRound.speeches || [])].reverse().find(item => item.playerId === botId);
+      if (posted && posted.id) await GD.TTS.waitForSpeech(posted.id, 35000);
+    }
+    return committed;
   }
 
   const doVotes = room => withPublicVoiceContext(room, () => {
@@ -291,6 +321,7 @@
     if (!room || room.closed || !isDriver(room)) {
       clearTimeout(timer);
       pendingTaskKey = null;
+      if (Driver.thinking) { Driver.thinking = null; GD.bus.emit('thinking', null); }
       return;
     }
     const task = nextTask(room);
@@ -298,8 +329,13 @@
       if (!task) {
         clearTimeout(timer);
         pendingTaskKey = null;
+        if (Driver.thinking) { Driver.thinking = null; GD.bus.emit('thinking', null); }
       }
       return;
+    }
+    if (Driver.thinking && Driver.thinking.botId && task.type === 'speech' && Driver.thinking.botId !== task.bot.id) {
+      Driver.thinking = null;
+      GD.bus.emit('thinking', null);
     }
 
     if (pendingTaskKey === task.key) return;
@@ -322,7 +358,7 @@
         case 'afk-start': ok = await GD.Net.act(r => Engine.beginAfkRescue && Engine.beginAfkRescue(r, task.targetId, task.actionKey)); break;
         case 'afk':     ok = await GD.Net.act(r => Engine.finishAfkTakeover && Engine.finishAfkTakeover(r, task.targetId, task.actionKey)); break;
         case 'turn':   ok = await GD.Net.act(r => doTurn(r, task.bot.id)); break;
-        case 'speech': ok = await doSpeech(task.bot.id); break;
+        case 'speech': ok = await doSpeech(task.bot.id, task.key); break;
         case 'vote':   ok = await GD.Net.act(doVotes); break;
         case 'advance': ok = await GD.Net.act(r => Engine.advance(r)); break;
         case 'pvote':  ok = await GD.Net.act(doPersonVotes); break;
@@ -331,26 +367,26 @@
     } catch (e) {
       console.error('[driver]', task.type, e);
     }
+    // Gemini 發言失敗時不消耗發言序號，也不以任何本地句子代替；保留同一位發言者並按退避時間重試。
+    if (task.type === 'speech' && !ok) {
+      inflight.delete(task.key);
+      schedule();
+      return;
+    }
+
     const n = (attempts.get(task.key) || 0) + 1;
     attempts.set(task.key, n);
     if (!ok && n < 4) inflight.delete(task.key);       // 失敗且未達上限：允許重試
     else if (!ok) {                                    // 多次失敗：保底動作，標明 source: 'bot'
       inflight.delete(task.key);
       attempts.delete(task.key);
-      if (task.type === 'speech') {
-        await GD.Net.act(r => r.currentSpeakerId === task.bot.id && Engine.speak(r, task.bot.id, {
-          text: '（這輪先保留資訊，聽後面的人分析）',
-          summary: '[電腦] 暫不表態',
-          source: 'bot'
-        }));
-      }
     }
     schedule();
   }
 
   Driver.schedule = schedule;
   Driver.isDriver = isDriver;
-  Driver.reset = () => { clearTimeout(timer); pendingTaskKey = null; inflight.clear(); attempts.clear(); };
+  Driver.reset = () => { clearTimeout(timer); pendingTaskKey = null; inflight.clear(); attempts.clear(); speechRetries.clear(); Driver.thinking = null; GD.bus.emit('thinking', null); };
 
   GD.bus.on('room', schedule);
   setInterval(schedule, 1000);
