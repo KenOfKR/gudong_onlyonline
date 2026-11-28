@@ -24,7 +24,7 @@ function forceDiscussion(room, round, orderedPassIds, tailId) {
 }
 
 try {
-  assert.strictEqual(GD.CONFIG.VERSION, '10.9.1');
+  assert.strictEqual(GD.CONFIG.VERSION, '10.10.4');
   assert(DialogueBank.count() >= 650, `dialogue bank must have at least 650 lines (actual ${DialogueBank.count()})`);
   assert.strictEqual(DialogueBank.count(), 1118, 'dialogue bank count should be exactly 1,118');
   const mainSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'main.js'), 'utf8');

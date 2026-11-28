@@ -127,7 +127,8 @@ assert.deepStrictEqual(JSON.parse(JSON.stringify(storeGD.store.get('marker-fallb
 // 8. Final strategy safety and endgame coordination are explicit in code.
 const driver = fs.readFileSync(path.join(root, 'js/bot/driver.js'), 'utf8');
 const strategy = fs.readFileSync(path.join(root, 'js/bot/strategy.js'), 'utf8');
-assert(driver.includes('最終硬閘') && driver.includes('forced-neutral-fallback'), 'an invalid public tactic must be downgraded before Engine.speak');
+assert(driver.includes('Gemini 發言失敗時不消耗發言序號') && driver.includes("Engine.speak(room, botId, { text, source: 'gemini'") , 'AI speech must wait for an accepted Gemini response');
+assert(!driver.includes('Speech.localSpeech') && !driver.includes('Speech.safeFallbackSpeech'), 'local and canned speech must never replace a Gemini answer');
 assert(strategy.includes('priorGoodTargetSupport') && strategy.includes('ctx.t === 2'), 'endgame public votes should guide good-side target convergence');
 assert(strategy.includes('teamAssignment') && strategy.includes('coalition-break'), 'evil tactics should retain role assignment and coalition-breaking metadata');
 console.log('PASS v10.9.1 full strategy regression: ability camouflage, public provenance, probe/main commitments, negation, 24 marks, storage fallback, strict speech gate, and endgame vote convergence');

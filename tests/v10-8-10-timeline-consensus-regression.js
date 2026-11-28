@@ -48,7 +48,7 @@ try {
   const bot = byName('Alli');
   const analysis = Mind.analyze(bot, room);
 
-  assert.strictEqual(GD.CONFIG.VERSION, '10.9.1');
+  assert.strictEqual(GD.CONFIG.VERSION, '10.10.4');
   assert.strictEqual(analysis.claimEvidence.current.length, 4,
     'every parsed public beast claim should have one provenance record');
   const monkey = analysis.consensusDecomposition.find(group => group.beast === '猴' && group.real === true);

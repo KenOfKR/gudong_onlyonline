@@ -33,7 +33,7 @@ function makeRoom() {
 }
 
 try {
-  assert.strictEqual(CONFIG.VERSION, '10.9.1');
+  assert.strictEqual(CONFIG.VERSION, '10.10.4');
   assert.strictEqual(DialogueBank.count(), 1118, 'the dialogue bank data remains available to BOT strategy');
   const mindSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'bot', 'mind.js'), 'utf8');
   assert(!/highSus\.slice\(0\s*,\s*3\)/.test(mindSource),
@@ -97,8 +97,8 @@ try {
     publicLaoCandidateTag: null
   };
   const prompt = Speech.buildPrompt(bot, room, planForPrompt, planResult.A);
-  assert(prompt.includes('不限定字數') && prompt.includes('不限制證據項目數'));
-  assert(!/(?:45.?90|上限\s*260|最多兩項證據|一到兩個重點)/.test(prompt), 'prompt must not impose a word/character or evidence-count cap');
+  assert(/最多 4 句|最多4句/.test(prompt) && /80[～~–-]130/.test(prompt),
+    'new speech prompt should constrain the public line to a short, focused response');
   assert(prompt.includes(oneCandidate.brief), 'the evidence-driven uncertainty must reach Gemini unchanged');
   const driverSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'bot', 'driver.js'), 'utf8');
   const geminiSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'bot', 'gemini.js'), 'utf8');
@@ -107,7 +107,8 @@ try {
   assert(geminiSource.includes('if (Number.isFinite(requestedMaxTokens) && requestedMaxTokens > 0)'),
     'Gemini should only send maxOutputTokens when a caller explicitly requests it');
 
-  // A valid, content-rich reply longer than the former 260-character cap must remain eligible.
+  // Long generated content is still allowed into the local compacting pass, but the spoken
+  // public line must be shortened while preserving the planned vote and semantic validity.
   const longPlan = {
     ...planResult.plan,
     roleBluff: null,
@@ -126,8 +127,10 @@ try {
   ).join('');
   const longSpeech = `我目前判斷【${beast}】是真品，這是根據本輪公開資料形成的結論；主票也會投【${beast}】。${supportingDetails}`;
   assert(longSpeech.length > 260, 'test fixture must exceed the former fixed limit');
-  const validation = Speech.validate(longSpeech, bot, room, longPlan, planResult.A);
-  assert(validation.ok, `a semantically valid long reply must not be rejected for length: ${validation.why}`);
+  const compactedLongSpeech = Speech.compactForPublicSpeech(longSpeech, longPlan, bot, room);
+  assert(compactedLongSpeech.length <= 180, 'long generated speech must be condensed before playback');
+  assert(compactedLongSpeech.includes(`【${beast}】`), 'compaction must preserve the main beast target');
+  assert(compactedLongSpeech.includes('投'), 'compaction must preserve the primary vote expression');
 
   // The left-top count badge is absent; the underlying dialogue bank is intentionally retained.
   const indexSource = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -137,7 +140,7 @@ try {
   assert(mainSource.includes('#dialogueCountBadge') && mainSource.includes('node.remove()'), 'legacy badge is explicitly removed if present');
   assert.strictEqual(DialogueBank.count(), 1118, 'removing the display must not delete the dialogue bank');
 
-  console.log('v10.8.6 內容導向發言測試通過：0–3 名證據式候選、未收斂時保留待觀察、長發言不因字數被拒、左上角數量徽章移除且 1,118 條策略資料保留。');
+  console.log('v10.8.6 內容導向發言測試通過：0–3 名證據式候選、未收斂時保留待觀察、長生成內容在播放前收斂、左上角數量徽章移除且 1,118 條策略資料保留。');
   process.exit(0);
 } catch (error) {
   console.error('v10.8.6 內容導向發言測試失敗：', error && error.stack || error);
