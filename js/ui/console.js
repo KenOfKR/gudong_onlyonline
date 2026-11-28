@@ -110,7 +110,10 @@
           <div class="note"><b class="jade">🥈 第二名（${b.votes} 票）</b><div class="xl b">【${b.name}】</div><b class="sm ${b.isReal ? 'jade' : 'red'}">${b.isReal ? '✓ 真品' : '✕ 贗品'}</b></div></div>
           <button class="btn red big block" data-act="advance">${room.currentRoundIdx < 2 ? '進入下一回合（抽新獸首、籌碼累積）➔' : '進入終局鑑人 🎯'}</button>`);
       }
-      if (rd.votes[me.id] !== undefined) return UI.html(box, `<div class="center b jade">✓ 籌碼已送出（保留 ${me.voteBank} 票到下輪），等待其他人…（已投 ${Object.keys(rd.votes).length}/8）</div>`);
+      if (rd.votes[me.id] !== undefined) return UI.html(box, `<div class="center b jade">✓ 伺服器已確認收到你的投票（保留 ${me.voteBank} 票到下輪）。${Net.mode() === 'online' ? '等待其他玩家完成提交；票向尚未公開。' : `等待其他人…（已收 ${Object.keys(rd.votes).length}/8）`}</div>`);
+      if (S.voteSubmitting && Number(S.voteSubmitRound) === Number(rd.roundNum)) {
+        return UI.html(box, `<div class="center b" style="padding:18px">⏳ 正在向伺服器確認你的投票…<div class="xs mute" style="margin-top:6px">請保持此頁開啟；收到確認前不會清除你的籌碼配置。</div></div>`);
+      }
       const used = U.sum(Object.values(S.ballot)), keep = Math.max(0, myAvail - used);
       return UI.html(box, `<div class="row between wrap"><b class="sm">🗳️ 可用 <span class="red">${myAvail}</span> 票｜已配 ${used}｜保留 <span class="jade">${keep}</span></b><a href="#" class="xs red b" data-act="ballotReset">重設</a></div>
         <div class="grid g4 wrapsm">${rd.beasts.map(b => `<div class="panel sm center"><b class="xl">【${b.name}】</b><div class="row center"><button class="btn sq" data-act="ballot" data-arg="${b.name}|-1">−</button><b class="mono lg" style="min-width:22px">${S.ballot[b.name] || 0}</b><button class="btn gold sq" data-act="ballot" data-arg="${b.name}|1">＋</button></div></div>`).join('')}</div>
@@ -118,7 +121,8 @@
     }
 
     if (st === 'person_voting') {
-      if (room.personVotes[me.id]) return UI.html(box, `<div class="center b jade">✓ 指認票已封存，等待全員開票…（已投 ${Object.keys(room.personVotes).length}/8）</div>`);
+      if (room.personVotes[me.id]) return UI.html(box, `<div class="center b jade">✓ 伺服器已確認收到你的指認票。${Net.mode() === 'online' ? '等待其他玩家完成提交；目標尚未公開。' : '等待其他玩家投票…'}</div>`);
+      if (S.personVoteSubmitting) return UI.html(box, `<div class="center b" style="padding:18px">⏳ 正在向伺服器確認你的人物指認票…<div class="xs mute" style="margin-top:6px">收到確認前請保持此頁開啟。</div></div>`);
       const title = { '老朝奉': '你是【老朝奉】！指認誰是【許願】（抓中好人少 2 分）', '藥不然': '你是【藥不然】！指認誰是【方震】（抓中好人少 1 分）', '鄭國渠': '你是【鄭國渠】，你的鑑人票無效，仍請投票' }[me.role] || '🎯 指認誰是幕後黑手【老朝奉】？';
       return UI.html(box, `<b class="red sm">${title}</b><div class="grid g4 wrapsm">${room.players.filter(p => p.id !== me.id).map(p => colorBtn(p, 'pvote', '指認')).join('')}</div>`);
     }
@@ -145,10 +149,27 @@
   UI.on('pass', act((r, me, id) => Engine.pass(r, me.id, id || null)));
   // ★ 允許觀戰者也能點擊「進入下一回合」推進牌局
   UI.on('advance', () => Net.act(r => Engine.advance(r)));
-  UI.on('pvote', act((r, me, id) => Engine.personVote(r, me.id, id)));
+  UI.on('pvote', async targetId => {
+    const room = Net.room(), me = UI.me();
+    if (!room || !me || S.personVoteSubmitting) return;
+    S.personVoteSubmitting = true;
+    S.personVoteTarget = String(targetId || '');
+    UI.render();
+    try {
+      const result = await Net.submitPersonVote(targetId);
+      if (result && result.ok) UI.toast(result.serverConfirmed ? '✓ 伺服器已確認收到人物指認票' : '✓ 人物指認票已記錄', 'ok');
+      else UI.toast(result && result.reason || '人物指認票沒有送出成功，請重試。', 'warn');
+    } catch (error) {
+      UI.toast(`人物指認票提交失敗：${error && error.message || '未知錯誤'}`, 'warn');
+    } finally {
+      S.personVoteSubmitting = false;
+      S.personVoteTarget = null;
+      UI.render();
+    }
+  });
 
   UI.on('ballot', arg => {
-    const room = Net.room(), me = UI.me(); if (!me || !room) return;
+    const room = Net.room(), me = UI.me(); if (!me || !room || S.voteSubmitting) return;
     const maxAvail = Engine.availableChips ? Engine.availableChips(room, me.id) : me.voteBank;
     const [name, d] = arg.split('|'), cur = S.ballot[name] || 0, used = U.sum(Object.values(S.ballot));
     if (+d > 0 && used >= maxAvail) return UI.toast(`您目前最多只有 ${maxAvail} 張可用籌碼`, 'warn');
@@ -156,6 +177,30 @@
     S.ballot[name] = cur + +d;
     UI.render();
   });
-  UI.on('ballotReset', () => { S.ballot = {}; UI.render(); });
-  UI.on('ballotSend', act((r, me) => { const ok = Engine.vote(r, me.id, S.ballot); if (ok) S.ballot = {}; return ok; }));
+  UI.on('ballotReset', () => { if (S.voteSubmitting) return; S.ballot = {}; UI.render(); });
+  UI.on('ballotSend', async () => {
+    const room = Net.room(), me = UI.me();
+    if (!room || !me || S.voteSubmitting) return;
+    const round = U.curRound(room);
+    if (!round || round.voteResults || round.votes[me.id] !== undefined) return;
+    const ballot = { ...S.ballot };
+    S.voteSubmitting = true;
+    S.voteSubmitRound = round.roundNum;
+    UI.render();
+    try {
+      const result = await Net.submitVote(ballot);
+      if (result && result.ok) {
+        S.ballot = {};
+        UI.toast(result.serverConfirmed ? '✓ 伺服器已確認收到你的投票' : '✓ 投票已記錄', 'ok');
+      } else {
+        UI.toast(result && result.reason || '投票沒有送出成功；籌碼配置已保留，請重試。', 'warn');
+      }
+    } catch (error) {
+      UI.toast(`投票提交失敗：${error && error.message || '未知錯誤'}；籌碼配置已保留。`, 'warn');
+    } finally {
+      S.voteSubmitting = false;
+      S.voteSubmitRound = null;
+      UI.render();
+    }
+  });
 })(window.GD);

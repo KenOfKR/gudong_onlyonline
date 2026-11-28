@@ -14,6 +14,10 @@
       voteRound: 0, speechRound: 0,
       tab: 'table',
       ballot: {},                  // 自己正在分配的籌碼
+      voteSubmitting: false,       // 等待伺服器確認投票票據
+      personVoteSubmitting: false, // 等待伺服器確認人物指認票
+      personVoteTarget: null,
+      voteSubmitRound: null,       // 本次提交所屬回合
       draft: ''
     }
   };

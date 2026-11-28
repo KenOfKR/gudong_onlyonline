@@ -468,7 +468,7 @@
       }
 
       const canShowKick = (room.status === 'waiting') ||
-                          (room.status !== 'gameover' && !p.isBot && isPlayer && (room.hostId === me.id || !isMe));
+                          (room.status !== 'gameover' && room.hostId === me.id && !p.isBot && !isMe);
       const kickBtn = canShowKick
         ? `<button type="button" class="btn red gd-kick-btn" data-kick-id="${p.id}" title="${room.status === 'waiting' ? '踢除此座位玩家' : '將離線玩家轉交電腦接管'}" style="position:absolute;top:-10px;right:-10px;width:22px;height:22px;padding:0;line-height:20px;text-align:center;border-radius:50%;z-index:30;font-size:11px;font-weight:900;box-shadow:0 2px 5px rgba(0,0,0,0.45);cursor:pointer">✕</button>`
         : '';
@@ -664,10 +664,15 @@
     UI.html('speechPager', UI.pager('sround', S.speechRound, room.rounds.length));
     UI.html('speechBody', rd.speeches.length ? rd.speeches.map(sp => {
       const p = U.byId(room, sp.playerId);
-      const isHuman = p ? !p.isBot : (sp.source === 'human');
-      const fixedSummary = (p && p.isBot && sp.summary) ? sp.summary.replace('[真人]', '[電腦]') : sp.summary;
-      return `<div class="say ${isHuman ? 'human' : ''} ${sp.source === 'gemini' ? 'gem' : ''}">
-        <div class="row between">${p ? UI.seal(p, `data-act="seat" data-arg="${p.id}" style="cursor:pointer"`) : ''}<span class="xs mono mute">R${rd.roundNum} ${U.esc(sp.time || '')}</span></div>
+      const actorIsBot = typeof sp.actorIsBotAtTime === 'boolean' ? sp.actorIsBotAtTime : sp.source !== 'human';
+      const isHuman = !actorIsBot;
+      const actorName = sp.actorNameAtTime || sp.speakerName || (p && p.name) || '玩家';
+      const actorColor = sp.actorColorAtTime || sp.colorId || (p && p.colorId);
+      const sealPlayer = p ? { ...p, name: actorName, colorId: actorColor || p.colorId } : null;
+      const fixedSummary = sp.summary || '';
+      const historicalSource = sp.actorSourceAtTime || sp.source;
+      return `<div class="say ${isHuman ? 'human' : ''} ${historicalSource === 'gemini' ? 'gem' : ''}">
+        <div class="row between">${sealPlayer ? UI.seal(sealPlayer, `data-act="seat" data-arg="${p.id}" style="cursor:pointer"`) : `<span class="pill">${U.esc(actorName)}</span>`}<span class="xs mono mute">R${rd.roundNum} ${U.esc(sp.time || '')}</span></div>
         <div class="sum">📌 ${U.esc(fixedSummary)}</div><div class="sm">${U.esc(sp.text)}</div></div>`;
     }).join('') : `<div class="xs mute center" style="padding:20px 0">第 ${rd.roundNum} 回合尚無發言</div>`);
   }

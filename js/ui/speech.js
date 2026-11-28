@@ -93,7 +93,15 @@
     ].join('') : '');
   };
 
-  GD.bus.on('thinking', t => UI.text('thinking', t ? `🤖 ${t.name} ${t.via === 'gemini' ? '正透過 Gemini 思考…' : '思考中…'}` : ''));
+  GD.bus.on('thinking', t => {
+    if (!t) { UI.text('thinking', ''); return; }
+    if (t.waiting) {
+      const retrySec = Math.max(1, Math.ceil((Number(t.retryAt || Date.now()) - Date.now()) / 1000));
+      UI.text('thinking', `⏳ ${t.name} 等待 Gemini 有效回覆（第 ${t.attempt} 次重試，約 ${retrySec} 秒後再試）：${t.reason || '尚未取得有效台詞'}。本輪不會用本地罐頭句代替。`);
+      return;
+    }
+    UI.text('thinking', `🤖 ${t.name} 正透過 Gemini 生成並驗收發言…`);
+  });
 
   /* ---------------- 語音模式 ---------------- */
   function stopActiveVoice() {
@@ -327,7 +335,9 @@
         if (spent > available) throw new Error(`你目前只有 ${available} 枚可用籌碼。`);
         const rd = U.curRound(room);
         if (rd.votes && rd.votes[me.id] !== undefined) throw new Error('本輪已經投過票，不能再次提交。');
-        ok = await Net.act(r => Engine.vote(r, me.id, command.ballot || {}));
+        const voteResult = await Net.submitVote(command.ballot || {});
+        ok = !!(voteResult && voteResult.ok);
+        if (!ok) throw new Error(voteResult && voteResult.reason || '伺服器尚未確認收到這張票。');
       } else if (command.type === 'personVote') {
         if (room.status !== 'person_voting') throw new Error('現在不是終局鑑人階段。');
         if (command.targetId === me.id) throw new Error('不能指認自己。');

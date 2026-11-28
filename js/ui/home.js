@@ -458,7 +458,7 @@
   function renderHints() {
     const gem = GD.Gemini.enabled();
     const b = UI.byId('brainBadge');
-    b.textContent = gem ? 'Gemini 雲端大腦' : '本地推理大腦';
+    b.textContent = gem ? 'Gemini 雲端大腦' : 'Gemini 等待模式';
     b.className = 'stamp ' + (gem ? 'blue' : '');
     UI.text('modeHint', Net.onlineAvailable()
       ? '單人局不連網路（只有電腦發言會呼叫 Gemini 代理）。多人連線使用 Firestore 即時同步。'
@@ -526,22 +526,105 @@
         <div class="xs mono">${GD.Genes.KEYS.map(k => { const d = U.round3(r.genes[k] - base[k]); return `${GD.Roster.GENE_LABELS[k]} ${r.genes[k].toFixed(2)}<span class="${d > 0 ? 'up' : d < 0 ? 'down' : ''}">(${d >= 0 ? '+' : ''}${d.toFixed(2)})</span>`; }).join('｜')}</div></div>`;
     }).join('');
     const gs = GD.Gemini.state;
+    const ts = GD.TTS ? GD.TTS.settings() : { provider: 'cosyvoice', baseUrl: 'http://127.0.0.1:8000', fallback: false, emotion: true, cache: true, syncPlayback: false, volume: 1 };
+    const voiceOptions = (GD.Roster.list || []).map(bot => `<option value="${U.esc(bot.id)}">${U.esc(bot.name)}</option>`).join('');
     UI.modal(`<div class="panel-h"><span class="lg">⚙️ 設定</span><button class="btn red" data-act="close">✕</button></div>
       <div class="col sm">
-        <label class="row b"><input type="checkbox" id="cfgGem" ${GD.Gemini.enabled() ? 'checked' : ''}> 電腦發言使用 Gemini 雲端大腦（失敗時自動改用本地推理）</label>
+        <label class="row b"><input type="checkbox" id="cfgGem" ${GD.Gemini.enabled() ? 'checked' : ''}> 電腦發言使用 Gemini 雲端大腦（失敗時等待重試，不使用本地罐頭句）</label>
         <div class="note">代理：<span class="mono xs">${U.esc(C.PROXY_URL)}</span><br>本次呼叫 ${gs.calls} 次、成功 ${gs.ok} 次${gs.lastError ? `；最近一次失敗原因：${U.esc(gs.lastError)}` : ''}</div>
+        <section class="panel col">
+          <div class="row between"><b class="red">🎭 AI 角色神經語音</b><span class="xs mute">v10.10.4</span></div>
+          <label class="sm b">語音引擎
+            <select class="input" id="cfgTtsProvider">
+              <option value="cosyvoice" ${ts.provider === 'cosyvoice' ? 'selected' : ''}>CosyVoice 3（本機優先）</option>
+              <option value="elevenlabs" ${ts.provider === 'elevenlabs' ? 'selected' : ''}>ElevenLabs（透過本機安全閘道）</option>
+            </select>
+          </label>
+          <label class="sm b">本機語音服務網址
+            <input class="input mono" id="cfgTtsBaseUrl" value="${U.esc(ts.baseUrl)}" placeholder="http://127.0.0.1:8000">
+          </label>
+          <label class="sm b">試聽角色
+            <select class="input" id="cfgTtsSpeaker">${voiceOptions}</select>
+          </label>
+          <div class="grid g2">
+            <label class="row sm"><input type="checkbox" id="cfgTtsEmotion" ${ts.emotion ? 'checked' : ''}> 啟用戰術情緒表演</label>
+            <label class="row sm"><input type="checkbox" id="cfgTtsCache" ${ts.cache ? 'checked' : ''}> 快取已生成語音</label>
+            <label class="row sm"><input type="checkbox" id="cfgTtsSync" ${ts.syncPlayback ? 'checked' : ''}> 同步播報（AI 念完才輪下一位）</label>
+          </div>
+          <label class="sm b">音量 <input class="input" id="cfgTtsVolume" type="range" min="0" max="1" step="0.05" value="${Number(ts.volume || 0).toFixed(2)}"></label>
+          <div class="row wrap">
+            <button class="btn jade" data-act="ttsCheck">測試本機服務</button>
+            <button class="btn gold" data-act="ttsPreview">啟用播放並試聽</button>
+            <button class="btn" data-act="ttsSave">儲存語音設定</button>
+          </div>
+          <div class="note xs" id="ttsStatus">第一次使用請按「測試本機服務」，Chrome 可能會要求允許此網站連接本機網路。ElevenLabs API Key 必須放在 tts_server/.env，不會送到瀏覽器。</div>
+          <div class="xs mute">每位玩家以固定 botId 綁定聲線；目前專案提供 41 位聲線設定槽。未連上神經語音服務時會靜音略過，不會改用 Google／系統女聲。要讓 41 位都真正不同，需要為每位角色加入有使用授權的參考錄音或 ElevenLabs Voice ID。</div>
+        </section>
         <div class="b red">🧬 電腦進化紀錄（前 12 位）</div>${rows || '<div class="xs mute">還沒有對局紀錄。打完一局後，電腦會依表現微調基因並寫入瀏覽器。</div>'}
         <button class="btn block" data-act="resetGenes">重置所有電腦基因為出廠值</button>
       </div>`);
     UI.byId('cfgGem').addEventListener('change', e => { GD.Gemini.setEnabled(e.target.checked); renderHints(); });
   });
+
+  UI.on('ttsSave', () => {
+    if (!GD.TTS) return UI.toast('語音模組尚未載入。', 'warn');
+    const provider = UI.byId('cfgTtsProvider')?.value || 'cosyvoice';
+    const baseUrl = UI.byId('cfgTtsBaseUrl')?.value || 'http://127.0.0.1:8000';
+    const emotion = !!UI.byId('cfgTtsEmotion')?.checked;
+    const cache = !!UI.byId('cfgTtsCache')?.checked;
+    const syncPlayback = !!UI.byId('cfgTtsSync')?.checked;
+    const volume = Number(UI.byId('cfgTtsVolume')?.value || 1);
+    GD.TTS.saveSettings({ provider, baseUrl, emotion, cache, syncPlayback, volume });
+    UI.toast('語音設定已儲存。', 'ok');
+  });
+
+  UI.on('ttsCheck', async () => {
+    if (!GD.TTS) return UI.toast('語音模組尚未載入。', 'warn');
+    const baseUrl = UI.byId('cfgTtsBaseUrl')?.value || 'http://127.0.0.1:8000';
+    GD.TTS.saveSettings({ provider: UI.byId('cfgTtsProvider')?.value || 'cosyvoice', baseUrl });
+    const status = UI.byId('ttsStatus');
+    if (status) status.textContent = '正在測試本機語音服務…';
+    const result = await GD.TTS.testConnection();
+    if (status) status.textContent = result.ok
+      ? `連線成功：${result.data.engine || 'TTS service'}；模型：${result.data.model_loaded ? '已載入' : '尚未載入'}；GPU：${result.data.device_name || (result.data.gpu_available ? '可用' : '未偵測到')}；已設定聲線：${result.data.speaker_profiles_configured || 0}/41。` 
+      : `連線失敗：${result.error}。請確認服務已啟動、網址正確，並允許瀏覽器連線本機網路。`;
+  });
+
+  UI.on('ttsPreview', () => {
+    if (!GD.TTS) return UI.toast('語音模組尚未載入。', 'warn');
+    GD.TTS.unlockAudio && GD.TTS.unlockAudio();
+    const baseUrl = UI.byId('cfgTtsBaseUrl')?.value || 'http://127.0.0.1:8000';
+    GD.TTS.saveSettings({ provider: UI.byId('cfgTtsProvider')?.value || 'cosyvoice', baseUrl,
+      emotion: !!UI.byId('cfgTtsEmotion')?.checked,
+      cache: !!UI.byId('cfgTtsCache')?.checked, syncPlayback: !!UI.byId('cfgTtsSync')?.checked, volume: Number(UI.byId('cfgTtsVolume')?.value || 1) });
+    const speaker = UI.byId('cfgTtsSpeaker')?.value || (GD.Roster.list[0] && GD.Roster.list[0].id);
+    const bot = GD.Roster.byId(speaker);
+    GD.TTS.preview({ player: bot, speakerKey: speaker, text: `${bot ? bot.name : '這位玩家'}：各位先別急，我們把剛才的發言和票型再核對一次。`, emotion: 'curious' });
+  });
   UI.on('resetGenes', () => { if (confirm('確定要把所有電腦玩家的基因重置為出廠值嗎？')) { GD.Genes.reset(); UI.closeModal(); UI.toast('已重置', 'ok'); } });
 
   UI.on('tts', () => {
+    GD.TTS && GD.TTS.unlockAudio && GD.TTS.unlockAudio();
     const on = GD.store.get(C.STORAGE.tts, true) === false;
     GD.store.set(C.STORAGE.tts, on);
+    if (!on && GD.TTS && GD.TTS.stop) GD.TTS.stop();
     UI.text('btnTts', on ? '🔊' : '🔇');
     UI.toast(on ? '語音播報已開啟' : '語音播報已關閉');
+  });
+
+  GD.bus.on('ttsstatus', state => {
+    const node = UI.byId('ttsStatus');
+    if (node) {
+      const labels = {
+        connected: '本機語音服務已連線。', disconnected: `本機語音服務無法連線：${state.error || '未知錯誤'}`,
+        speaking: `正在播放：${state.speakerKey || 'AI 玩家'}`, idle: '語音播放佇列已清空。',
+        'neural-failed': `神經語音錯誤：${state.error || '未知錯誤'}`,
+        'queue-full': '語音播放佇列已滿，為避免累積長篇播報，本句已略過。',
+        'game-finished': '遊戲已結束，語音播放與待播佇列已停止。'
+      };
+      if (labels[state.state]) node.textContent = labels[state.state];
+    }
+    if (state.state === 'neural-failed') UI.toast('神經語音目前無法使用，這句已靜音略過，不會改用 Google 女聲。', 'warn');
   });
 
   UI.initHome = () => {
