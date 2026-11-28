@@ -21,8 +21,8 @@
 PASS test_net_race.js attempt=1
 
 ===== ui-smoke.js =====
-古董局中局 v10.9.1 已啟動
-UI 冒煙測試：渲染 66 次｜失敗 0｜終局面板 116351 字元｜覆盤 8 份
+古董局中局 v10.10.3 已啟動
+UI 冒煙測試：渲染 66 次｜失敗 0｜終局面板 113294 字元｜覆盤 8 份
 發言區含摘要： true ｜票型頁籤含 R1/R2/R3： true ｜大廳清單： 1 間
 
 PASS ui-smoke.js attempt=1

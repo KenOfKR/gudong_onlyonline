@@ -57,16 +57,16 @@ Room 0947 language regression PASS: role/color shorthand, paired beast claims, u
 PASS room-0947-natural-language-regression.js attempt=1
 
 ===== tactics-smoke-random-diagnostic.js =====
-戰術引擎冒煙測試通過：1068 條台詞｜49 類｜歷史歸因/原話摘要/多票與角色偽裝全數通過
+戰術引擎冒煙測試通過：1118 條台詞｜54 類｜歷史歸因/原話摘要/多票與角色偽裝全數通過
 
 PASS tactics-smoke-random-diagnostic.js attempt=1
 
 ===== tactics-smoke.js =====
-[MULTI-ORDER] A: one interjecting bot: PASS order=佩萱
-[MULTI-ORDER] B: two interjecting bots: PASS order=漢崧 -> 漢傑
-[MULTI-ORDER] C: three interjecting bots: PASS order=順欸 -> 源阿 -> 彥棋
+[MULTI-ORDER] A: one interjecting bot: PASS order=大鈞哥
+[MULTI-ORDER] B: two interjecting bots: PASS order=羽涵 -> 老吳
+[MULTI-ORDER] C: three interjecting bots: PASS order=H小姐 -> 薏涵 -> 佩萱
 [MULTI-ORDER] All 3 multiplayer order scenarios passed.
-戰術引擎冒煙測試通過：1068 條台詞｜49 類｜歷史歸因/原話摘要/多票與角色偽裝全數通過
+戰術引擎冒煙測試通過：1118 條台詞｜54 類｜歷史歸因/原話摘要/多票與角色偽裝全數通過
 
 PASS tactics-smoke.js attempt=1
 
@@ -74,7 +74,7 @@ PASS tactics-smoke.js attempt=1
 === 模擬 8 真人連線與 Net 大廳背景接管測試 ===
 [開局] 玩家總數：8 ｜ 真人：8
 [動作] 模擬其他無關玩家開啟大廳，觸發 Net.lobby() 背景清理與接管...
-[接管後] 新主機：p_mw7zewsa_wr4a ｜ 玩家總數：8 ｜ 真人：8 ｜ 旁觀者：0
+[接管後] 新主機：p_mwrl8h86_47jl ｜ 玩家總數：8 ｜ 真人：8 ｜ 旁觀者：0
 ✓ 測試通過：背景接管僅轉移主機權，並未將真人踢為電腦！
 
 PASS test_bg_takeover.js attempt=1
@@ -85,10 +85,10 @@ PASS test_bg_takeover.js attempt=1
 
 [30 秒] 主機異常斷線，完全沒有發送 hostBeat...
 [30 秒] 其他玩家刷新大廳，觸發 Net.lobby()...
-[接管成功] 新主機: p_mw7zewto_rpf7 ｜ 玩家總數: 8 ｜ 真人數: 8 ｜ 旁觀者: 0
+[接管成功] 新主機: p_mwrl8had_odhr ｜ 玩家總數: 8 ｜ 真人數: 8 ｜ 旁觀者: 0
 
 [60 秒] 新主機接管後繼續運行 30 秒，期間多次觸發大廳刷新...
-[60 秒狀態] 當前主機: p_mw7zewto_rpf7 ｜ 真人數: 8 ｜ 旁觀者: 0
+[60 秒狀態] 當前主機: p_mwrl8had_odhr ｜ 真人數: 8 ｜ 旁觀者: 0
 
 ✓ 測試通過：主機斷線移交與長時間心跳判定皆穩定，無真人被誤踢！
 
@@ -117,8 +117,8 @@ PASS test_net_failover.js attempt=1
 PASS test_net_race.js attempt=1
 
 ===== ui-smoke.js =====
-古董局中局 v10.8.17 已啟動
-UI 冒煙測試：渲染 66 次｜失敗 0｜終局面板 84934 字元｜覆盤 8 份
+古董局中局 v10.10.2 已啟動
+UI 冒煙測試：渲染 66 次｜失敗 0｜終局面板 119781 字元｜覆盤 8 份
 發言區含摘要： true ｜票型頁籤含 R1/R2/R3： true ｜大廳清單： 1 間
 
 PASS ui-smoke.js attempt=1
@@ -194,12 +194,12 @@ v10.8.3 推理回歸通過：查驗反轉、引用歸屬、弱候選、口頭承
 PASS v10-8-3-reasoning-smoke.js attempt=1
 
 ===== v10-8-5-speed-speech-smoke.js =====
-v10.8.6 內容導向發言測試通過：0–3 名證據式候選、未收斂時保留待觀察、長發言不因字數被拒、左上角數量徽章移除且 1,068 條策略資料保留。
+v10.8.6 內容導向發言測試通過：0–3 名證據式候選、未收斂時保留待觀察、長生成內容在播放前收斂、左上角數量徽章移除且 1,118 條策略資料保留。
 
 PASS v10-8-5-speed-speech-smoke.js attempt=1
 
 ===== v10-8-6-content-driven-speech-smoke.js =====
-v10.8.6 內容導向發言測試通過：0–3 名證據式候選、未收斂時保留待觀察、長發言不因字數被拒、左上角數量徽章移除且 1,068 條策略資料保留。
+v10.8.6 內容導向發言測試通過：0–3 名證據式候選、未收斂時保留待觀察、長生成內容在播放前收斂、左上角數量徽章移除且 1,118 條策略資料保留。
 
 PASS v10-8-6-content-driven-speech-smoke.js attempt=1
 
@@ -214,12 +214,12 @@ v10.8.9 observation firewall / Bayesian joint-world / camp certainty / coalition
 PASS v10-8-9-observation-firewall-regression.js attempt=1
 
 ===== v10-8-public-roleplay-smoke.js =====
-v10.8.3 公開表演與贗品目標一致性測試通過：認壞選贗品、跳壞票向契約、好人偽裝池與內心台詞分層；1,068 條台詞／49 類保持不變
+v10.8.3 公開表演與贗品目標一致性測試通過：認壞選贗品、跳壞票向契約、好人偽裝池與內心台詞分層；1,118 條台詞／49 類保持不變
 
 PASS v10-8-public-roleplay-smoke.js attempt=1
 
 ===== v10-8-strategic-info-smoke.js =====
-v10.8.6 回歸測試通過：尾家左側發言、來源中立、資訊能力與陣營分離、左上角台詞數徽章移除、1,068 條台詞資料仍保留
+v10.8.6 回歸測試通過：尾家左側發言、來源中立、資訊能力與陣營分離、左上角台詞數徽章移除、1,118 條台詞資料仍保留
 
 PASS v10-8-strategic-info-smoke.js attempt=1
 

@@ -1,0 +1,1 @@
+PASS v10.10.4 two-phase concurrent voting regression: eight-way beast and person votes, both seven-of-eight privacy barriers, sealed host-only queries, retries, idempotency, zero-abstention pre-seal replacement, post-seal lock and one final tally.
