@@ -163,6 +163,16 @@ header.top .btn { padding: 5px 10px; box-shadow: 1px 2px 0 #000; border-color: #
 .sendbar i::after { content: ''; position: absolute; inset: 0; background: var(--red); transform-origin: left; animation: fill var(--ms, 1800ms) linear forwards; }
 @keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
+/* ---------- v10.8.21 語音字幕／指令 ---------- */
+.voice-command-panel { margin-top: 8px; padding: 10px; border: 2px solid var(--gold); border-radius: 10px; background: var(--paper-hi); color: var(--ink); }
+.voice-command-title { font-weight: 900; color: var(--red); margin-bottom: 5px; }
+.voice-transcript-log { display: grid; gap: 6px; max-height: 190px; overflow-y: auto; }
+.voice-transcript-row { padding: 7px 9px; border: 1px solid var(--edge); border-radius: 8px; background: var(--paper-hi); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.voice-transcript-meta { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 900; }
+.voice-transcript-meta time { color: var(--mute); font-weight: 600; }
+#voiceSubtitleBtn.on, #voiceCommandBtn.on { outline: 3px solid var(--jade); box-shadow: 0 0 0 2px var(--paper); }
+@media (max-width: 520px) { .voice-transcript-log { max-height: 150px; } .voice-command-panel .row { gap: 6px; } }
+
 /* ---------- 終局 ---------- */
 .banner { padding: 18px; text-align: center; border: 3px solid var(--ink); border-radius: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.3); }
 .banner.win { background: var(--night); color: var(--gold-hi); } .banner.lose { background: #450a0a; color: #fecaca; }
@@ -191,4 +201,21 @@ header.top .btn { padding: 5px 10px; box-shadow: 1px 2px 0 #000; border-color: #
   .seat .chip span { font-size: 11px; }
   .beast b { font-size: 16px; }
   .g4.wrapsm { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* 本機專用的傳遞時序標記，不進入共享房間資料 */
+.chain-marker-tools { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin:0 0 7px; padding:6px; border:1px dashed var(--edge); border-radius:8px; background:rgba(255,255,255,.55); }
+.chain-marker-tool, .chain-marker-cancel { min-width:28px; min-height:28px; padding:2px 5px; border:1px solid var(--ink-3); border-radius:7px; background:#fffdf7; color:var(--ink); font:900 14px/1.2 inherit; cursor:grab; touch-action:manipulation; }
+.chain-marker-tool.selected { outline:2px solid var(--red); background:#fef3c7; box-shadow:0 0 0 2px rgba(220,38,38,.12); }
+.chain-marker-cancel { min-width:auto; font-size:10px; cursor:pointer; }
+.chain-marker-count { margin-left:4px; padding:3px 6px; border-radius:6px; background:rgba(120,53,15,.10); white-space:nowrap; }
+.chain-marker-notice { width:100%; color:#991b1b; font-weight:800; }
+.chain-marker-hint { margin-left:auto; }
+.chain-personal-mark { min-width:21px; min-height:21px; padding:0 3px; border:1px solid rgba(30,22,16,.55); border-radius:6px; background:#fff7d6; color:#1f2937; font:900 12px/1.2 inherit; cursor:pointer; box-shadow:0 1px 2px rgba(0,0,0,.2); touch-action:manipulation; }
+.chain-personal-mark:hover { background:#fde68a; }
+@media (max-width:520px) {
+  .chain-marker-tools { gap:3px; }
+  .chain-marker-tool { min-width:30px; min-height:32px; font-size:15px; }
+  .chain-marker-hint { width:100%; margin-left:0; }
+  .chain-marker-count { margin-left:0; }
 }
