@@ -7,15 +7,15 @@
   const GD = root.GD || (root.GD = {});
 
   GD.CONFIG = {
-    VERSION: '10.9.1',
+    VERSION: '10.10.4',
     PROXY_URL: 'https://gudong-proxy.gjack61112.workers.dev',
     GEMINI_MODELS: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-2.5-flash'],
     GEMINI_TIMEOUT_MS: 10000,
     GEMINI_TOTAL_TIMEOUT_MS: 20000,
     GEMINI_MAX_ATTEMPTS: 4,
     GEMINI_COOLDOWN_MS: 20000,
-    GEMINI_CIRCUIT_FAILURES: 1,
-    GEMINI_CIRCUIT_OPEN_MS: 90000,
+    GEMINI_CIRCUIT_FAILURES: 3,
+    GEMINI_CIRCUIT_OPEN_MS: 30000,
     ROOM_COLLECTION: 'GudongOnlineGame',
     ROOM_PREFIX: 'v9_room_',
     ROOM_STALE_MS: 10 * 60 * 1000,
@@ -27,7 +27,7 @@
     STORAGE: {
       name: 'gudong_v9_name', room: 'gudong_v9_room_',
       genes: 'gudong_v9_bot_genes', useGemini: 'gudong_v9_use_gemini',
-      tts: 'gudong_v9_tts'
+      tts: 'gudong_v9_tts', ttsSettings: 'gudong_v10_tts_settings'
     }
   };
 

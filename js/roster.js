@@ -75,7 +75,23 @@
     ["bot_041", "陳子揚", "sarcastic", "極致勝負慾・細節指揮官", ["注意每一個微小票型細節！想贏就全體聽我指揮不要自作聰明","老子字典裡沒有輸這個字，好人全體跟我集火拿下勝利","這把誰敢亂投拖後腿我絕對抓出來復盤"]]
   ];
 
-  const list = ROWS.map(([id, name, style, title, phrases]) => ({ id, name, style, title, phrases }));
+  // 聲線以 botId 固定，不會因為每局抽到不同角色而改變；真實音色由 tts_server/voice_profiles.json 綁定。
+  const VOICE_STYLE_PROFILES = {
+    sarcastic:   { style: 'dry-confident', direction: '台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔' },
+    meme:        { style: 'bright-expressive', direction: '台灣華語，節奏活潑，語氣自然有變化，像熟悉桌遊的朋友聊天' },
+    variant:     { style: 'warm-quirky', direction: '台灣華語，親切自然，帶一點獨特個性與輕微幽默' },
+    greentea:    { style: 'soft-persuasive', direction: '台灣華語，柔和親切、語尾自然，帶說服力但不要刻意嗲聲' },
+    gamble:      { style: 'playful-energetic', direction: '台灣華語，反應靈敏、稍有活力，能表現玩笑與緊張' },
+    anime:       { style: 'cool-determined', direction: '台灣華語，沉著偏冷、咬字清楚，重點句帶堅定感' },
+    engineering: { style: 'calm-precise', direction: '台灣華語，穩定清晰、節奏精準，像冷靜分析的玩家' },
+    finance:     { style: 'assertive-rhythmic', direction: '台灣華語，果斷有節奏，重點詞清楚但不需要喊叫' },
+    fans:        { style: 'warm-persuasive', direction: '台灣華語，溫暖親切、善於說服，語氣柔中帶堅定' }
+  };
+  const list = ROWS.map(([id, name, style, title, phrases]) => ({
+    id, name, style, title, phrases,
+    voiceKey: id,
+    voiceProfile: { key: id, ...(VOICE_STYLE_PROFILES[style] || VOICE_STYLE_PROFILES.variant) }
+  }));
 
   /** 以 id 做穩定雜湊，讓同風格的 Bot 也有些微個體差異（±0.08）*/
   function jitter(id, k) {
@@ -95,6 +111,10 @@
   GD.Roster = {
     list, GENE_KEYS, GENE_LABELS, baseGenes,
     byId: id => list.find(b => b.id === id) || null,
-    byName: name => list.find(b => b.name === name) || null
+    byName: name => list.find(b => b.name === name) || null,
+    voiceProfile: id => {
+      const bot = list.find(b => b.id === id);
+      return bot ? { ...bot.voiceProfile } : { key: String(id || 'default'), style: 'conversational', direction: '自然、清晰的台灣華語口語' };
+    }
   };
 })(window.GD);

@@ -11,11 +11,773 @@
   let room = null, bgRoom = null, mode = 'solo';
   let chain = Promise.resolve();
   let beatTimer = null;
+  // 離開進行中賽局時先完成座位接管交易；重新加入前等待，避免立即回房時讀到舊快照。
+  let pendingSeatTakeover = Promise.resolve();
 
   const clone = o => JSON.parse(JSON.stringify(o));
   const docId = code => C.ROOM_PREFIX + code;
   const sleep = ms => new Promise(res => setTimeout(res, ms));
   const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
+  function waitForAuth(timeoutMs = 9000) {
+    if (auth && auth.currentUser) return Promise.resolve(auth.currentUser);
+    if (!auth || typeof auth.onAuthStateChanged !== 'function') return Promise.reject(new Error('Firebase Auth 尚未初始化'));
+    return new Promise((resolve, reject) => {
+      let done = false, unsubscribe = null;
+      const finish = (error, user) => {
+        if (done) return;
+        done = true; clearTimeout(timer);
+        if (unsubscribe) { try { unsubscribe(); } catch (_) {} }
+        if (error) reject(error); else resolve(user);
+      };
+      const timer = setTimeout(() => finish(new Error('等待 Firebase 身分驗證逾時')), timeoutMs);
+      unsubscribe = auth.onAuthStateChanged(user => { if (user) finish(null, user); }, error => finish(error));
+      if (done && unsubscribe) unsubscribe();
+    });
+  }
+
+  // Online beast ballots are stored as one immutable receipt per player/round.
+  // This removes the eight-player write hotspot on the shared room document.
+  let unsubRoundVotes = null, watchedRoundVoteKey = null;
+  const roundVoteCache = new Map();
+  const roundCommitmentCache = new Map();
+  const personVoteCache = new Map();
+  const personCommitmentCache = new Map();
+  const voteFinalizeInFlight = new Set();
+  const voteFinalizeAttempts = new Map();
+  const voteSealInFlight = new Set();
+  const voteSealAttempts = new Map();
+  const personVoteSealInFlight = new Set();
+  const personVoteSealAttempts = new Map();
+  const personVoteFinalizeInFlight = new Set();
+  const personVoteFinalizeAttempts = new Map();
+
+  function roundVoteKey(target, rd) {
+    const game = String(target.gameId || target.roomId || 'game').replace(/[^a-zA-Z0-9_-]/g, '_');
+    return `${game}_r${Number(rd.roundNum || 0)}`;
+  }
+
+  function roundVoteCollection(target, rd) {
+    return db.doc(`${C.ROOM_COLLECTION}/${docId(target.roomId)}`)
+      .collection('roundVoteReceipts').doc(roundVoteKey(target, rd)).collection('players');
+  }
+
+  // Keep commitment membership as non-persisted host-local metadata. It lets AFK
+  // logic ignore players who already submitted while preserving ballot privacy.
+  function setLocalCommittedIds(target, property, ids) {
+    if (!target) return;
+    try {
+      Object.defineProperty(target, property, {
+        configurable: true, enumerable: false, writable: true,
+        value: Array.from(ids || []).map(String)
+      });
+    } catch (_) { /* frozen snapshots are not expected; do not break room sync */ }
+  }
+
+  function setLocalCommitmentLoaded(target, property, loaded) {
+    if (!target) return;
+    try {
+      Object.defineProperty(target, property, {
+        configurable: true, enumerable: false, writable: true, value: !!loaded
+      });
+    } catch (_) { /* local metadata must never interrupt room synchronization */ }
+  }
+
+  function applyCachedRoundCommitments(target) {
+    const rd = target && target.status === 'voting' && target.rounds && target.rounds[target.currentRoundIdx];
+    if (!rd) {
+      setLocalCommittedIds(target, 'roundVoteCommittedIds', []);
+      setLocalCommitmentLoaded(target, 'roundVoteCommitmentsLoaded', mode !== 'online');
+      return;
+    }
+    const key = `${roundVoteKey(target, rd)}|commitment-markers`;
+    setLocalCommittedIds(target, 'roundVoteCommittedIds', roundCommitmentCache.get(key) || []);
+    // On a returning/new host, do not start AFK takeover until the initial marker
+    // snapshot has arrived. An empty-but-loaded snapshot is different from no data.
+    setLocalCommitmentLoaded(target, 'roundVoteCommitmentsLoaded', mode !== 'online' || roundCommitmentCache.has(key));
+  }
+
+  function applyCachedPersonCommitments(target) {
+    if (!target || target.status !== 'person_voting') {
+      setLocalCommittedIds(target, 'personVoteCommittedIds', []);
+      setLocalCommitmentLoaded(target, 'personVoteCommitmentsLoaded', mode !== 'online');
+      return;
+    }
+    const key = `${String(target.gameId || '')}|person|commitment-markers`;
+    setLocalCommittedIds(target, 'personVoteCommittedIds', personCommitmentCache.get(key) || []);
+    setLocalCommitmentLoaded(target, 'personVoteCommitmentsLoaded', mode !== 'online' || personCommitmentCache.has(key));
+  }
+
+  // Commitment markers contain no vote direction or chip count. The host can
+  // count submitted players, but cannot read anyone's ballot until the room
+  // document publishes voteSealRound after all human markers are present.
+  function roundVoteCommitmentCollection(target, rd) {
+    return db.doc(`${C.ROOM_COLLECTION}/${docId(target.roomId)}`)
+      .collection('roundVoteCommitments').doc(roundVoteKey(target, rd)).collection('players');
+  }
+
+  function personVoteCollection(target) {
+    return db.doc(`${C.ROOM_COLLECTION}/${docId(target.roomId)}`)
+      .collection('personVoteReceipts').doc(String(target.gameId)).collection('players');
+  }
+
+  function personVoteCommitmentCollection(target) {
+    return db.doc(`${C.ROOM_COLLECTION}/${docId(target.roomId)}`)
+      .collection('personVoteCommitments').doc(String(target.gameId)).collection('players');
+  }
+
+  async function writeImmutableVoteDoc(ref, payload, matchesExisting, label) {
+    let lastError = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const result = await db.runTransaction(async tx => {
+          const snap = await tx.get(ref);
+          if (snap.exists) {
+            const previous = snap.data() || {};
+            return matchesExisting(previous)
+              ? { ok: true, duplicate: true }
+              : { ok: false, reason: `本輪已存在不同的${label}紀錄；請勿重複送出。` };
+          }
+          tx.set(ref, payload);
+          return { ok: true, duplicate: false };
+        }, { maxAttempts: 8 });
+        if (!result || !result.ok) return { ok: false, reason: result && result.reason || `伺服器沒有接受${label}。` };
+        return { ok: true, duplicate: !!result.duplicate };
+      } catch (error) {
+        lastError = error;
+        const code = String(error && (error.code || error.message) || '').toLowerCase();
+        const retryable = ['aborted', 'unavailable', 'deadline-exceeded', 'resource-exhausted', 'internal', 'unknown', 'timeout'].some(token => code.includes(token));
+        if (!retryable || attempt >= 2) break;
+        await sleep(250 * (attempt + 1) + Math.floor(Math.random() * 200));
+      }
+    }
+    console.error(`[vote-submit] ${label} write failed`, lastError);
+    return { ok: false, error: lastError };
+  }
+
+  async function writeRoundBallotReceipt(active, rd, receipt, ref) {
+    const roomRef = db.doc(`${C.ROOM_COLLECTION}/${docId(active.roomId)}`);
+    let lastError = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const result = await db.runTransaction(async tx => {
+          // Read the parent seal in the same transaction as the receipt. If the
+          // coordinator seals concurrently, Firestore retries and this update
+          // is rejected after observing the seal.
+          const [roomSnap, receiptSnap] = await Promise.all([tx.get(roomRef), tx.get(ref)]);
+          if (!roomSnap.exists) return { ok: false, reason: '房間已不存在，投票沒有送出。' };
+          const serverRoom = unpackRoom(roomSnap.data());
+          const serverRound = serverRoom && serverRoom.rounds && serverRoom.rounds[serverRoom.currentRoundIdx];
+          if (!serverRoom || serverRoom.gameId !== receipt.gameId || serverRoom.status !== 'voting' ||
+              !serverRound || Number(serverRound.roundNum) !== Number(receipt.roundNum) ||
+              Number(serverRoom.voteSealRound) >= Number(receipt.roundNum)) {
+            return { ok: false, reason: '本輪已封票或房間階段已變更，不能再修改投票。' };
+          }
+          if (receiptSnap.exists) {
+            const previous = receiptSnap.data() || {};
+            const identityMatches = previous.gameId === receipt.gameId && previous.roomId === receipt.roomId &&
+              Number(previous.roundNum) === Number(receipt.roundNum) && String(previous.playerId) === String(receipt.playerId) &&
+              String(previous.authUid || '') === String(receipt.authUid || '');
+            if (!identityMatches) return { ok: false, reason: '本輪已存在不同身分的票據，拒絕覆蓋。' };
+            if (sameBallot(previous.ballot, receipt.ballot)) return { ok: true, duplicate: true };
+            if (Number(previous.totalSpent) > 0) return { ok: false, reason: '本輪已有實際籌碼投票，不能再次更改。' };
+            // Preserve legacy behavior: an initial zero-chip abstention can be
+            // replaced until the round seal commits; a positive ballot is final.
+            tx.set(ref, receipt);
+            return { ok: true, duplicate: false, replacedAbstention: true };
+          }
+          tx.set(ref, receipt);
+          return { ok: true, duplicate: false };
+        }, { maxAttempts: 8 });
+        if (!result || !result.ok) return { ok: false, reason: result && result.reason || '伺服器沒有接受投票。' };
+        return { ok: true, duplicate: !!result.duplicate, replacedAbstention: !!result.replacedAbstention };
+      } catch (error) {
+        lastError = error;
+        const code = String(error && (error.code || error.message) || '').toLowerCase();
+        const retryable = ['aborted', 'unavailable', 'deadline-exceeded', 'resource-exhausted', 'internal', 'unknown', 'timeout'].some(token => code.includes(token));
+        if (!retryable || attempt >= 2) break;
+        await sleep(250 * (attempt + 1) + Math.floor(Math.random() * 200));
+      }
+    }
+    console.error('[vote-submit] receipt write failed', lastError);
+    return { ok: false, error: lastError };
+  }
+
+  function sameBallot(a, b) {
+    const normalize = value => Object.entries(value || {}).filter(([, n]) => Number(n) > 0)
+      .map(([name, n]) => [name, Number(n)]).sort((x, y) => x[0].localeCompare(y[0]));
+    return JSON.stringify(normalize(a)) === JSON.stringify(normalize(b));
+  }
+
+  function applyCachedRoundVotes(target) {
+    if (!target || target.status !== 'voting' || !Array.isArray(target.players)) return;
+    const rd = target.rounds && target.rounds[target.currentRoundIdx];
+    if (!rd || rd.voteResults) return;
+    const cache = roundVoteCache.get(roundVoteKey(target, rd));
+    if (!cache) return;
+    if (!rd.votes) rd.votes = {};
+    if (!target.humanActivityAt) target.humanActivityAt = {};
+
+    target.players.forEach(player => {
+      if (!player || player.isBot) return;
+      const receipt = cache[player.id];
+      if (!receipt || receipt.gameId !== target.gameId || Number(receipt.roundNum) !== Number(rd.roundNum)) return;
+      const existingBallot = rd.votes[player.id];
+      const existingSpent = existingBallot ? U.sum(Object.values(existingBallot).map(v => Number(v) || 0)) : 0;
+      if (existingBallot === undefined || existingSpent === 0) rd.votes[player.id] = clone(receipt.ballot || {});
+      const spent = Number(receipt.totalSpent) || 0;
+      const available = Engine.availableChips ? Engine.availableChips(target, player.id) : Number(player.voteBank) || 0;
+      player.voteBank = Math.max(0, available - spent);
+      target.humanActivityAt[player.id] = Number(receipt.submittedAt) || Date.now();
+    });
+  }
+
+  function stopRoundVoteSubscription() {
+    if (unsubRoundVotes) { try { unsubRoundVotes(); } catch (_) {} }
+    unsubRoundVotes = null;
+    watchedRoundVoteKey = null;
+  }
+
+  function receiveRoundVoteReceipt(target, receipt) {
+    const rd = target && target.rounds && target.rounds[target.currentRoundIdx];
+    if (!target || !rd || !receipt || receipt.gameId !== target.gameId ||
+        Number(receipt.roundNum) !== Number(rd.roundNum) || !receipt.playerId) return;
+    const key = roundVoteKey(target, rd);
+    const cache = roundVoteCache.get(key) || {};
+    cache[receipt.playerId] = clone(receipt);
+    roundVoteCache.set(key, cache);
+    applyCachedRoundVotes(target);
+    Net.persistLocal();
+    GD.bus.emit('room', target);
+    maybeFinalizeRoundVotes(target, cache);
+  }
+
+  function sealRoundVotes(target, committedIds) {
+    const currentUid = auth && auth.currentUser && auth.currentUser.uid;
+    if (!db || mode !== 'online' || !currentUid || !target || target.hostAuthUid !== currentUid ||
+        target.status !== 'voting' || !Array.isArray(target.players) || target.players.length !== 8) return;
+    const rd = target.rounds && target.rounds[target.currentRoundIdx];
+    if (!rd || rd.voteResults || Number(target.voteSealRound) === Number(rd.roundNum)) return;
+
+    const humanPlayers = target.players.filter(player => player && !player.isBot);
+    const ids = committedIds instanceof Set ? committedIds : new Set(Object.keys(committedIds || {}));
+    const allHumansCommitted = humanPlayers.every(player => ids.has(String(player.id)));
+    const botsAlreadyVoted = target.players.filter(player => player && player.isBot)
+      .every(player => rd.votes && rd.votes[player.id] !== undefined);
+    if (!allHumansCommitted || !botsAlreadyVoted) return;
+
+    const key = `${target.roomId}|${target.gameId}|${rd.roundNum}`;
+    if (voteSealInFlight.has(key)) return;
+    voteSealInFlight.add(key);
+    const expectedGameId = target.gameId;
+    const expectedRoundNum = Number(rd.roundNum);
+
+    Net.actOnRoom(target, draft => {
+      if (draft.gameId !== expectedGameId || draft.status !== 'voting') return false;
+      const current = draft.rounds && draft.rounds[draft.currentRoundIdx];
+      if (!current || Number(current.roundNum) !== expectedRoundNum || current.voteResults) return false;
+      if (Number(draft.voteSealRound) === expectedRoundNum) return false;
+      // This public marker seals the ballot phase; actual ballot documents stay
+      // unreadable to the coordinator until this transaction commits.
+      draft.voteSealRound = expectedRoundNum;
+      return true;
+    }).then(ok => {
+      if (ok) voteSealAttempts.delete(key);
+    }).catch(error => {
+      console.error('[vote-seal] failed', error);
+      GD.bus.emit('netwarn', '全員已提交投票，但封票確認遇到網路問題；系統會保留票據並重試。');
+    }).finally(() => {
+      voteSealInFlight.delete(key);
+      const latest = room || bgRoom;
+      const latestRound = latest && latest.rounds && latest.rounds[latest.currentRoundIdx];
+      if (latest && latest.gameId === expectedGameId && latest.status === 'voting' && latestRound &&
+          Number(latestRound.roundNum) === expectedRoundNum && Number(latest.voteSealRound) !== expectedRoundNum) {
+        const attempts = (voteSealAttempts.get(key) || 0) + 1;
+        voteSealAttempts.set(key, attempts);
+        if (attempts <= 5) setTimeout(() => sealRoundVotes(latest, ids), 700 * attempts);
+        else GD.bus.emit('netwarn', '所有玩家的提交標記已收到，但封票尚未完成；請房主確認連線後重試。');
+      }
+    });
+  }
+
+  function maybeFinalizeRoundVotes(target, receipts) {
+    const currentUid = auth && auth.currentUser && auth.currentUser.uid;
+    if (!currentUid || !target || !target.hostAuthUid || target.hostAuthUid !== currentUid) return;
+    if (!target || target.status !== 'voting' || !Array.isArray(target.players) || target.players.length !== 8) return;
+    const rd = target.rounds && target.rounds[target.currentRoundIdx];
+    if (!rd || rd.voteResults || Number(target.voteSealRound) !== Number(rd.roundNum)) return;
+    const cache = receipts || roundVoteCache.get(roundVoteKey(target, rd)) || {};
+    // Every human ballot must have been fetched from the sealed receipt query.
+    // Bot ballots remain in the regular room transaction, as before.
+    const allReady = target.players.every(player => player && (player.isBot
+      ? !!(rd.votes && rd.votes[player.id] !== undefined)
+      : !!cache[player.id]));
+    if (!allReady) return;
+
+    const key = `${target.roomId}|${target.gameId}|${rd.roundNum}`;
+    if (voteFinalizeInFlight.has(key)) return;
+    voteFinalizeInFlight.add(key);
+    const capturedReceipts = clone(cache);
+    const expectedGameId = target.gameId;
+    const expectedRoundNum = rd.roundNum;
+
+    Net.actOnRoom(target, draft => {
+      if (draft.gameId !== expectedGameId || draft.status !== 'voting' || Number(draft.voteSealRound) !== Number(expectedRoundNum)) return false;
+      const current = draft.rounds && draft.rounds[draft.currentRoundIdx];
+      if (!current || Number(current.roundNum) !== Number(expectedRoundNum) || current.voteResults) return false;
+      for (const player of draft.players || []) {
+        if (current.votes && current.votes[player.id] !== undefined) continue;
+        if (player.isBot) return false;
+        const receipt = capturedReceipts[player.id];
+        if (!receipt || receipt.gameId !== expectedGameId || Number(receipt.roundNum) !== Number(expectedRoundNum)) return false;
+        if (!Engine.vote(draft, player.id, receipt.ballot || {})) {
+          console.error('[vote-finalize] receipt rejected', { playerId: player.id, roundNum: expectedRoundNum });
+          return false;
+        }
+      }
+      return !!current.voteResults;
+    }).then(ok => {
+      if (ok) voteFinalizeAttempts.delete(key);
+      else {
+        const latest = room || bgRoom;
+        const latestRound = latest && latest.rounds && latest.rounds[latest.currentRoundIdx];
+        if (latest && latest.gameId === expectedGameId && latestRound && Number(latestRound.roundNum) === Number(expectedRoundNum) && !latestRound.voteResults) {
+          GD.bus.emit('netwarn', '封票後仍在確認八份票單；請不要重複投票。');
+        }
+      }
+    }).catch(error => {
+      console.error('[vote-finalize] failed', error);
+      GD.bus.emit('netwarn', '投票已封存，但開票同步遇到網路問題，系統會保留票據並重試。');
+    }).finally(() => {
+      voteFinalizeInFlight.delete(key);
+      const latest = room || bgRoom;
+      const latestRound = latest && latest.rounds && latest.rounds[latest.currentRoundIdx];
+      if (latest && latest.gameId === expectedGameId && latest.status === 'voting' && latestRound &&
+          Number(latestRound.roundNum) === Number(expectedRoundNum) && !latestRound.voteResults) {
+        const attempts = (voteFinalizeAttempts.get(key) || 0) + 1;
+        voteFinalizeAttempts.set(key, attempts);
+        if (attempts <= 5) setTimeout(() => maybeFinalizeRoundVotes(latest, roundVoteCache.get(roundVoteKey(latest, latestRound)) || capturedReceipts), 800 * attempts);
+      }
+    });
+  }
+
+  function syncRoundVoteSubscription(target = room || bgRoom) {
+    if (target && target.status === 'person_voting') {
+      syncPersonVoteSubscription(target);
+      return;
+    }
+    const currentUid = auth && auth.currentUser && auth.currentUser.uid;
+    // Only the authenticated coordinator reads commitment markers. Other players
+    // never query receipts or markers belonging to another seat.
+    if (!db || mode !== 'online' || !target || !currentUid || target.hostAuthUid !== currentUid || target.status !== 'voting') {
+      stopRoundVoteSubscription();
+      return;
+    }
+    const rd = target.rounds && target.rounds[target.currentRoundIdx];
+    if (!rd || rd.voteResults) { stopRoundVoteSubscription(); return; }
+    const sealed = Number(target.voteSealRound) === Number(rd.roundNum);
+    const key = `${roundVoteKey(target, rd)}|${sealed ? 'sealed-receipts' : 'commitment-markers'}`;
+    if (key === watchedRoundVoteKey) {
+      if (sealed) {
+        applyCachedRoundVotes(target);
+        maybeFinalizeRoundVotes(target);
+      } else {
+        // A bot may finish its ordinary room-document ballot after the last
+        // human marker arrived. Re-check sealing on every room commit too.
+        sealRoundVotes(target, roundCommitmentCache.get(key) || new Set());
+      }
+      return;
+    }
+    stopRoundVoteSubscription();
+    watchedRoundVoteKey = key;
+    const collection = sealed
+      ? roundVoteCollection(target, rd).where('roundNum', '==', Number(rd.roundNum))
+      : roundVoteCommitmentCollection(target, rd).where('roundNum', '==', Number(rd.roundNum));
+    try {
+      unsubRoundVotes = collection.onSnapshot(snapshot => {
+        const latest = room || bgRoom;
+        if (!latest || latest.roomId !== target.roomId || latest.gameId !== target.gameId) return;
+        if (sealed) {
+          const receipts = {};
+          snapshot.forEach(doc => {
+            const data = doc.data();
+            if (data && data.playerId && data.gameId === target.gameId && Number(data.roundNum) === Number(rd.roundNum)) {
+              receipts[data.playerId] = data;
+            }
+          });
+          roundVoteCache.set(roundVoteKey(target, rd), receipts);
+          applyCachedRoundVotes(latest);
+          Net.persistLocal();
+          GD.bus.emit('room', latest);
+          maybeFinalizeRoundVotes(latest, receipts);
+          return;
+        }
+
+        const committedIds = new Set();
+        snapshot.forEach(doc => {
+          const data = doc.data();
+          if (data && data.playerId && data.gameId === target.gameId &&
+              Number(data.roundNum) === Number(rd.roundNum) && String(data.receiptId) === String(data.playerId)) {
+            committedIds.add(String(data.playerId));
+          }
+        });
+        roundCommitmentCache.set(key, committedIds);
+        applyCachedRoundCommitments(latest);
+        sealRoundVotes(latest, committedIds);
+      }, error => {
+        console.warn('[net] round vote subscription failed', error && error.message);
+        stopRoundVoteSubscription();
+        GD.bus.emit('netwarn', '投票票據同步目前不可用；請檢查 Firebase 規則或連線，恢復後系統會重新訂閱。');
+      });
+    } catch (error) {
+      watchedRoundVoteKey = null;
+      console.error('[net] cannot attach round vote subscription', error);
+    }
+  }
+
+  function applyCachedPersonVotes(target) {
+    if (!target || target.status !== 'person_voting' || !Array.isArray(target.players)) return;
+    const cache = personVoteCache.get(String(target.gameId));
+    if (!cache) return;
+    if (!target.personVotes) target.personVotes = {};
+    target.players.forEach(player => {
+      if (!player || player.isBot) return;
+      const receipt = cache[player.id];
+      if (!receipt || receipt.gameId !== target.gameId || !U.byId(target, receipt.targetId) || receipt.targetId === player.id) return;
+      target.personVotes[player.id] = receipt.targetId;
+    });
+  }
+
+  function receivePersonVoteReceipt(target, receipt) {
+    if (!target || target.status !== 'person_voting' || !receipt || receipt.gameId !== target.gameId ||
+        !receipt.playerId || !receipt.targetId || receipt.playerId === receipt.targetId || !U.byId(target, receipt.targetId)) return;
+    const cache = personVoteCache.get(String(target.gameId)) || {};
+    cache[receipt.playerId] = clone(receipt);
+    personVoteCache.set(String(target.gameId), cache);
+    applyCachedPersonVotes(target);
+    Net.persistLocal();
+    GD.bus.emit('room', target);
+    maybeFinalizePersonVotes(target, cache);
+  }
+
+  function sealPersonVotes(target, committedIds) {
+    const currentUid = auth && auth.currentUser && auth.currentUser.uid;
+    if (!db || mode !== 'online' || !currentUid || !target || target.hostAuthUid !== currentUid ||
+        target.status !== 'person_voting' || !Array.isArray(target.players) || target.players.length !== 8) return;
+    const expectedGameId = String(target.gameId || '');
+    if (!expectedGameId || String(target.personVoteSealGameId || '') === expectedGameId) return;
+    const humanPlayers = target.players.filter(player => player && !player.isBot);
+    const ids = committedIds instanceof Set ? committedIds : new Set(Object.keys(committedIds || {}));
+    const allHumansCommitted = humanPlayers.every(player => ids.has(String(player.id)));
+    const botsAlreadyVoted = target.players.filter(player => player && player.isBot)
+      .every(player => target.personVotes && target.personVotes[player.id]);
+    if (!allHumansCommitted || !botsAlreadyVoted) return;
+
+    const key = `${target.roomId}|${expectedGameId}|person`;
+    if (personVoteSealInFlight.has(key)) return;
+    personVoteSealInFlight.add(key);
+    Net.actOnRoom(target, draft => {
+      if (draft.gameId !== expectedGameId || draft.status !== 'person_voting') return false;
+      if (String(draft.personVoteSealGameId || '') === expectedGameId) return false;
+      draft.personVoteSealGameId = expectedGameId;
+      return true;
+    }).then(ok => {
+      if (ok) personVoteSealAttempts.delete(key);
+    }).catch(error => {
+      console.error('[person-vote-seal] failed', error);
+      GD.bus.emit('netwarn', '人物指認票已全部提交，但封票確認遇到網路問題；系統會保留票據並重試。');
+    }).finally(() => {
+      personVoteSealInFlight.delete(key);
+      const latest = room || bgRoom;
+      if (latest && latest.gameId === expectedGameId && latest.status === 'person_voting' &&
+          String(latest.personVoteSealGameId || '') !== expectedGameId) {
+        const attempts = (personVoteSealAttempts.get(key) || 0) + 1;
+        personVoteSealAttempts.set(key, attempts);
+        if (attempts <= 5) setTimeout(() => sealPersonVotes(latest, ids), 700 * attempts);
+        else GD.bus.emit('netwarn', '所有人物指認提交標記已收到，但封票尚未完成；請房主確認連線後重試。');
+      }
+    });
+  }
+
+  function maybeFinalizePersonVotes(target, receipts) {
+    const currentUid = auth && auth.currentUser && auth.currentUser.uid;
+    if (!currentUid || !target || target.hostAuthUid !== currentUid || target.status !== 'person_voting' ||
+        !Array.isArray(target.players) || target.players.length !== 8 || String(target.personVoteSealGameId || '') !== String(target.gameId || '')) return;
+    const cache = receipts || personVoteCache.get(String(target.gameId)) || {};
+    const allReady = target.players.every(player => player && (player.isBot
+      ? !!(target.personVotes && target.personVotes[player.id])
+      : !!(cache[player.id] && cache[player.id].targetId)));
+    if (!allReady) return;
+
+    const expectedGameId = String(target.gameId);
+    const key = `${target.roomId}|${expectedGameId}|person`;
+    if (personVoteFinalizeInFlight.has(key)) return;
+    personVoteFinalizeInFlight.add(key);
+    const capturedReceipts = clone(cache);
+    Net.actOnRoom(target, draft => {
+      if (draft.gameId !== expectedGameId || draft.status !== 'person_voting' ||
+          String(draft.personVoteSealGameId || '') !== expectedGameId) return false;
+      for (const player of draft.players || []) {
+        if (draft.personVotes && draft.personVotes[player.id]) continue;
+        if (player.isBot) return false;
+        const receipt = capturedReceipts[player.id];
+        if (!receipt || receipt.gameId !== expectedGameId || !receipt.targetId || receipt.targetId === player.id || !U.byId(draft, receipt.targetId)) return false;
+        if (!Engine.personVote(draft, player.id, receipt.targetId)) {
+          console.error('[person-vote-finalize] receipt rejected', { playerId: player.id, gameId: expectedGameId });
+          return false;
+        }
+      }
+      return draft.status === 'gameover' && !!draft.gameOver;
+    }).then(ok => {
+      if (ok) personVoteFinalizeAttempts.delete(key);
+      else GD.bus.emit('netwarn', '人物指認票已封存，正在確認八份票單與最終計分；請不要重複投票。');
+    }).catch(error => {
+      console.error('[person-vote-finalize] failed', error);
+      GD.bus.emit('netwarn', '人物指認票已封存，但最終計分同步遇到網路問題，系統會保留票據並重試。');
+    }).finally(() => {
+      personVoteFinalizeInFlight.delete(key);
+      const latest = room || bgRoom;
+      if (latest && latest.gameId === expectedGameId && latest.status === 'person_voting' &&
+          String(latest.personVoteSealGameId || '') === expectedGameId) {
+        const attempts = (personVoteFinalizeAttempts.get(key) || 0) + 1;
+        personVoteFinalizeAttempts.set(key, attempts);
+        if (attempts <= 5) setTimeout(() => maybeFinalizePersonVotes(latest, personVoteCache.get(expectedGameId) || capturedReceipts), 800 * attempts);
+      }
+    });
+  }
+
+  function syncPersonVoteSubscription(target) {
+    const currentUid = auth && auth.currentUser && auth.currentUser.uid;
+    if (!db || mode !== 'online' || !target || !currentUid || target.hostAuthUid !== currentUid || target.status !== 'person_voting') {
+      stopRoundVoteSubscription();
+      return;
+    }
+    const gameId = String(target.gameId || '');
+    if (!gameId) { stopRoundVoteSubscription(); return; }
+    const sealed = String(target.personVoteSealGameId || '') === gameId;
+    const key = `${gameId}|person|${sealed ? 'sealed-receipts' : 'commitment-markers'}`;
+    if (key === watchedRoundVoteKey) {
+      if (sealed) {
+        applyCachedPersonVotes(target);
+        maybeFinalizePersonVotes(target);
+      } else {
+        sealPersonVotes(target, personCommitmentCache.get(key) || new Set());
+      }
+      return;
+    }
+    stopRoundVoteSubscription();
+    watchedRoundVoteKey = key;
+    const collection = sealed
+      ? personVoteCollection(target).where('gameId', '==', gameId)
+      : personVoteCommitmentCollection(target).where('gameId', '==', gameId);
+    try {
+      unsubRoundVotes = collection.onSnapshot(snapshot => {
+        const latest = room || bgRoom;
+        if (!latest || latest.roomId !== target.roomId || latest.gameId !== target.gameId) return;
+        if (sealed) {
+          const receipts = {};
+          snapshot.forEach(doc => {
+            const data = doc.data();
+            if (data && data.playerId && data.gameId === gameId && data.targetId) receipts[data.playerId] = data;
+          });
+          personVoteCache.set(gameId, receipts);
+          applyCachedPersonVotes(latest);
+          Net.persistLocal();
+          GD.bus.emit('room', latest);
+          maybeFinalizePersonVotes(latest, receipts);
+          return;
+        }
+        const committedIds = new Set();
+        snapshot.forEach(doc => {
+          const data = doc.data();
+          if (data && data.playerId && data.gameId === gameId && String(data.receiptId) === String(data.playerId)) {
+            committedIds.add(String(data.playerId));
+          }
+        });
+        personCommitmentCache.set(key, committedIds);
+        applyCachedPersonCommitments(latest);
+        sealPersonVotes(latest, committedIds);
+      }, error => {
+        console.warn('[net] person-vote subscription failed', error && error.message);
+        stopRoundVoteSubscription();
+        GD.bus.emit('netwarn', '人物指認票同步目前不可用；請檢查 Firebase 規則或連線，恢復後系統會重新訂閱。');
+      });
+    } catch (error) {
+      watchedRoundVoteKey = null;
+      console.error('[net] cannot attach person-vote subscription', error);
+    }
+  }
+
+  async function submitPersonVote(targetId) {
+    const active = room;
+    const pid = String(Net.myId || '');
+    const target = String(targetId || '');
+    if (!active || !pid) return { ok: false, reason: '目前沒有可投票的座位。' };
+    if (active.status !== 'person_voting' || !target || target === pid || !U.byId(active, target)) {
+      return { ok: false, reason: '請選擇一位有效的其他玩家。' };
+    }
+    if (mode === 'online' && !db) return { ok: false, reason: '線上連線目前不可用，人物指認票沒有送出；請確認網路後重試。' };
+    const authUid = mode === 'online' && auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
+    if (mode === 'online' && !authUid) return { ok: false, reason: 'Firebase 身分驗證尚未完成，人物指認票沒有送出；請稍候再試。' };
+    const player = mode === 'online' ? U.byId(active, pid) : null;
+    if (mode === 'online' && (!player || player.isBot || String(player.authUid || '') !== authUid)) {
+      return { ok: false, reason: '你的座位尚未完成 Firebase 身分綁定。請重新進入房間後再投票。' };
+    }
+    if (mode === 'online' && (!active.hostAuthUid || !(active.players || []).some(p => p && p.id === active.hostId && p.authUid))) {
+      return { ok: false, reason: '本房房主尚未完成投票協調身分同步；請房主重新進入房間。' };
+    }
+    if (mode === 'online' && active.hostId === pid && active.hostAuthUid !== authUid) {
+      return { ok: false, reason: '房主的 Firebase 身分與房間同步資料不一致。請房主重新進入房間。' };
+    }
+    if (String(active.personVoteSealGameId || '') === String(active.gameId || '')) {
+      return { ok: false, reason: '人物指認票已封存，伺服器不再接受新的投票。' };
+    }
+    const currentVotes = active.personVotes || {};
+    if (currentVotes[pid]) {
+      const prior = personVoteCache.get(String(active.gameId))?.[pid];
+      if (mode === 'online' && prior && String(prior.targetId) === target) return { ok: true, duplicate: true, serverConfirmed: true };
+      return { ok: false, reason: '你已經提交過人物指認票，不能再次更改。' };
+    }
+    if (mode !== 'online') {
+      const ok = await Net.act(draft => Engine.personVote(draft, pid, target));
+      return ok ? { ok: true, local: true } : { ok: false, reason: '本機遊戲核心未接受這張人物指認票。' };
+    }
+    const receipt = {
+      gameId: active.gameId, roomId: active.roomId, playerId: pid, receiptId: pid,
+      authUid, targetId: target, submittedAt: Date.now(), schema: 1
+    };
+    const marker = {
+      gameId: active.gameId, roomId: active.roomId, playerId: pid, receiptId: pid,
+      authUid, submittedAt: receipt.submittedAt, schema: 1
+    };
+    const receiptResult = await writeImmutableVoteDoc(personVoteCollection(active).doc(pid), receipt, previous =>
+      previous.gameId === receipt.gameId && String(previous.playerId) === pid &&
+      String(previous.authUid || '') === authUid && String(previous.targetId || '') === target, '人物指認票');
+    if (!receiptResult.ok) {
+      const error = receiptResult.error;
+      const code = String(error && (error.code || error.message) || '').toLowerCase();
+      const detail = error && (error.message || error.code);
+      if (code.includes('permission-denied') || code.includes('missing or insufficient permissions')) {
+        return { ok: false, reason: 'Firestore 尚未允許私人指認票單。請管理者部署新版 FIRESTORE-RULES-v10.10.4-VOTE-RECEIPTS.patch.txt；目前選擇已保留。' };
+      }
+      return { ok: false, reason: `伺服器尚未確認收到人物指認票${detail ? `（${detail}）` : ''}；請檢查連線後重試。` };
+    }
+    const markerResult = await writeImmutableVoteDoc(personVoteCommitmentCollection(active).doc(pid), marker, previous =>
+      previous.gameId === marker.gameId && String(previous.playerId) === pid &&
+      String(previous.receiptId) === pid && String(previous.authUid || '') === authUid, '人物指認提交確認');
+    if (!markerResult.ok) {
+      const error = markerResult.error;
+      const code = String(error && (error.code || error.message) || '').toLowerCase();
+      const detail = error && (error.message || error.code);
+      if (code.includes('permission-denied') || code.includes('missing or insufficient permissions')) {
+        return { ok: false, reason: '人物指認票單已安全保存，但提交確認標記尚未成功。部署新版 Firestore 規則後重試即可，不會覆蓋原票。' };
+      }
+      return { ok: false, reason: `人物指認票單已保存，但提交確認尚未完成${detail ? `（${detail}）` : ''}；請重試，不會重複投票。` };
+    }
+    receivePersonVoteReceipt(active, receipt);
+    return { ok: true, duplicate: receiptResult.duplicate && markerResult.duplicate, serverConfirmed: true };
+  }
+
+  async function submitVote(ballot) {
+    const active = room;
+    const pid = String(Net.myId || '');
+    if (!active || !pid) return { ok: false, reason: '目前沒有可投票的座位。' };
+    if (mode === 'online' && !db) return { ok: false, reason: '線上連線目前不可用，投票沒有送出；請確認網路後重試。' };
+    const authUid = mode === 'online' && auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
+    if (mode === 'online' && !authUid) return { ok: false, reason: 'Firebase 身分驗證尚未完成，投票沒有送出；請稍候再試。' };
+    const onlineSeat = mode === 'online' ? U.byId(active, pid) : null;
+    if (mode === 'online' && (!onlineSeat || onlineSeat.isBot || String(onlineSeat.authUid || '') !== authUid)) {
+      return { ok: false, reason: '你的座位尚未完成 Firebase 身分綁定。請重新進入房間後再投票；目前的籌碼配置會保留。' };
+    }
+    if (mode === 'online' && (!active.hostAuthUid || !(active.players || []).some(p => p && p.id === active.hostId && p.authUid))) {
+      return { ok: false, reason: '本房房主尚未完成新版投票協調身分同步，為避免票據無人結算，請房主重新進入房間後再投票。' };
+    }
+    if (mode === 'online' && active.hostId === pid && active.hostAuthUid !== authUid) {
+      return { ok: false, reason: '房主的 Firebase 身分與房間同步資料不一致。請房主重新進入房間後再投票。' };
+    }
+    const currentRound = active.rounds && active.rounds[active.currentRoundIdx];
+    const alreadyRecorded = currentRound && currentRound.votes && currentRound.votes[pid] !== undefined;
+    const knownReceipt = currentRound && mode === 'online'
+      ? (roundVoteCache.get(roundVoteKey(active, currentRound)) || {})[pid] : null;
+    if (alreadyRecorded) {
+      // Existing positive ballots are final. Preserve the legacy allowance for
+      // replacing a zero-chip abstention before the public round seal.
+      if (mode === 'online' && knownReceipt && sameBallot(knownReceipt.ballot, ballot)) {
+        return { ok: true, duplicate: true, serverConfirmed: true };
+      }
+      const existingSpent = U.sum(Object.values(currentRound.votes[pid] || {}).map(v => Number(v) || 0));
+      const priorSpent = knownReceipt ? Number(knownReceipt.totalSpent) || 0 : existingSpent;
+      const isSealed = Number(active.voteSealRound) === Number(currentRound.roundNum);
+      if (priorSpent > 0 || isSealed) return { ok: false, reason: '本輪已有實際籌碼投票或已封票，不能再次更改。' };
+    }
+    const prepared = Engine.prepareVote ? Engine.prepareVote(active, pid, ballot) : null;
+    if (!prepared || !prepared.ok) return { ok: false, reason: prepared && prepared.reason || '投票內容未通過檢查。' };
+
+    if (mode !== 'online') {
+      const ok = await Net.act(draft => Engine.vote(draft, pid, ballot));
+      return ok ? { ok: true, local: true } : { ok: false, reason: '本機遊戲核心未接受這次投票。' };
+    }
+
+    const rd = active.rounds[active.currentRoundIdx];
+    const key = roundVoteKey(active, rd);
+    if (Number(active.voteSealRound) === Number(rd.roundNum)) {
+      return { ok: false, reason: '本輪已封票，伺服器不再接受新的投票。' };
+    }
+    const player = U.byId(active, pid) || {};
+    const receipt = {
+      gameId: active.gameId, roomId: active.roomId, roundNum: rd.roundNum,
+      playerId: pid, receiptId: pid, authUid,
+      playerName: player.name || '', colorId: player.colorId || null,
+      ballot: clone(prepared.ballot), totalSpent: prepared.spend,
+      submittedAt: Date.now(), schema: 1
+    };
+    const receiptRef = roundVoteCollection(active, rd).doc(pid);
+    const marker = {
+      gameId: active.gameId, roomId: active.roomId, roundNum: rd.roundNum,
+      playerId: pid, receiptId: pid, authUid,
+      submittedAt: receipt.submittedAt, schema: 1
+    };
+    const markerRef = roundVoteCommitmentCollection(active, rd).doc(pid);
+
+
+    // Phase 1: persist the private ballot receipt. A previously submitted zero-chip
+    // abstention can still be replaced before seal, matching the legacy Engine.vote
+    // behavior; any positive ballot is immutable and the parent seal is read in-transaction.
+    const receiptResult = await writeRoundBallotReceipt(active, rd, receipt, receiptRef);
+    if (!receiptResult.ok) {
+      const error = receiptResult.error;
+      const code = String(error && (error.code || error.message) || '').toLowerCase();
+      const detail = error && (error.message || error.code);
+      if (code.includes('permission-denied') || code.includes('missing or insufficient permissions')) {
+        return { ok: false, reason: 'Firestore 尚未允許本版私人投票票據。請管理者部署 FIRESTORE-RULES-v10.10.4-VOTE-RECEIPTS.patch.txt，並確認沒有開放所有人讀取子集合的 catch-all 規則；你的籌碼配置已保留。' };
+      }
+      return { ok: false, reason: `伺服器尚未確認收到投票${detail ? `（${detail}）` : ''}。你的籌碼配置已保留，請檢查連線後再按一次送出。` };
+    }
+
+    // Phase 2: write a ballot-free commitment marker. The host sees only that
+    // this player has submitted; after all human markers arrive it seals the
+    // round, and only then may it query the receipt collection.
+    const markerResult = await writeImmutableVoteDoc(markerRef, marker, previous =>
+      previous.gameId === marker.gameId && Number(previous.roundNum) === Number(marker.roundNum) &&
+      String(previous.playerId) === pid && String(previous.receiptId) === pid && String(previous.authUid || '') === authUid, '投票提交確認');
+    if (!markerResult.ok) {
+      const error = markerResult.error;
+      const code = String(error && (error.code || error.message) || '').toLowerCase();
+      const detail = error && (error.message || error.code);
+      if (code.includes('permission-denied') || code.includes('missing or insufficient permissions')) {
+        return { ok: false, reason: '私人票單已安全保存，但 Firestore 尚未允許提交確認標記。請管理者部署新版 Firestore 投票規則；你的籌碼配置已保留，重試只會補上確認標記，不會重複投票。' };
+      }
+      return { ok: false, reason: `私人票單已保存，但伺服器尚未確認提交標記${detail ? `（${detail}）` : ''}。請檢查連線後重試；不會覆蓋原票。` };
+    }
+
+    let confirmedReceipt = receipt;
+    try {
+      const confirmedSnap = await receiptRef.get();
+      if (confirmedSnap && confirmedSnap.exists) confirmedReceipt = confirmedSnap.data() || receipt;
+    } catch (_) { /* the transaction acknowledgement remains authoritative if this own-doc read fails */ }
+    receiveRoundVoteReceipt(active, confirmedReceipt);
+    return { ok: true, duplicate: receiptResult.duplicate && markerResult.duplicate, replacedAbstention: !!receiptResult.replacedAbstention, serverConfirmed: true };
+  }
 
   const HOST_STALE_MS = 25000;
   function isHostStale(data, now = Date.now()) {
@@ -47,7 +809,7 @@
 
   const PUBLIC_KEYS = [
     'roomId', 'gameId', 'status', 'mode', 'closed', 'rev',
-    'updatedAt', 'hostId', 'hostBeat', 'currentRoundIdx',
+    'updatedAt', 'hostId', 'hostBeat', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'voteSealRound', 'personVoteSealGameId', 'playerIds',
     'turnStartTime', 'spectators'
   ];
 
@@ -57,7 +819,12 @@
       roomId: r.roomId, gameId: r.gameId, status: r.status, mode: r.mode,
       closed: !!r.closed, rev: r.rev || 0, updatedAt: r.updatedAt || Date.now(),
       hostId: r.hostId, hostBeat: r.hostBeat || Date.now(),
+      hostAuthUid: ((r.players || []).find(p => p && p.id === r.hostId && !p.isBot) || {}).authUid || '',
+      playerAuth: (r.players || []).filter(p => p && !p.isBot && p.authUid).map(p => ({ id: p.id, uid: p.authUid })),
       currentRoundIdx: r.currentRoundIdx || 0,
+      voteSealRound: Number(r.voteSealRound) || 0,
+      personVoteSealGameId: String(r.personVoteSealGameId || ''),
+      playerIds: (r.players || []).map(p => p && p.id).filter(Boolean),
       turnStartTime: r.turnStartTime || Date.now(),
       spectators: r.spectators || [],
       lobbyPlayers: (r.players || []).map(p => ({ id: p.id, name: p.name, isBot: p.isBot }))
@@ -96,6 +863,12 @@
     }
   }
 
+  function syncHostAuthUid(target) {
+    if (!target) return;
+    const host = (target.players || []).find(player => player && !player.isBot && String(player.id) === String(target.hostId));
+    target.hostAuthUid = host && host.authUid ? String(host.authUid) : '';
+  }
+
   const Net = {
     myId: persistentPlayerId(),
     room: () => room,
@@ -103,6 +876,8 @@
     mode: () => mode,
     me: () => (room ? U.byId(room, Net.myId) : null),
     onlineAvailable: () => !!db,
+    submitVote(ballot) { return submitVote(ballot); },
+    submitPersonVote(targetId) { return submitPersonVote(targetId); },
     user: null,
 
     init() {
@@ -135,6 +910,11 @@
 
     commit(next) {
       if (!next) return;
+      syncHostAuthUid(next);
+      // 終局由房間提交層立即截斷語音；不依賴 UI 重繪或 TTS 佇列自行察覺。
+      if ((next.status === 'gameover' || next.gameOver) && GD.TTS && typeof GD.TTS.onGameOver === 'function') {
+        GD.TTS.onGameOver(next);
+      }
       if (room && next.roomId === room.roomId) {
         room = next;
       } else if (bgRoom && next.roomId === bgRoom.roomId) {
@@ -143,12 +923,27 @@
           if (mode === 'solo') GD.store.set(C.STORAGE.room + bgRoom.roomId, packRoom(bgRoom));
         }
       }
+      // Re-apply independently committed vote receipts after every room-document update;
+      // a normal room snapshot must never erase votes that live in the vote subcollection.
+      applyCachedRoundVotes(next);
+      applyCachedPersonVotes(next);
+      applyCachedRoundCommitments(next);
+      applyCachedPersonCommitments(next);
+      syncRoundVoteSubscription(next);
+      maybeFinalizeRoundVotes(next);
+      maybeFinalizePersonVotes(next);
       Net.persistLocal();
       GD.bus.emit('room', next);
     },
 
     act(fn) {
       const p = chain.then(() => run(fn));
+      chain = p.catch(() => {});
+      return p;
+    },
+
+    actOnRoom(targetRoom, fn, targetMode = mode) {
+      const p = chain.then(() => run(fn, targetRoom, targetMode));
       chain = p.catch(() => {});
       return p;
     },
@@ -161,6 +956,8 @@
     },
 
     async join({ code, name, asMode, fillBots = false }) {
+      // 若剛從進行中的賽局離開，必須先確定 AI 接管已寫入；否則快速重入可能讀到舊的人類座位。
+      try { await pendingSeatTakeover; } catch (error) { console.warn('[net] 等待座位接管完成時發生錯誤', error); }
       Net.leave(true, true);
       mode = (asMode === 'online' && db) ? 'online' : 'solo';
       const key = docId(code);
@@ -168,6 +965,7 @@
       const cleanName = String(name || '掌眼人').trim();
 
       if (mode === 'online') {
+        await waitForAuth();
         try {
           const snap = await withTimeout(db.doc(`${C.ROOM_COLLECTION}/${key}`).get(), 7000);
           existing = snap.exists ? unpackRoom(snap.data()) : null;
@@ -186,10 +984,18 @@
         if (!r.spectators) r.spectators = [];
 
         const byIdPlayer = r.players.find(p => p.id === Net.myId);
-        const byNamePlayer = r.players.find(p => !p.isBot && String(p.name).trim() === cleanName);
+        // 遊戲進行中絕不只憑暱稱冒領真人座位；同名只能在等待大廳協助找回。
+        const byNamePlayer = r.status === 'waiting'
+          ? r.players.find(p => !p.isBot && String(p.name).trim() === cleanName)
+          : null;
+        const ownedBotSeat = !byIdPlayer && Engine.reclaimBotSeat
+          ? r.players.find(p => p && p.isBot && String(p.replacedHumanId || '') === String(Net.myId) && p.reclaimable === true)
+          : null;
         const mine = byIdPlayer || byNamePlayer;
 
-        if (mine) {
+        if (ownedBotSeat) {
+          if (!Engine.reclaimBotSeat(r, Net.myId, cleanName)) return false;
+        } else if (mine) {
           if (Engine.reclaimPlayer) {
             Engine.reclaimPlayer(r, mine.id, Net.myId, cleanName);
           } else {
@@ -221,6 +1027,9 @@
           const nextHost = r.players.find(p => !p.isBot);
           r.hostId = nextHost ? nextHost.id : Net.myId;
         }
+        const signedInUid = mode === 'online' && auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
+        const seatedMe = r.players.find(p => p && p.id === Net.myId && !p.isBot);
+        if (seatedMe && signedInUid) seatedMe.authUid = signedInUid;
         r.hostBeat = Date.now();
         r.mode = mode;
         if (fillBots && r.status === 'waiting' && r.players.length < 8) { Engine.fillBots(r); }
@@ -236,20 +1045,29 @@
 
     leave(silent, hardStop = false) {
       if (!hardStop && room && room.status !== 'waiting' && room.status !== 'gameover') {
-        bgRoom = room;
+        const leavingRoom = room;
+        const leavingMode = mode;
+        bgRoom = leavingRoom;
         room = null;
         if (Engine.replaceWithBot) {
-          Net.act(r => {
+          // 指定離開當下的房間快照，避免快速切房時舊接管交易誤套到新房間。
+          const task = Net.actOnRoom(leavingRoom, r => {
             const meInSeat = r.players.find(p => p.id === Net.myId && !p.isBot);
             if (!meInSeat) return false;
-            Engine.replaceWithBot(r, Net.myId);
-            // 放棄主機權給場上其他真人
-            const remainingHuman = r.players.find(p => !p.isBot);
-            r.hostId = remainingHuman ? remainingHuman.id : Net.myId;
+            Engine.replaceWithBot(r, Net.myId, 'self-leave');
+            // Host/coordinator identity follows the successor selected by the engine.
+            const nextHost = r.players.find(p => p && !p.isBot && p.id === r.hostId);
+            r.hostAuthUid = nextHost && nextHost.authUid ? nextHost.authUid : '';
             r.hostBeat = Date.now();
             return true;
-          }).then(() => {
+          }, leavingMode);
+          pendingSeatTakeover = task.then(ok => {
+            if (!ok) console.warn('[net] 真人離席後的 AI 座位接管未完成');
             if (GD.Driver && GD.Driver.schedule) GD.Driver.schedule();
+            return ok;
+          }).catch(error => {
+            console.error('[net] 真人離席後的 AI 座位接管失敗', error);
+            return false;
           });
         }
         if (!silent) GD.bus.emit('left');
@@ -257,6 +1075,7 @@
       }
 
       if (unsub) { unsub(); unsub = null; }
+      stopRoundVoteSubscription();
       clearInterval(beatTimer); beatTimer = null;
       if (room && mode === 'solo' && room.status === 'gameover') GD.store.remove(C.STORAGE.room + room.roomId);
       room = null;
@@ -281,6 +1100,7 @@
         mode = (srcMode === 'online' && db) ? 'online' : 'solo';
         bgRoom = clone(unpackedData);
         if (mode === 'online') subscribe(docId(bgRoom.roomId));
+        syncRoundVoteSubscription(bgRoom);
         startBeat();
 
         if (isHostStale(bgRoom)) {
@@ -288,6 +1108,9 @@
             if (!isHostStale(r)) return false;
             r.hostId = Net.myId;
             r.hostBeat = Date.now();
+            const self = r.players.find(p => p && p.id === Net.myId && !p.isBot);
+            if (self && auth && auth.currentUser) self.authUid = String(auth.currentUser.uid || '');
+            r.hostAuthUid = self && self.authUid || '';
             // ★ 移除危險批次替換，背景接管僅負責轉移主機權以維持系統運作
             return true;
           }).then(ok => {
@@ -394,14 +1217,18 @@
     }
   };
 
-  async function run(fn) {
-    const active = room || bgRoom;
+  async function run(fn, activeOverride = null, modeOverride = mode) {
+    const active = activeOverride || room || bgRoom;
+    const activeMode = modeOverride || mode;
     if (!active) return false;
-    if (mode === 'online' && db) {
+    if (activeMode === 'online' && db) {
       const ref = db.doc(`${C.ROOM_COLLECTION}/${docId(active.roomId)}`);
-      for (let attempt = 0; attempt < 8; attempt++) {
+      // Firestore already retries optimistic transaction conflicts internally. Do not wrap
+      // it in Promise.race: a timeout does not cancel the underlying transaction and can
+      // create overlapping retries from the same client.
+      for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          const result = await withTimeout(db.runTransaction(async tx => {
+          const result = await db.runTransaction(async tx => {
             const snap = await tx.get(ref);
             const base = snap.exists ? unpackRoom(snap.data()) : active;
             const draft = clone(base);
@@ -413,7 +1240,7 @@
             const clean = clone(draft);
             tx.set(ref, packRoom(clean));
             return { aborted: false, clean };
-          }), 10000);
+          }, { maxAttempts: 10 });
 
           if (!result || result.aborted) {
             if (result && result.latest && (result.latest.rev || 0) > (active.rev || 0)) {
@@ -424,8 +1251,8 @@
           Net.commit(result.clean);
           return true;
         } catch (e) {
-          console.warn(`[net] 遠端交易重試 (${attempt + 1}/8)：`, e && e.message);
-          if (attempt < 7) await sleep(150 * (attempt + 1) + Math.random() * 200);
+          console.warn(`[net] 遠端交易重試 (${attempt + 1}/3)：`, e && e.message);
+          if (attempt < 2) await sleep(300 * (attempt + 1) + Math.random() * 250);
         }
       }
       if (room) GD.bus.emit('netwarn', '網路延遲過高，請再點擊一次確認動作');
@@ -443,6 +1270,7 @@
   }
 
   function subscribe(key) {
+    stopRoundVoteSubscription();
     unsub = db.doc(`${C.ROOM_COLLECTION}/${key}`).onSnapshot(snap => {
       const active = room || bgRoom;
       if (!snap.exists || !active) return;
@@ -461,8 +1289,12 @@
       }
       if ((remote.rev || 0) > (active.rev || 0) || remote.gameId !== active.gameId) {
         Net.commit(remote);
+      } else {
+        applyCachedRoundVotes(active);
+        syncRoundVoteSubscription(active);
       }
     }, err => console.warn('[net] 訂閱中斷', err && err.message));
+    syncRoundVoteSubscription(room || bgRoom);
   }
 
   function startBeat() {
@@ -490,6 +1322,9 @@
             if (!isHostStale(r)) return false; 
             r.hostId = Net.myId;
             r.hostBeat = Date.now();
+            const self = r.players.find(p => p && p.id === Net.myId && !p.isBot);
+            if (self && auth && auth.currentUser) self.authUid = String(auth.currentUser.uid || '');
+            r.hostAuthUid = self && self.authUid || '';
             return true;
           }).then(ok => {
             if (ok && GD.Driver && GD.Driver.schedule) GD.Driver.schedule();

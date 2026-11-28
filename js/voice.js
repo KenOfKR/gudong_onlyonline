@@ -242,15 +242,9 @@
   };
 
   /* ---------------------------------------------------------------- TTS 播報 */
-  Voice.speak = function (text) {
-    if (typeof window === 'undefined' || !window.speechSynthesis || GD.store.get(GD.CONFIG.STORAGE.tts, true) === false) return;
-    try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(String(text).replace(/[【】]/g, ''));
-      u.lang = 'zh-TW'; u.rate = 1.08;
-      window.speechSynthesis.speak(u);
-    } catch (e) { /* ignore */ }
-  };
+  // 瀏覽器系統語音只保留停止舊 utterance 的相容能力，不再負責 AI 發言。
+  // 實際播報統一由後載入的 js/tts.js 接管；神經語音未啟用或失敗時保持安靜。
+  Voice.speak = function () { return false; };
 
   GD.Voice = Voice;
   GD.VoiceManager = Voice;
