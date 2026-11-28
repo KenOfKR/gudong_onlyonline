@@ -7,8 +7,39 @@
   const C = GD.CONFIG;
   const Engine = {};
 
+  function remapIdentityReferences(value, oldId, newId, parentKey = '') {
+    if (!value || typeof value !== 'object') return value;
+    const scalarKeys = new Set([
+      'playerId', 'speakerId', 'sourcePlayerId', 'targetId', 'callSuspectId', 'fangTargetId',
+      'ambushTargetId', 'nextPlayerId', 'voterId', 'ownerId', 'from', 'to', 'actorId',
+      'focusTargetId', 'focusPlayerId', 'humanId', 'replacedHumanId', 'firstSpeakerId'
+    ]);
+    const arrayKeys = new Set(['asked', 'targetIds', 'candidateIds', 'sourcePlayerIds', 'speakerIds', 'ambushIds']);
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length; i++) {
+        if (arrayKeys.has(parentKey) && String(value[i]) === String(oldId)) value[i] = newId;
+        else remapIdentityReferences(value[i], oldId, newId, parentKey);
+      }
+      return value;
+    }
+    Object.keys(value).forEach(key => {
+      if (key === String(oldId)) {
+        value[newId] = value[key];
+        delete value[key];
+        return;
+      }
+      const item = value[key];
+      if (scalarKeys.has(key) && item != null && String(item) === String(oldId)) value[key] = newId;
+      else if (arrayKeys.has(key) && Array.isArray(item)) {
+        value[key] = item.map(entry => String(entry) === String(oldId) ? newId : entry);
+      } else remapIdentityReferences(item, oldId, newId, key);
+    });
+    return value;
+  }
+
   function migratePlayerIdInRoom(room, oldId, newId, newName) {
     if (!oldId || !newId || oldId === newId) return;
+    if (!room.seatTakeoverAudit) room.seatTakeoverAudit = [];
     if (room.afkRescue && room.afkRescue.targetId === oldId) room.afkRescue = null;
     if (room.humanActivityAt && room.humanActivityAt[oldId] !== undefined) {
       room.humanActivityAt[newId] = room.humanActivityAt[oldId];
@@ -37,22 +68,21 @@
       if (sIdx >= 0) rd.speechOrder[sIdx] = newId;
       (rd.voiceTranscripts || []).forEach(message => {
         if (String(message.playerId) === String(oldId)) {
+          if (message.actorNameAtTime == null) message.actorNameAtTime = message.speakerName || '';
+          if (message.actorIsBotAtTime == null) message.actorIsBotAtTime = message.source !== 'voice' && message.source !== 'human';
           message.playerId = newId;
-          if (newName) message.speakerName = newName;
+          // speakerName 是發生當下的歷史名稱，不跟著目前座位持有人改名。
         }
       });
       (rd.speeches || []).forEach(sp => {
         if (sp.playerId === oldId) {
+          if (sp.actorNameAtTime == null) sp.actorNameAtTime = sp.speakerName || '';
+          if (sp.actorIsBotAtTime == null) sp.actorIsBotAtTime = sp.source !== 'human';
+          if (sp.actorSourceAtTime == null) sp.actorSourceAtTime = sp.source || (sp.actorIsBotAtTime ? 'bot' : 'human');
+          if (sp.actorColorAtTime == null) sp.actorColorAtTime = sp.colorId || null;
           sp.playerId = newId;
-          if (newName) sp.speakerName = newName;
         }
-        if (sp.p) {
-          if (sp.p.callSuspectId === oldId) sp.p.callSuspectId = newId;
-          const aIdx = (sp.p.asked || []).indexOf(oldId);
-          if (aIdx >= 0) sp.p.asked[aIdx] = newId;
-          (sp.p.accuse || []).forEach(acc => { if (acc.playerId === oldId) acc.playerId = newId; });
-          (sp.p.campChecks || []).forEach(cc => { if (cc.targetId === oldId) cc.targetId = newId; });
-        }
+        if (sp.p) remapIdentityReferences(sp.p, oldId, newId);
       });
       if (rd.votes && rd.votes[oldId] !== undefined) {
         rd.votes[newId] = rd.votes[oldId];
@@ -63,14 +93,22 @@
           (arr || []).forEach(c => {
             if (c.voterId === oldId) {
               c.voterId = newId;
-              if (newName) c.voterName = newName;
+              // 歷史票單姓名是當時紀錄，不隨座位接管後的新暱稱回寫。
             }
           });
         });
       }
-      if (rd.mind && rd.mind[oldId]) {
-        rd.mind[newId] = rd.mind[oldId];
-        delete rd.mind[oldId];
+      if (rd.voteAudit && rd.voteAudit[oldId] !== undefined) {
+        rd.voteAudit[newId] = rd.voteAudit[oldId];
+        delete rd.voteAudit[oldId];
+      }
+      if (rd.voteAudit) remapIdentityReferences(rd.voteAudit, oldId, newId);
+      if (rd.mind) {
+        if (rd.mind[oldId]) {
+          rd.mind[newId] = rd.mind[oldId];
+          delete rd.mind[oldId];
+        }
+        remapIdentityReferences(rd.mind, oldId, newId);
       }
     });
     if (room.personVotes) {
@@ -90,7 +128,7 @@
       v: 9, roomId: code, hostId: hostId || null, hostBeat: now,
       gameId: null, status: 'waiting', closed: false,
       currentRoundIdx: 0, currentTurnPlayerId: null, currentSpeakerId: null,
-      turnStartTime: now, humanActivityAt: {}, afkRescue: null, deck: [...GD.ZODIAC], players: [], spectators: [], rounds: [], personVotes: {},
+      turnStartTime: now, humanActivityAt: {}, afkRescue: null, deck: [...GD.ZODIAC], players: [], spectators: [], rounds: [], personVotes: {}, voteSealRound: 0, personVoteSealGameId: '',
       gameOver: null, learning: null, plan: null, rev: 0, createdAt: now, updatedAt: now
     };
   };
@@ -104,10 +142,13 @@
     if (room.status === 'playing') target = U.byId(room, room.currentTurnPlayerId);
     else if (room.status === 'discussion') target = U.byId(room, room.currentSpeakerId);
     else if (room.status === 'voting') {
-      if (!rd || rd.voteResults) return null;
-      target = (room.players || []).find(p => !p.isBot && (!rd.votes || rd.votes[p.id] === undefined)) || null;
+      if (!rd || rd.voteResults || room.roundVoteCommitmentsLoaded === false) return null;
+      const committed = new Set((room.roundVoteCommittedIds || []).map(String));
+      target = (room.players || []).find(p => !p.isBot && (!rd.votes || rd.votes[p.id] === undefined) && !committed.has(String(p.id))) || null;
     } else if (room.status === 'person_voting') {
-      target = (room.players || []).find(p => !p.isBot && !(room.personVotes || {})[p.id]) || null;
+      if (room.personVoteCommitmentsLoaded === false) return null;
+      const committed = new Set((room.personVoteCommittedIds || []).map(String));
+      target = (room.players || []).find(p => !p.isBot && !(room.personVotes || {})[p.id] && !committed.has(String(p.id))) || null;
     }
     if (!target || target.isBot) return null;
     const log = room.status === 'playing' && rd && rd.turnLogs && rd.turnLogs[target.id];
@@ -159,7 +200,7 @@
     const rescue = room && room.afkRescue, ctx = Engine.afkContext(room);
     if (!rescue || !ctx || rescue.targetId !== targetId || rescue.actionKey !== actionKey ||
         ctx.targetId !== targetId || ctx.actionKey !== actionKey || now < Number(rescue.deadlineAt || Infinity)) return false;
-    const changed = Engine.replaceWithBot(room, targetId);
+    const changed = Engine.replaceWithBot(room, targetId, 'afk-timeout');
     if (changed) room.turnStartTime = now;
     return changed;
   };
@@ -199,7 +240,10 @@
     if (!room || !id || !newName) return;
     (room.rounds || []).forEach(rd => {
       (rd.speeches || []).forEach(sp => {
-        if (sp && sp.playerId === id) sp.speakerName = newName;
+        if (!sp || sp.playerId !== id) return;
+        if (sp.actorNameAtTime == null) sp.actorNameAtTime = sp.speakerName || '';
+        // speakerName is the current display alias for compatibility; immutable historic label is actorNameAtTime.
+        sp.speakerName = newName;
       });
       const chips = rd.voteResults && rd.voteResults.chips;
       if (chips) Object.values(chips).forEach(arr => (arr || []).forEach(chip => {
@@ -309,35 +353,103 @@
       }
       return true;
     }
+    // During an active game, manual seat removal is a host-only room-management action.
+    // Non-host players use the AFK rescue flow; an ordinary participant cannot eject others.
+    if (!pid || room.hostId !== pid || targetId === pid) return false;
     if (!target.isBot) {
-      return Engine.replaceWithBot(room, targetId);
+      return Engine.replaceWithBot(room, targetId, 'manual-kick');
     }
     return false;
   };
 
-  Engine.replaceWithBot = function (room, pid) {
+  Engine.replaceWithBot = function (room, pid, reason = 'manual-kick') {
     const p = U.byId(room, pid);
     if (!p || p.isBot) return false;
+    const oldId = p.id;
+    const oldName = String(p.name || '掌眼人');
+    const wasHost = room.hostId === oldId;
     const used = new Set(room.players.map(x => x.name));
     const pool = GD.Roster.list.filter(b => !used.has(b.name));
     const botDef = pool.length ? U.pick(pool) : GD.Roster.list[0];
+    const now = Date.now();
+    const normalizedReason = ['self-leave', 'afk-timeout', 'manual-kick'].includes(reason) ? reason : 'manual-kick';
+    const reclaimable = normalizedReason === 'self-leave' || normalizedReason === 'afk-timeout';
 
     if (!room.spectators) room.spectators = [];
-    if (!room.spectators.some(s => s.id === p.id)) room.spectators.push({ id: p.id, name: p.name });
+    if (!room.spectators.some(s => s.id === oldId)) room.spectators.push({
+      id: oldId, name: oldName, seatOwner: true, reclaimable, replaceReason: normalizedReason, replacedAt: now
+    });
 
-    const oldId = p.id;
     if (room.afkRescue && room.afkRescue.targetId === oldId) room.afkRescue = null;
     if (room.humanActivityAt) delete room.humanActivityAt[oldId];
     const newId = U.uid('bot_' + botDef.id);
 
     p.id = newId; p.name = botDef.name; p.isBot = true; p.botId = botDef.id;
+    p.replacedHumanId = oldId;
+    p.replacedHumanName = oldName;
+    p.replacedAt = now;
+    p.replaceReason = normalizedReason;
+    p.reclaimable = reclaimable;
+    p.replacedHumanWasHost = wasHost;
+    p.replacedHostSuccessorId = null;
     if (GD.Genes) p.genes = GD.Genes.load(p.botId);
 
-    if (room.hostId === oldId) {
-      const nextHuman = room.players.find(x => !x.isBot && x.id !== newId) || (room.spectators && room.spectators[0]);
-      if (nextHuman) room.hostId = nextHuman.id;
+    if (wasHost) {
+      const nextHuman = room.players.find(x => !x.isBot && x.id !== newId);
+      if (nextHuman) {
+        room.hostId = nextHuman.id;
+        p.replacedHostSuccessorId = nextHuman.id;
+      }
+      // 無其他真人時保留原 hostId（觀戰者），讓原持有人回來後能恢復主機權。
     }
+    if (!Array.isArray(room.seatTakeoverAudit)) room.seatTakeoverAudit = [];
+    room.seatTakeoverAudit.push({ oldId, oldName, botId: newId, botName: botDef.name,
+      reason: normalizedReason, reclaimable, wasHost, at: now });
+    if (room.seatTakeoverAudit.length > 40) room.seatTakeoverAudit.splice(0, room.seatTakeoverAudit.length - 40);
     migratePlayerIdInRoom(room, oldId, newId, p.name);
+    return true;
+  };
+
+  // 只有原本的持久 player ID 可以拿回自己的 bot 座位；不允許只靠暱稱冒領。
+  // bot 接管期間已發生的操作全部保留，不回滾票單、技能或已完成的回合行動。
+  Engine.reclaimBotSeat = function (room, humanId, name) {
+    const cleanName = String(name || '掌眼人').trim();
+    if (!room || !humanId || !['playing', 'discussion', 'voting', 'person_voting'].includes(room.status)) return false;
+    if ((room.players || []).some(player => String(player.id) === String(humanId))) return false;
+    const target = (room.players || []).find(player => player && player.isBot &&
+      String(player.replacedHumanId || '') === String(humanId) && player.reclaimable === true);
+    if (!target) return false;
+
+    const oldBotId = target.id;
+    const now = Date.now();
+    const restoreHost = !!target.replacedHumanWasHost &&
+      (!target.replacedHostSuccessorId || String(room.hostId) === String(target.replacedHostSuccessorId));
+
+    target.id = humanId;
+    target.name = cleanName;
+    target.isBot = false;
+    delete target.botId;
+    delete target.genes;
+    delete target.replacedHumanId;
+    delete target.replacedHumanName;
+    delete target.replacedAt;
+    delete target.replaceReason;
+    delete target.reclaimable;
+    delete target.replacedHumanWasHost;
+    delete target.replacedHostSuccessorId;
+
+    migratePlayerIdInRoom(room, oldBotId, humanId, cleanName);
+    room.spectators = (room.spectators || []).filter(s => String(s.id) !== String(humanId));
+    room.afkRescue = null;
+    if (!room.humanActivityAt) room.humanActivityAt = {};
+    room.humanActivityAt[humanId] = now;
+    room.turnStartTime = now;
+    if (restoreHost) room.hostId = humanId;
+
+    if (!Array.isArray(room.seatTakeoverAudit)) room.seatTakeoverAudit = [];
+    room.seatTakeoverAudit.push({ action: 'reclaimed', humanId, playerName: cleanName,
+      previousBotId: oldBotId, at: now });
+    if (room.seatTakeoverAudit.length > 40) room.seatTakeoverAudit.splice(0, room.seatTakeoverAudit.length - 40);
     return true;
   };
 
@@ -395,6 +507,9 @@
     r1.passOrder = [room.plan.starterId];
     room.rounds = [r1];
     room.currentRoundIdx = 0;
+    // The public seal marker is scoped to a game; reset it when a room starts a new game.
+    room.voteSealRound = 0;
+    room.personVoteSealGameId = '';
     room.currentTurnPlayerId = room.plan.starterId;
     room.currentSpeakerId = null;
     room.personVotes = {};
@@ -549,6 +664,10 @@
       startDiscussion(room, rd, pid);
     }
     p.isAmbushed = false;
+    // 活躍致盲只屬於這一次接到手機的行動；歷史原因保留在本輪 turnLog，
+    // 玩家層級的 active 欄位必須清空，否則下輪新 turnLog 會帶入舊時點。
+    p.activeAmbushTiming = null;
+    p.activeAmbushSourceRound = null;
     return true;
   };
 
@@ -582,6 +701,10 @@
       id: String(messageId || U.uid('vt')),
       playerId: player.id,
       speakerName: player.name,
+      actorNameAtTime: player.name,
+      actorIsBotAtTime: false,
+      actorSourceAtTime: 'voice',
+      actorColorAtTime: player.colorId,
       colorId: player.colorId,
       text,
       language: 'zh-TW',
@@ -598,7 +721,7 @@
     return true;
   };
 
-  Engine.speak = function (room, pid, { text, source = 'human', summary = null, pass = false }) {
+  Engine.speak = function (room, pid, { text, source = 'human', summary = null, pass = false, performance = null }) {
     if (room.status !== 'discussion' || room.currentSpeakerId !== pid) return false;
     const rd = U.curRound(room), p = U.byId(room, pid);
     const body = pass ? '（過，先聽後面的人分析）' : String(text || '').trim();
@@ -608,7 +731,10 @@
     const normalizedSource = isHuman ? 'human' : (source === 'human' ? 'bot' : source);
     const label = isHuman ? '[真人]' : '[AI]';
     rd.speeches.push({
-      playerId: pid, speakerName: p.name, colorId: p.colorId, text: body, source: normalizedSource,
+      id: U.uid('speech'), playerId: pid, speakerName: p.name, actorNameAtTime: p.name,
+      actorIsBotAtTime: !!(p && p.isBot), actorSourceAtTime: normalizedSource, actorColorAtTime: p.colorId,
+      colorId: p.colorId, text: body, source: normalizedSource,
+      performance: performance && typeof performance === 'object' ? { ...performance } : null,
       summary: pass ? `${label} 選擇先過` : (summary || Claims.summarize(parsed, label, room, body)),
       p: parsed, createdAt: Date.now(),
       time: ''
@@ -646,29 +772,41 @@
     return Math.max(0, totalGranted - spentBefore);
   };
 
-  Engine.vote = function (room, pid, ballot) {
-    if (room.status !== 'voting') return false;
+  // Pure validation shared by online vote receipts and the authoritative round finalizer.
+  // Empty ballots remain legal and count as a submitted abstention, exactly as before.
+  Engine.prepareVote = function (room, pid, ballot) {
+    if (!room || room.status !== 'voting') return { ok: false, reason: '目前不是投票階段。' };
     const rd = U.curRound(room), p = U.byId(room, pid);
-    if (!p || rd.voteResults) return false;
+    if (!p || !rd || rd.voteResults) return { ok: false, reason: '找不到有效座位，或本輪已經開票。' };
 
-    const existing = rd.votes[pid];
+    const existing = rd.votes && rd.votes[pid];
     const existingSum = existing ? U.sum(Object.values(existing).map(v => parseInt(v, 10) || 0)) : 0;
-    const incomingSum = U.sum(Object.values(ballot || {}).map(v => parseInt(v, 10) || 0));
-    if (existing !== undefined && existingSum > 0 && incomingSum === 0) return false;
-    if (existing !== undefined && existingSum > 0 && incomingSum > 0) return false;
+    // Preserve the pre-existing rule: a positive ballot is final, but an earlier
+    // zero-chip abstention may still be replaced before the round is sealed.
+    if (existing !== undefined && existingSum > 0) return { ok: false, reason: '本輪已有實際籌碼投票，不能再次更改。' };
 
     const clean = {};
     let spend = 0;
     for (const [name, raw] of Object.entries(ballot || {})) {
       const n = parseInt(raw, 10) || 0;
       if (n <= 0) continue;
-      if (!rd.beasts.some(b => b.name === name)) return false;
+      if (!rd.beasts.some(b => b.name === name)) return { ok: false, reason: `本輪沒有【${name}】這尊獸首。` };
       clean[name] = n;
       spend += n;
     }
 
     const maxChips = Engine.availableChips(room, pid);
-    if (spend > maxChips) return false;
+    if (spend > maxChips) return { ok: false, reason: `可用籌碼只有 ${maxChips} 枚，不能提交 ${spend} 枚。` };
+    return { ok: true, ballot: clean, spend, maxChips, playerId: p.id, roundNum: rd.roundNum };
+  };
+
+  Engine.vote = function (room, pid, ballot) {
+    const prepared = Engine.prepareVote(room, pid, ballot);
+    if (!prepared.ok) return false;
+    const rd = U.curRound(room), p = U.byId(room, pid);
+    const clean = prepared.ballot;
+    const spend = prepared.spend;
+    const maxChips = prepared.maxChips;
 
     // Keep public statement, personal commitment, actual ballot and abstention as separate facts.
     // This is an audit trail only: it never forces the ballot to match the speech.
@@ -731,6 +869,8 @@
       p.voteBank = Math.max(0, prevAvail - curSpent) + C.CHIPS_PER_ROUND;
       // 已行動者的延遲偷襲只移入下一輪待啟動佇列；不在整輪開始時提早通知受害者。
       p.isAmbushed = false;
+      p.activeAmbushTiming = null;
+      p.activeAmbushSourceRound = null;
       if (p.pendingAmbush) {
         p.pendingImmediateAmbush = true;
         p.pendingImmediateAmbushTiming = p.pendingAmbushTiming || 'deferred';

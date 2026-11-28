@@ -416,7 +416,7 @@
     const out = { claims: [], callBeast: null, callBeasts: [], callSuspectId: null, accuse: [], campChecks: [],
                   blind: false, unsure: false, selfRole: null, selfDefense: false, playerStances: [], voteAvoids: [],
                   candidateSets: parsePublicCandidateSets(text, room), countConstraints: parseCountConstraints(text, room),
-                  inspectionReports: parsePublicInspectionReports(text, round), roleClaims: [], conditionalClaims: [], skillClaims: [], abilityReports: [], selfContradictions: [],
+                  inspectionReports: parsePublicInspectionReports(text, round), roleClaims: [], conditionalClaims: [], conditionalVoteClaims: [], skillClaims: [], abilityReports: [], selfContradictions: [],
                   uncertaintyReasons: [], positionClaims: parsePositionClaims(text, room, round, speakerId),
                   roleComparisons: parseRoleComparisons(text),
                   voteCommitments: [], voteCommitment: null, voteCommitmentBinding: false, voteIntents: [], voteIntentBeast: null, voteIntentStrength: 0,
@@ -502,7 +502,7 @@
           const fake = FAKE_RE.test(scope);
           const real = !fake && REAL_RE.test(scope);
           if ((fake || real) && !out.quotedClaims.some(item => item.beast === tag.beast && item.real === real && JSON.stringify(item.sourcePlayerIds) === JSON.stringify(ids))) out.quotedClaims.push({ beast: tag.beast, real, sourcePlayerIds: ids, sourceType, text: raw });
-          const targetCall = new RegExp(`(?:投(?:給|向)?|號召(?:大家)?投(?:給|向)?|希望大家投(?:給|向)?|建議大家投(?:給|向)?)[^，。！？；;]{0,12}【?${tag.beast}】?`);
+          const targetCall = new RegExp(`(?:投(?:給|向)?|號召(?:大家)?投(?:給|向)?|希望大家投(?:給|向)?|建議大家投(?:給|向)?|呼籲大家投(?:給|向)?|叫大家(?:跟)?投(?:給|向)?)[^，。！？；;]{0,12}【?${tag.beast}】?`);
           if (CALL_RE.test(prefix + suffix) && targetCall.test(raw) && !out.quotedCalls.some(item => item.beast === tag.beast && JSON.stringify(item.sourcePlayerIds) === JSON.stringify(ids))) {
             out.quotedCalls.push({ beast: tag.beast, sourcePlayerIds: ids, sourceType, text: raw });
           }
@@ -585,11 +585,11 @@
       }
       // 藥不然攻擊／鄭國渠封印的公開說法一律先當「未驗證線索」；
       // 允許真人或壞人報真、報假、提出假設，但不把自述直接升格成技能事實。
-      const abilityMention = /(藥不然|鄭國渠|偷襲|攻擊|封印|封鎖|封住|封掉)/.test(clause);
+      const abilityMention = /(?:偷襲|攻擊|封印|封鎖|封住|封掉)/.test(clause);
       if (abilityMention) {
         const reports = [];
-        if (/(藥不然|偷襲|攻擊)/.test(clause)) reports.push({ role: '藥不然', kind: 'ambush' });
-        if (/(鄭國渠|封印|封鎖|封住|封掉)/.test(clause)) reports.push({ role: '鄭國渠', kind: 'seal' });
+        if (/(藥不然|偷襲|攻擊)/.test(clause) && /(?:偷襲|攻擊)/.test(clause)) reports.push({ role: '藥不然', kind: 'ambush' });
+        if (/(鄭國渠|封印|封鎖|封住|封掉)/.test(clause) && /(?:封印|封鎖|封住|封掉)/.test(clause)) reports.push({ role: '鄭國渠', kind: 'seal' });
         reports.forEach(spec => {
           const denied = /(?:沒有|並未|沒被|沒遭|未曾|不可能|未發動|未使用|不是).{0,12}(?:偷襲|攻擊|封印|封鎖|封住|封掉)/.test(clause);
           const tentative = /(?:可能|疑似|似乎|推測|猜測|假設|不排除|看起來|或許)/.test(clause);
@@ -720,7 +720,8 @@ const nearbySuffix = suffix.slice(0, 24);
 const nearbyPrefix = i === 0 ? prefix.slice(-14) : '';
 const scope = `${nearbyPrefix}${nearbySuffix}`;
 const verdictIsMentionedAsAnObject = /的(?:真品|贗品|假品|真假|真偽)?(?:判斷|指控|主張|說法|宣稱|推論|猜測|結論)/.test(nearbySuffix) ||
-  /(?:指控|主張|說法|宣稱|推論|猜測|結論)\s*(?:更|比較|反而|仍然)/.test(nearbySuffix);
+  /(?:指控|主張|說法|宣稱|推論|猜測|結論)\s*(?:更|比較|反而|仍然)/.test(nearbySuffix) ||
+  /(?:是)?(?:你|他|她|對方|前手|某人).{0,10}(?:提出|主張|喊|叫|建議|號召|票向)/.test(nearbySuffix);
 
 // 「真偽／真假主張」是對證據類型的抽象描述，不是某尊獸首的真品宣稱；
 // 先去除這類名詞短語，避免其中的「真／假」觸發真假結果解析。
@@ -750,7 +751,7 @@ const historicalClause = (historicalContextOpen || /(?:第\s*\d+\s*輪|第\s*[�
 const thirdPartyCall = mentions(callScope, room).length > 0 &&
   /(?:叫大家|要大家|希望大家|建議大家|呼籲大家|號召大家|請大家|讓大家|帶大家|跟投)/.test(callScope) &&
   !/^(?:但|不過|可是|然而)?\s*(?:我|本人|我的)/.test(callScope.trim());
-if (!deniedCall && !historicalClause && !thirdPartyCall && CALL_RE.test(callScope)) {
+if (!deniedCall && !historicalClause && !thirdPartyCall && !directPersonalVote && !personalFollowVote && CALL_RE.test(callScope)) {
   if (!out.callBeast) out.callBeast = t.beast;
   if (!out.callBeasts.includes(t.beast)) {
     out.callBeasts.push(t.beast);
@@ -850,6 +851,157 @@ if (!deniedCall && !historicalClause && !thirdPartyCall && CALL_RE.test(callScop
       }
       });
     });
+    // 顏色單獨成段後接獸首結論，通常是在轉述該顏色玩家，而不是發言者自述。
+    // 例：「藍色，【猴】真，紅色，猴雞雙真，黃色，【猴】假」。
+    const colorShortClaims = [];
+    text.split(/[。！？!?\n]+/).forEach(sentence => {
+      let sourcePlayer = null;
+      sentence.split(/[，、,；;]+/).forEach(part => {
+        const token = String(part || '').trim();
+        const color = (GD.SEAL_COLORS || []).find(item => item && (token === item.name || token === item.short));
+        if (color) {
+          sourcePlayer = (room.players || []).find(player => player && player.colorId === color.id) || null;
+          return;
+        }
+        if (!sourcePlayer) return;
+        const extracted = [];
+        const paired = token.match(/([鼠牛虎兔龍蛇馬羊猴雞狗豬]{2})\s*雙\s*(真|假|贗)/);
+        if (paired) [...paired[1]].forEach(beast => extracted.push({ beast, real: paired[2] === '真' }));
+        const tagged = [...token.matchAll(TAG_RE)];
+        tagged.forEach((match, index) => {
+          const beast = match[1] || match[2];
+          if (!valid.has(beast)) return;
+          const suffix = token.slice(match.index + match[0].length,
+            index + 1 < tagged.length ? tagged[index + 1].index : token.length).slice(0, 20);
+          const prefix = index === 0 ? token.slice(Math.max(0, match.index - 10), match.index) : '';
+          const scope = `${prefix}${suffix}`.replace(/不是假|並非假/g, '');
+          const fake = FAKE_RE.test(scope);
+          const isReal = !fake && REAL_RE.test(scope);
+          if (fake || isReal) extracted.push({ beast, real: isReal });
+        });
+        if (!extracted.length) return;
+        extracted.forEach(item => {
+          out.claims = out.claims.filter(own => !(own.beast === item.beast && !!own.real === !!item.real));
+          if (!out.quotedClaims.some(old => old.beast === item.beast && old.real === item.real &&
+              (old.sourcePlayerIds || []).map(String).includes(String(sourcePlayer.id)))) {
+            out.quotedClaims.push({ ...item, sourcePlayerIds: [String(sourcePlayer.id)],
+              sourceType: 'color-attributed-report', text: token });
+          }
+        });
+        out.reportedStatements.push({ sourcePlayerIds: [String(sourcePlayer.id)], sourceType: 'color-attributed-report', text: token });
+        sourcePlayer = null;
+      });
+    });
+
+    // 簡短的「投龍」「大家投【虎】」是公開號召，不等於發言者承諾自己一定這樣投。
+    // 個人票單承諾仍只由上面的第一人稱 plainVote／voteCommitments 解析。
+    const shortCallPattern = /(?:投(?:給|向)?|集火(?:投)?|號召(?:大家)?投(?:給|向)?|請大家投(?:給|向)?|大家一起投(?:給|向)?|希望大家投(?:給|向)?|建議大家投(?:給|向)?|呼籲大家投(?:給|向)?)[\s「『“]*【?([鼠牛虎兔龍蛇馬羊猴雞狗豬])】?/g;
+    let shortCall;
+    while ((shortCall = shortCallPattern.exec(text))) {
+      const beast = shortCall[1];
+      if (!valid.has(beast)) continue;
+      const prefix = text.slice(Math.max(0, shortCall.index - 14), shortCall.index);
+      const windowText = text.slice(Math.max(0, shortCall.index - 24), shortCall.index + shortCall[0].length + 10);
+      const sentenceStart = Math.max(text.lastIndexOf('。', shortCall.index), text.lastIndexOf('！', shortCall.index),
+        text.lastIndexOf('？', shortCall.index), text.lastIndexOf('!', shortCall.index),
+        text.lastIndexOf('?', shortCall.index), text.lastIndexOf('\n', shortCall.index));
+      const contextBefore = text.slice(sentenceStart + 1, shortCall.index);
+      const quoteCueMatches = [...contextBefore.matchAll(/前手|前一位|上一位|對方|他人|原話|原文|引用|轉述|剛才|先前|此前|曾(?:經|公開)?|希望大家投?|建議大家投?|呼籲大家投?|叫大家跟投?|叫大家投?|說他會|說她會|說自己會|主張投?|號召投?|剛才主張|剛才號召/g)];
+      const ownSwitchMatches = [...contextBefore.matchAll(/(?:但|不過|可是|然而|另外|此外)?\s*(?:我|本人|我的)(?:自己)?(?:這輪|本輪|目前|現在)?(?:主張|判斷|建議|決定|改投|投向|投給|投|押|把票投)/g)];
+      const latestQuoteCue = quoteCueMatches.length ? quoteCueMatches[quoteCueMatches.length - 1].index : -1;
+      const latestOwnSwitch = ownSwitchMatches.length ? ownSwitchMatches[ownSwitchMatches.length - 1].index : -1;
+      // 有具名玩家，且其發言動詞直接連到「投／集火」時，該票向屬於被轉述者。
+      // 但後續出現「我投／我建議」等本人切換訊號時，要以本人較晚的訊號為準。
+      const namedSourceCall = mentions(contextBefore, room).length > 0 &&
+        /(?:剛才|先前|之前|原話|說|主張|表示|宣稱|建議|希望|號召|呼籲|提議)[^，。！？；;]{0,10}$/.test(contextBefore);
+      // 先前的引用提示只有在其後沒有新的第一人稱切換時才延續；
+      // 「我建議大家投」中的通用建議詞與第一人稱切換重疊，不應當成轉述。
+      const ownSwitchOverlapsQuote = latestOwnSwitch >= 0 && latestQuoteCue >= latestOwnSwitch &&
+        latestQuoteCue - latestOwnSwitch <= 3;
+      const attributedLeadCall = /^(?:希望大家投|建議大家投|呼籲大家投)/.test(shortCall[0]) &&
+        mentions(contextBefore, room).length > 0;
+      const quotedCallSpan = (out.quotedCalls || []).some(item => {
+        if (!item || item.beast !== beast || !item.text) return false;
+        const spanStart = text.indexOf(String(item.text));
+        return spanStart >= 0 && shortCall.index >= spanStart && shortCall.index < spanStart + String(item.text).length;
+      });
+      const quoted = quotedCallSpan ||
+        (latestQuoteCue >= 0 && latestQuoteCue > latestOwnSwitch && !ownSwitchOverlapsQuote) ||
+        (namedSourceCall && latestOwnSwitch < 0) || (attributedLeadCall && latestOwnSwitch < 0);
+      const denied = /(?:不想|不打算|不準備|不會|不能|無法|不願|不要|別|拒絕|反對)[^，。！？；;]{0,12}$/.test(prefix);
+      const historical = /(?:第[一二三123]輪|上輪|上一輪|前輪|先前|當時|過去|原話|引用|轉述)[^，。！？；;]{0,12}$/.test(prefix);
+      const quoteLead = /(?:他說|她說|你說|前手說|原話|原文|引用|轉述|表示|提到)[^，。！？；;]{0,10}$/.test(prefix);
+      const conditionalJudgement = /(?:就是|等於|代表|表示)(?:壞人|壞|老朝奉陣營|邪方)/.test(text.slice(shortCall.index + shortCall[0].length, shortCall.index + shortCall[0].length + 12));
+      const recommendationCall = /^(?:希望大家投|建議大家投|呼籲大家投)/.test(shortCall[0]);
+      const hasPersonalCommitment = (out.voteCommitments || []).some(item => item && item.beast === beast);
+      const personalVote = !recommendationCall && (hasPersonalCommitment ||
+        /(?:我|本人|我的票)(?:(?:自己)?(?:也|先|目前|本輪|這輪)?|[一二兩三四五六七八12345678]票|把票)?\s*$/.test(prefix));
+      if (!denied && !historical && !quoteLead && !quoted && !personalVote && !conditionalJudgement &&
+          !/^(?:投票|投票紀錄)/.test(windowText) && !out.callBeasts.includes(beast)) {
+        out.callBeasts.push(beast);
+        if (!out.callBeast) out.callBeast = beast;
+      }
+    }
+
+    // 「投龍就是壞」是條件式陣營判斷，不是直接的獸首真偽宣稱，也不是個人投票承諾。
+    const conditionalVotePattern = /(?:投(?:給|向)?|集火(?:投)?)[\s【]*([鼠牛虎兔龍蛇馬羊猴雞狗豬])[】]?[^，。！？；;]{0,8}(?:就是|等於|代表|表示)(?:壞人|壞|老朝奉陣營|邪方)/g;
+    let conditionalVote;
+    while ((conditionalVote = conditionalVotePattern.exec(text))) {
+      const beast = conditionalVote[1];
+      if (valid.has(beast) && !out.conditionalVoteClaims.some(item => item.beast === beast)) {
+        out.conditionalVoteClaims.push({ beast, camp: 'evil', kind: 'vote-call-judgement', polarity: 'conditional', text: conditionalVote[0] });
+      }
+    }
+
+    // 顏色＋角色簡稱：如「黃老」「紫藥」「橘老」。僅在顏色後緊接簡稱時建立角色指認。
+    const roleAlias = [
+      { alias: '老', role: '老朝奉' }, { alias: '藥', role: '藥不然' }, { alias: '鄭', role: '鄭國渠' }
+    ];
+    (GD.SEAL_COLORS || []).forEach(color => {
+      const colorPattern = `(?:${String(color.name || '').replace(/色$/, '')}色?|${String(color.short || '')})`;
+      roleAlias.forEach(alias => {
+        const pattern = new RegExp(`${colorPattern}\\s*${alias.alias}(?![一-龥])`, 'g');
+        let match;
+        while ((match = pattern.exec(text))) {
+          const target = (room.players || []).find(player => player && player.colorId === color.id);
+          if (!target) continue;
+          const prefix = text.slice(Math.max(0, match.index - 10), match.index);
+          const polarity = /(?:不是|並非|不可能是|不算是)\s*$/.test(prefix) ? 'deny' :
+            /(?:如果|若|假設|假如|萬一)\s*$/.test(prefix) ? 'conditional' : 'claim';
+          const item = { playerId: target.id, role: alias.role, polarity,
+            conditional: polarity === 'conditional', abbreviated: true, text: match[0] };
+          const key = `${item.playerId}|${item.role}|${item.polarity}`;
+          if (!(out.roleClaims || []).some(old => `${old.playerId}|${old.role}|${old.polarity}` === key) &&
+              !(out.conditionalClaims || []).some(old => `${old.playerId}|${old.role}|${old.polarity}` === key)) {
+            if (polarity === 'conditional') out.conditionalClaims.push(item);
+            else {
+              out.roleClaims.push(item);
+              if (polarity !== 'deny') out.accuse.push({ playerId: target.id, role: alias.role, polarity, abbreviated: true });
+            }
+          }
+        }
+      });
+    });
+
+    // 同一發言者在同一段口語中描述同一種技能時，合併成一個事件；角色名稱本身不再被當成技能發動。
+    const mergedAbilityReports = new Map();
+    (out.abilityReports || []).forEach(report => {
+      const key = [report.role || '', report.kind || '', report.stance || '', !!report.selfAttribution].join('|');
+      const current = mergedAbilityReports.get(key);
+      if (!current) {
+        mergedAbilityReports.set(key, { ...report,
+          targetIds: [...new Set((report.targetIds || []).map(String))],
+          beastTargets: [...new Set(report.beastTargets || [])]
+        });
+      } else {
+        current.targetIds = [...new Set([...current.targetIds, ...(report.targetIds || []).map(String)])];
+        current.beastTargets = [...new Set([...current.beastTargets, ...(report.beastTargets || [])])];
+        current.confidence = Math.max(Number(current.confidence) || 0, Number(report.confidence) || 0);
+        current.text = [...new Set([current.text, report.text].filter(Boolean))].join('；');
+      }
+    });
+    out.abilityReports = [...mergedAbilityReports.values()];
+
     out.playerStances.push(...parseHistoricalVoteStances(text, room, round));
     // Repeating the same claim in one speech is not independent evidence.
     // Keep opposite truth values for the same beast so contradictions remain visible.
@@ -913,9 +1065,14 @@ if (!deniedCall && !historicalClause && !thirdPartyCall && CALL_RE.test(callScop
     out.intentTags = deriveIntentTags(text, room, speakerId, out);
     // 試探票不是主票號召：若同一段明確有探路票與正式票，forecast 只讀正式承諾，
     // 探路仍保留在 voteProbeTargets／voteCommitments 供票單稽核。
-    out.speakerCalls = hasOneMainAndAnyProbes
-      ? [...new Set([...out.callBeasts].filter(name => !probeTargets.includes(name))) ]
-      : [...out.callBeasts];
+    // speakerCalls 是本人公開表態的票向：包含群體號召與正式個人承諾；
+    // callBeasts 僅保留群體號召，供 Engine.voteAudit.publicCalls 獨立紀錄。
+    // 探路票不冒充主票，引用他人的票向也不會混入本人表態。
+    const primaryPublicTargets = mainTargets;
+    out.speakerCalls = [...new Set([
+      ...out.callBeasts.filter(name => !probeTargets.includes(name)),
+      ...primaryPublicTargets
+    ])];
     out.speakerCommitments = out.voteCommitments.map(item => ({ ...item }));
     return out;
   }
