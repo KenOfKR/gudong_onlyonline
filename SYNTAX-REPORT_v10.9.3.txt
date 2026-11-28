@@ -1,0 +1,7 @@
+v10.9.3 JavaScript Syntax Verification
+
+Command:
+  find js tests -type f -name '*.js' -print0 | xargs -0 -n1 node --check
+
+Result:
+  PASS — 135 JavaScript files checked; zero syntax errors.
