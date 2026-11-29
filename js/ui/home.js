@@ -526,14 +526,33 @@
         <div class="xs mono">${GD.Genes.KEYS.map(k => { const d = U.round3(r.genes[k] - base[k]); return `${GD.Roster.GENE_LABELS[k]} ${r.genes[k].toFixed(2)}<span class="${d > 0 ? 'up' : d < 0 ? 'down' : ''}">(${d >= 0 ? '+' : ''}${d.toFixed(2)})</span>`; }).join('｜')}</div></div>`;
     }).join('');
     const gs = GD.Gemini.state;
+    const gu = GD.Gemini.usageSnapshot ? GD.Gemini.usageSnapshot() : { inputTokens: 0, outputTokens: 0, totalTokens: 0, estimatedCostUSD: 0, byPurpose: {} };
+    const approxTWD = Number(gu.estimatedCostUSD || 0) * Number(C.GEMINI_ESTIMATED_USD_TWD || 32.5);
+    const activeGeminiRoom = (GD.Net && GD.Net.room && GD.Net.room()) || (GD.Net && GD.Net.bgRoom && GD.Net.bgRoom()) || null;
+    const geminiBudget = GD.Gemini.budgetSnapshot ? GD.Gemini.budgetSnapshot(activeGeminiRoom && activeGeminiRoom.gameId) : null;
+    const gameUsage = Object.entries(gu.byGame || {}).slice(-5).reverse().map(([gameId, usage]) =>
+      `<div class="xs mono">${U.esc(gameId)}：${Number(usage.requests||0)} 次成功／${Number(usage.httpAttempts||0)} 次 HTTP（未計價 ${Number(usage.unpricedSuccessfulResponses||0)}）・${Number(usage.totalTokens||0).toLocaleString()} tokens・約 NT$${(Number(usage.estimatedCostUSD||0)*Number(C.GEMINI_ESTIMATED_USD_TWD||32.5)).toFixed(3)}</div>`).join('');
     const ts = GD.TTS ? GD.TTS.settings() : { provider: 'cosyvoice', baseUrl: 'http://127.0.0.1:8000', fallback: false, emotion: true, cache: true, syncPlayback: false, volume: 1 };
     const voiceOptions = (GD.Roster.list || []).map(bot => `<option value="${U.esc(bot.id)}">${U.esc(bot.name)}</option>`).join('');
     UI.modal(`<div class="panel-h"><span class="lg">⚙️ 設定</span><button class="btn red" data-act="close">✕</button></div>
       <div class="col sm">
-        <label class="row b"><input type="checkbox" id="cfgGem" ${GD.Gemini.enabled() ? 'checked' : ''}> 電腦發言使用 Gemini 雲端大腦（失敗時等待重試，不使用本地罐頭句）</label>
-        <div class="note">代理：<span class="mono xs">${U.esc(C.PROXY_URL)}</span><br>本次呼叫 ${gs.calls} 次、成功 ${gs.ok} 次${gs.lastError ? `；最近一次失敗原因：${U.esc(gs.lastError)}` : ''}</div>
+        <label class="row b"><input type="checkbox" id="cfgGem" ${GD.Gemini.enabled() ? 'checked' : ''}> 七位電腦玩家的查驗、技能、傳牌、發言、獸首投票與人物指認均使用 Gemini 自主決策（不使用本地罐頭台詞／語音備援）</label>
+        <div class="note">代理：<span class="mono xs">${U.esc(C.PROXY_URL)}</span><br>本次頁面工作階段 ${gs.calls} 次生成請求、${gs.httpAttempts} 次 HTTP 嘗試、成功 ${gs.ok} 次${gs.lastError ? `；最近一次失敗：${U.esc(gs.lastError)}` : ''}</div>
         <section class="panel col">
-          <div class="row between"><b class="red">🎭 AI 角色神經語音</b><span class="xs mute">v10.10.4</span></div>
+          <b class="red">Gemini 用量估算（本瀏覽器累計）</b>
+          <div class="grid g2">
+            <div class="note"><b>${Number(gu.totalTokens||0).toLocaleString()}</b><div class="xs mute">總 Token</div></div>
+            <div class="note"><b>${Number(gu.requests||0)}</b><div class="xs mute">成功 HTTP 回應（含未計價）</div></div>
+            <div class="note"><b>約 NT$${approxTWD.toFixed(3)}</b><div class="xs mute">依程式設定單價與匯率換算</div></div>
+            <div class="note"><b>US$${Number(gu.estimatedCostUSD||0).toFixed(5)}</b><div class="xs mute">估算 API 費用</div></div>
+          </div>
+          <div class="xs mute">輸入 ${Number(gu.inputTokens||0).toLocaleString()} / 輸出含思考 ${Number(gu.outputTokens||0).toLocaleString()}（候選 ${Number(gu.candidateOutputTokens||0).toLocaleString()}、思考 ${Number(gu.thoughtsTokens||0).toLocaleString()}）/ 快取輸入 ${Number(gu.cachedInputTokens||0).toLocaleString()} tokens。</div>
+          <div class="xs mute">生成呼叫 ${Number(gu.generationCalls||0)}・實際 HTTP ${Number(gu.httpAttempts||0)}・失敗 ${Number(gu.failedRequests||0)}・429 ${Number(gu.rateLimitedResponses||0)}・預算封鎖 ${Number(gu.budgetBlocked||0)}・成功但缺 usageMetadata ${Number(gu.unpricedSuccessfulResponses||0)}。成本依程式內官方單價估算，不等於 Google 帳單；缺 usageMetadata 的成功回應不估價。</div>
+          ${geminiBudget ? `<div class="note xs">成本保護：本瀏覽器累計約 NT$${geminiBudget.globalCostTWD.toFixed(2)}／NT$${geminiBudget.lifetimeCapTWD}；${activeGeminiRoom ? `本場約 NT$${geminiBudget.gameCostTWD.toFixed(2)}／NT$${geminiBudget.gameCapTWD}，HTTP ${geminiBudget.gameAttempts}/${geminiBudget.gameAttemptCap}；瀏覽器累計 HTTP ${geminiBudget.lifetimeAttempts}/${geminiBudget.lifetimeAttemptCap}` : '目前沒有進行中的賽局'}。這是本機依 usageMetadata 計算的保護上限，不是 Google 帳戶的硬性扣款限制。</div>` : ''}
+          ${gameUsage ? `<div class="xs mute">最近對局用量</div>${gameUsage}` : '<div class="xs mute">尚無成功的 Gemini 用量回報。</div>'}
+        </section>
+        <section class="panel col">
+          <div class="row between"><b class="red">🎭 AI 角色神經語音</b><span class="xs mute">v10.11.3</span></div>
           <label class="sm b">語音引擎
             <select class="input" id="cfgTtsProvider">
               <option value="cosyvoice" ${ts.provider === 'cosyvoice' ? 'selected' : ''}>CosyVoice 3（本機優先）</option>

@@ -41,7 +41,9 @@
     if (room.status === 'discussion') {
       t = myTurn
         ? '📢 輪到您了！可使用語音或下方打字框，確認後按「送出發言」。'
-        : `🗣️ 目前由【${sp ? sp.name : ''}】發言，您可先在下方預打草稿。`;
+        : (sp && sp.isBot
+          ? '🤖 電腦玩家正在準備發言，您可先在下方預打草稿。'
+          : `🗣️ 目前由【${sp ? sp.name : ''}】發言，您可先在下方預打草稿。`);
     } else if (room.status === 'voting' || room.status === 'person_voting') {
       t = '發言已結束，請在操作台進行投票。';
     }
@@ -94,13 +96,28 @@
   };
 
   GD.bus.on('thinking', t => {
-    if (!t) { UI.text('thinking', ''); return; }
+    if (!t) { UI.html('thinking', ''); return; }
+    const phase = ({ turn: '傳牌／技能／查驗行動', speech: '公開發言', vote: '獸首投票', person_vote: '最終人物指認' })[t.taskType] || '自主決策';
     if (t.waiting) {
-      const retrySec = Math.max(1, Math.ceil((Number(t.retryAt || Date.now()) - Date.now()) / 1000));
-      UI.text('thinking', `⏳ ${t.name} 等待 Gemini 有效回覆（第 ${t.attempt} 次重試，約 ${retrySec} 秒後再試）：${t.reason || '尚未取得有效台詞'}。本輪不會用本地罐頭句代替。`);
+      if (t.exhausted) {
+        const message = `⏳ 電腦玩家這一步暫時未完成。`;
+        const button = t.retryAvailable
+          ? '<button class="btn xs jade" data-act="retryGeminiSpeech" style="margin-left:6px">重新嘗試</button>'
+          : '<span class="xs mute">此 Bot 已耗盡安全重試額度，系統保留本局且不會代替它編票。</span>';
+        UI.html('thinking', `<span>${message}</span> ${button}`);
+      } else {
+        const progress = t.progress && t.progress.total > 0 ? `（AI 決策 ${Math.min(t.progress.completed, t.progress.total)}/${t.progress.total}）` : '';
+        UI.text('thinking', `⏳ 電腦玩家正在整理${phase}${progress}，請稍候。`);
+      }
       return;
     }
-    UI.text('thinking', `🤖 ${t.name} 正透過 Gemini 生成並驗收發言…`);
+    const progress = t.progress && t.progress.total > 0 ? `（AI 決策 ${Math.min(t.progress.completed, t.progress.total)}/${t.progress.total}）` : '';
+    UI.text('thinking', `🤖 電腦玩家正在進行自主${phase}${progress}…`);
+  });
+
+  UI.on('retryGeminiSpeech', () => {
+    const ok = GD.Driver && GD.Driver.retryCurrentGemini && GD.Driver.retryCurrentGemini();
+    UI.toast(ok ? '已重新排入 Gemini 任務，會沿用原局面與決策脈絡。' : '目前無法重試：可能尚未達重試上限，或已用完人工重試額度。', ok ? 'ok' : 'warn');
   });
 
   /* ---------------- 語音模式 ---------------- */
