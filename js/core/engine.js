@@ -621,13 +621,18 @@
         if (p.role !== '老朝奉') return false;
         if (action.active) { rd.laoActive = true; log.ability = '發動【擾亂】（其後好人查驗真偽反轉）'; log.skillTag = '🎭擾亂'; }
         break;
-      case 'yao':
+      case 'yao': {
         if (p.role !== '藥不然' || !target || target.id === pid) return false;
+        // Gemini-controlled Yao must never submit an ambush against its fixed Lao
+        // teammate. This is an AI safety guard, not a change to human game rules.
+        const knownLaoPartner = p.isBot ? room.players.find(player => player && player.role === '老朝奉') : null;
+        if (knownLaoPartner && String(target.id) === String(knownLaoPartner.id)) return false;
         log.ambushIds = Rules.applyAmbush(room, target);
         log.ambushTargetId = target.id;
         log.ability = `暗中偷襲【${target.name}】`;
         log.skillTag = `🗡️襲${target.name.slice(0, 2)}`;
         break;
+      }
       case 'zheng':
         if (p.role !== '鄭國渠' || !rd.beasts.some(b => b.name === action.beast)) return false;
         rd.blockedBeast = action.beast;
@@ -749,6 +754,13 @@
     if (rd.speechIndex >= rd.speechOrder.length) {
       room.status = 'voting'; room.currentSpeakerId = null;
       const phaseStartedAt = Date.now();
+      rd.votePhaseAudit = {
+        phase: 'beast-vote', status: 'started', stage: 'speech_complete',
+        startedAt: phaseStartedAt, updatedAt: phaseStartedAt, expectedPlayers: (room.players || []).length,
+        submittedPlayers: Object.keys(rd.votes || {}).length,
+        missingPlayers: (room.players || []).filter(player => !rd.votes || rd.votes[player.id] === undefined).length,
+        botDecisionCount: 0, commitAttempts: 0, errorClass: '', lastError: ''
+      };
       if (!room.humanActivityAt) room.humanActivityAt = {};
       (room.players || []).forEach(player => {
         if (player && !player.isBot && rd.votes[player.id] === undefined) room.humanActivityAt[player.id] = phaseStartedAt;
@@ -833,12 +845,19 @@
     };
     rd.votes[pid] = clean;
     p.voteBank = maxChips - spend;
+    if (rd.votePhaseAudit) {
+      rd.votePhaseAudit = { ...rd.votePhaseAudit, status: rd.voteResults ? 'tallied' : 'collecting',
+        updatedAt: Date.now(), submittedPlayers: Object.keys(rd.votes || {}).length,
+        missingPlayers: (room.players || []).filter(player => !rd.votes || rd.votes[player.id] === undefined).length };
+    }
     if (!room.humanActivityAt) room.humanActivityAt = {};
     if (!p.isBot) room.humanActivityAt[pid] = Date.now();
     if (room.afkRescue && room.afkRescue.targetId === pid) room.afkRescue = null;
 
     if (room.players.length === 8 && room.players.every(x => rd.votes[x.id] !== undefined)) {
       rd.voteResults = Rules.tally(room, rd);
+      if (rd.votePhaseAudit) rd.votePhaseAudit = { ...rd.votePhaseAudit, status: 'tallied', stage: 'complete',
+        updatedAt: Date.now(), submittedPlayers: 8, missingPlayers: 0 };
       room.turnStartTime = Date.now();
     }
     return true;

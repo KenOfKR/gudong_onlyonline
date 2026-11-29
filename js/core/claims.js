@@ -20,6 +20,30 @@
   const EVIL_ROLES = ['老朝奉', '藥不然', '鄭國渠'];
   const ALL_ROLES = GD.ROLE_ORDER;
 
+  // Common evidence-source vocabulary shared by reasoning, prompts and audit
+  // tools. A verified speech record proves that words were spoken, not that the
+  // speaker's claim was true; that distinction is represented explicitly.
+  function makeProvenance(input = {}) {
+    const visibility = ['public', 'self-private', 'system-private'].includes(String(input.visibility || ''))
+      ? String(input.visibility) : 'public';
+    const verification = ['verified', 'utterance-verified', 'speaker-self-report', 'attributed-report', 'inference', 'unverified'].includes(String(input.verification || ''))
+      ? String(input.verification) : 'unverified';
+    return {
+      sourceType: String(input.sourceType || 'unknown').slice(0, 48),
+      verification,
+      visibility,
+      sourcePlayerId: input.sourcePlayerId == null ? null : String(input.sourcePlayerId),
+      ownerId: input.ownerId == null ? null : String(input.ownerId),
+      round: Number.isInteger(Number(input.round)) ? Number(input.round) : null,
+      sourceRecordId: input.sourceRecordId == null ? null : String(input.sourceRecordId).slice(0, 120)
+    };
+  }
+
+  function evidenceRef(round, kind, sourceId, suffix = '') {
+    const safe = value => encodeURIComponent(String(value == null ? '' : value)).replace(/%/g, '_').slice(0, 80);
+    return `r${Math.max(1, Number(round) || 1)}:${safe(kind)}:${safe(sourceId)}${suffix ? `:${safe(suffix)}` : ''}`;
+  }
+
   /** 文字中提到哪些玩家：【名字】、色名+名字、單獨色名（例：藍色）。1 字名一律要求有【】 */
   function mentions(text, room) {
     const source = String(text || '');
@@ -1212,5 +1236,6 @@ if (!deniedCall && !historicalClause && !thirdPartyCall && !directPersonalVote &
   }
 
   GD.Claims = { parse, parseRecord, summarize, mentions, parsePublicCandidateSets, parsePublicInspectionReports,
+    makeProvenance, evidenceRef,
     parseRoleComparisons, parseHistoricalVoteStances, parseCountConstraints, parsePositionClaims, EVIL_ROLES };
 })(window.GD);
