@@ -32,9 +32,10 @@
       const colorName = U.colorOf(spk).name;
 
       // 優先從發言解析結構 (s.p.claims) 或電腦決策 (rd.mind) 提取宣稱
-      const claims = (s.p && s.p.claims && s.p.claims.length)
-        ? s.p.claims
-        : (rd.mind[s.playerId] && rd.mind[s.playerId].claims) || [];
+      const speakerMind = rd.mind && rd.mind[s.playerId] || {};
+      const canonicalClaims = speakerMind.geminiCognition && Array.isArray(speakerMind.geminiCognition.approvedClaims)
+        ? speakerMind.geminiCognition.approvedClaims : speakerMind.claims;
+      const claims = (s.p && s.p.claims && s.p.claims.length) ? s.p.claims : (canonicalClaims || []);
 
       let actDesc = '';
       if (claims.length) {
@@ -144,8 +145,11 @@
       /* ④ 發言動機：為什麼這樣說 ＋ 當時接收到的前/後置位已發言玩家宣稱資訊 */
       const myPosTxt = rd.passOrder.indexOf(bot.id) >= 0 ? `我在${U.nth(rd.passOrder.indexOf(bot.id))}查驗，` : '';
       const heardNote = buildPriorSpeechesNote(room, rd, bot);
-      const baseWhy = (m.why || []).join('；') + (m.mode === 'lie' ? '。（我刻意與自己的所見相反，目的在帶偏好人籌碼。）' : '。');
-      out.steps.push({ k: '發言動機', v: `${myPosTxt}${baseWhy}${heardNote}` });
+      const autonomousReason = m.geminiCognition && m.geminiCognition.selfPlan && m.geminiCognition.selfPlan.rationale;
+      const autonomousMode = m.geminiCognition && m.geminiCognition.strategyMode;
+      const baseWhy = autonomousReason ? String(autonomousReason) : (m.why || []).join('；');
+      const modeNote = autonomousMode === 'misdirect' || m.mode === 'lie' ? '。（這是刻意設計的誤導策略，並非查驗資料錯誤。）' : '。';
+      out.steps.push({ k: '發言動機', v: `${myPosTxt}${baseWhy}${modeNote}${heardNote}` });
 
       // v10：把決策時的票數預測、前二機率、分票結果和保真得分估值顯示在覆盤，方便與實際開票比較。
       const vf = m.voteForecast;

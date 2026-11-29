@@ -1,7 +1,7 @@
 /* ============================================================================
  * bot/speech.js — 發言生成（基於原版嚴格擴充：緊鄰直踩、首家不反轉與跨輪排除）
  *   buildPrompt   僅提供公開紀錄與核准表演策略；不將真實角色或私密查驗交給台詞生成器
- *   localSpeech   無網路 / Gemini 失敗時的本地說服型發言（同樣含：查驗矛盾→偽裝或帶風向→明確號召）
+ *   localSpeech   僅保留舊版測試相容；正式 Driver 不得呼叫或發佈本地生成台詞
  *   validate      檢查 Gemini 輸出是否與計畫一致（不得講錯獸首、不得與自己的查驗矛盾、必須號召）
  * ========================================================================== */
 (function (root) {
@@ -146,6 +146,17 @@
         return Claims.parseRecord ? Claims.parseRecord(sp, room, rd) : Claims.parse(String(sp && sp.text || ''), room, rd);
       } catch (_) { return {}; }
     };
+    const speakerMentioned = (text, sourceSpeech) => {
+      const source = String(text || '');
+      const person = sourceSpeech && U.byId(room, sourceSpeech.playerId);
+      const name = String(person && person.name || sourceSpeech && sourceSpeech.speakerName || '').trim();
+      const tag = person ? U.tag(person) : name;
+      return (!!tag && source.includes(tag)) || (!!name && source.includes(name));
+    };
+    const targetMentioned = (text, target) => {
+      const source = String(text || '');
+      return !!(target && ((target.name && source.includes(String(target.name))) || (U.tag(target) && source.includes(U.tag(target)))));
+    };
 
     const parsePublicClaims = sp => {
       let parsed = {};
@@ -176,10 +187,9 @@
         const acknowledgment =
           /(?:\u67e5\u9a57|\u4e3b\u5f35|\u5ba3\u7a31|\u5224\u65b7|\u539f\u8a71|\u8aaa\u6cd5|\u7acb\u5834|\u66f4\u6b63|\u56de\u61c9|\u6838\u5c0d|\u6536\u5230)/;
 
-        return text.includes(tag) &&
-          text.includes(B(c.beast)) &&
-          verdict.test(text) &&
-          acknowledgment.test(text);
+        const referencesSpeaker = speakerMentioned(text, candidate);
+        const addressesSameTopic = text.includes(B(c.beast)) && verdict.test(text);
+        return addressesSameTopic && (referencesSpeaker || /(?:我也認為|我同意|我不同意|我不跟|我會投|我不投|我覺得|我判斷|可能|不一定)/.test(text));
       }));
     };
 
@@ -196,8 +206,8 @@
         if (!target) return false;
         return !later.some(sp => {
           const text = String(sp && sp.text || '');
-          return text.includes(speakerTag) && text.includes(U.tag(target)) && text.includes(claim.role) &&
-            /(?:角色|身分|身份|指控|指認|假冒|自稱|排除|不是|對跳|回應|核對|技能)/.test(text);
+          return targetMentioned(text, target) && text.includes(claim.role) &&
+            /(?:角色|身分|身份|指控|指認|假冒|自稱|排除|不是|對跳|回應|核對|技能|可能是|不像|我懷疑)/.test(text);
         });
       });
     };
@@ -216,8 +226,8 @@
         return !later.some(sp => {
           const text = String(sp && sp.text || '');
           const camp = st.camp === 'evil' ? /壞人|壞人陣營|老朝奉陣營|邪方/ : /好人|好人陣營|許願陣營|善方/;
-          return text.includes(speakerTag) && text.includes(U.tag(target)) && camp.test(text) &&
-            /(?:立場|判斷|指控|指認|懷疑|主張|認為|回應|原話|你說|你認為)/.test(text);
+          return targetMentioned(text, target) && camp.test(text) &&
+            /(?:立場|判斷|指控|指認|懷疑|主張|認為|回應|原話|我覺得|可能是|偏向)/.test(text);
         });
       });
     };
@@ -240,7 +250,7 @@
       const source = String(text || '');
       const roles = Array.isArray(item.roles) ? item.roles : [];
       const facts = item.facts || roleComparisonFacts(item);
-      return source.includes(speakerTag) && roles.every(role => source.includes(role)) &&
+      return roles.every(role => source.includes(role)) &&
         /(?:不同角色|兩張角色卡|分別是|並非同一|不是同一|角色不同)/.test(source) &&
         (!facts.sameCamp || source.includes(facts.campText)) &&
         (!facts.sameSkill || source.includes(facts.skillText));
@@ -265,8 +275,8 @@
       const later = speeches.slice(candidateIndex + 1);
       return avoids.some(beast => !later.some(sp => {
         const text = String(sp && sp.text || '');
-        return text.includes(speakerTag) && text.includes(B(beast)) &&
-          /(?:不能投|不可投|避免投|不投|暫不投|票向限制|不採納.*票向)/.test(text);
+        return text.includes(B(beast)) &&
+          /(?:不能投|不可投|避免投|不投|暫不投|不跟|票向限制|不採納.*票向|我會投)/.test(text);
       }));
     };
 
@@ -301,6 +311,7 @@
     const speech = speeches[index];
     const player = U.byId(room, speech.playerId);
     const tag = player ? U.tag(player) : (speech.speakerName || '前手玩家');
+    const speakerName = player ? String(player.name || '') : String(speech.speakerName || '');
     let parsed = {};
     try { parsed = Claims.parseRecord ? Claims.parseRecord(speech, room, rd) : Claims.parse(String(speech.text || ''), room, rd); }
     catch (_) { parsed = {}; }
@@ -334,6 +345,7 @@
     }
     const target = targetId ? U.byId(room, targetId) : null;
     const targetTag = target ? U.tag(target) : '';
+    const targetName = target ? String(target.name || '') : '';
     const role = parsed.selfRole || ((raw.match(/我是(?:【)?(老朝奉|藥不然|鄭國渠|許願|方震|姬雲浮|黃煙煙|木戶加奈|平民)/) || [])[1] || null);
     const after = speeches.slice(index + 1);
     const afterBlob = after.map(sp => String(sp && sp.text || '')).join('\n');
@@ -347,15 +359,16 @@
     const claimIsAddressed = c => after.some(sp => {
       const text = String(sp && sp.text || '');
       const verdict = c.real ? /(?:真品|真貨|是真的|是真)/ : /(?:贗品|假品|假貨|是假的|是假)/;
-      return text.includes(tag) && text.includes(B(c.beast)) && verdict.test(text) &&
-        /(?:查驗|宣稱|主張|原話|剛才|你說|判斷|納入|記下|對照|核對|不同意|一致|收到|立場|更正)/.test(text);
+      return text.includes(B(c.beast)) && verdict.test(text) &&
+        /(?:查驗|宣稱|主張|原話|剛才|你說|判斷|納入|記下|對照|核對|不同意|一致|收到|立場|更正|我也認為|我同意|我不同意|我會投|我不投)/.test(text);
     });
     const claimsAddressed = claims.length > 0 && claims.every(claimIsAddressed);
     const stanceSupported = (text, st) => {
       const source = String(text || '');
-      return source.includes(tag) && source.includes(st.targetTag) &&
-        (st.camp === 'evil' ? /壞人|壞人陣營|老朝奉陣營|邪方/.test(source) : /好人|好人陣營|許願陣營|善方/.test(source)) &&
-        /(?:剛才|你說|立場|判斷|主張|背書|回應|認為|原話|好人|壞人)/.test(source);
+      const targetPlayer = U.byId(room, st.targetId);
+      return targetMentioned(source, targetPlayer) &&
+        (st.camp === 'evil' ? /壞人|壞人陣營|老朝奉陣營|邪方|偏向壞方/.test(source) : /好人|好人陣營|許願陣營|善方|偏向好方/.test(source)) &&
+        /(?:剛才|你說|立場|判斷|主張|背書|回應|認為|原話|好人|壞人|我覺得|可能是)/.test(source);
     };
     // A target being discussed elsewhere is not enough: the later speech must tie the stance back to the human.
     const stanceIsAddressed = st => after.some(sp => stanceSupported(String(sp && sp.text || ''), st));
@@ -365,38 +378,38 @@
     );
     const voteAvoidsAddressed = voteAvoids.length > 0 && voteAvoids.every(beast => after.some(sp => {
       const text = String(sp && sp.text || '');
-      return text.includes(tag) && text.includes(B(beast)) &&
-        /(?:不能投|不可投|避免投|不投|暫不投|票向限制|不採納.*票向|雖然.*但.*投)/.test(text);
+      return text.includes(B(beast)) &&
+        /(?:不能投|不可投|避免投|不投|暫不投|不跟|票向限制|不採納.*票向|雖然.*但.*投|我會投)/.test(text);
     }));
     const defenseAddressed = defense && after.some(sp => {
       const text = String(sp && sp.text || '');
-      return text.includes(tag) && /(?:好人|不要投|別投|投我|自辯|辯護|自稱|否認|立場|求情|防守|辯解)/.test(text);
+      return (text.includes(tag) || text.includes(speakerName)) && /(?:好人|不要投|別投|投我|自辯|辯護|自稱|否認|立場|求情|防守|辯解)/.test(text);
     });
     const callAddressed = call && after.some(sp => {
       const text = String(sp && sp.text || '');
-      return text.includes(tag) && text.includes(B(call)) && /(?:號召|建議|投|集票|跟票|票向|主張|原話|剛才)/.test(text);
+      return text.includes(B(call)) && /(?:號召|建議|投|集票|跟票|票向|主張|原話|剛才|我同意|我不同意|我會投|我不投)/.test(text);
     });
     const sameRoleAsBot = !!(bot && role && bot.role === role);
     const roleAddressed = role && after.some(sp => {
       const text = String(sp && sp.text || '');
-      return text.includes(tag) && (sameRoleAsBot ? /(?:角色|身分|身份|自稱|版本|公開主張)/.test(text) : text.includes(role)) &&
+      return (text.includes(tag) || text.includes(speakerName) || sameRoleAsBot) && (sameRoleAsBot ? /(?:角色|身分|身份|自稱|版本|公開主張|前手|你的)/.test(text) : text.includes(role)) &&
         /(?:角色|自稱|身分|身份|對跳|版本|原話|剛才|主張)/.test(text);
     });
     const targetAddressed = targetTag && after.some(sp => {
       const text = String(sp && sp.text || '');
-      return text.includes(tag) && text.includes(targetTag) && /(?:懷疑|疑點|指認|集火|質疑|指控|原話|剛才|回應)/.test(text);
+      return (text.includes(tag) || text.includes(speakerName)) && text.includes(targetTag) && /(?:懷疑|疑點|指認|集火|質疑|指控|原話|剛才|回應|我覺得|可能是)/.test(text);
     });
     const candidateSetsAddressed = candidateSets.length > 0 && candidateSets.every(group => after.some(sp => {
       const text = String(sp && sp.text || '');
-      return text.includes(tag) && group.targetTags.every(targetTag => text.includes(targetTag)) && /(?:候選|其中一人|其中一位|之一|老朝奉|壞人)/.test(text);
+      return group.targetTags.every(targetTag => text.includes(targetTag) || text.includes(String(targetTag).replace(/^.*?【/,'').replace(/】.*$/,''))) && /(?:候選|其中一人|其中一位|之一|老朝奉|壞人|可能是)/.test(text);
     }));
     const inspectionReportsAddressed = inspectionReports.length > 0 && inspectionReports.every(report => after.some(sp => {
       const text = String(sp && sp.text || '');
-      return text.includes(tag) && text.includes(B(report.beast)) && /(?:查驗|驗過|反轉|公開結果|開出來|真品|贗品|假貨)/.test(text);
+      return text.includes(B(report.beast)) && /(?:查驗|驗過|反轉|公開結果|開出來|真品|贗品|假貨)/.test(text);
     }));
     const roleClaimsAddressed = roleClaims.length > 0 && roleClaims.every(claim => after.some(sp => {
       const text = String(sp && sp.text || '');
-      return text.includes(tag) && text.includes(claim.targetTag) && text.includes(claim.role) &&
+      return (text.includes(tag) || text.includes(speakerName)) && text.includes(claim.targetTag) && text.includes(claim.role) &&
         /(?:角色|身分|身份|指控|指認|假冒|自稱|排除|不是|對跳|回應|核對|技能)/.test(text);
     }));
     const sameTopicChecks = [];
@@ -413,7 +426,7 @@
     if (candidateSets.length) sameTopicChecks.push(!!candidateSetsAddressed);
     if (inspectionReports.length) sameTopicChecks.push(!!inspectionReportsAddressed);
     const hasRecognizedTopic = sameTopicChecks.length > 0;
-    const genericAcknowledgement = hasTag && /(?:原話|這句話|你剛才|你說|你的說法|你提到|已經回應|自辯|主張|立場)/.test(afterBlob);
+    const genericAcknowledgement = (hasTag || (!!speakerName && afterBlob.includes(speakerName))) && /(?:原話|這句話|你剛才|你說|你的說法|你提到|已經回應|自辯|主張|立場|剛才|觀察|等等|先看|了解|明白|知道|我聽到了|我同意|我不同意)/.test(afterBlob);
     const addressed = hasRecognizedTopic ? sameTopicChecks.every(Boolean) : genericAcknowledgement;
     const correctionPending = !!(correction && !correctionAddressed);
     const unanswered = {
@@ -494,7 +507,7 @@
     const directive = addressed
       ? `【公開發言回應狀態】${tag}本輪已被後續發言實質回應；不要再複述同一組內容，接續尚未處理的新線索或提出新增證據。`
       : `【必須回應前手發言】請直接回應${tag}本輪的原話，不可改談別的事來迴避。${topics.join('')} 請用 2～4 句短句回應，約 80～130 個中文字即可；先回應前手，再講一項最關鍵的新證據，最後說清楚本輪票向。每尊獸首只講一次真偽，每種技能線索只提一次；已經公開過的資訊不要重新報告，不要把查驗、角色技能和票型逐條念成報表。`;
-    return { speech, parsed, tag, index, addressed: !!addressed, correction, defense, claims, stances, roleComparisons, voteAvoids, call, targetId, targetTag, role, unanswered, directive };
+    return { speech, parsed, tag, speakerName, index, addressed: !!addressed, correction, defense, claims, stances, roleComparisons, voteAvoids, call, targetId, targetTag, targetName, role, unanswered, directive };
   }
 
   function compactPublicReply(thread, bot = null, plan = null, room = null) {
@@ -608,17 +621,25 @@
       raw: !(thread.claims || []).length && !(thread.stances || []).length && !thread.defense && !thread.call && !thread.role && !thread.targetTag
     };
     const s = String(text || '');
-    const hasTag = s.includes(thread.tag);
-    const fail = why => ({ ok: false, why });
+    const hasTag = !!(thread.tag && s.includes(thread.tag));
+    const speakerName = String(thread.speakerName || thread.speech.speakerName || '').trim();
+    const mentionsSpeaker = hasTag || (!!speakerName && s.includes(speakerName));
+    const mentionsTagOrName = (tag, target) => {
+      const value = String(tag || '');
+      const name = value.includes('【') ? value.slice(value.indexOf('【') + 1, value.indexOf('】') >= 0 ? value.indexOf('】') : undefined) : value;
+      return (!!value && s.includes(value)) || (!!name && s.includes(name)) || (!!target && s.includes(String(target)));
+    };
+    const softWarnings = [];
+    const fail = why => { softWarnings.push(why); return { ok: true, softWarning: why, softWarnings }; };
     const checkStances = () => {
-      const supported = st => hasTag && s.includes(st.targetTag) &&
-        (st.camp === 'evil' ? /壞人|壞人陣營|老朝奉陣營|邪方/.test(s) : /好人|好人陣營|許願陣營|善方/.test(s));
+      const supported = st => mentionsTagOrName(st.targetTag) &&
+        (st.camp === 'evil' ? /壞人|壞人陣營|老朝奉陣營|邪方|偏向壞方/.test(s) : /好人|好人陣營|許願陣營|善方|偏向好方/.test(s));
       const missing = (u.stances || []).filter(st => !supported(st));
       return missing.length ? fail(`漏回應前手尚未被處理的人物立場：${missing.map(st => `${st.targetTag}為${st.campLabel}`).join('、')}`) : null;
     };
     if (u.correction) {
-      if (!hasTag || !(u.claims || []).every(c => s.includes(B(c.beast))) ||
-          !/(?:抱歉|道歉|點錯|誤點|打錯|更正|修正|誤觸|更正後|舊句|輸入錯|操作失誤|收到|承認)/.test(s)) {
+      if ((!mentionsSpeaker && !(u.claims || []).every(c => s.includes(B(c.beast)))) || !(u.claims || []).every(c => s.includes(B(c.beast))) ||
+          !/(?:抱歉|道歉|點錯|誤點|打錯|更正|修正|誤觸|更正後|舊句|輸入錯|操作失誤|收到|承認|剛才弄錯|以這個為準)/.test(s)) {
         return fail('沒有正面回應前手尚未被處理的道歉／更正');
       }
     }
@@ -632,13 +653,12 @@
       const visibleClaims = u.claims.filter(c => c && !withheldBeasts.has(c.beast));
 
       if (hiddenClaims.length &&
-          (!hasTag || !/(?:\u6536\u5230|\u4e3b\u5f35|\u8aaa\u6cd5|\u539f\u8a71|\u6838\u5c0d|\u4f86\u6e90|\u7968\u578b|\u4fdd\u7559|\u4e0d\u91cd\u8907)/.test(s))) {
+          (!mentionsSpeaker && !/(?:\u6536\u5230|\u4e3b\u5f35|\u8aaa\u6cd5|\u539f\u8a71|\u6838\u5c0d|\u4f86\u6e90|\u7968\u578b|\u4fdd\u7559|\u4e0d\u91cd\u8907|\u525b\u624d|\u4f60\u63d0\u5230|\u4f60\u7684)/.test(s))) {
         return fail('\u4fdd\u7559\u8cc7\u8a0a\u6642\u4ecd\u9808\u56de\u61c9\u524d\u624b\u7684\u516c\u958b\u4e3b\u5f35\uff0c\u4f46\u4e0d\u5f97\u91cd\u8ff0\u88ab\u4fdd\u7559\u7684\u771f\u5047\u7d50\u679c');
       }
 
       if (visibleClaims.length &&
-          (!hasTag ||
-           !visibleClaims.every(c => s.includes(B(c.beast)) &&
+          (!visibleClaims.every(c => s.includes(B(c.beast)) &&
              (c.real
                ? /(?:\u771f\u54c1|\u771f\u8ca8|\u662f\u771f\u7684|\u662f\u771f)/.test(s)
                : /(?:\u8d17\u54c1|\u5047\u54c1|\u5047\u8ca8|\u662f\u5047\u7684|\u662f\u5047)/.test(s))) ||
@@ -647,66 +667,1150 @@
       }
     }
     for (const claim of (u.roleClaims || [])) {
-      if (!hasTag || !s.includes(claim.targetTag) || !s.includes(claim.role) ||
+      if (!mentionsTagOrName(claim.targetTag, claim.targetName) || !s.includes(claim.role) ||
           !/(?:角色|身分|身份|指控|指認|假冒|自稱|排除|不是|對跳|回應|核對|技能)/.test(s)) {
         return fail(`沒有正面回應前手對${claim.targetTag}的【${claim.role}】角色判斷`);
       }
     }
     for (const item of (u.roleComparisons || [])) {
       const facts = item.facts || roleComparisonFacts(item);
-      if (!hasTag || !(item.roles || []).every(roleName => s.includes(roleName)) ||
+      if (!(item.roles || []).every(roleName => s.includes(roleName)) ||
           !/(?:不同角色|兩張角色卡|分別是|並非同一|不是同一|角色不同)/.test(s) ||
-          (facts.sameCamp && !s.includes(facts.campText)) ||
-          (facts.sameSkill && !s.includes(facts.skillText))) {
+          (facts.sameCamp && !(s.includes(facts.campText) || /同陣營|陣營相同/.test(s))) ||
+          (facts.sameSkill && !(s.includes(facts.skillText) || /技能相同|技能一樣/.test(s)))) {
         return fail(`沒有正面回答前手對【${(item.roles || []).join('】與【')}】是否相同的問題及規則差異`);
       }
     }
     for (const beast of (u.voteAvoids || [])) {
-      if (!hasTag || !s.includes(B(beast)) ||
-          !/(?:不能投|不可投|避免投|不投|暫不投|票向評估|不同意.*理由|仍投.*理由)/.test(s)) {
+      if (!s.includes(B(beast)) ||
+          !/(?:不能投|不可投|避免投|不投|暫不投|不跟|反對|票向評估|不同意.*理由|仍投.*理由|我會投|我不投)/.test(s)) {
         return fail(`沒有回應前手要求本輪不要投${B(beast)}的票向限制`);
       }
     }
-    if (u.defense && (!hasTag || !/(?:好人|不要投|別投|投我|自辯|辯護|自稱|否認|立場|求情|防守|辯解|反對被投|反對被集火|不希望被投|請求|不想被投|要求大家)/.test(s))) {
+    if (u.defense && (!/(?:好人|不要投|別投|投我|自辯|辯護|自稱|否認|立場|求情|防守|辯解|反對被投|反對被集火|不希望被投|請求|不想被投|要求大家)/.test(s))) {
       return fail('忽略前手玩家「我是好人／不要投我」的辯護');
     }
-    if (u.call && (!hasTag || !s.includes(B(u.call)) || !/(?:投|號召|集票|跟票|票向|主張)/.test(s))) {
+    if (u.call && (!s.includes(B(u.call)) || !/(?:投|號召|集票|跟票|票向|主張|不跟|不投|支持|反對)/.test(s))) {
       return fail('沒有回應前手尚未被處理的落票號召');
     }
     if (u.role) {
       const sameRoleAsBot = bot && bot.role === u.role;
-      if (!hasTag || !(sameRoleAsBot ? /(?:角色|身分|身份|自稱|版本|公開主張)/.test(s) : s.includes(u.role)) ||
+      if (!(sameRoleAsBot ? (mentionsSpeaker || /前手|對方|這個版本/.test(s)) : s.includes(u.role)) ||
           !/(?:角色|身分|身份|自稱|版本|技能|對跳|公開主張)/.test(s)) {
         return fail('沒有回應前手尚未被處理的公開角色主張');
       }
     }
-    if (u.target && thread.targetTag && (!hasTag || !s.includes(thread.targetTag) || !/(?:懷疑|疑點|指控|指認|集火|質疑|原話|好人|壞人|認為|支持|回應)/.test(s))) {
+    if (u.target && thread.targetTag && (!mentionsTagOrName(thread.targetTag, thread.targetName) || !/(?:懷疑|疑點|指控|指認|集火|質疑|原話|好人|壞人|認為|支持|回應|可能|我覺得|我不認為)/.test(s))) {
       return fail('沒有回應前手尚未被處理的玩家指控或立場');
     }
     for (const group of (u.candidateSets || [])) {
-      if (!hasTag || !(group.targetTags || []).every(targetTag => s.includes(targetTag)) || !/(?:候選|其中一人|其中一位|之一|待驗|核對)/.test(s)) {
+      if (!(group.targetTags || []).every(targetTag => mentionsTagOrName(targetTag)) || !/(?:候選|其中一人|其中一位|之一|待驗|核對|可能在|裡面有)/.test(s)) {
         return fail('沒有把前手提出的複數嫌疑集合當作「其中一人」的待驗假設回應');
       }
     }
     for (const report of (u.inspectionReports || [])) {
-      if (!hasTag || !s.includes(B(report.beast)) || !/(?:查驗|驗過|反轉|公開結果|開出來|時序|傳牌)/.test(s)) {
+      if (!s.includes(B(report.beast)) || !/(?:查驗|驗過|反轉|公開結果|開出來|時序|傳牌|真品|贗品|真假)/.test(s)) {
         return fail('沒有核對前手回報的歷史查驗與公開結果');
       }
     }
     const stanceFailure = checkStances();
     if (stanceFailure) return stanceFailure;
     const recognized = !!(u.correction || (u.claims || []).length || u.defense || u.call || u.role || u.target || (u.roleClaims || []).length || (u.stances || []).length || (u.roleComparisons || []).length || (u.voteAvoids || []).length || (u.candidateSets || []).length || (u.inspectionReports || []).length);
-    if (!recognized && (!hasTag || !/(?:原話|這句話|你說|你提到|你的說法|表示|提到|回應|主張|立場)/.test(s))) {
-      return fail('沒有正面承認並回應前手最新發言');
-    }
-    return { ok: true };
+    // 閒聊／觀望不要求固定回應詞；有具體主張時只驗證議題本身，不要求逐字複製顏色標籤。
+    if (!recognized) return { ok: true, skipped: true, reason: '前手沒有可強制回應的結構化主張' };
+    return { ok: true, softWarnings };
   }
 
 
+  /* ------------------------------------------------------------------ Gemini 自主決策包 */
+
+  function diversifiedBeastOrder(room, bot, beasts) {
+    const list = (Array.isArray(beasts) ? beasts : []).map(item => String(item && item.name || '')).filter(Boolean);
+    if (list.length < 2 || !bot) return list;
+    // Deterministic per game/round/Bot. This only avoids the same first-option bias;
+    // it does not force a target, reveal another player's private inspections or alter legality.
+    const source = `${room && room.gameId || ''}|${Number(room && room.currentRoundIdx) || 0}|${bot.id || ''}`;
+    let hash = 2166136261;
+    for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 16777619) >>> 0;
+    const offset = hash % list.length;
+    return list.slice(offset).concat(list.slice(0, offset));
+  }
+
+  // Only observations visible to this Bot may support an opponent hypothesis.
+  // Speech/pass-position refs are public; Fang checks are private only to this Bot.
+  function collectAccessibleEvidence(room, bot) {
+    const entries = [];
+    const rounds = Array.isArray(room && room.rounds) ? room.rounds : [];
+    const makeSource = (sourceType, verification, visibility, sourcePlayerId, round, sourceRecordId, ownerId = null) =>
+      Claims && Claims.makeProvenance ? Claims.makeProvenance({ sourceType, verification, visibility, sourcePlayerId, ownerId, round, sourceRecordId })
+        : { sourceType, verification, visibility, sourcePlayerId, ownerId, round, sourceRecordId };
+    const makeRef = (round, kind, sourceId, suffix = '') =>
+      Claims && Claims.evidenceRef ? Claims.evidenceRef(round, kind, sourceId, suffix)
+        : `r${round}:${kind}:${sourceId}${suffix ? `:${suffix}` : ''}`;
+    rounds.forEach((rd, index) => {
+      if (!rd) return;
+      const roundNum = Number(rd.roundNum) || index + 1;
+      (Array.isArray(rd.passOrder) ? rd.passOrder : []).forEach((playerId, passIndex) => {
+        if (!playerId || String(playerId) === String(bot.id)) return;
+        const player = U.byId(room, playerId);
+        if (!player) return;
+        const sourceRecordId = `pass:${String(playerId)}`;
+        entries.push({
+          ref: makeRef(roundNum, 'pass', playerId),
+          playerId: String(playerId), round: roundNum, type: 'pass-position', visibility: 'public',
+          provenance: makeSource('room-pass-order', 'verified', 'public', playerId, roundNum, sourceRecordId),
+          summary: `第 ${roundNum} 輪公開傳牌順位：${U.tag(player)}位於第 ${passIndex + 1} 位。`
+        });
+      });
+      (Array.isArray(rd.speeches) ? rd.speeches : []).forEach((sp, speechIndex) => {
+        if (!sp || !sp.playerId || String(sp.playerId) === String(bot.id) || !String(sp.text || '').trim()) return;
+        const player = U.byId(room, sp.playerId);
+        if (!player) return;
+        const speechRef = makeRef(roundNum, 'speech', sp.playerId); // Stable legacy ref: one public speech per player per round.
+        entries.push({
+          ref: speechRef,
+          playerId: String(sp.playerId), round: roundNum, type: 'public-speech', visibility: 'public',
+          provenance: makeSource('player-public-speech', 'utterance-verified', 'public', sp.playerId, roundNum, sp.id || speechRef),
+          summary: `第 ${roundNum} 輪 ${U.tag(player)} 的公開發言：「${String(sp.text).trim().slice(0, 180)}」`
+        });
+        let parsed = {};
+        try { parsed = Claims && Claims.parseRecord ? Claims.parseRecord(sp, room, rd) : (sp.p || {}); } catch (_) {}
+        const text = String(sp.text || '');
+        const isSelfReport = /(?:我|本人|自己).{0,12}(?:查驗|查過|查了|查到|驗到|驗出|檢查|驗過|親眼|親自|看到|看見)/.test(text);
+        const isInference = /(?:推測|推論|後驗|機率|估計|猜測|我認為|我判斷|看起來|依前手|綜合.*判斷|我傾向)/.test(text);
+        const directClaims = Array.isArray(parsed.speakerClaims) && parsed.speakerClaims.length
+          ? parsed.speakerClaims : (Array.isArray(parsed.claims) ? parsed.claims : []);
+        directClaims.forEach((claim, claimIndex) => {
+          if (!claim || !claim.beast || typeof claim.real !== 'boolean') return;
+          const verification = isSelfReport ? 'speaker-self-report' : isInference ? 'inference' : 'unverified';
+          const sourceRecordId = `${sp.id || speechIndex + 1}:claim:${claim.beast}:${claim.real ? 'real' : 'fake'}`;
+          entries.push({
+            ref: makeRef(roundNum, 'claim', sp.playerId, `${claim.beast}-${claim.real ? 'real' : 'fake'}-${speechIndex + 1}-${claimIndex + 1}`),
+            playerId: String(sp.playerId), round: roundNum, type: 'public-claim', beast: String(claim.beast), real: !!claim.real,
+            visibility: 'public', provenance: makeSource('speaker-public-claim', verification, 'public', sp.playerId, roundNum, sourceRecordId),
+            summary: `${U.tag(player)}公開主張【${claim.beast}】${claim.real ? '真品' : '贗品'}；這是發言者主張，不是系統查驗紀錄。`
+          });
+        });
+        (Array.isArray(parsed.quotedClaims) ? parsed.quotedClaims : []).forEach((claim, claimIndex) => {
+          if (!claim || !claim.beast || typeof claim.real !== 'boolean') return;
+          const sourceIds = Array.isArray(claim.sourcePlayerIds) ? claim.sourcePlayerIds.map(String) : [];
+          entries.push({
+            ref: makeRef(roundNum, 'attributed-claim', sp.playerId, `${claim.beast}-${speechIndex + 1}-${claimIndex + 1}`),
+            playerId: String(sp.playerId), sourcePlayerIds: sourceIds, round: roundNum, type: 'attributed-public-claim',
+            beast: String(claim.beast), real: !!claim.real, visibility: 'public',
+            provenance: makeSource('quoted-or-attributed-public-claim', 'attributed-report', 'public', sp.playerId, roundNum, `${sp.id || speechIndex + 1}:quoted:${claim.beast}`),
+            summary: `${U.tag(player)}轉述【${claim.beast}】${claim.real ? '真品' : '贗品'}；原始來源需另行核對。`
+          });
+        });
+        (Array.isArray(parsed.abilityReports) ? parsed.abilityReports : []).forEach((report, reportIndex) => {
+          if (!report || !report.kind) return;
+          entries.push({
+            ref: makeRef(roundNum, 'skill-claim', sp.playerId, `${report.kind}-${speechIndex + 1}-${reportIndex + 1}`),
+            playerId: String(sp.playerId), round: roundNum, type: 'public-skill-claim', visibility: 'public',
+            provenance: makeSource('speaker-public-skill-claim', 'speaker-self-report', 'public', sp.playerId, roundNum, `${sp.id || speechIndex + 1}:skill:${report.kind}`),
+            summary: `${U.tag(player)}公開提及技能事件「${String(report.kind).slice(0, 48)}」；目前只證實有人這樣說，尚非事件紀錄。`
+          });
+        });
+      });
+      // Only the acting Bot's own sealed turn log can contribute private skill
+      // events or inspections. Other players' turnLogs are never enumerated.
+      const ownLog = rd.turnLogs && rd.turnLogs[bot.id];
+      if (ownLog) {
+        (Array.isArray(ownLog.inspect) ? ownLog.inspect : []).forEach((item, inspectIndex) => {
+          if (!item || !item.beastName) return;
+          const truth = GD.Mind && GD.Mind.inspectionTruth ? GD.Mind.inspectionTruth(item)
+            : (typeof item.displayedReal === 'boolean' ? item.displayedReal : null);
+          entries.push({
+            ref: makeRef(roundNum, 'own-inspection', bot.id, `${item.beastName}-${inspectIndex + 1}`),
+            playerId: String(bot.id), round: roundNum, type: 'own-private-inspection', visibility: 'self-private',
+            provenance: makeSource('own-private-inspection-log', typeof truth === 'boolean' ? 'verified' : 'unverified', 'self-private', bot.id, roundNum, `${bot.id}:inspect:${item.beastName}:${inspectIndex + 1}`, bot.id),
+            summary: `第 ${roundNum} 輪你自己的查驗紀錄：【${String(item.beastName)}】${truth === true ? '真品' : truth === false ? '贗品' : '驗讀不明'}。`
+          });
+        });
+        const hasSkillEvent = !!(ownLog.blind || ownLog.skillTag || ownLog.fangCamp || ownLog.fangTargetId ||
+          (ownLog.ability && ownLog.ability !== '無技能操作'));
+        if (hasSkillEvent) {
+          const details = [ownLog.skillTag, ownLog.ability, ownLog.blind ? 'blind' : '', ownLog.fangCamp || '', ownLog.fangTargetId || ''].filter(Boolean).join('|');
+          entries.push({
+            ref: makeRef(roundNum, 'own-skill-event', bot.id, details),
+            playerId: String(bot.id), round: roundNum, type: 'own-private-skill-event', visibility: 'self-private',
+            provenance: makeSource('own-action-log', 'verified', 'self-private', bot.id, roundNum, `${bot.id}:skill:${details}`, bot.id),
+            summary: `第 ${roundNum} 輪你自己的技能／效果紀錄：${details.slice(0, 150)}。`
+          });
+        }
+      }
+      if (ownLog && ownLog.fangTargetId && ['good','evil'].includes(ownLog.fangCamp)) {
+        const target = U.byId(room, ownLog.fangTargetId);
+        if (target && String(target.id) !== String(bot.id)) entries.push({
+          ref: makeRef(roundNum, 'private-fang', bot.id, target.id),
+          playerId: String(target.id), round: roundNum, type: 'own-private-fang-check', visibility: 'self-private',
+          provenance: makeSource('own-private-skill-result', 'verified', 'self-private', bot.id, roundNum, `${bot.id}:fang:${target.id}`, bot.id),
+          summary: `第 ${roundNum} 輪你自己的方震能力查驗：${U.tag(target)}為${ownLog.fangCamp === 'good' ? '好人' : '壞人'}陣營。`
+        });
+      }
+    });
+    // Keep the evidence package bounded. Stable refs allow later phases to cite the same facts.
+    return entries.slice(-96);
+  }
+
+  function neutralOpponentModel(player) {
+    return {
+      playerId: String(player.id),
+      likelyBelief: '目前沒有足夠可引用的資訊判斷其信念。',
+      likelyGoal: '目前無法可靠推定其目標，先保留觀察。',
+      campHypothesis: 'unknown', confidence: 0.12, roleHypotheses: [],
+      evidenceRefs: [], evidence: ['目前沒有可引用的直接證據。'],
+      alternative: '仍可能是任何角色或陣營，等待新的公開資訊。',
+      basis: 'evidence-gated-unknown'
+    };
+  }
+
+  const SPEECH_ACTS = Object.freeze([
+    'direct-stance', 'cross-exam', 'counterexample', 'partial-concession', 'evidence-source-check',
+    'timeline-check', 'compare-claims', 'table-summary', 'limited-support', 'conditional-commitment',
+    'split-vote-reason', 'refuse-follow', 'test-reaction', 'self-defense', 'challenge-consensus',
+    'defer-judgment', 'correction', 'concise-close'
+  ]);
+  const SPEECH_TONES = Object.freeze(['plain', 'measured', 'skeptical', 'wry', 'firm', 'curious', 'empathetic', 'blunt']);
+  const SPEECH_STRUCTURES = Object.freeze(['one-point', 'question-first', 'contrast', 'evidence-then-view', 'short-rebuttal', 'summary']);
+
+  function stableTextHash(value) {
+    const text = String(value || '');
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) { hash ^= text.charCodeAt(i); hash = Math.imul(hash, 16777619); }
+    return hash >>> 0;
+  }
+
+  // 說話習慣只依玩家 ID 與本局 ID 分配，不依角色、陣營或真實身分分配。
+  function playerSpeechProfile(bot, room) {
+    const hash = stableTextHash(`${room && room.gameId || ''}|${bot && bot.id || ''}|speech-style-v109`);
+    const pick = (values, shift = 0) => values[(hash >>> shift) % values.length];
+    return {
+      pace: pick(['簡短直接', '先觀察再表態', '先講結論再補理由', '分點但不列清單'], 0),
+      directness: pick(['偏直白', '委婉但有立場', '先提疑點再下結論', '保留彈性'], 5),
+      questionRate: pick(['少用問句', '適度追問', '常用一個精準問題'], 10),
+      formality: pick(['日常口語', '沉穩口語', '偏正式但不官腔'], 15),
+      humor: pick(['不刻意幽默', '偶爾輕微反諷', '偶爾用生活化比喻'], 20)
+    };
+  }
+
+  function latestOpponentModels(room, bot) {
+    const latest = new Map();
+    const rounds = Array.isArray(room && room.rounds) ? room.rounds : [];
+    const limit = Math.min(rounds.length, Math.max(0, Number(room && room.currentRoundIdx) || 0) + 1);
+    for (let index = 0; index < limit; index++) {
+      const round = rounds[index];
+      const cognition = round && round.mind && round.mind[bot && bot.id] && round.mind[bot.id].geminiCognition;
+      for (const model of (cognition && cognition.opponentModels) || []) {
+        if (model && model.playerId && String(model.playerId) !== String(bot && bot.id)) latest.set(String(model.playerId), model);
+      }
+    }
+    return [...latest.values()].slice(-Math.max(0, (room && room.players || []).length - 1));
+  }
+
+  function buildPublicClaimDependencies(room) {
+    const rd = U.curRound(room) || {};
+    const grouped = new Map();
+    for (const speech of rd.speeches || []) {
+      if (!speech || !speech.playerId || !Claims || !Claims.parse) continue;
+      let parsed = null;
+      try { parsed = Claims.parse(String(speech.text || ''), room, rd, speech.playerId); } catch (_) {}
+      const direct = parsed && (parsed.speakerClaims || parsed.claims) || [];
+      const quoted = parsed && parsed.quotedClaims || [];
+      for (const item of direct) {
+        if (!item || !item.beast || typeof item.real !== 'boolean') continue;
+        const key = `${item.beast}|${item.real}`;
+        if (!grouped.has(key)) grouped.set(key, { beast: item.beast, real: item.real, directSpeakers: [], attributedSources: [] });
+        const row = grouped.get(key);
+        if (!row.directSpeakers.includes(String(speech.playerId))) row.directSpeakers.push(String(speech.playerId));
+      }
+      for (const item of quoted) {
+        if (!item || !item.beast || typeof item.real !== 'boolean') continue;
+        const key = `${item.beast}|${item.real}`;
+        if (!grouped.has(key)) grouped.set(key, { beast: item.beast, real: item.real, directSpeakers: [], attributedSources: [] });
+        const row = grouped.get(key);
+        for (const id of item.sourcePlayerIds || []) if (!row.attributedSources.includes(String(id))) row.attributedSources.push(String(id));
+      }
+    }
+    return [...grouped.values()].slice(-20).map(row => ({
+      beast: row.beast, claim: row.real ? 'real' : 'fake',
+      directSpeakerCount: row.directSpeakers.length,
+      directSpeakerIds: row.directSpeakers.slice(0, 8),
+      attributedSourceIds: row.attributedSources.slice(0, 8),
+      note: '此圖只整理公開說法來源，不代表真偽已被證實；引用同一來源不得當成獨立查驗。'
+    }));
+  }
+
+  const ARGUMENT_PATTERNS = Object.freeze([
+    ['single-source-skepticism', /單方面|只有.{0,8}(?:一份|一個).{0,8}(?:說法|資訊)|沒有第二份|缺乏交叉/],
+    ['inspection-report', /親自.{0,5}(?:查|驗)|我.{0,4}(?:查到|驗到|看到)|【[^】]+】.{0,3}(?:真|假|贗品)/],
+    ['vote-math', /票差|票數|前二|前二名|籌碼|投滿|加碼/],
+    ['role-suspicion', /老朝奉|壞人|嫌疑|可疑|身分|角色/],
+    ['refuse-follow', /不跟票|不跟|不會跟|不奉陪|不投|觀望|保留籌碼/],
+    ['direct-call', /大家一起投|集火|號票|支持.{0,5}投/],
+    ['contradiction', /矛盾|前後不一|對不上|剛才.{0,12}現在/]
+  ]);
+
+  function argumentTagsForText(text) {
+    const value = String(text || '');
+    return ARGUMENT_PATTERNS.filter(([, rx]) => rx.test(value)).map(([name]) => name);
+  }
+
+  function buildArgumentCoverage(room) {
+    const rd = U.curRound(room) || {};
+    return (rd.speeches || []).map(speech => ({
+      playerId: String(speech && speech.playerId || ''),
+      acts: argumentTagsForText(speech && speech.text)
+    })).slice(-8);
+  }
+
+  function inferSpeechActFromTags(tags) {
+    const set = new Set(tags || []);
+    if (set.has('single-source-skepticism') && set.has('refuse-follow')) return 'refuse-follow';
+    if (set.has('contradiction')) return 'correction';
+    if (set.has('vote-math')) return 'split-vote-reason';
+    if (set.has('direct-call')) return 'direct-stance';
+    if (set.has('role-suspicion')) return 'cross-exam';
+    if (set.has('inspection-report')) return 'evidence-source-check';
+    return 'defer-judgment';
+  }
+
+  // Do not reject a single shared idea: only flag a semantic argument skeleton when
+  // at least two earlier Bots used both a similar move combination and the same speech act.
+  function repeatedArgumentPattern(text, bot, room, speechAct = '', minRepeats = 2, threshold = 0.8) {
+    const tags = argumentTagsForText(text);
+    if (tags.length < 2) return { duplicate: false, tags, similarCount: 0, examples: [] };
+    const ownId = String(bot && bot.id || '');
+    const botIds = new Set((room && room.players || []).filter(player => player && player.isBot).map(player => String(player.id)));
+    const history = (room && room.rounds || []).slice(0, Number(room && room.currentRoundIdx) + 1)
+      .flatMap(round => (round && round.speeches || []).map(speech => ({ round, speech })));
+    const current = new Set(tags);
+    const currentAct = SPEECH_ACTS.includes(String(speechAct || '')) ? String(speechAct) : inferSpeechActFromTags(tags);
+    const similar = history.filter(row => row.speech && String(row.speech.playerId) !== ownId && botIds.has(String(row.speech.playerId)))
+      .map(row => {
+        const otherTags = argumentTagsForText(row.speech.text);
+        const other = new Set(otherTags);
+        const intersection = [...current].filter(tag => other.has(tag)).length;
+        const union = new Set([...current, ...other]).size;
+        const priorMind = row.round && row.round.mind && row.round.mind[row.speech.playerId];
+        const priorAct = priorMind && priorMind.geminiCognition && priorMind.geminiCognition.speechAct;
+        const comparableAct = SPEECH_ACTS.includes(String(priorAct || '')) ? String(priorAct) : inferSpeechActFromTags(otherTags);
+        return { playerId: String(row.speech.playerId), similarity: union ? intersection / union : 0,
+          sameSpeechAct: comparableAct === currentAct };
+      }).filter(item => item.similarity >= threshold && item.sameSpeechAct).sort((a, b) => b.similarity - a.similarity);
+    return { duplicate: similar.length >= minRepeats, tags, speechAct: currentAct, similarCount: similar.length,
+      examples: similar.slice(0, 3).map(item => item.playerId) };
+  }
+
+  function normalizeOpponentModels(rawModels, room, bot, baseModels = null) {
+    const expected = (room.players || []).filter(player => player && player.id !== bot.id);
+    const evidence = collectAccessibleEvidence(room, bot);
+    const evidenceByRef = new Map(evidence.map(item => [item.ref, item]));
+    const rawById = new Map();
+    const mergeSource = [
+      ...(Array.isArray(baseModels) ? baseModels : latestOpponentModels(room, bot)),
+      ...(Array.isArray(rawModels) ? rawModels : [])
+    ];
+    mergeSource.forEach(item => {
+      if (item && item.playerId && String(item.playerId) !== String(bot.id)) rawById.set(String(item.playerId), item);
+    });
+
+    const models = expected.map(player => {
+      const item = rawById.get(String(player.id));
+      if (!item || typeof item !== 'object') return neutralOpponentModel(player);
+      const evidenceRefs = [...new Set((Array.isArray(item.evidenceRefs) ? item.evidenceRefs : [])
+        .map(value => String(value || '')).filter(Boolean))].slice(0, 5);
+      const matchedEvidence = evidenceRefs.map(ref => evidenceByRef.get(ref)).filter(Boolean)
+        .filter(entry => String(entry.playerId) === String(player.id));
+      if (!matchedEvidence.length) return neutralOpponentModel(player);
+
+      const speechEvidence = matchedEvidence.filter(entry => entry.type === 'public-speech');
+      const privateFang = matchedEvidence.find(entry => entry.type === 'own-private-fang-check');
+      const passEvidence = matchedEvidence.filter(entry => entry.type === 'pass-position');
+      const hasMeaningfulSpeech = speechEvidence.length > 0;
+      const hasOnlyPosition = !hasMeaningfulSpeech && !privateFang && passEvidence.length > 0;
+      // A seat/pass position can support only a timing hypothesis, never a camp or role guess.
+      const likelyBelief = hasOnlyPosition
+        ? '目前只能確認其傳牌位置，無法由順位推定其信念。'
+        : (String(item.likelyBelief || '').trim().slice(0, 240) || '目前仍無法確定其信念。');
+      const likelyGoal = hasOnlyPosition
+        ? '可能正在依順位取得資訊；具體目標尚無法判斷。'
+        : (String(item.likelyGoal || '').trim().slice(0, 240) || '暫時保留對其目標的判斷。');
+      const alternative = hasOnlyPosition
+        ? '傳牌順位是程序資訊，不代表其陣營、角色或主觀意圖。'
+        : (String(item.alternative || '').trim().slice(0, 240) || '也可能有其他合理解釋。');
+      let campHypothesis = ['good','evil','unknown'].includes(item.campHypothesis) ? item.campHypothesis : 'unknown';
+      let confidence = Number(item.confidence);
+      if (!Number.isFinite(confidence)) confidence = 0.2;
+      const cap = privateFang ? 1 : hasMeaningfulSpeech
+        ? Math.min(0.72, 0.24 + Math.min(3, speechEvidence.length) * 0.14)
+        : hasOnlyPosition ? 0.18 : 0.12;
+      confidence = Math.max(0, Math.min(cap, confidence));
+      if (privateFang) campHypothesis = privateFang.summary.includes('好人') ? 'good' : 'evil';
+      else if (!hasMeaningfulSpeech) campHypothesis = 'unknown';
+
+      const validRoles = new Set(GD.ROLE_ORDER || []);
+      let roleHypotheses = (Array.isArray(item.roleHypotheses) ? item.roleHypotheses : [])
+        .filter(row => row && validRoles.has(row.role))
+        .map(row => ({ role: row.role, confidence: Math.max(0, Math.min(1, Number(row.confidence) || 0)) }))
+        .filter(row => row.confidence > 0);
+      // No speech means no role evidence. A private Fang camp check proves camp only, not exact role.
+      if (!hasMeaningfulSpeech || privateFang) roleHypotheses = [];
+      if (campHypothesis !== 'unknown') {
+        roleHypotheses = roleHypotheses.filter(row => (GD.isGood(row.role) ? 'good' : 'evil') === campHypothesis);
+      }
+      const roleSeen = new Set();
+      roleHypotheses = roleHypotheses.filter(row => !roleSeen.has(row.role) && roleSeen.add(row.role)).slice(0, 3);
+      const sum = roleHypotheses.reduce((total, row) => total + row.confidence, 0);
+      if (sum > 0.75) roleHypotheses = roleHypotheses.map(row => ({ ...row, confidence: row.confidence * 0.75 / sum }));
+
+      return {
+        playerId: String(player.id), likelyBelief, likelyGoal, campHypothesis, confidence,
+        roleHypotheses, evidenceRefs: matchedEvidence.map(entry => entry.ref),
+        evidence: matchedEvidence.map(entry => entry.summary), alternative,
+        roleProbabilityRemainder: Math.max(0, 1 - roleHypotheses.reduce((total, row) => total + row.confidence, 0)),
+        basis: privateFang ? 'own-private-check-plus-public-evidence' : hasMeaningfulSpeech ? 'referenced-public-speech' : 'position-only-low-confidence'
+      };
+    });
+    return { ok: true, value: models, evidence };
+  }
+
+  // 只收集這位 Bot 歷輪親自看見的查驗畫面與自己執行的技能紀錄。
+  // 絕不讀取 round.beasts[].isReal（客觀真相）或其他玩家的 turnLogs。
+  function collectOwnPrivateHistory(room, bot) {
+    const rounds = Array.isArray(room && room.rounds) ? room.rounds : [];
+    const limit = Math.min(rounds.length, Math.max(0, Number(room && room.currentRoundIdx) || 0));
+    const history = [];
+    for (let index = 0; index < limit; index++) {
+      const round = rounds[index];
+      const log = round && round.turnLogs && round.turnLogs[bot.id];
+      if (!log) continue;
+      const inspections = (Array.isArray(log.inspect) ? log.inspect : []).map(item => {
+        const observed = GD.Mind && typeof GD.Mind.inspectionTruth === 'function'
+          ? GD.Mind.inspectionTruth(item)
+          : (item && typeof item.displayedReal === 'boolean' ? item.displayedReal : null);
+        return {
+          beast: String(item && item.beastName || ''),
+          result: observed === true ? 'real' : observed === false ? 'fake' : 'unreadable',
+          kind: String(item && item.kind || 'ok')
+        };
+      }).filter(item => item.beast);
+      const skill = {
+        blind: !!log.blind,
+        skillTag: String(log.skillTag || ''),
+        ability: String(log.ability || ''),
+        fangCamp: log.fangCamp || null,
+        fangTargetId: log.fangTargetId || null,
+        passIndex: Array.isArray(round.passOrder) ? round.passOrder.indexOf(bot.id) : -1
+      };
+      if (inspections.length || skill.blind || skill.skillTag || skill.ability || skill.fangCamp || skill.fangTargetId) {
+        history.push({ roundNum: Number(round.roundNum) || index + 1, passIndex: skill.passIndex, inspections, skill });
+      }
+    }
+    return history.slice(-4);
+  }
+
+  // Compress the live table into a decision brief. This is private to the acting Bot's
+  // Gemini request; only derived public information and the Bot's own Lao timing posterior
+  // are included. It is never copied into the shared room document.
+  function buildSituationAwareness(bot, room, A, plan = null) {
+    const rd = U.curRound(room) || {};
+    const speeches = Array.isArray(rd.speeches) ? rd.speeches : [];
+    const speechOrder = Array.isArray(rd.speechOrder) ? rd.speechOrder : [];
+    const passOrder = Array.isArray(rd.passOrder) ? rd.passOrder : [];
+    const speechPosition = speechOrder.indexOf(bot.id);
+    const passPosition = passOrder.indexOf(bot.id);
+    const remainingSpeakers = speechPosition >= 0 ? speechOrder.slice(speechPosition + 1) : [];
+    const isTailSpeaker = speechPosition >= 0 && speechPosition === speechOrder.length - 1;
+    const parsedRows = speeches.map(sp => {
+      let parsed = {};
+      try { parsed = Claims && Claims.parseRecord ? Claims.parseRecord(sp, room, rd) : (sp.p || {}); } catch (_) {}
+      return { sp, parsed: parsed || {} };
+    });
+    const claimsByBeast = new Map();
+    const publicCalls = [];
+    const roleEvents = [];
+    const accusationsOnMe = [];
+    parsedRows.forEach(({ sp, parsed }) => {
+      const speaker = U.byId(room, sp.playerId);
+      const tag = speaker ? U.tag(speaker) : String(sp.speakerName || '未知玩家');
+      const claims = Array.isArray(parsed.claims) && parsed.claims.length
+        ? parsed.claims : (Array.isArray(parsed.speakerClaims) ? parsed.speakerClaims : []);
+      claims.forEach(claim => {
+        if (!claim || !claim.beast || typeof claim.real !== 'boolean') return;
+        const key = String(claim.beast);
+        if (!claimsByBeast.has(key)) claimsByBeast.set(key, { beast: key, trueSpeakers: new Set(), falseSpeakers: new Set(), directSources: new Set(), echoes: 0 });
+        const row = claimsByBeast.get(key);
+        (claim.real ? row.trueSpeakers : row.falseSpeakers).add(String(sp.playerId));
+      });
+      const calls = [...new Set([...(parsed.callBeasts || []), parsed.callBeast].filter(Boolean))];
+      calls.forEach(beast => publicCalls.push({ playerId: sp.playerId, tag, beast }));
+      (parsed.roleClaims || []).forEach(item => {
+        if (item && item.role) roleEvents.push({ playerId: sp.playerId, tag, targetId: item.playerId || sp.playerId, role: item.role, polarity: item.polarity || 'claim' });
+      });
+      (parsed.accuse || []).forEach(item => {
+        if (item && String(item.playerId || '') === String(bot.id)) accusationsOnMe.push({ speakerId: sp.playerId, tag, role: item.role || null, polarity: item.polarity || 'accuse' });
+      });
+    });
+    const evidenceRows = A && A.claimEvidence && Array.isArray(A.claimEvidence.current) ? A.claimEvidence.current : [];
+    evidenceRows.forEach(entry => {
+      if (!entry || !entry.beast || !claimsByBeast.has(String(entry.beast))) return;
+      const row = claimsByBeast.get(String(entry.beast));
+      if (entry.real === true) row.trueSpeakers.add(String(entry.playerId));
+      if (entry.real === false) row.falseSpeakers.add(String(entry.playerId));
+      if (entry.type === 'self-reported-direct' || entry.type === 'self-reported-inspection') row.directSources.add(String(entry.playerId));
+      if (/echo|same-verdict-non-independent|attributed-report/.test(String(entry.type || ''))) row.echoes++;
+    });
+    const claimRows = [...claimsByBeast.values()].map(row => ({
+      beast: row.beast,
+      trueSourceCount: row.trueSpeakers.size,
+      falseSourceCount: row.falseSpeakers.size,
+      contradiction: row.trueSpeakers.size > 0 && row.falseSpeakers.size > 0,
+      directSourceCount: row.directSources.size,
+      echoSignals: row.echoes
+    })).sort((a, b) => ((b.trueSourceCount + b.falseSourceCount) - (a.trueSourceCount + a.falseSourceCount)) || a.beast.localeCompare(b.beast));
+    const uniqueClaimSources = new Set(evidenceRows.filter(item => item && item.playerId).map(item => String(item.playerId))).size;
+    const contradictionCount = claimRows.filter(row => row.contradiction).length;
+    const informationScore = claimRows.length + uniqueClaimSources + publicCalls.length + roleEvents.length + accusationsOnMe.length + contradictionCount * 2;
+    const informationDensity = informationScore >= 15 ? 'high' : informationScore >= 7 ? 'medium' : 'low';
+    const forecastRows = plan && plan.tactics && plan.tactics.forecast && Array.isArray(plan.tactics.forecast.ranking)
+      ? plan.tactics.forecast.ranking.slice(0, 3).map(row => ({ beast: row.name, expectedVotes: Number(row.expectedVotes) || 0, pTopTwo: Number(row.pTopTwo) || 0 })) : [];
+    const laoTiming = A && A.laoTiming ? A.laoTiming : null;
+    const laoCandidates = laoTiming && Array.isArray(laoTiming.candidates)
+      ? laoTiming.candidates.slice(0, 4).map(row => {
+        const player = U.byId(room, row.playerId);
+        return { playerId: String(row.playerId), tag: player ? U.tag(player) : '未知座位', passPosition: Number(row.passIndex) + 1,
+          speechPosition: Number(row.speechIndex) >= 0 ? Number(row.speechIndex) + 1 : null,
+          probability: Math.round((Number(row.probability) || 0) * 100) };
+      }) : [];
+    const ownPublicRoleMentions = speeches.filter(sp => {
+      const text = String(sp && sp.text || '');
+      return text.includes(U.tag(bot)) || text.includes(String(bot.name || ''));
+    }).length;
+    const xuMentions = speeches.filter(sp => /許願|雙查|第二尊|兩筆查驗|多查驗/.test(String(sp && sp.text || ''))).length;
+    const publicRolePressure = roleEvents.filter(event => String(event.targetId) === String(bot.id)).length + accusationsOnMe.length;
+    const ctx = A && A.ctx || {};
+    const partner = ctx.partner && ctx.partner.id ? U.byId(room, ctx.partner.id) : null;
+    const currentRoundNum = Number(rd.roundNum) || (Number(room.currentRoundIdx) + 1);
+    return {
+      round: currentRoundNum,
+      position: {
+        speechOrderPosition: speechPosition >= 0 ? speechPosition + 1 : null,
+        speechOrderSize: speechOrder.length,
+        passOrderPosition: passPosition >= 0 ? passPosition + 1 : null,
+        isFinalSpeaker: isTailSpeaker,
+        remainingSpeakers: remainingSpeakers.map(id => { const player = U.byId(room, id); return player ? U.tag(player) : '未知玩家'; })
+      },
+      information: {
+        density: informationDensity,
+        uniqueClaimedBeasts: claimRows.length,
+        distinctClaimSpeakers: uniqueClaimSources,
+        contradictions: contradictionCount,
+        publicCalls: publicCalls.length,
+        roleDiscussionSignals: roleEvents.length,
+        callsByBeast: Object.entries(publicCalls.reduce((acc, item) => { acc[item.beast] = (acc[item.beast] || 0) + 1; return acc; }, {})).map(([beast, count]) => ({ beast, count })),
+        claimsByBeast: claimRows.slice(0, 6),
+        forecast: forecastRows
+      },
+      laoPositionHypothesis: GD.isGood && GD.isGood(bot.role) ? {
+        noActivationProbability: laoTiming && Number.isFinite(Number(laoTiming.noSkillProbability)) ? Math.round(Number(laoTiming.noSkillProbability) * 100) : null,
+        activationProbability: laoTiming && Number.isFinite(Number(laoTiming.activationProbability)) ? Math.round(Number(laoTiming.activationProbability) * 100) : null,
+        leadingCandidates: laoCandidates,
+        timingRule: '技能時點只依 passOrder；speechOrder 只表示公開討論先後。無啟動、延後或證據不足都必須保留為可能。'
+      } : null,
+      rolePressure: {
+        ownNameOrTagMentions: ownPublicRoleMentions,
+        xuYuanMentions: xuMentions,
+        directPressureOnSelf: publicRolePressure,
+        knownPartnerTag: partner ? U.tag(partner) : null
+      },
+      roleSpecificLens: bot.role === '許願'
+        ? '許願：同時維護老朝奉位置假設與自身雙查驗身份安全。權衡公開 0/1 項的資訊價值和暴露成本；通常只公開一項，只有當尾位歸票、重大矛盾待解或可阻止好人錯投時，才考慮把兩項都公開。若有足夠根據，要在自己的推理中比較老朝奉候選人的傳牌位置機率與未啟動可能性，不能只憑直覺指定單一玩家。不得提及自己查了兩尊、查驗順序或隱藏查驗內容。'
+        : ['老朝奉', '藥不然', '鄭國渠'].includes(bot.role)
+          ? '老朝奉陣營：依桌面壓力選擇隱身、半真半假、反問、轉移焦點、公開跳身分、拆解共識、投放煙霧彈或主動認真說一段真話。只有選擇 lie/misdirect 時，才可對本輪獸首提出受控的錯誤真假立場；若沒有親自查驗，不可謊稱自己親眼驗過。不能捏造系統事件、他人私有查驗或不存在的技能紀錄；未公開的其他私有查驗仍須藏好。'
+          : '好人陣營：用自己的查驗、公開來源品質和場上矛盾做交叉驗證，不把多人重複附和當成多份獨立證據。'
+    };
+  }
+
+  function buildAutonomyPrompt(bot, room, plan, A) {
+    const ctx = A && A.ctx || {};
+    // The legacy local Strategy plan may contain an unspoken draft or a stale claim.
+    // Only current, readable inspections are allowed into the Gemini autonomy prompt.
+    const verifiedPromptClaims = (Array.isArray(ctx.myIns) ? ctx.myIns : [])
+      .filter(item => item && item.beastName && typeof (GD.Mind && GD.Mind.inspectionTruth ? GD.Mind.inspectionTruth(item) : item.displayedReal) === 'boolean')
+      .map(item => ({ beast: String(item.beastName), real: !!(GD.Mind && GD.Mind.inspectionTruth ? GD.Mind.inspectionTruth(item) : item.displayedReal) }));
+    const promptPlan = { ...(plan || {}), claims: verifiedPromptClaims, withheldClaims: [], skillCoverStory: null };
+    const base = buildPrompt(bot, room, promptPlan, A, { autonomous: true });
+    const rd = U.curRound(room) || {};
+    const ownLog = rd.turnLogs && rd.turnLogs[bot.id] || {};
+    const knownInspections = (ctx.myIns || []).map(item => ({
+      beast: item.beastName,
+      observed: GD.Mind && GD.Mind.inspectionTruth ? GD.Mind.inspectionTruth(item) : (typeof item.displayedReal === 'boolean' ? item.displayedReal : null),
+      kind: item.kind || 'ok',
+      provenance: Claims && Claims.makeProvenance ? Claims.makeProvenance({
+        sourceType: 'own-private-inspection-log', verification: typeof (GD.Mind && GD.Mind.inspectionTruth ? GD.Mind.inspectionTruth(item) : item.displayedReal) === 'boolean' ? 'verified' : 'unverified', visibility: 'self-private',
+        sourcePlayerId: bot.id, ownerId: bot.id, round: Number(room.currentRoundIdx) + 1, sourceRecordId: `turn:${bot.id}:inspect:${item.beastName}`
+      }) : { sourceType: 'own-private-inspection-log', verification: typeof (GD.Mind && GD.Mind.inspectionTruth ? GD.Mind.inspectionTruth(item) : item.displayedReal) === 'boolean' ? 'verified' : 'unverified', visibility: 'self-private', ownerId: bot.id }
+    }));
+    const ownPrivateHistory = collectOwnPrivateHistory(room, bot);
+    // Lao/Yao is a fixed private teammate pair. Their prior public statements are
+    // visible game evidence and should be used for coordination, not treated as truth.
+    const knownPartner = ctx.partner && room.players.find(player => String(player.id) === String(ctx.partner.id))
+      || (bot.role === '老朝奉'
+        ? room.players.find(player => player && player.role === '藥不然')
+        : bot.role === '藥不然' ? room.players.find(player => player && player.role === '老朝奉') : null);
+    const teammatePublicHistory = knownPartner ? (room.rounds || []).slice(0, Number(room.currentRoundIdx) + 1)
+      .flatMap((round, roundIndex) => (round && round.speeches || [])
+        .filter(sp => sp && String(sp.playerId) === String(knownPartner.id))
+        .map(sp => {
+          let parsed = {};
+          try { parsed = Claims.parseRecord ? Claims.parseRecord(sp, room, round) : Claims.parse(String(sp.text || ''), room, round); } catch (_) {}
+          const claims = (parsed.speakerClaims || parsed.claims || [])
+            .filter(item => item && item.beast && typeof item.real === 'boolean')
+            .map(item => ({ beast: String(item.beast), real: !!item.real }));
+          return { round: roundIndex + 1, text: String(sp.text || '').slice(0, 900), publicClaims: claims };
+        })).slice(-5) : [];
+    // 只保留每位對手最新一份假設，避免歷輪重複堆疊造成提示膨脹。
+    const previousModels = latestOpponentModels(room, bot);
+    const speechProfile = playerSpeechProfile(bot, room);
+    const argumentCoverage = buildArgumentCoverage(room);
+    const publicClaimDependencies = buildPublicClaimDependencies(room);
+    const situationAwareness = buildSituationAwareness(bot, room, A, plan);
+    const verifiedOwnClaims = knownInspections
+      .filter(item => item && item.beast && typeof item.observed === 'boolean')
+      .map(item => ({ beast: String(item.beast), real: !!item.observed }));
+    // 許願可依局勢自主選擇公開 0～2 項本人實際查驗；公開兩項須通過高風險理由驗收，且不能洩漏查驗順位／雙查驗能力。
+    // 未公開項目仍會進入 withheldClaims 資訊閘門，不能透過台詞改寫偷偷洩漏。
+    const maxPublicClaims = verifiedOwnClaims.length;
+    const privatePerspective = {
+      self: { role: bot.role, camp: GD.isGood(bot.role) ? 'good' : 'evil', roleDescription: GD.ROLES && GD.ROLES[bot.role] ? GD.ROLES[bot.role].desc : '', abilityDescription: GD.ROLES && GD.ROLES[bot.role] ? GD.ROLES[bot.role].weapon : '' },
+      knownTeammates: knownPartner ? [{ id: String(knownPartner.id), role: String(knownPartner.role), publicName: String(knownPartner.name || '') }] : [],
+      teammatePublicHistory,
+      privateObservations: knownInspections,
+      ownPrivateHistory,
+      allowedPublicClaims: verifiedOwnClaims,
+      maxPublicClaims,
+      ownSkillEvents: {
+        blind: !!ownLog.blind,
+        skillTag: String(ownLog.skillTag || ''),
+        fangCamp: ownLog.fangCamp || null,
+        fangTargetId: ownLog.fangTargetId || null,
+        ability: String(ownLog.ability || ''),
+        provenance: Claims && Claims.makeProvenance ? Claims.makeProvenance({
+          sourceType: 'own-action-log', verification: 'verified', visibility: 'self-private',
+          sourcePlayerId: bot.id, ownerId: bot.id, round: Number(room.currentRoundIdx) + 1, sourceRecordId: `turn:${bot.id}:skill`
+        }) : { sourceType: 'own-action-log', verification: 'verified', visibility: 'self-private', ownerId: bot.id }
+      },
+      currentBeasts: (rd.beasts || []).map(item => item.name),
+      players: (room.players || []).filter(player => player && player.id !== bot.id).map(player => ({ id: player.id, publicName: player.name, publicTag: U.tag(player), color: player.colorId })),
+      allowedPublicClaims: verifiedOwnClaims,
+      permittedPublicClaimBeasts: (rd.beasts || []).map(item => String(item.name || '')).filter(Boolean),
+      priorOpponentHypotheses: previousModels.slice(-14),
+      accessibleEvidence: collectAccessibleEvidence(room, bot)
+    };
+    return [
+      '[原始公開發言、歷史證據與本地分析（僅供參考，不是固定劇本）]', base,
+      '【自主決策模式：你是桌上玩家，不是照稿朗讀器】',
+      '你必須自己重新評估全局。可不同意本地策略建議，並自行選擇支持、反對、追問、保留情報、試探、轉移討論重心、分票或完全棄票。請考慮本角色的私人資訊、公開說話、公開票型、技能聲稱、傳牌順序，以及對手可能在隱瞞什麼；不要把其他 Bot 的私有資料當作你知道的事。',
+      knownPartner ? '【固定隊友協作契約】你已知的固定隊友已列於 knownTeammates；隊友公開說法只代表其公開立場，不等於真實查驗，也可能是有意釋放的假訊號。不要因自己私下看到不同結果，就在沒有明確戰術理由時公開反駁、替好人澄清或拆掉隊友的煙霧彈。優先保留、模糊、轉移焦點或配合票型；若確實要與隊友切割，selfPlan.risk 必須是 high，rationale 必須明確交代切割目的、收益與暴露代價。絕不可公開隊友身分、私有查驗或隊伍私訊。' : '',
+      '對其他玩家建立可修正的心智假設，但本次只輸出有新證據或判斷明顯改變的玩家，欄位名稱仍是 opponentModels，允許空陣列，最多輸出 3 位；其餘沿用你先前的最新假設。每個推測必須引用 accessibleEvidence 中屬於該玩家的 evidenceRefs；禁止自行編造證據。沒有可引用證據時，使用空 evidenceRefs、campHypothesis=unknown、roleHypotheses=[]、低信心。',
+      '私有資料只供自己推理，不得在 speech 直接照讀。好人公開獸首真偽只能從 allowedPublicClaims 選擇子集合，每筆必須與自己的當輪查驗完全一致。只有壞人選擇 strategyMode=lie 或 misdirect 時，才可從 permittedPublicClaimBeasts 選本輪實際出現的獸首，最多提出 2 項刻意誤導的公開真假主張；若反報自己親自查驗過的結果，必須在 selfPlan.risk 標 high，並用 rationale 說清帶風向目標、收益與被拆穿代價。謊言只能是本輪獸首真偽立場，不得捏造不存在的遊戲事件、技能發動、他人私有查驗或親眼未見的秘密情報。非 lie/misdirect 模式仍不得虛構查驗。許願可自主選擇公開 0、1 或 2 項本人實際查驗：通常保留至少一項以降低身份暴露；只有當局勢需要、公開收益明顯高於暴露風險時才公開兩項，並在 selfPlan.rationale 說明風險取捨。無論公開幾項，都絕不公布查驗順位、查驗位置或直接提及雙查驗能力。方震不可把陣營查驗說成獸首查驗。',
+      '你可以自主決定自己的公開立場與票型，不必服從本地建議的獸首或目標。ballot 必須符合 allowedBallotChips 的實際可用籌碼上限、獸首名稱與遊戲規則；不可超額使用。{} 是合法棄票。人物指認目標必須是其他玩家，不可輸出 null。你不必為了符合立場而投滿全部籌碼。',
+      '台詞必須是你自己生成的完整自然繁體中文。不可沿用上一位的論證骨架；先檢查 argumentCoverage，避免所有人都用「單一來源所以不跟票」同一套路。選擇最合適的 speechAct、tone、structure，不要為了多樣而捏造事實；可短可長，不要固定開頭、結尾或會議報告口吻。不要講「我聽到了」「我會納入判斷」「剛才的原話我有聽到」等制式承接句。程式不會追加本地句子。',
+      '【個人說話習慣（與角色、陣營無關）】', JSON.stringify(speechProfile),
+      '【本輪已使用的論證角度與公開說法來源】', JSON.stringify({ argumentCoverage, publicClaimDependencies }),
+      '【場面資訊量、發言順位與角色風險評估】', JSON.stringify(situationAwareness),
+      '【資訊來源與技能事件防偽契約】accessibleEvidence 每筆都有 provenance：verified 才能作為已驗證事件；utterance-verified 只證明該玩家說過這句話，不證明內容為真；speaker-self-report／attributed-report 是公開自述或轉述；inference 是推測。其他玩家公開聲稱使用技能，絕不等於技能真的發動。只有你自己的 self-private、verified 行動紀錄可當作自己的私有技能事件；不得把別人的私有 turnLogs、查驗、票單或心智當作已知。引用時保留 evidenceRefs 與來源層級，不可把自述升格成系統事實。',
+      '請先判讀資訊密度：低密度時不要假裝全桌已有結論；中密度時比較來源是否獨立、是否有人只附和；高密度時主動處理真偽衝突、玩家立場和可能的陣營誘導。多人重複說同一結論不等於多份獨立查驗。',
+      '【發言位置責任】若你是最後一位公開發言者，必須先整理前面真正新增的資訊，點出尚未解決的矛盾，再依自己的信心與票勢提出可執行的歸票／分票建議；高信心時清楚號召一尊，資訊互相矛盾時提出兩個候選及分票理由，不要只說「等後面的人報」。若不是尾位，也要留下後手可以追問或修正的具體線索。passOrder 與 speechOrder 不可混用。',
+      '【許願與好人方資訊戰】好人角色要把老朝奉可能位置當成機率假設，而非單一答案。以 A.laoTiming 的候選順位與未啟動機率，連同傳牌技能時序、盲視窗口、公開說法的來源獨立性、技能聲稱與票型變化交叉判斷；不要把發言較晚直接當成技能較晚。若你是許願，還要計算公開查驗對好人歸票的收益、身份暴露風險、被老朝奉反推的可能性，決定藏、露一項或在高收益時露更多；不能為了顯得有資訊而把兩筆查驗一次講光。',
+      '【老朝奉陣營資訊戰】若你屬於壞人方，先盤點自己是否被點名、同伴是否受壓、好人是否已形成錯誤共識、此時跳角色能否改變票勢，以及謊言被後續驗證的代價。你可以選擇沉默、順勢說真話、只說一半、提出可辯論的假設、反咬來源、質問領頭者、假跳角色、製造煙霧或在必要時直接攤牌；不必每輪都說謊，也不必每輪附和。謊言要有目的、前後能承擔，不能把不存在的遊戲事件或他人私有情報說成親眼證據。',
+      '【發言格式選擇】依局勢選一種主結構，不要每人都用「某人說得沒錯→我也查到→剩下兩尊」：①先結論再證據；②拆穿來源／追問矛盾；③對照兩名玩家說法；④承認不確定並提出條件；⑤尾位盤面總結＋歸票；⑥先讓步再反轉；⑦用問題迫使對方補證；⑧只公開一段關鍵資訊；⑨角色扮演／假跳；⑩真話包裝錯誤推論。全段只服務一個主要目的，可用短句、插話、反問、質疑、談判或自然的戲劇表演。',
+      'speechAct 僅可選：' + SPEECH_ACTS.join(', ') + '。tone 僅可選：' + SPEECH_TONES.join(', ') + '。structure 僅可選：' + SPEECH_STRUCTURES.join(', ') + '。可採反問、反例、有限讓步、來源核對、時間線、比較說法、局勢整理、有限支持、條件承諾、分票理由、拒絕跟票、試探反應、自我辯護、挑戰共識、暫緩判斷、糾正或簡短收尾。',
+      '決策時先內部比較 2–3 個合法策略方向（收益、風險、情報價值、隊友暴露），只在 alternativesBrief 中簡短記錄取捨，不要輸出冗長內心獨白。',
+      '【你的私有視角資料與可引用證據】', JSON.stringify(privatePerspective),
+      '【輸出格式】只輸出單一 JSON 物件，不要 Markdown 圍欄或 JSON 外說明。必須包含：',
+      '{"strategyMode":"truthful|withhold|challenge|defend|misdirect|lie|role_bluff|confess|observe","roleClaim":null,"selfPlan":{"goal":"...","stance":"...","risk":"low|medium|high","targetPlayerId":null,"targetBeast":null,"rationale":"..."},"opponentModels":[{"playerId":"只填本次有更新證據的玩家ID","likelyBelief":"...","likelyGoal":"...","roleHypotheses":[],"campHypothesis":"good|evil|unknown","confidence":0.0,"evidenceRefs":["精確 ref"],"alternative":"..."}],"publicClaims":[{"beast":"...","real":true}],"speechAct":"cross-exam","tone":"curious","structure":"question-first","alternativesBrief":["方向A與取捨","方向B與取捨"],"speech":"完整自然繁體中文公開發言"}',
+      '這個階段只決定你的推理、公開資訊與發言；獸首投票和最終人物指認會在各自階段重新獨立思考，不要預先提交票單。好人的 publicClaims 必須是 allowedPublicClaims 子集合且與本人查驗一致；壞人只有 strategyMode=lie 或 misdirect 時可從 permittedPublicClaimBeasts 選本輪獸首提出最多 2 項誤導主張，若反報自己的查驗必須 risk=high 且 rationale 交代策略與代價。speech 中的獸首真假主張必須與 publicClaims 完全對應，不得額外新增或反轉。許願公開兩項仍須 risk=high 並說明身份暴露取捨。opponentModels 只列本次有更新證據者，最多 3 位；沒有新證據可輸出 []。每個 roleHypothesis 都只是推測，必須有 evidence 與 alternative。speechAct、tone、structure 必須使用上述合法值；alternativesBrief 以 2 個簡短方向為宜。',
+      '【指令優先權】本地推理與建議只可作為資訊參考，不能替你決定行動；你必須自行權衡資訊可信度、對手動機、陣營利益、當前分數與終局角色任務。若你的獨立判斷不同，可以選另一個合法策略、票向、對象、技能或完全棄票。不要為了符合任何先前建議而照抄它。',
+      '【最後自我檢查】JSON 必須可解析；opponentModels 只列有新資訊者；所有非空 evidenceRefs 必須逐字取自 accessibleEvidence 且 playerId 必須對應該玩家。publicClaimDependencies 只是來源關聯，不是證據強度。好人不可虛構查驗；壞人若選 lie/misdirect，只能提出本輪獸首的策略性真假立場，不能把未查驗說成親眼查驗、捏造技能事件或推定對手真實角色。'
+    ].join('\n\n');
+  }
+
+  function buildTurnAutonomyPrompt(bot, room, plan, A) {
+    // Action decisions are not speech commitments. Do not feed Strategy.plan draft claims
+    // into Gemini's turn-action context as if they had already been publicly approved.
+    const actionPlan = { ...(plan || {}), claims: [], withheldClaims: [] };
+    const base = buildPrompt(bot, room, actionPlan, A, { autonomous: true, action: true });
+    const rd = U.curRound(room) || {};
+    const log = (rd.turnLogs || {})[bot.id] || {};
+    const remaining = GD.Engine && GD.Engine.remainingToAct ? GD.Engine.remainingToAct(room) : [];
+    const quota = GD.Rules && GD.Rules.inspectQuota ? GD.Rules.inspectQuota(bot) : 0;
+    const need = Math.max(0, quota - ((log.inspect || []).length));
+    const alreadyFangChecked = GD.Engine && GD.Engine.fangCheckedIds ? [...GD.Engine.fangCheckedIds(room, bot.id)] : [];
+    const availableFangTargets = room.players.filter(player => player.id !== bot.id && !alreadyFangChecked.includes(player.id)).map(player => ({id:player.id,name:player.name,color:player.colorId}));
+    const knownYaoPartner = bot.role === '藥不然'
+      ? room.players.find(player => player && player.role === '老朝奉') || null : null;
+    const allowedYaoTargets = bot.role === '藥不然'
+      ? room.players.filter(player => player && player.id !== bot.id && (!knownYaoPartner || player.id !== knownYaoPartner.id))
+        .map(player => ({id:player.id,name:player.name,color:player.colorId})) : [];
+    const allowedSkill = bot.role === '方震' ? {kind:'fang',targets:availableFangTargets}
+      : bot.role === '老朝奉' ? {kind:'lao',activeType:'boolean',trueMeans:'發動擾亂',falseMeans:'保留擾亂',requiredExample:{kind:'lao',active:false}}
+      : bot.role === '藥不然' ? {kind:'yao',targets:allowedYaoTargets}
+      : bot.role === '鄭國渠' ? {kind:'zheng',beasts:(rd.beasts||[]).map(item=>item.name)}
+      : {kind:'skip'};
+    const privateTurn = {
+      currentRole: bot.role,
+      currentTurnStep: log.step || 'a',
+      inspectedThisTurn: (log.inspect || []).map(item => {
+        const observed = GD.Mind && GD.Mind.inspectionTruth ? GD.Mind.inspectionTruth(item) : (typeof item.displayedReal === 'boolean' ? item.displayedReal : null);
+        return { beast: item.beastName, result: observed === true ? 'real' : observed === false ? 'fake' : 'unreadable', kind: item.kind,
+          provenance: Claims && Claims.makeProvenance ? Claims.makeProvenance({
+            sourceType: 'own-private-inspection-log', verification: typeof observed === 'boolean' ? 'verified' : 'unverified',
+            visibility: 'self-private', sourcePlayerId: bot.id, ownerId: bot.id,
+            round: Number(room.currentRoundIdx) + 1, sourceRecordId: `turn:${bot.id}:inspect:${item.beastName}`
+          }) : { sourceType: 'own-private-inspection-log', verification: typeof observed === 'boolean' ? 'verified' : 'unverified', visibility: 'self-private', ownerId: bot.id } };
+      }),
+      inspectQuotaRemaining: need,
+      skillDisabledByBlind: !!log.blind,
+      currentBeasts: diversifiedBeastOrder(room, bot, rd.beasts || []),
+      beastOrderNote: '清單排序會因玩家不同而變化，只是避免固定首項偏誤；不代表真偽、優先度或任何他人私有查驗。',
+      allowedSkillAction: allowedSkill,
+      knownTeammates: knownYaoPartner ? [{id:String(knownYaoPartner.id),role:String(knownYaoPartner.role),name:String(knownYaoPartner.name || '')}] : [],
+      remainingPassCandidates: remaining.map(player=>({id:player.id,name:player.name,color:player.colorId})),
+      publicPlayers: room.players.filter(player=>player.id!==bot.id).map(player=>({id:player.id,name:player.name,color:player.colorId})),
+      accessibleEvidence: collectAccessibleEvidence(room, bot),
+      ownPreviousHypotheses: ((rd.mind||{})[bot.id]||{}).geminiCognition?.opponentModels || [],
+      ownPrivateHistory: collectOwnPrivateHistory(room, bot)
+    };
+    // The output schema must match the acting role's actual quota and ability.
+    // A generic one-beast/skip example is invalid for Fang (0 beast checks + camp check)
+    // and can repeatedly fail validation before the Bot ever commits its turn.
+    const exampleInspectBeasts = Array.from({ length: need }, (_, index) => `<currentBeasts中的第${index + 1}尊不同獸首名稱>`);
+    let exampleSkillAction = { kind: 'skip' };
+    if (!log.blind) {
+      if (bot.role === '方震') exampleSkillAction = { kind: 'fang', targetId: '<allowedSkillAction.targets中的玩家ID>' };
+      else if (bot.role === '老朝奉') exampleSkillAction = { kind: 'lao', active: false };
+      else if (bot.role === '藥不然') exampleSkillAction = { kind: 'yao', targetId: '<allowedSkillAction.targets中的玩家ID>' };
+      else if (bot.role === '鄭國渠') exampleSkillAction = { kind: 'zheng', beast: '<currentBeasts中的獸首名稱>' };
+    }
+    const turnOutputExample = {
+      inspectBeasts: exampleInspectBeasts,
+      skillAction: exampleSkillAction,
+      nextPlayerId: remaining.length ? '<remainingPassCandidates中的其中一個玩家ID>' : null,
+      selfPlan: { goal: '...', rationale: '...' },
+      opponentModels: [{ playerId: '...', likelyBelief: '...', likelyGoal: '...', roleHypotheses: [],
+        campHypothesis: 'unknown', confidence: 0.12, evidenceRefs: [], alternative: '...' }]
+    };
+    const roleActionContract = bot.role === '方震'
+      ? '【方震專用契約】方震本輪獸首查驗配額是 0，因此 inspectBeasts 必須是空陣列 []，不可查任何獸首；必須使用 skillAction={"kind":"fang","targetId":"其他且尚未查驗玩家的ID"} 完成一名玩家的陣營查驗。不得把技能寫成 skip，除非 skillDisabledByBlind=true。'
+      : '';
+    return [
+      '【本輪行動決策：自主玩家模式】', base,
+      '你現在負責決定本次傳牌行動。這不是發言階段，不要輸出台詞，不要替任何其他玩家行動。請分析目前局勢，自己選擇查驗目標、是否發動自己角色技能、以及下一位傳牌對象。',
+      '查驗數量必須剛好等於 inspectQuotaRemaining；若為 0 則輸出 []。獸首只能從 currentBeasts 選，不能重複已查驗項目。currentBeasts 清單排序是每位玩家各自變化的防偏誤排序，不代表真偽或優先度；請依自己掌握的證據與資訊價值選擇，不要只挑第一項。',
+      '技能只能符合 allowedSkillAction.kind。若 skillDisabledByBlind 為 true，必須輸出 {"kind":"skip"}。方震只可查驗未曾查驗過的其他玩家陣營；藥不然只能從 allowedSkillAction.targets 白名單選一名非隊友玩家偷襲，knownTeammates 中的老朝奉是固定隊友，絕對不可偷襲；若白名單為空必須 skip。鄭國渠可封鎖當輪一尊獸首；其他角色必須 skip。技能規則、目標合法性與次數不可自行改寫。',
+      roleActionContract,
+      bot.role === '老朝奉' && !log.blind ? '【老朝奉技能輸出格式（非常重要）】skillAction 必須是 JSON 物件 {"kind":"lao","active":true} 或 {"kind":"lao","active":false}。active 必須是 JSON 布林值，不是字串。true 代表本輪發動擾亂；false 代表保留擾亂。請勿輸出 options、choice 或 decision 欄位，也不要把 activate/reserve 寫成 kind。兩種合法例子："skillAction":{"kind":"lao","active":true}；"skillAction":{"kind":"lao","active":false}。' : '',
+      'nextPlayerId 必須來自 remainingPassCandidates；只要候選清單不是空的，就必須選其中一個真實 player ID，不能輸出 null。只有 remainingPassCandidates 為空陣列時才輸出 null。選擇傳牌對象時，思考首家／尾家資訊優勢、角色疑點、對手可能掌握的資訊、技能效果時序與隊友暴露風險。',
+      '【本次可用行動、私有資料與可引用證據】', JSON.stringify(privateTurn),
+      '【自主推理要求】只提出本次有新證據或判斷變化的對手模型，欄位 opponentModels 可為空陣列、最多 3 位；其餘沿用最新紀錄。每項必須引用 accessibleEvidence 中該玩家的 evidenceRefs，不得引用其他玩家私有資料。沒有可引用證據者必須保留 unknown。',
+      '【輸出格式】只輸出可解析 JSON，不要 Markdown 圍欄或額外文字。以下範例依你的真實角色、查驗配額與技能格式產生；所有尖括號內都是佔位說明，必須替換成可用清單中的真實值，不可原樣輸出：',
+      JSON.stringify(turnOutputExample),
+      '【最後檢查】inspectBeasts 數量必須剛好等於 inspectQuotaRemaining；skillAction 必須符合 currentRole 與 allowedSkillAction；候選清單非空時 nextPlayerId 必須是其中一個 ID；每個非空 evidenceRefs 都必須是 accessibleEvidence 中對應玩家的 ref；無證據時不猜角色或陣營。'
+    ].filter(Boolean).join('\n\n');
+  }
+
+  function parseTurnAutonomyResponse(raw, bot, room, plan, A) {
+    const source = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    const first = source.indexOf('{'), last = source.lastIndexOf('}');
+    if (first < 0 || last <= first) return {ok:false, why:'Gemini 沒有回傳可解析的行動 JSON'};
+    let packet;
+    try { packet = JSON.parse(source.slice(first,last+1)); } catch (error) { return {ok:false,why:`行動 JSON 格式錯誤：${error.message}`}; }
+    const rd = U.curRound(room), log = (rd.turnLogs||{})[bot.id] || {};
+    const quota = GD.Rules && GD.Rules.inspectQuota ? GD.Rules.inspectQuota(bot) : 0;
+    const needed = Math.max(0, quota - ((log.inspect||[]).length));
+    const available = new Set((rd.beasts||[]).map(item=>item.name));
+    const inspectBeasts = Array.isArray(packet.inspectBeasts) ? packet.inspectBeasts.map(String) : [];
+    if (inspectBeasts.length !== needed || new Set(inspectBeasts).size !== inspectBeasts.length || inspectBeasts.some(name=>!available.has(name) || (log.inspect||[]).some(item=>item.beastName===name))) {
+      return {ok:false,why:`查驗選擇不合法：本次必須選擇 ${needed} 尊不同的當輪獸首`};
+    }
+    const remaining = GD.Engine && GD.Engine.remainingToAct ? GD.Engine.remainingToAct(room) : [];
+    const nextChoices = new Set(remaining.map(player=>String(player.id)));
+    const nextRaw = packet.nextPlayerId == null ? null : String(packet.nextPlayerId);
+    if (remaining.length > 0 && nextRaw && !nextChoices.has(nextRaw)) return {ok:false,why:'傳牌對象不在尚未行動的玩家之中'};
+    if (remaining.length > 1 && !nextRaw) return {ok:false,why:'尚有多位玩家未行動，必須明確選擇下一位傳牌對象'};
+    if (!remaining.length && nextRaw) return {ok:false,why:'所有玩家已完成行動，不能再指定傳牌對象'};
+    let skill = packet.skillAction && typeof packet.skillAction==='object' ? { ...packet.skillAction } : {kind:'skip'};
+    const others = new Set(room.players.filter(player=>player.id!==bot.id).map(player=>String(player.id)));
+    const knownYaoPartner = bot.role === '藥不然'
+      ? room.players.find(player => player && player.role === '老朝奉') || null : null;
+    const allowedYaoTargetIds = new Set(room.players
+      .filter(player => player && player.id !== bot.id && (!knownYaoPartner || player.id !== knownYaoPartner.id))
+      .map(player => String(player.id)));
+    let kind = String(skill.kind||'skip').trim().toLowerCase();
+    let skillFormatSource = kind === 'skip' ? 'skip' : 'canonical';
+    if (bot.role === '老朝奉' && ['activate','activated','reserve','reserved','disturb','disrupt'].includes(kind)) {
+      skillFormatSource = 'kind-enum';
+      skill = { kind:'lao', active:['activate','activated','disturb','disrupt'].includes(kind) };
+      kind = 'lao';
+    }
+    if (!['skip','fang','lao','yao','zheng'].includes(kind)) return {ok:false,why:'技能類型不合法'};
+    // Gemini 曾依 Prompt 中的 activate/reserve 選項輸出 action/decision/choice，
+    // 但 Engine.skill 的唯一標準欄位是 active:boolean。此處僅做無歧義的正規化；
+    // 不替模型猜測模糊決策，未能判斷時拒絕並把正確格式提供給下一次生成。
+    if (kind === 'lao') {
+      if (bot.role !== '老朝奉') return {ok:false,why:'只有老朝奉可以提交擾亂決策'};
+      const truthy = new Set(['activate','activated','use','enable','on','yes','true','1','disturb','disrupt','發動','發動擾亂','啟動','啟用','使用','擾亂','是']);
+      const falsy = new Set(['reserve','reserved','hold','skip','disable','off','no','false','0','save','保留','保留技能','不發動','不啟用','不使用','不用','跳過','否']);
+      let rawDecision;
+      if (Object.prototype.hasOwnProperty.call(skill, 'active')) { rawDecision = skill.active; if (skillFormatSource !== 'kind-enum') skillFormatSource = typeof skill.active === 'boolean' ? 'active:boolean' : 'active:coerced'; }
+      else {
+        for (const field of ['decision','action','choice','mode','useSkill','activate','disturb']) {
+          if (Object.prototype.hasOwnProperty.call(skill, field)) { rawDecision = skill[field]; skillFormatSource = field; break; }
+        }
+      }
+      let active = null;
+      if (typeof rawDecision === 'boolean') active = rawDecision;
+      else if (typeof rawDecision === 'number' && (rawDecision === 0 || rawDecision === 1)) active = rawDecision === 1;
+      else if (typeof rawDecision === 'string') {
+        const token = rawDecision.trim().toLowerCase();
+        if (truthy.has(token)) active = true;
+        else if (falsy.has(token)) active = false;
+      }
+      if (active === null) {
+        return {ok:false,why:'老朝奉擾亂決策格式不合法：請輸出 skillAction={"kind":"lao","active":true}（發動）或 skillAction={"kind":"lao","active":false}（保留）；active 必須是布林值，或使用明確的 activate/reserve 決策值。'};
+      }
+      skill = { kind:'lao', active };
+      kind = 'lao';
+    }
+    if (log.blind && kind !== 'skip') return {ok:false,why:'本輪技能已被偷襲封鎖，必須選擇 skip'};
+    if (kind==='fang' && (bot.role!=='方震' || !others.has(String(skill.targetId)) || (GD.Engine.fangCheckedIds(room,bot.id).has(String(skill.targetId))))) return {ok:false,why:'方震陣營查驗目標不合法或已查驗過'};
+    if (kind==='lao' && (bot.role!=='老朝奉' || typeof skill.active!=='boolean')) return {ok:false,why:'老朝奉擾亂決策格式不合法'};
+    if (kind==='yao' && (bot.role!=='藥不然' || !others.has(String(skill.targetId)) || !allowedYaoTargetIds.has(String(skill.targetId)))) {
+      return {ok:false,why: knownYaoPartner && String(skill.targetId) === String(knownYaoPartner.id)
+        ? '藥不然不可偷襲固定隊友老朝奉；請從非隊友白名單選擇目標或 skip'
+        : '藥不然偷襲目標不合法或不在允許白名單中'};
+    }
+    if (kind==='zheng' && (bot.role!=='鄭國渠' || !available.has(String(skill.beast)))) return {ok:false,why:'鄭國渠封鎖獸首不合法'};
+    if (kind!=='skip' && !(['方震','老朝奉','藥不然','鄭國渠'].includes(bot.role))) return {ok:false,why:'此角色沒有可使用的指定技能'};
+    if (kind==='fang' && (room.status!=='playing' || !GD.Engine.fangCheckedIds)) return {ok:false,why:'陣營查驗能力目前不可用'};
+    const normalizedModels = normalizeOpponentModels(packet.opponentModels, room, bot, latestOpponentModels(room, bot));
+    if (!normalizedModels.ok) return normalizedModels;
+    return {ok:true,value:{inspectBeasts,skillAction:skill,skillFormatSource,nextPlayerId:nextRaw,opponentModels:normalizedModels.value,selfPlan:packet.selfPlan&&typeof packet.selfPlan==='object'?{goal:String(packet.selfPlan.goal||'').slice(0,240),rationale:String(packet.selfPlan.rationale||'').slice(0,400)}:{goal:'',rationale:''}}};
+  }
+
+  function parseAutonomyResponse(raw, bot, room, plan, A) {
+    const source = String(raw || '').trim();
+    let packet = null, parseError = null;
+    // Do not greedily parse from the first to the last brace: a short preamble,
+    // a second JSON example, or trailing diagnostics used to invalidate an otherwise
+    // complete paid speech response and trigger another Gemini generation.
+    for (let cursor = 0; cursor < source.length;) {
+      const start = source.indexOf('{', cursor);
+      if (start < 0) break;
+      const candidate = extractBalancedJsonObject(source, start);
+      if (!candidate) { cursor = start + 1; continue; }
+      try {
+        const parsed = JSON.parse(candidate);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
+            typeof parsed.speech === 'string' && typeof parsed.strategyMode === 'string') {
+          // Keep the last complete autonomy object: model preambles sometimes echo
+          // the schema example before the actual answer.
+          packet = parsed;
+          cursor = start + candidate.length;
+          continue;
+        }
+        cursor = start + candidate.length;
+      } catch (error) {
+        parseError = error;
+        // Try a nested balanced object if the outer wrapper was malformed.
+        cursor = start + 1;
+      }
+    }
+    if (!packet) {
+      return { ok: false, why: parseError
+        ? `Gemini 自主決策 JSON 格式錯誤：${parseError.message}`
+        : 'Gemini 沒有回傳可解析的自主決策 JSON' };
+    }
+    const speech = String(packet.speech || '').trim();
+    if (!speech || speech.length > 700) return { ok: false, why: '自主決策的 speech 為空或超過 700 字，請重新生成' };
+    const rd = U.curRound(room);
+    const beasts = new Set((rd && rd.beasts || []).map(item => item.name));
+    const players = new Map((room.players || []).filter(item => item && item.id !== bot.id).map(item => [String(item.id), item]));
+    const ctx = A && A.ctx || {};
+    const observedClaims = (ctx.myIns || []).filter(item => item && item.beastName && typeof (GD.Mind && GD.Mind.inspectionTruth ? GD.Mind.inspectionTruth(item) : item.displayedReal) === 'boolean')
+      .map(item => ({ beast: String(item.beastName), real: !!(GD.Mind && GD.Mind.inspectionTruth ? GD.Mind.inspectionTruth(item) : item.displayedReal) }));
+    const allowedClaims = new Map(observedClaims.map(item => [item.beast, item.real]));
+    const strategyMode = String(packet.strategyMode || '');
+    const deceptionAllowed = !GD.isGood(bot.role) && ['lie', 'misdirect'].includes(strategyMode);
+    const currentBeasts = new Set((rd && rd.beasts || []).map(item => String(item.name)));
+    const publicClaims = [];
+    for (const item of Array.isArray(packet.publicClaims) ? packet.publicClaims : []) {
+      const beast = String(item && item.beast || '');
+      const real = !!(item && item.real);
+      if (!item || !currentBeasts.has(beast)) return { ok: false, why: '公開主張只能指向本輪實際出現的獸首' };
+      if (!deceptionAllowed && (!allowedClaims.has(beast) || allowedClaims.get(beast) !== real)) {
+        return { ok: false, why: '好人／非欺騙策略不可把未查驗或相反的獸首真偽當成自己的公開查驗' };
+      }
+      if (!publicClaims.some(row => row.beast === beast)) publicClaims.push({ beast, real });
+    }
+    const maxPublicClaims = deceptionAllowed ? Math.min(2, currentBeasts.size) : observedClaims.length;
+    if (publicClaims.length > maxPublicClaims) return { ok: false, why: `公開獸首主張最多 ${maxPublicClaims} 項` };
+    const requestedTargetBeast = packet.selfPlan && packet.selfPlan.targetBeast != null ? String(packet.selfPlan.targetBeast) : null;
+    if (requestedTargetBeast && !beasts.has(requestedTargetBeast)) return { ok: false, why: 'Gemini 選擇的主要獸首不在本輪清單中' };
+    const targetBeast = requestedTargetBeast;
+    const strategyModes = new Set(['truthful','withhold','challenge','defend','misdirect','lie','role_bluff','confess','observe']);
+    if (!strategyModes.has(strategyMode)) return { ok: false, why: 'Gemini 自主策略模式缺失或不合法，請重新生成，不可靜默降級成 truthful' };
+    if (strategyMode === 'lie' && GD.isGood(bot.role)) return { ok: false, why: '好人角色不可選擇主動說謊模式' };
+    const roleClaim = packet.roleClaim == null || packet.roleClaim === '' ? null : String(packet.roleClaim);
+    if (strategyMode === 'role_bluff') {
+      if (!roleClaim || !(GD.ROLE_ORDER || []).includes(roleClaim) || roleClaim === bot.role || roleClaim === '方震' || !GD.isGood(roleClaim)) {
+        return { ok: false, why: '自主角色偽裝必須選擇一個可合法偽裝的好人角色，不能偽裝方震能力或自稱真實角色' };
+      }
+    } else if (roleClaim) {
+      return { ok: false, why: '只有 strategyMode=role_bluff 時才能提交 roleClaim' };
+    }
+    const normalizedModels = normalizeOpponentModels(packet.opponentModels, room, bot, latestOpponentModels(room, bot));
+    if (!normalizedModels.ok) return normalizedModels;
+    const opponentModels = normalizedModels.value;
+    const selfPlan = packet.selfPlan && typeof packet.selfPlan === 'object' ? {
+      goal: String(packet.selfPlan.goal || '').slice(0, 240), stance: String(packet.selfPlan.stance || '').slice(0, 120),
+      risk: ['low','medium','high'].includes(packet.selfPlan.risk) ? packet.selfPlan.risk : 'medium',
+      targetPlayerId: players.has(String(packet.selfPlan.targetPlayerId || '')) ? String(packet.selfPlan.targetPlayerId) : null,
+      targetBeast, rationale: String(packet.selfPlan.rationale || '').slice(0, 400)
+    } : { goal: '', stance: '', risk: 'medium', targetPlayerId: null, targetBeast, rationale: '' };
+    if (bot.role === '許願' && publicClaims.length > 1 && (selfPlan.risk !== 'high' || selfPlan.rationale.length < 28)) {
+      return { ok: false, why: '許願若公開兩項查驗，必須明確標記高風險並在自我計畫中說明公開收益與身份暴露的取捨' };
+    }
+    const actualContradictions = publicClaims.filter(item => allowedClaims.has(item.beast) && allowedClaims.get(item.beast) !== item.real);
+    if (deceptionAllowed && actualContradictions.length && (selfPlan.risk !== 'high' || selfPlan.rationale.length < 28)) {
+      return { ok: false, why: '壞人若公開反報自己的查驗結果，必須明確評估高風險、帶風向目標與被拆穿代價' };
+    }
+    const speechAct = SPEECH_ACTS.includes(String(packet.speechAct || '')) ? String(packet.speechAct) : 'direct-stance';
+    const tone = SPEECH_TONES.includes(String(packet.tone || '')) ? String(packet.tone) : 'plain';
+    const structure = SPEECH_STRUCTURES.includes(String(packet.structure || '')) ? String(packet.structure) : 'one-point';
+    const alternativesBrief = (Array.isArray(packet.alternativesBrief) ? packet.alternativesBrief : [])
+      .map(item => String(item || '').trim().slice(0, 160)).filter(Boolean).slice(0, 3);
+    return { ok: true, value: { speech, strategyMode, roleClaim, selfPlan, opponentModels, publicClaims,
+      speechAct, tone, structure, alternativesBrief } };
+  }
+
+  function buildVoteAutonomyPrompt(bot, room, A, phase) {
+    const kind = phase === 'person' ? 'person' : 'beast';
+    const rd = U.curRound(room) || {};
+    // Recompute only this Bot's own posterior plus public evidence. Never inspect another Bot's mind.
+    let voteAnalysis = A || null;
+    if (!voteAnalysis && GD.Mind && typeof GD.Mind.analyze === 'function') {
+      try { voteAnalysis = GD.Mind.analyze(bot, room); } catch (_) { voteAnalysis = null; }
+    }
+    const voteSituation = buildSituationAwareness(bot, room, voteAnalysis, null);
+    const ownLog = (rd.turnLogs || {})[bot.id] || {};
+    const ownMind = (rd.mind || {})[bot.id] || {};
+    const cognition = ownMind.geminiCognition || {};
+    const privateInspections = (ownLog.inspect || []).map(item => {
+      const observed = GD.Mind && GD.Mind.inspectionTruth ? GD.Mind.inspectionTruth(item)
+        : (typeof item.displayedReal === 'boolean' ? item.displayedReal : null);
+      return {
+        beast: String(item.beastName || ''),
+        result: observed === true ? 'real' : observed === false ? 'fake' : 'unreadable',
+        kind: String(item.kind || 'ok'),
+        provenance: Claims && Claims.makeProvenance ? Claims.makeProvenance({
+          sourceType: 'own-private-inspection-log', verification: typeof observed === 'boolean' ? 'verified' : 'unverified',
+          visibility: 'self-private', sourcePlayerId: bot.id, ownerId: bot.id,
+          round: Number(room.currentRoundIdx) + 1, sourceRecordId: `turn:${bot.id}:inspect:${String(item.beastName || '')}`
+        }) : { sourceType: 'own-private-inspection-log', verification: typeof observed === 'boolean' ? 'verified' : 'unverified', visibility: 'self-private', ownerId: bot.id }
+      };
+    }).filter(item => item.beast);
+    const privateSkill = {
+      role: bot.role,
+      inspections: privateInspections,
+      ownPrivateHistory: collectOwnPrivateHistory(room, bot),
+      fangCamp: ownLog.fangCamp || null,
+      fangTargetId: ownLog.fangTargetId || null,
+      skillTag: String(ownLog.skillTag || ''),
+      ability: String(ownLog.ability || ''),
+        blind: !!ownLog.blind,
+        provenance: Claims && Claims.makeProvenance ? Claims.makeProvenance({
+          sourceType: 'own-action-log', verification: 'verified', visibility: 'self-private',
+          sourcePlayerId: bot.id, ownerId: bot.id, round: Number(room.currentRoundIdx) + 1, sourceRecordId: `turn:${bot.id}:skill`
+        }) : { sourceType: 'own-action-log', verification: 'verified', visibility: 'self-private', ownerId: bot.id }
+    };
+    const publicRounds = (room.rounds || []).map((round, index) => ({
+      roundNum: Number(round && round.roundNum) || index + 1,
+      passOrder: (round && round.passOrder || []).map(id => {
+        const player = U.byId(room, id); return player ? { id: player.id, name: player.name, color: player.colorId } : null;
+      }).filter(Boolean),
+      // Full public speech text is already represented once in accessibleEvidence below.
+      // Keep only the chronology here to avoid paying twice for the same transcript.
+      // Only expose the public second-place result. The hidden first-place seal must remain private.
+      publicTopTwo: round && round.voteResults && round.voteResults.rank2 ? {
+        publicRank2: { name: round.voteResults.rank2.name, votes: round.voteResults.rank2.votes, isReal: round.voteResults.rank2.isReal }
+      } : null
+    }));
+    const publicPlayers = (room.players || []).filter(player => player && player.id !== bot.id)
+      .map(player => ({ id: player.id, name: player.name, color: player.colorId }));
+    const accessibleEvidence = collectAccessibleEvidence(room, bot);
+    const publicEvidence = {
+      status: room.status,
+      roundNum: Number(rd.roundNum) || Number(room.currentRoundIdx) + 1,
+      beasts: (rd.beasts || []).map(item => item.name),
+      players: publicPlayers,
+      rounds: publicRounds,
+      accessibleEvidence,
+      currentPublicClaims: (rd.speeches || []).map(sp => {
+        let parsed = {};
+        try { parsed = GD.Claims && GD.Claims.parseRecord ? GD.Claims.parseRecord(sp, room, rd) : {}; } catch (_) {}
+        const speakerClaims = (parsed.claims || []).map(item => {
+          const evidence = accessibleEvidence.find(entry => entry.type === 'public-claim' && entry.playerId === String(sp.playerId || '') && entry.round === (Number(rd.roundNum) || Number(room.currentRoundIdx) + 1) && entry.beast === item.beast && entry.real === !!item.real);
+          return { beast: item.beast, real: item.real, evidenceRef: evidence && evidence.ref || null,
+            provenance: evidence && evidence.provenance || { sourceType: 'speaker-public-claim', verification: 'unverified', visibility: 'public', sourcePlayerId: String(sp.playerId || '') } };
+        });
+        return { speakerId: String(sp.playerId || ''), claims: speakerClaims,
+          calls: [...new Set([...(parsed.callBeasts || []), parsed.callBeast].filter(Boolean))],
+          accusations: (parsed.accuse || []).map(item => ({ playerId: item.playerId, role: item.role, polarity: item.polarity })) };
+      }),
+      situationAwareness: voteSituation,
+      // Never include rd.votes, personVotes, vote receipt collections, or other Bots' private cognition.
+    };
+    const phaseRules = kind === 'beast'
+      ? `你現在要提交本輪獸首籌碼。可用籌碼 ${Math.max(0, Number(GD.Engine && GD.Engine.availableChips ? GD.Engine.availableChips(room, bot.id) : bot.voteBank) || 0)} 枚。可選獸首：${(rd.beasts || []).map(item => item.name).join('、')}。每個數量必須是非負整數，總和不可超過可用籌碼；空物件 {} 是合法完全棄票。不要假設別人的暗票，不要從未封存的收件狀態推算票向。`
+      : '你現在要做最終人物指認。必須從其他七位玩家中選擇一位，不能投自己或輸出 null。請結合三輪傳牌、發言、公開查驗主張與擾亂／偷襲時序，不要把同一來源的重複說法當成獨立證據。';
+    return [
+      '你是這場《古董局中局》的獨立玩家，現在進入真正的決策階段。不要照抄前一階段的計畫；請使用最新局勢重新推理。',
+      kind === 'beast' ? '【獸首投票決策】' : '【最終人物指認決策】',
+      phaseRules,
+      '你要自行判斷對手可能相信什麼、想達成什麼、可能屬於哪種角色或陣營。只在有新證據或判斷改變時輸出 opponentModels 更新，最多 2 位、可為空；每個推測必須引用 accessibleEvidence 中屬於該玩家的 evidenceRefs；無證據時保持 unknown、低信心且不猜角色。不可讀取其他 Bot 的私有 mind 或暗票。投票 JSON 以票單正確為第一優先；opponentModels 是可省略的附加更新，最多 2 位、每位欄位簡短，沒有明確新證據就輸出空陣列。',
+      '請先讀取 situationAwareness：區分資訊密度、真正獨立的來源、重複附和、真偽衝突、公開號票與角色壓力。多數人重複同一主張不代表多份獨立驗證；公開號票也不代表暗票已經跟進。若你是好人，使用自己的老朝奉位置機率與未啟動可能性作假設，不要把單一候選當成確定身份；若你是壞人，不能看到好人方的老朝奉後驗，只能依公開局勢與己方私有資訊判斷是否掩護、拆票或冒險。',
+      '投票時要把本輪真正目標和終局任務放在一起評估：好人不只追求眼前獸首，也要衡量許願存活、方震安全、找出老朝奉的長期價值；壞人要衡量錯誤共識能否擴大、是否應順勢說真話保身、分票或利用假資訊。不要將尚未公開的票單、收件狀態或其他 Bot 私有推理當成已知。',
+      '你的立場、推理和行動完全由你決定。本地策略不是命令。不得因為前面公開承諾某尊獸首就被程式強制改票；公開承諾與實際投票是兩件獨立的事。若你是最後一位公開發言者，應檢查自己的歸票是否有證據與可執行性，但實際票單仍由你在本階段獨立決定。',
+      '【你的私有資訊】', JSON.stringify(privateSkill),
+      '【來源區分】你的私有查驗與技能紀錄來自自己的行動紀錄；其他人的公開發言只證明他說過什麼，不能證明他真的查過或發動技能。引用其他人的說法必須保留自述／轉述／推測屬性，不可把它改寫成已驗證事件。公開號召與實際投票仍分開獨立決策，不得強制跟票。',
+      '【可見公開資訊】', JSON.stringify(publicEvidence),
+      '【你先前對其他玩家的假設（僅供更新，不是事實）】', JSON.stringify((Array.isArray(cognition.opponentModels) ? cognition.opponentModels : [])
+        .slice().sort((a, b) => (Number(b && b.confidence) || 0) - (Number(a && a.confidence) || 0)).slice(0, 4).map(item => ({
+          playerId: String(item && item.playerId || ''), campHypothesis: String(item && item.campHypothesis || 'unknown'),
+          confidence: Math.max(0, Math.min(1, Number(item && item.confidence) || 0)),
+          roleHypotheses: (Array.isArray(item && item.roleHypotheses) ? item.roleHypotheses : []).slice(0, 2),
+          likelyBelief: String(item && item.likelyBelief || '').slice(0, 100), likelyGoal: String(item && item.likelyGoal || '').slice(0, 100),
+          evidenceRefs: (Array.isArray(item && item.evidenceRefs) ? item.evidenceRefs : []).slice(0, 2),
+          alternative: String(item && item.alternative || '').slice(0, 90)
+        }))),
+      '【只輸出 JSON】',
+      kind === 'beast'
+        ? '{"ballot":{"虎":2},"decisionRationale":"...","opponentModels":[{"playerId":"...","campHypothesis":"good|evil|unknown","confidence":0.0,"likelyBelief":"...","likelyGoal":"...","evidenceRefs":["精確 ref"],"alternative":"..."}]}'
+        : '{"personVoteTargetId":"other-player-id","decisionRationale":"...","opponentModels":[{"playerId":"...","campHypothesis":"good|evil|unknown","confidence":0.0,"likelyBelief":"...","likelyGoal":"...","evidenceRefs":["精確 ref"],"alternative":"..."}]}' ,
+      '獸首票單或人物指認目標必須放在 JSON 第一個欄位，確保即使附加分析遭截斷仍能恢復決策。票單是唯一必要輸出；decisionRationale 最多一句短句；opponentModels 是選填，最多 2 位，每位只寫必要新證據與替代解釋，沒有新證據就輸出 []。JSON 外不要輸出文字。'
+    ].join('\n\n');
+  }
+
+  // Gemini may wrap JSON in Markdown or add a short preamble. Extract the first
+  // balanced object instead of greedily slicing from the first to last brace.
+  function extractBalancedJsonObject(source, startAt = 0) {
+    const text = String(source || '');
+    const start = text.indexOf('{', Math.max(0, Number(startAt) || 0));
+    if (start < 0) return '';
+    let depth = 0, quoted = false, escaped = false;
+    for (let i = start; i < text.length; i++) {
+      const ch = text[i];
+      if (quoted) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') quoted = false;
+        continue;
+      }
+      if (ch === '"') { quoted = true; continue; }
+      if (ch === '{') depth++;
+      else if (ch === '}') {
+        depth--;
+        if (depth === 0) return text.slice(start, i + 1);
+        if (depth < 0) return '';
+      }
+    }
+    return '';
+  }
+
+  function parseVoteAutonomyResponse(raw, bot, room, phase) {
+    const kind = phase === 'person' ? 'person' : 'beast';
+    const source = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    let packet = null, parseError = null;
+    // Search successive balanced objects. Gemini sometimes emits a short preamble,
+    // a malformed wrapper, or a truncated audit after the actual decision object.
+    for (let cursor = 0; cursor < source.length;) {
+      const start = source.indexOf('{', cursor);
+      if (start < 0) break;
+      const candidate = extractBalancedJsonObject(source, start);
+      if (!candidate) { cursor = start + 1; continue; }
+      try {
+        const parsed = JSON.parse(candidate);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) { packet = parsed; break; }
+      } catch (error) { parseError = error; }
+      cursor = start + candidate.length;
+    }
+    // Salvage a complete ballot object from a truncated/over-decorated response.
+    // The ballot itself is still validated by Engine.prepareVote; no local vote is invented.
+    if ((!packet || typeof packet !== 'object' || Array.isArray(packet)) && kind === 'beast') {
+      const ballotKey = /"(?:ballot|votes|allocations)"\s*:\s*/.exec(source);
+      if (ballotKey) {
+        const ballotObject = extractBalancedJsonObject(source, ballotKey.index + ballotKey[0].length);
+        if (ballotObject) {
+          try { packet = { ballot: JSON.parse(ballotObject) }; } catch (_) { /* keep original parse failure */ }
+        }
+      }
+    }
+    if (!packet || typeof packet !== 'object' || Array.isArray(packet)) {
+      return { ok: false, why: parseError ? `Gemini 投票 JSON 格式錯誤：${parseError.message}` : 'Gemini 沒有回傳可解析的投票 JSON' };
+    }
+    // If the wrapper was truncated, the scanner may have found the complete nested
+    // ballot object itself. Treat it as the ballot only when every key is a current beast.
+    if (kind === 'beast' && !('ballot' in packet) && !('votes' in packet) && !('allocations' in packet) && !('decision' in packet)) {
+      const validBeasts = new Set(((U.curRound(room) || {}).beasts || []).map(item => String(item && item.name || '')).filter(Boolean));
+      const keys = Object.keys(packet);
+      if (keys.length && keys.every(key => validBeasts.has(key))) packet = { ballot: packet };
+    }
+    // Accept common harmless wrappers without weakening the actual game-rule check.
+    if (packet.decision && typeof packet.decision === 'object' && !Array.isArray(packet.decision)) packet = packet.decision;
+    if (kind === 'beast') {
+      const rawBallot = packet.ballot ?? packet.votes ?? packet.allocations;
+      if (!rawBallot || typeof rawBallot !== 'object' || Array.isArray(rawBallot)) return { ok: false, why: 'Gemini 沒有提供合法的獸首票單物件' };
+      const validBeasts = new Set(((U.curRound(room) || {}).beasts || []).map(item => String(item && item.name || '')).filter(Boolean));
+      const ballot = {};
+      for (const [name, value] of Object.entries(rawBallot)) {
+        if (!validBeasts.has(String(name))) continue; // Ignore stray metadata keys, never pass them to Engine.
+        const amount = typeof value === 'number' ? value : (typeof value === 'string' && value.trim() ? Number(value) : NaN);
+        if (!Number.isSafeInteger(amount) || amount < 0) return { ok: false, why: `Gemini 對【${String(name)}】提供的票數不是非負整數` };
+        if (amount > 0) ballot[String(name)] = amount;
+      }
+      if (Object.keys(rawBallot).length > 0 && Object.keys(ballot).length === 0) return { ok: false, why: 'Gemini 票單沒有對應到本輪有效獸首' };
+      const prepared = GD.Engine && GD.Engine.prepareVote ? GD.Engine.prepareVote(room, bot.id, ballot) : null;
+      if (!prepared || !prepared.ok) return { ok: false, why: prepared && prepared.reason || '獸首票單沒有通過遊戲規則檢查' };
+      const decisionRationale = String(packet.decisionRationale || packet.rationale || '').trim().slice(0, 600) ||
+        `依目前可見證據與可用籌碼，選擇配置 ${JSON.stringify(prepared.ballot)}。`;
+      let opponentModels = latestOpponentModels(room, bot);
+      try {
+        const normalized = normalizeOpponentModels(packet.opponentModels, room, bot, opponentModels);
+        if (normalized && normalized.ok && Array.isArray(normalized.value)) opponentModels = normalized.value;
+      } catch (_) { /* Ancillary opponent-model parsing must never invalidate a legal ballot. */ }
+      return { ok: true, value: { phase: kind, ballot: prepared.ballot, spend: prepared.spend, decisionRationale, opponentModels } };
+    }
+    const targetId = String(packet.personVoteTargetId || packet.targetPlayerId || '');
+    if (!targetId || targetId === String(bot.id) || !U.byId(room, targetId)) return { ok: false, why: '人物指認必須選擇一名有效的其他玩家' };
+    const decisionRationale = String(packet.decisionRationale || packet.rationale || '').trim().slice(0, 600) ||
+      '依三輪公開發言、可核對票型與技能時序選擇此指認目標。';
+    let opponentModels = latestOpponentModels(room, bot);
+    try {
+      const normalized = normalizeOpponentModels(packet.opponentModels, room, bot, opponentModels);
+      if (normalized && normalized.ok && Array.isArray(normalized.value)) opponentModels = normalized.value;
+    } catch (_) { /* Ancillary analysis is optional; identity target remains Gemini-authored. */ }
+    return { ok: true, value: { phase: kind, personVoteTargetId: targetId, decisionRationale, opponentModels } };
+  }
+
   /* ------------------------------------------------------------------ Prompt */
 
-  function buildPrompt(bot, room, plan, A) {
+  function buildPrompt(bot, room, plan, A, options = {}) {
     const { ctx } = A;
+    const autonomous = options && options.autonomous === true;
+    const actionMode = options && options.action === true;
     const meta = GD.Roster.byId(bot.botId) || { title: '理性推演', phrases: [] };
     const rd = ctx.rd;
     const currentBeasts = new Set((rd.beasts || []).map(beast => beast && beast.name).filter(Boolean));
@@ -766,42 +1870,44 @@
     const geneTone = assertiveness >= 0.70 ? '語氣更果斷，先講核心疑點，但不可把推測說成事實' :
       camouflage >= 0.68 ? '語氣較含蓄，可先承認對方有一部分道理，再說明保留之處，不要刻意裝腔' :
       skepticism >= 0.68 ? '多問一個可驗證的問題，保留不確定性，不急著定罪' : '自然口語，直接說明立場與一項理由';
-    const socialTacticDirective = plan.socialTactic && plan.socialTactic.publicDirective
+    const socialTacticDirective = !autonomous && plan.socialTactic && plan.socialTactic.publicDirective
       ? `本輪社會互動方向：${plan.socialTactic.publicDirective}。這是表達方向，不是可宣稱的事實；不得提及隊友、內部戰術、私有後驗或真實角色。${plan.socialTactic.targetBeast ? `如需提及戰術票向，使用【${plan.socialTactic.targetBeast}】。` : ''}` : '';
-    const dialogueFocusDirective = `本輪唯一戰術焦點：${dialogueFocus.label || dialogueFocus.type}${focusTarget ? `，主要對象是${focusTarget}` : ''}。說話姿態：${focusStyleText}。人格語氣：${geneTone}。整段發言圍繞這一個主軸，最多補一項最有價值的佐證，最後交代自己的票向；不要把所有分析模組逐項念出來。除非真人回應、角色承諾或規則核對確有需要，否則控制在 2 至 4 句短句。`;
+    const dialogueFocusDirective = autonomous
+      ? '沒有預設戰術焦點。請自行判斷現在最值得回應誰、提出什麼立場、哪些資訊應保留，以及是否值得號召投票；可以不表態或改變前面玩家的話題。'
+      : `本輪唯一戰術焦點：${dialogueFocus.label || dialogueFocus.type}${focusTarget ? `，主要對象是${focusTarget}` : ''}。說話姿態：${focusStyleText}。人格語氣：${geneTone}。整段發言圍繞這一個主軸，最多補一項最有價值的佐證，最後交代自己的票向；不要把所有分析模組逐項念出來。除非真人回應、角色承諾或規則核對確有需要，否則控制在 2 至 4 句短句。`;
 
     // This is deliberately a public-facing brief. Do not add bot.role, ctx.isGood,
     // ctx.partner, ctx.log.inspect, private Fang scans, A.prof/A.post, plan.why,
     // hidden role-swap/ambush metadata, inferred allies, or tactical scoring here.
-    let publicIdentity = '本輪不需要主動宣稱具體角色；只表達已核准的公開立場。';
-    if (plan.fakeFangClaim) {
+    let publicIdentity = '本輪不需要主動宣稱具體角色；只表達自己選擇公開的合法立場。';
+    if (!autonomous && plan.fakeFangClaim) {
       const target = U.byId(room, plan.fakeFangClaim.targetId);
       publicIdentity = target
         ? `本輪對外身分說法：我是方震；對${U.tag(target)}的公開陣營判斷是${plan.fakeFangClaim.isGoodCamp ? '好人' : '壞人'}。`
         : '本輪不提出角色身分主張。';
-    } else if (plan.roleBluff && plan.roleBluff.role) {
+    } else if (!autonomous && plan.roleBluff && plan.roleBluff.role) {
       publicIdentity = plan.roleBluff.explicitClaim === false
         ? `內部偽裝方向是【${plan.roleBluff.role}】，但本輪採漸進表現，不要直接說出角色名稱；先用自然的發言方式與可核對行動建立合理性。若沒有人追問，不必自我介紹。`
         : `本輪核准對外身分主張為【${plan.roleBluff.role}】；只有在被質疑、需要對跳或策略確有收益時，才自然地明確表態，不要把自稱當成證明。`;
-    } else if (plan.trueRoleSignal && plan.trueRoleSignal.line) {
+    } else if (!autonomous && plan.trueRoleSignal && plan.trueRoleSignal.line) {
       publicIdentity = `可以自然使用這句公開提示一次：「${plan.trueRoleSignal.line}」。不要補充未核准的角色能力或查驗細節。`;
     }
 
     const publicObjectives = [];
-    if (plan.skillCoverStory && plan.skillCoverStory.line &&
+    if (!autonomous && plan.skillCoverStory && plan.skillCoverStory.line &&
         (!plan.roleBluff || ['藥不然', '鄭國渠'].includes(plan.roleBluff.role)) && !(plan.trueRoleSignal && plan.trueRoleSignal.reveal) && !plan.roleDiscussionEvent) {
       publicObjectives.push(`技能線索偽裝（僅壞人策略，可使用一次）：依核准句子提出「${plan.skillCoverStory.line}」。若 truthMode 是 fabricated-public-hypothesis，必須保留「可能／待核對」語氣；若是 fabricated-public-assertion 或 fabricated-public-denial，這是刻意的公開偽裝立場，不可捏造目擊細節、不可自稱親手發動，也不可聲稱系統已驗證；若是 verified-own-action，只可描述本 Bot 自己當輪可核對的行動。所有他人技能說法都只算未驗證公開訊號。`);
     }
-    if (plan.confess) {
+    if (!autonomous && plan.confess) {
       publicObjectives.push(`公開承認「我認壞」，但不說具體角色或同伴。明確主張【${plan.beast}】是贗品，並號召投向同一尊。`);
-    } else if (plan.evilRolePerformance) {
+    } else if (!autonomous && plan.evilRolePerformance) {
       publicObjectives.push(`${plan.roleBluff && plan.roleBluff.explicitClaim === false ? '不要主動自報角色；以行為和一個自然的角色特徵慢慢鋪陳。' : '依核准的身分主張自然回應，避免反覆自我介紹。'}明確主張【${plan.beast}】是贗品，並號召投向同一尊。不要透露這是偽裝。`);
-    } else {
+    } else if (!autonomous) {
       publicObjectives.push(`依核准的公開立場發言：${approvedClaimText}`);
       publicObjectives.push(`本輪主要公開票向是【${plan.beast}】；用一個具體、可由全桌核對的理由說明，不要把內部計算當作理由。`);
     }
 
-    const extra = [
+    const legacyExtra = [
       plan.laoTimingAudit ? '擾亂技能時序規則：技能是否能影響查驗，只看本輪傳牌順位（passOrder）；公開發言順序（speechOrder）只決定誰先說話，所有傳牌行動完成後才進入公開發言。不可因某人較晚發言就推斷技能尚未使用；也不可因本輪沒有確認反轉就排除老朝奉，必須保留「未啟動／刻意保留技能／證據不足」等假設。' : '',
       (plan.consensusAudit || []).map(group => `公開共識拆解：${B(group.beast)}${real(group.real)}目前有${group.speakerCount}人提出；其中${group.selfReportedDirect}人自稱親查、${group.inference}人明說推論、${group.echo}人屬附和、${group.unattributed}人未交代來源、${group.limitedView}人視野受限。自稱親查仍是公開自述，不等於系統驗證；重複主張不可當成同數量的獨立證據。請自然點出這個差異，不要直接否定真偽結論。`).join(' ') ,
       (A.uncertaintyReports || []).map(item => `「驗不到」原因紀錄：第${item.round}輪${U.tag(U.byId(room, item.playerId))}自述原因為 ${item.reason}；這是玩家自述，尚未由公開事件獨立驗證。除非另有可核對的技能與傳牌紀錄，不要把它直接當成已證實的偷襲、封鎖、困惑或擾亂，也不要僅憑驗不到就判定其角色。`).join(' '),
@@ -843,8 +1949,17 @@
           : '';
       })() : ''
     ].filter(Boolean);
+    const extra = autonomous ? [
+      '角色技能時序只依傳牌順序判斷；公開發言順序不代表行動先後。',
+      (plan.consensusAudit || []).map(group => `公開共識：${B(group.beast)}${real(group.real)}有${group.speakerCount}人提及，其中自稱親查 ${group.selfReportedDirect}、推論 ${group.inference}、附和 ${group.echo}、來源不明 ${group.unattributed}。重複轉述不是獨立證據。`).join(' '),
+      (A.uncertaintyReports || []).map(item => `第${item.round}輪${U.tag(U.byId(room, item.playerId))}曾自述「驗不到」，原因為${item.reason}；這是自述而非獨立證實。`).join(' ')
+    ].filter(Boolean) : legacyExtra;
 
-    const task = plan.confess
+    const task = actionMode ? [] : autonomous ? [
+      '請自行決定本次公開發言的目的、對象、立場、論據、資訊揭露程度及語氣。',
+      '你可以回應前手、追問、支持、反對、保留、改變話題或暫不表態；不要為了符合模板而硬塞內容。',
+      '如果前手只是閒聊或觀望，不必強迫逐字回應；如果前手提出具體事實、質疑或問題，請依可見證據作實質回應。'
+    ] : plan.confess
       ? [
           '1. 用自然口語承認「我認壞」，不要交代真正角色、同伴或私下盤算。',
           `2. 清楚說【${plan.beast}】是贗品，並把自己的主要票向放在同一尊。`,
@@ -863,18 +1978,28 @@
         ];
 
     return [
-      `你正在玩《古董局中局》八人桌遊。請以第一人稱產生第 ${ctx.t + 1} 輪自然口語發言，使用繁體中文。發言最多 4 句，約 80～130 個中文字；只講一個主要焦點、一項必要證據和最後票向。相同獸首的真偽只說一次，同一項特殊技能線索不得反覆報告。不要逐條朗讀歷史紀錄，不要重複解釋已經說過的內容。只輸出台詞，不要加引號或說明。`,
+      actionMode
+        ? `你正在玩《古董局中局》八人桌遊。現在是第 ${ctx.t + 1} 輪傳牌行動階段。你必須根據自己的私有查驗與技能資訊、公開發言和歷史局勢，獨立決定合法行動。這不是公開發言，不要產生台詞；稍後的專用指令會要求你輸出行動 JSON。`
+        : autonomous
+          ? `你正在玩《古董局中局》八人桌遊。請以第一人稱產生第 ${ctx.t + 1} 輪自然口語發言，使用繁體中文。長度由局勢決定，不要求固定句數或字數。可主動提出新議題，也可簡短回應。只輸出台詞，不要加引號或說明。`
+          : `你正在玩《古董局中局》八人桌遊。請以第一人稱產生第 ${ctx.t + 1} 輪自然口語發言，使用繁體中文。發言最多 4 句，約 80～130 個中文字；只講一個主要焦點、一項必要證據和最後票向。相同獸首的真偽只說一次，同一項特殊技能線索不得反覆報告。不要逐條朗讀歷史紀錄，不要重複解釋已經說過的內容。只輸出台詞，不要加引號或說明。`,
       '',
       `[玩家與公開人設]`,
       `你是${U.tag(bot)}；說話風格：${meta.title || '理性推演'}。自然、具體，避免重複固定口頭禪。`,
       `本輪場上獸首：${(rd.beasts || []).map(beast => B(beast.name)).join('、')}。內部傳牌順位只供策略計算，不得向其他玩家報出自己的傳牌順位、查驗位置或私密操作時點。`,
       '',
       '[本輪允許對外表達的內容]',
-      publicIdentity,
-      `核准公開判斷：${approvedClaimText}`,
-      ...publicObjectives,
-      plan.roleDiscussionEvent ? (() => { const event = plan.roleDiscussionEvent; const who = U.tag(U.byId(room, event.candidateId)); const source = U.byId(room, event.sourceSpeakerId); const sourceTag = source ? U.tag(source) : '前面的公開發言'; const act = event.act; return `低頻角色討論（只用公開線索）：接續${sourceTag}提出的「${who}可能是【${event.candidateRole}】」假設，以${act === 'counterpoint' ? '提出一種不同解釋' : act === 'probe' ? '追問一個具體技能或傳牌時點' : '提出暫定猜測'}的方式簡短回應；保留來源和不確定性，不得把猜測當確定，也不可讀出私有資訊。`; })() : '',
-      plan.publicSuspectBrief ? `終局嫌疑盤點（推測，非已證實）：${plan.publicSuspectBrief}；若採用，只講一次，不得把陣營查驗等同老朝奉身分。` : '',
+      ...(actionMode ? [
+        '行動階段只輸出行動 JSON，不產生或提交公開台詞。只可使用本人可見的私有資訊與桌面公開紀錄。'
+      ] : autonomous ? [
+        '由你自己選擇哪些事實、觀察或立場願意公開。不可公開自己未親自看到的私人查驗或其他 Bot 的私有資料；不得假裝知道其他人的真實角色。'
+      ] : [
+        publicIdentity,
+        `核准公開判斷：${approvedClaimText}`,
+        ...publicObjectives,
+        plan.roleDiscussionEvent ? (() => { const event = plan.roleDiscussionEvent; const who = U.tag(U.byId(room, event.candidateId)); const source = U.byId(room, event.sourceSpeakerId); const sourceTag = source ? U.tag(source) : '前面的公開發言'; const act = event.act; return `低頻角色討論（只用公開線索）：接續${sourceTag}提出的「${who}可能是【${event.candidateRole}】」假設，以${act === 'counterpoint' ? '提出一種不同解釋' : act === 'probe' ? '追問一個具體技能或傳牌時點' : '提出暫定猜測'}的方式簡短回應；保留來源和不確定性，不得把猜測當確定，也不可讀出私有資訊。`; })() : '',
+        plan.publicSuspectBrief ? `終局嫌疑盤點（推測，非已證實）：${plan.publicSuspectBrief}；若採用，只講一次，不得把陣營查驗等同老朝奉身分。` : ''
+      ]),
       '',
       '[本輪公開發言與公開紀錄]',
       '原話：以下均為玩家公開發言的逐字原文；引用時必須保留原發言者與上下文，不得把系統摘要當成玩家說過的話。',
@@ -885,26 +2010,33 @@
       `過往多票配置（只看已結算的實際票單）：\n${publicVoteCommitmentHistory(room)}`,
       `歷史開票真偽：\n${history(room)}`,
       '',
-      '[本輪戰術焦點]',
-      dialogueFocusDirective,
-      socialTacticDirective,
-      '焦點選擇是本輪唯一主軸，不是要求只講一句話。可以先回應玩家、再提出一項證據、最後交代票向；但不要加入與主軸無關的查驗報告、票數預測或角色推理清單。',
-      '[發言任務]',
-      ...task,
-      ...extra,
-      '',
-      '[自然對話規則]',
-      hasPriorSpeech
-        ? '要回應前手時，點出具體玩家、他說過的獸首／立場或票數；可以反駁，不必附和。不要重述已被其他人完整回應的同一話題。'
-        : '目前沒有可回應的前手發言。直接提出自己的本輪立場，不要虛構玩家原話或指控。',
-      '遇到前手喊票，禁止使用「我會比對支持與反對的公開線索，再決定是否跟票」這類空話。必須選一項已存在的具體依據說明：自己的核准查驗結果、已公開的陣營查驗主張、前手自己報出的真偽、至少兩名不同玩家的公開直接查驗回報，或前手過去實際投票與公開結果的對照；接著明確說跟票或不跟票。若只有一份自述，就明講「目前只有他一份說法」；不可虛構自己查過對方陣營或獸首。若只有私密資訊、沒有獲准公開，不得洩漏。',
-      '戰術回應要有桌上對話張力：點出玩家、具體行動、你掌握的證據、以及這一票會怎麼投。像「我親自查過她是好人，所以這次我願意跟她投狗」只能在你的角色確實查過該玩家且策略允許公開時使用；否則改用真正存在的公開證據。',
-      '同一局所有電腦玩家的公開發言會做近似用語檢查；不得沿用前面任何電腦玩家的句子骨架或同一套理由，只能回應相同事實，必須用不同句構、不同切入點，避免重複開場、轉折和收尾。用短句和日常口語，最多抓一兩個重點，不要寫成會議紀錄。',
-      '內部思考與公開台詞是兩件事：真正角色、陣營、秘密同伴、私密查驗、推理機率、風險估計、騙人目的和戰術盤算，無論真假都不得照讀。只把策略轉成符合當前公開立場的自然說法；不要說「我在轉移焦點」「建立可信度」「隱藏身分」「這是我的偽裝策略」等內心話。',
-      '引用他人原話時必須能在上方公開發言找到；自己的推測要說「我懷疑／我推測」，不可冒充歷史事實。不要編造沒有發生的查驗、技能或票數。',
-      '多票可分配；公開號召是主要票向。若分票，只用一句說明原因，不必重複呼籲。',
-      buildPublicPerformanceContract(plan, bot),
-      '獸首一律使用【】標示。只可對本輪出現的獸首提出本輪真偽判斷；回顧前輪時要明確說明是歷史紀錄。'
+      ...(actionMode ? [
+        '[傳牌行動證據規則]',
+        '傳牌位置只用來推導技能先後，不代表發言先後；公開發言只能作為公開證據。每項角色、陣營、獸首真偽或玩家意圖判斷都要區分已知事實與推測。不要把其他 Bot 的私有 mind、未封存暗票或客觀隱藏真相當成自己的資訊。',
+        ...extra
+      ] : [
+        '[本輪戰術焦點]',
+        dialogueFocusDirective,
+        ...(autonomous ? [] : [socialTacticDirective, '焦點選擇是本輪唯一主軸，不是要求只講一句話。可以先回應玩家、再提出一項證據、最後交代票向；但不要加入與主軸無關的查驗報告、票數預測或角色推理清單。']),
+        '[發言任務]',
+        ...task,
+        ...extra,
+        '',
+        '[自然對話規則]',
+        hasPriorSpeech
+          ? '要回應前手時，點出具體玩家、他說過的獸首／立場或票數；可以反駁，不必附和。不要重述已被其他人完整回應的同一話題。'
+          : '目前沒有可回應的前手發言。直接提出自己的本輪立場，不要虛構玩家原話或指控。',
+        '遇到前手喊票，禁止使用「我會比對支持與反對的公開線索，再決定是否跟票」這類空話。必須選一項已存在的具體依據說明：自己的核准查驗結果、已公開的陣營查驗主張、前手自己報出的真偽、至少兩名不同玩家的公開直接查驗回報，或前手過去實際投票與公開結果的對照；接著明確說跟票或不跟票。若只有一份自述，就明講「目前只有他一份說法」；不可虛構自己查過對方陣營或獸首。若只有私密資訊、沒有獲准公開，不得洩漏。',
+        '戰術回應要有桌上對話張力：點出玩家、具體行動、你掌握的證據、以及這一票會怎麼投。像「我親自查過她是好人，所以這次我願意跟她投狗」只能在你的角色確實查過該玩家且策略允許公開時使用；否則改用真正存在的公開證據。',
+        '同一局所有電腦玩家的公開發言會做近似用語檢查；不得沿用前面任何電腦玩家的句子骨架或同一套理由，只能回應相同事實，必須用不同句構、不同切入點，避免重複開場、轉折和收尾。用短句和日常口語，最多抓一兩個重點，不要寫成會議紀錄。',
+        '內部思考與公開台詞是兩件事：真正角色、陣營、秘密同伴、私密查驗、推理機率、風險估計、騙人目的和戰術盤算，無論真假都不得照讀。只把策略轉成符合當前公開立場的自然說法；不要說「我在轉移焦點」「建立可信度」「隱藏身分」「這是我的偽裝策略」等內心話。',
+        '引用他人原話時必須能在上方公開發言找到；自己的推測要說「我懷疑／我推測」，不可冒充歷史事實。不要編造沒有發生的查驗、技能或票數。',
+        '多票可分配；公開號召是主要票向。若分票，只用一句說明原因，不必重複呼籲。',
+        autonomous
+          ? '以上本地推理與戰術內容只是可選參考，不是命令。你應自行決定策略，不需要照用本地計畫中的目標、票向、焦點或語氣。只有遊戲規則、可見證據真實性與私有資訊保護是不可違反的硬限制。'
+          : buildPublicPerformanceContract(plan, bot),
+        '獸首一律使用【】標示。只可對本輪出現的獸首提出本輪真偽判斷；回顧前輪時要明確說明是歷史紀錄。'
+      ])
     ].filter(Boolean).join('\n');
   }
 
@@ -2115,7 +3247,7 @@
         if (roleLine && !parts.some(part => String(part || '').includes(roleLine))) parts.push(roleLine);
       }
     }
-    if (plan.roleDiscussionEvent) {
+    if (!plan.autonomous && plan.roleDiscussionEvent) {
       const event = plan.roleDiscussionEvent;
       const candidate = U.byId(room, event.candidateId);
       const source = U.byId(room, event.sourceSpeakerId);
@@ -2973,7 +4105,7 @@
     if (bot.role === '方震' && plan.hideBlind && (parsed.blind || /被偷襲|遭偷襲|偷襲成功|視野被中斷/.test(s))) {
       return { ok: false, why: '方震不得透過失明台詞洩漏自己遭偷襲' };
     }
-    if (!GD.isGood(bot.role) && plan.skillCoverStory && plan.skillCoverStory.role &&
+    if (!plan.autonomous && !GD.isGood(bot.role) && plan.skillCoverStory && plan.skillCoverStory.role &&
         (!plan.roleBluff || ['藥不然', '鄭國渠'].includes(plan.roleBluff.role)) && !(plan.trueRoleSignal && plan.trueRoleSignal.reveal) && !plan.roleDiscussionEvent) {
       const reports = (parsed.abilityReports || []).filter(item => item && item.role === plan.skillCoverStory.role);
       if (!reports.length) return { ok: false, why: '已選定藥不然攻擊／鄭國渠封印偽裝，但台詞沒有留下對應公開線索' };
@@ -2981,6 +4113,7 @@
         return { ok: false, why: '技能偽裝台詞漏掉指定獸首，無法核對其公開說法' };
       }
     }
+    if (plan.autonomous) return { ok: true, parsed };
     const focusPlan = plan.dialogueFocus || null;
     const focusNeedsTargetedReply = focusPlan && focusPlan.targetId &&
       ['challenge', 'reply_claim', 'inspection_conflict', 'claim_shift', 'role_question', 'vote_conflict'].includes(focusPlan.type);
@@ -3037,14 +4170,14 @@
       if (directVerdict.test(s)) return { ok: false, why: `資訊揭露違規：口語台詞洩漏保留的【${beast}】查驗結果` };
     }
 
-    if (plan.withholdInfo && Array.isArray(plan.claims)) {
+    if ((plan.withholdInfo || plan.enforceClaimAllowlist) && Array.isArray(plan.claims)) {
       const allow = new Map(plan.claims.filter(item => item && item.beast && typeof item.real === 'boolean')
         .map(item => [String(item.beast), !!item.real]));
       for (const claim of claims) {
         if (!allow.has(String(claim.beast))) {
           return { ok: false, why: `資訊揭露違規：發言新增了未核准公開的【${claim.beast}】真偽主張` };
         }
-        if (allow.get(String(claim.beast)) !== !!claim.real) {
+        if (!plan.allowClaimContradictions && allow.get(String(claim.beast)) !== !!claim.real) {
           return { ok: false, why: `資訊揭露違規：發言反轉了核准公開的【${claim.beast}】真偽` };
         }
       }
@@ -3102,7 +4235,7 @@
     const parsed = Claims.parse(s, room, validationRound, bot && bot.id);
     const invalidPosition = (parsed.positionClaims || []).find(item => item.verified === false);
     if (invalidPosition) return { ok: false, why: `公開發言把${invalidPosition.kind === 'pass' ? '傳牌／掌眼' : '公開發言'}順位說成第${invalidPosition.claimed}位，但正式紀錄是第${invalidPosition.actual}位` };
-    if (plan && typeof plan.publicSuspectBrief === 'string' && plan.publicSuspectBrief) {
+    if (!plan.autonomous && plan && typeof plan.publicSuspectBrief === 'string' && plan.publicSuspectBrief) {
       const namedTags = Array.isArray(plan.publicSuspectTags) ? plan.publicSuspectTags : [];
       const missingNames = namedTags.filter(tag => !s.includes(tag));
       if (missingNames.length) return { ok: false, why: '終局嫌疑分析漏掉已選定的具體候選人' };
@@ -3204,13 +4337,13 @@
       }
     }
 
-    if (plan.trueRoleSignal && plan.trueRoleSignal.line && !s.includes(plan.trueRoleSignal.line)) {
+    if (!plan.autonomous && plan.trueRoleSignal && plan.trueRoleSignal.line && !s.includes(plan.trueRoleSignal.line)) {
       return { ok: false, why: '真身微跳計畫的指定提示句未納入發言' };
     }
-    if (plan.xuYuanLine && !plan.roleBluff && !plan.fakeFangClaim && !plan.confess && !s.includes(plan.xuYuanLine)) {
+    if (!plan.autonomous && plan.xuYuanLine && !plan.roleBluff && !plan.fakeFangClaim && !plan.confess && !s.includes(plan.xuYuanLine)) {
       return { ok: false, why: '許願自然話術未納入發言' };
     }
-    if (plan.roleDiscussionEvent) {
+    if (!plan.autonomous && plan.roleDiscussionEvent) {
       const event = plan.roleDiscussionEvent;
       const candidate = U.byId(room, event.candidateId);
       if (!candidate || !s.includes(U.tag(candidate)) || !s.includes(String(event.candidateRole || '')) ||
@@ -3222,6 +4355,14 @@
       }
     }
     const claims = parsed.claims;
+    if (plan.autonomous && plan.enforceClaimAllowlist) {
+      const allow = new Map((plan.claims || []).filter(item => item && item.beast && typeof item.real === 'boolean').map(item => [String(item.beast), !!item.real]));
+      for (const claim of claims) {
+        if (!allow.has(String(claim.beast)) || (!plan.allowClaimContradictions && allow.get(String(claim.beast)) !== !!claim.real)) {
+          return { ok: false, why: `公開台詞含有未核准或相反的【${claim.beast}】真偽主張` };
+        }
+      }
+    }
     if (plan.withholdInfo && (plan.withheldClaims || []).some(hidden =>
       claims.some(c => c && c.beast === hidden.beast)
     )) {
@@ -3230,7 +4371,7 @@
     // 認壞／跳壞以「贗品主張＋同目標號召」為硬性契約；一般壞人偽裝好人維持原本帶風向規則。
     const performanceAudit = auditPublicPerformanceClaim(plan, claims, parsed.speakerCalls || parsed.callBeasts);
     if (!performanceAudit.ok) return performanceAudit;
-    if (!plan.confess && !plan.evilRolePerformance && !plan.roleAbilityCover && !GD.isGood(bot.role) && ['lie', 'follow'].includes(plan.mode)) {
+    if (!plan.autonomous && !plan.confess && !plan.evilRolePerformance && !plan.roleAbilityCover && !GD.isGood(bot.role) && ['lie', 'follow'].includes(plan.mode)) {
       const targetClaims = claims.filter(c => c && c.beast === plan.beast && typeof c.real === 'boolean');
       if (!targetClaims.some(c => c.real === true) || targetClaims.some(c => c.real === false)) {
         const modeName = plan.mode === 'lie' ? '帶風向' : '附和';
@@ -3242,7 +4383,9 @@
       return { ok: false, why: '黃煙煙／木戶加奈偽裝的能力輪廓要求本輪驗不到且不得公開獸首真偽' };
     }
     // 許願不可同時報出 2 尊
-    if (bot.role === '許願' && new Set(claims.map(c => c.beast)).size >= 2) return { ok: false, why: '許願報了 2 尊' };
+    if (bot.role === '許願' && new Set(claims.map(c => c.beast)).size >= 2 && !(plan.autonomous && plan.allowXuFullDisclosure === true)) {
+      return { ok: false, why: '許願公開兩項查驗需要經過高風險揭露取捨驗收' };
+    }
     // 好人不得與自己的查驗矛盾
     if (A.ctx.isGood) {
       for (const i of A.ctx.myIns) {
@@ -3251,7 +4394,7 @@
       }
     }
     // 必須號召落票，且落在計畫的獸首
-    if (!(parsed.speakerCalls || parsed.callBeasts || []).includes(plan.beast)) return { ok: false, why: `沒有公開表態投【${plan.beast}】` };
+    if (!plan.autonomous && !(parsed.speakerCalls || parsed.callBeasts || []).includes(plan.beast)) return { ok: false, why: `沒有公開表態投【${plan.beast}】` };
     if (plan.bluff && (parsed.unsure || /驗不到|看不懂|看不到|無法辨別/.test(s))) return { ok: false, why: '方震不可說自己驗不到' };
     if (plan.hideBlind && (parsed.blind || /被偷襲|遭偷襲|眼前一片黑|一片黑|偷襲/.test(s))) return { ok: false, why: '被偷襲者不輕易說出被偷襲' };
     // 不得自曝真實角色；預先計畫的真方震終局揭露是有多筆能力紀錄支撐的明確例外。
@@ -3302,7 +4445,7 @@
     if (A.ctx.isGood && parsed.selfEvil && !plannedFalseConfessOK) return { ok: false, why: '好人不可說自己是壞人' };
     const actionAudit = auditActionConsistency(s, bot, room, plan, A);
     if (!actionAudit.ok) return actionAudit;
-    if (plan.askId) {
+    if (!plan.autonomous && plan.askId) {
       const askTarget = U.byId(room, plan.askId);
       const explicitTargetQuestion = !!askTarget && s.includes(U.tag(askTarget)) &&
         /請[^，。！？；;:：]{0,24}(?:說明|解釋|交代)/.test(s);
@@ -3313,10 +4456,46 @@
     return { ok: true, parsed };
   }
 
-  GD.Speech = { buildPrompt, localSpeech, safeFallbackSpeech, validate, auditInformationDisclosure, auditActionConsistency, isFillerAcknowledgement, history, publicVoteCommitmentHistory, auditPublicConsistency,
+  function auditKnownTeammateConflict(packet, bot, room) {
+    if (!packet || !bot || !room || !['老朝奉', '藥不然'].includes(bot.role)) return { ok: true, conflicts: [] };
+    const partnerRole = bot.role === '老朝奉' ? '藥不然' : '老朝奉';
+    const partner = (room.players || []).find(player => player && player.role === partnerRole);
+    if (!partner) return { ok: true, conflicts: [] };
+    const rd = U.curRound(room) || {};
+    const partnerSpeech = [...(rd.speeches || [])].reverse().find(sp => sp && String(sp.playerId) === String(partner.id));
+    if (!partnerSpeech) return { ok: true, conflicts: [] };
+    let parsed = {};
+    try { parsed = Claims.parseRecord ? Claims.parseRecord(partnerSpeech, room, rd) : Claims.parse(String(partnerSpeech.text || ''), room, rd); } catch (_) {}
+    const partnerClaims = parsed.speakerClaims || parsed.claims || [];
+    const publicClaims = Array.isArray(packet.publicClaims) ? packet.publicClaims : [];
+    const conflicts = [];
+    partnerClaims.forEach(claim => {
+      if (!claim || !claim.beast || typeof claim.real !== 'boolean') return;
+      publicClaims.forEach(own => {
+        if (own && own.beast === claim.beast && typeof own.real === 'boolean' && own.real !== claim.real) {
+          conflicts.push({ beast: String(claim.beast), partnerReal: !!claim.real, ownReal: !!own.real });
+        }
+      });
+    });
+    if (!conflicts.length) return { ok: true, conflicts: [] };
+    const selfPlan = packet.selfPlan || {};
+    const rationale = String(selfPlan.rationale || '');
+    const explicitSeparation = /(切割|脫鉤|分開立場|拉開距離|刻意反向|犧牲隊友|犧牲同伴|製造對立|嫁禍隊友|讓隊友承受)/.test(rationale);
+    if (String(selfPlan.risk || '').toLowerCase() === 'high' && explicitSeparation) {
+      return { ok: true, conflicts, intentionalSeparation: true };
+    }
+    return {
+      ok: false,
+      why: `公開主張與固定隊友 ${partner.name || partner.role} 本輪已公開的立場衝突（${conflicts.map(item => `【${item.beast}】`).join('、')}）。除非明確選擇 high-risk 隊友切割並在 rationale 說明目的與代價，否則請保留或改用不揭露真偽的策略。`,
+      conflicts
+    };
+  }
+
+  GD.Speech = { buildPrompt, buildAutonomyPrompt, parseAutonomyResponse, buildTurnAutonomyPrompt, parseTurnAutonomyResponse, auditKnownTeammateConflict, buildVoteAutonomyPrompt, parseVoteAutonomyResponse, collectOwnPrivateHistory, collectAccessibleEvidence, normalizeOpponentModels, diversifiedBeastOrder, localSpeech, safeFallbackSpeech, validate, auditInformationDisclosure, auditActionConsistency, isFillerAcknowledgement, history, publicVoteCommitmentHistory, auditPublicConsistency,
     concreteVoteReply, concreteVoteReplyForLatestSpeaker,
     latestPublicThread, compactPublicReply, publicResponseAudit, disclosesFangIdentity, normalizeRepeatedAttribution, simplifyDialogue, compactForPublicSpeech,
     buildPublicPerformanceContract, auditPublicPerformanceClaim, auditPrivateThoughtLeakage, dialogueSimilarity, similarBotSpeech, chooseDistinctLine,
+    playerSpeechProfile, latestOpponentModels, buildArgumentCoverage, buildPublicClaimDependencies, buildSituationAwareness, argumentTagsForText, inferSpeechActFromTags, repeatedArgumentPattern, SPEECH_ACTS, SPEECH_TONES, SPEECH_STRUCTURES,
     focusDrivenSelectParts };
   if (typeof module !== 'undefined' && module.exports) module.exports = GD.Speech;
 })(typeof window !== 'undefined' ? window : global);

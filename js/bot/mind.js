@@ -103,16 +103,23 @@
     if (/(?:我|本人|自己).{0,12}(?:查驗|查過|查了|查到|驗到|驗出|檢查|驗過|親眼|親自|看到|看見)|(?:我的|本人)查驗(?:結果)?|我看到|我親眼看到/.test(text)) {
       return { type: 'self-reported-direct', weight: 0.66, selfReportedDirect: true };
     }
+    // Own-evidence wording is a fallible public self-report, not a verified private inspection.
+    if (/(?:我能|我可以|我這邊|我手上|我掌握的|本貓爪下|我的).{0,14}(?:證實|實證|證據|資料|紀錄)|(?:我能證實|我可以證實)/.test(text)) {
+      return { type: 'self-reported-direct', weight: 0.54, selfReportedDirect: true };
+    }
     if (/(?:我的畫面|我在第[一二三四五六七八12345678]位|票型顯示|傳牌時序|我自己的紀錄|我親自看到|我這邊的紀錄)/.test(text)) {
       return { type: 'independent-inference', weight: 0.38, selfReportedDirect: false };
     }
     if (/(?:推測|推論|後驗|機率|估計|猜測|我認為|我判斷|看起來|依前手|按前手|綜合.*判斷|我傾向)/.test(text)) {
       return { type: 'inference', weight: 0.30, selfReportedDirect: false };
     }
-    if (/(?:同意|附和|跟著|前面.{0,8}說|剛才.{0,8}說|我也認為|我也覺得|大家都說|順著大家)/.test(text) || repeatedSameVerdict) {
-      return { type: 'echo', weight: 0.14, selfReportedDirect: false };
+    if (/(?:同意|附和|跟著|前面.{0,8}說|剛才.{0,8}說|我也認為|我也覺得|大家都說|順著大家)/.test(text)) {
+      return { type: 'echo', weight: 0.14, selfReportedDirect: false, attribution: 'speaker' };
     }
-    return { type: 'unattributed-assertion', weight: 0.24, selfReportedDirect: false };
+    if (repeatedSameVerdict) {
+      return { type: 'same-verdict-non-independent', weight: 0.16, selfReportedDirect: false, attribution: 'speaker' };
+    }
+    return { type: 'direct-assertion-unverified', weight: 0.24, selfReportedDirect: false, attribution: 'speaker' };
   }
 
   function classifyPublicInspectionReport(sp, parsed) {
@@ -138,10 +145,17 @@
           const source = selfContradictory
             ? { type: 'self-contradictory', weight: 0.04, selfReportedDirect: false }
             : classifyPublicClaim(sp, parsed, repeatedSameVerdict);
+          const verification = source.type === 'self-reported-direct' ? 'speaker-self-report'
+            : ['inference', 'independent-inference'].includes(source.type) ? 'inference'
+              : ['echo', 'same-verdict-non-independent'].includes(source.type) ? 'attributed-report' : 'unverified';
           const entry = {
             kind: 'claim', round: r + 1, speechRound: r + 1, playerId: sp.playerId, beast: claim.beast, real: claim.real,
             speechIndex, passIndex, type: source.type, weight: source.weight,
-            selfReportedDirect: source.selfReportedDirect,
+            selfReportedDirect: source.selfReportedDirect, attribution: source.attribution || 'speaker',
+            sourceProvenance: GD.Claims && GD.Claims.makeProvenance ? GD.Claims.makeProvenance({
+              sourceType: 'speaker-public-claim', verification, visibility: 'public', sourcePlayerId: sp.playerId,
+              round: r + 1, sourceRecordId: `${sp.id || speechIndex + 1}:claim:${claim.beast}:${claim.real ? 'real' : 'fake'}`
+            }) : { sourceType: 'speaker-public-claim', verification, visibility: 'public', sourcePlayerId: sp.playerId, round: r + 1 },
             // Keep the text for post-game diagnostics only; callers must not treat it as verified fact.
             text: String(sp.text || '')
           };
@@ -151,14 +165,16 @@
             const groupKey = `claim|${key}`;
             if (!currentGroups.has(groupKey)) currentGroups.set(groupKey, {
               beast: claim.beast, real: claim.real, speakers: new Set(),
-              selfReportedDirect: 0, inference: 0, echo: 0, unattributed: 0, limitedView: 0, selfContradictory: 0,
+              selfReportedDirect: 0, directAssertion: 0, sameVerdictNonIndependent: 0, inference: 0, echo: 0, unattributed: 0, limitedView: 0, selfContradictory: 0,
               entries: []
             });
             const group = currentGroups.get(groupKey);
             group.speakers.add(String(sp.playerId));
             if (source.type === 'self-reported-direct') group.selfReportedDirect++;
+            else if (source.type === 'direct-assertion-unverified') group.directAssertion++;
             else if (source.type === 'inference' || source.type === 'independent-inference') group.inference++;
             else if (source.type === 'echo') group.echo++;
+            else if (source.type === 'same-verdict-non-independent') group.sameVerdictNonIndependent++;
             else if (source.type === 'limited-view') group.limitedView++;
             else if (source.type === 'self-contradictory') group.selfContradictory++;
             else group.unattributed++;
@@ -176,6 +192,10 @@
             playerId: sp.playerId, beast: report.beast, real: report.claimedReal,
             speechIndex, passIndex, type: source.type, weight: source.weight, selfReportedDirect: false,
             verified: false, provenance: 'speaker-self-report', sourceKey,
+            sourceProvenance: GD.Claims && GD.Claims.makeProvenance ? GD.Claims.makeProvenance({
+              sourceType: 'speaker-public-inspection-report', verification: 'speaker-self-report', visibility: 'public',
+              sourcePlayerId: sp.playerId, round: Number(report.round), sourceRecordId: sourceKey
+            }) : { sourceType: 'speaker-public-inspection-report', verification: 'speaker-self-report', visibility: 'public', sourcePlayerId: sp.playerId, round: Number(report.round) },
             text: String(report.text || sp.text || '')
           };
           all.push(entry);
@@ -590,9 +610,12 @@
     if (ctx.partner && prof[ctx.partner.id]) {
       prof[ctx.partner.id].knownCamp = 'evil';
       prof[ctx.partner.id].knownEvil = true;
+      prof[ctx.partner.id].knownGood = false;
+      prof[ctx.partner.id].isPartner = true;
       prof[ctx.partner.id].pEvil = 1;
       prof[ctx.partner.id].pGood = 0;
-      bump(prof[ctx.partner.id], { ally: 100, roles: { [ctx.partner.role]: 12 }, why: '我的秘密同伴（已知同屬壞人陣營）', say: null });
+      prof[ctx.partner.id].partnerEvidence = [{ kind: 'fixed-role-pair', source: 'known-role-pair', confidence: 1 }];
+      bump(prof[ctx.partner.id], { ally: 100, roles: { [ctx.partner.role]: 12 }, why: '我的秘密同伴（已知固定隊友，禁止作為藥不然偷襲目標）', say: null });
     }
 
     const laoPools = [];

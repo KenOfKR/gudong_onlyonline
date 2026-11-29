@@ -3235,9 +3235,10 @@
       : Math.max(0, Number(bot.voteBank) || 0);
     if (bank <= 0) return {};
     const genes = bot.genes || GD.Genes.load(bot.botId);
-    const spend = GD.Tactics && typeof GD.Tactics.voteSpendLimit === 'function'
-      ? GD.Tactics.voteSpendLimit(room, bot, m)
-      : bank;
+    const autonomous = m.geminiCognition && Number(m.geminiCognition.round) === Number(t) ? m.geminiCognition : null;
+    // Gemini 自主票單只受真實帳面餘額限制；本地 voteSpendLimit 是保留籌碼策略，不是遊戲規則。
+    const spend = autonomous ? bank : (GD.Tactics && typeof GD.Tactics.voteSpendLimit === 'function'
+      ? GD.Tactics.voteSpendLimit(room, bot, m) : bank);
     const ownSpeech = (rd.speeches || []).find(sp => String(sp && sp.playerId) === String(bot.id));
     const ownSpeechData = publicSpeechData(ownSpeech, room, rd);
     const promisedBeast = ownSpeechData.voteCommitmentBinding ? (ownSpeechData.voteCommitment || null) : null;
@@ -3283,18 +3284,18 @@
         'false-agreement', 'coalition-break', 'sacrifice-cover', 'planned-pivot'];
       const intentionalDivergence = !GD.isGood(bot.role) && social && intentionalModes.includes(social.mode) &&
         (social.ballotBeast || social.targetBeast) && Object.entries(finalBallot).some(([name, chips]) => Number(chips) > 0 && name !== promisedBeast);
-      if (promisedBeast && spend > 0 && !intentionalDivergence) {
+      if (!autonomous && promisedBeast && spend > 0 && !intentionalDivergence) {
         finalBallot = enforcePublicTargetAnchor(finalBallot, promisedBeast, spend);
         m.votePromiseHonored = true;
-      } else if (promisedBeast && spend > 0 && intentionalDivergence) {
+      } else if (!autonomous && promisedBeast && spend > 0 && intentionalDivergence) {
         m.votePromiseHonored = Number(finalBallot[promisedBeast] || 0) > 0;
         m.votePromiseMismatchReason = 'intentional-social-tactic-divergence';
-      } else if (hasCandidateVotes && !GD.isGood(bot.role) && (m.mode === 'confess' || m.confess || m.evilRolePerformance) && m.beast && spend > 0) {
+      } else if (!autonomous && hasCandidateVotes && !GD.isGood(bot.role) && (m.mode === 'confess' || m.confess || m.evilRolePerformance) && m.beast && spend > 0) {
         finalBallot = enforcePublicTargetAnchor(finalBallot, m.beast, spend);
-      } else if (promisedBeast && spend <= 0) {
+      } else if (!autonomous && promisedBeast && spend <= 0) {
         m.votePromiseHonored = false;
         m.votePromiseBlockedBySpendLimit = true;
-      } else if (bot.role === '鄭國渠' && t < 2 && spend >= 2 && m.zhengBlindSignal &&
+      } else if (!autonomous && bot.role === '鄭國渠' && t < 2 && spend >= 2 && m.zhengBlindSignal &&
           m.zhengBlindSignal.beast && m.zhengBlindSignal.beast !== m.beast) {
         finalBallot = { [m.beast]: spend - 1, [m.zhengBlindSignal.beast]: 1 };
         m.zhengBlindSignal.executed = true;
@@ -3344,6 +3345,25 @@
       };
       return finalBallot;
     };
+
+    // v10.10.6：若本 Bot 本輪已取得 Gemini 自主票單，先做法律籌碼驗證，再交給原承諾稽核與結算流程。
+    if (autonomous && autonomous.ballot && typeof autonomous.ballot === 'object') {
+      const legalBeasts = new Set((rd.beasts || []).map(item => item && item.name).filter(Boolean));
+      const candidate = {};
+      let total = 0, valid = true;
+      for (const [name, raw] of Object.entries(autonomous.ballot)) {
+        const chips = Number(raw);
+        if (!legalBeasts.has(name) || !Number.isInteger(chips) || chips < 0) { valid = false; break; }
+        if (chips > 0) candidate[name] = chips;
+        total += chips;
+      }
+      if (valid && total <= spend) {
+        m.geminiBallotAudit = { accepted: true, source: 'gemini-autonomous', total, spendLimit: spend, ballot: { ...candidate } };
+        m.ballotModel = { objective: 'gemini_autonomous_strategy', source: 'gemini', legal: true, total, spendLimit: spend };
+        return finalizePublicPerformanceBallot(candidate);
+      }
+      m.geminiBallotAudit = { accepted: false, source: 'gemini-autonomous', total, spendLimit: spend, reason: 'illegal-or-over-budget' };
+    }
 
     // v10.9.1：同一個效用模型評估所有社會戰術，不再讓 All-In／Decoy／偽裝分票繞過前二名與留票效益。
     if (GD.Tactics && typeof GD.Tactics.optimizeBallot === 'function' &&
@@ -3539,6 +3559,14 @@
         : '鄭國渠的鑑人票不計分；挑選目前最像好人的對象作為誘餌，讓終局指認留下錯誤線索';
     }
 
+    // 終局人物指認可採用本 Bot 最新 Gemini 心智模型的候選，但仍排除自己、隊友及已確認好人。
+    const autonomousTarget = last && last.geminiCognition && last.geminiCognition.personVoteTargetId;
+    const autonomousPlayer = autonomousTarget ? U.byId(room, autonomousTarget) : null;
+    if (autonomousPlayer && autonomousPlayer.id !== bot.id) {
+      // 人物指認規則只禁止投自己；隊友或已確認好人仍可成為策略目標，程式不替 Gemini 改票。
+      id = autonomousPlayer.id;
+      why = `採用本 Bot 的 Gemini 自主指認：${U.tag(autonomousPlayer)}；此為根據自己的資訊形成的判斷，不代表已經證實其真實角色。`;
+    }
     id = id || any;
     const top = assessment.top.map(entry => {
       const rec = A.prof[entry.id] || {};
