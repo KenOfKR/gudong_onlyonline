@@ -7,12 +7,37 @@
   const GD = root.GD || (root.GD = {});
 
   GD.CONFIG = {
-    VERSION: '10.10.4',
+    VERSION: '10.11.3',
     PROXY_URL: 'https://gudong-proxy.gjack61112.workers.dev',
-    GEMINI_MODELS: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-2.5-flash'],
-    GEMINI_TIMEOUT_MS: 10000,
-    GEMINI_TOTAL_TIMEOUT_MS: 20000,
-    GEMINI_MAX_ATTEMPTS: 4,
+    GEMINI_MODELS: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'],
+    GEMINI_TIMEOUT_MS: 30000,
+    GEMINI_TOTAL_TIMEOUT_MS: 60000,
+    GEMINI_TASK_WATCHDOG_MS: 85000,
+    GEMINI_DECISION_TEMPERATURE: 1.0,
+    GEMINI_SPEECH_TEMPERATURE: 1.0,
+    GEMINI_VOTE_TEMPERATURE: 1.0,
+    GEMINI_DEFAULT_THINKING_LEVEL: 'medium',
+    GEMINI_MAX_ATTEMPTS: 3,
+    GEMINI_SPEECH_MAX_GENERATIONS: 3,
+    GEMINI_SPEECH_MAX_HTTP_ATTEMPTS: 3,
+    GEMINI_SPEECH_MAX_OUTPUT_TOKENS: 2400,
+    GEMINI_TURN_MAX_OUTPUT_TOKENS: 1800,
+    GEMINI_VOTE_MAX_OUTPUT_TOKENS: 700,
+    // Client-side safety rails: reserve part of the user's NT$150 credit and prevent runaway retries.
+    // Billing is enforced by Google; these are local estimated-spend/request caps, not a billing lock.
+    GEMINI_MAX_COST_PER_GAME_TWD: 120,
+    GEMINI_MAX_LIFETIME_COST_TWD: 140,
+    GEMINI_MAX_HTTP_ATTEMPTS_PER_GAME: 240,
+    GEMINI_MAX_LIFETIME_HTTP_ATTEMPTS: 600,
+    GEMINI_ESTIMATED_USD_TWD: 32.5,
+    GEMINI_PRICING_USD_PER_MILLION: {
+      'gemini-3.8-flash': { input: 0.75, output: 3.75, cachedInput: 0.075 },
+      'gemini-3.5-flash-lite': { input: 0.30, output: 2.50, cachedInput: 0.03 }
+    },
+    GEMINI_PRICING_USD_PER_MILLION_AFTER_2027_01_01: {
+      'gemini-3.8-flash': { input: 1.50, output: 7.50, cachedInput: 0.15 },
+      'gemini-3.5-flash-lite': { input: 0.30, output: 2.50, cachedInput: 0.03 }
+    },
     GEMINI_COOLDOWN_MS: 20000,
     GEMINI_CIRCUIT_FAILURES: 3,
     GEMINI_CIRCUIT_OPEN_MS: 30000,

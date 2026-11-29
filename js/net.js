@@ -658,7 +658,7 @@
       const code = String(error && (error.code || error.message) || '').toLowerCase();
       const detail = error && (error.message || error.code);
       if (code.includes('permission-denied') || code.includes('missing or insufficient permissions')) {
-        return { ok: false, reason: 'Firestore 尚未允許私人指認票單。請管理者部署新版 FIRESTORE-RULES-v10.10.4-VOTE-RECEIPTS.patch.txt；目前選擇已保留。' };
+        return { ok: false, reason: 'Firestore 尚未允許私人指認票單。請管理者部署新版 FIRESTORE-RULES-v10.10.6-VOTE-RECEIPTS.patch.txt；目前選擇已保留。' };
       }
       return { ok: false, reason: `伺服器尚未確認收到人物指認票${detail ? `（${detail}）` : ''}；請檢查連線後重試。` };
     }
@@ -749,7 +749,7 @@
       const code = String(error && (error.code || error.message) || '').toLowerCase();
       const detail = error && (error.message || error.code);
       if (code.includes('permission-denied') || code.includes('missing or insufficient permissions')) {
-        return { ok: false, reason: 'Firestore 尚未允許本版私人投票票據。請管理者部署 FIRESTORE-RULES-v10.10.4-VOTE-RECEIPTS.patch.txt，並確認沒有開放所有人讀取子集合的 catch-all 規則；你的籌碼配置已保留。' };
+        return { ok: false, reason: 'Firestore 尚未允許本版私人投票票據。請管理者部署 FIRESTORE-RULES-v10.10.6-VOTE-RECEIPTS.patch.txt，並確認沒有開放所有人讀取子集合的 catch-all 規則；你的籌碼配置已保留。' };
       }
       return { ok: false, reason: `伺服器尚未確認收到投票${detail ? `（${detail}）` : ''}。你的籌碼配置已保留，請檢查連線後再按一次送出。` };
     }
@@ -878,6 +878,32 @@
     onlineAvailable: () => !!db,
     submitVote(ballot) { return submitVote(ballot); },
     submitPersonVote(targetId) { return submitPersonVote(targetId); },
+    // 個人策略資料庫：每位 Google 使用者只讀寫自己的經驗，避免跨帳號洩漏賽局私有資料。
+    memoryAPI() {
+      const uid = Net.user && Net.user.uid && auth && auth.currentUser && !auth.currentUser.isAnonymous
+        ? String(Net.user.uid) : '';
+      if (!db || !uid) return null;
+      const rootRef = db.collection('GudongOnlineMemory').doc(uid);
+      return {
+        async readCards(role, limit = 600) {
+          const safeLimit = Math.max(1, Math.min(600, Number(limit) || 600));
+          const snap = await rootRef.collection('cards').orderBy('createdAt', 'desc').limit(safeLimit).get();
+          return snap.docs.map(doc => ({ ...doc.data(), id: doc.id })).filter(card => !role || card.role === String(role)).slice(0, safeLimit);
+        },
+        async writeMatch(archive, cards) {
+          const gameId = String(archive && archive.gameId || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120);
+          if (!gameId) throw new Error('memory archive missing gameId');
+          const batch = db.batch();
+          batch.set(rootRef.collection('matches').doc(gameId), { ...archive, ownerUid: uid, archivedAt: Date.now() }, { merge: true });
+          (cards || []).slice(0, 120).forEach(card => {
+            const cardId = String(card.id || '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 140);
+            if (cardId) batch.set(rootRef.collection('cards').doc(cardId), { ...card, ownerUid: uid }, { merge: true });
+          });
+          await batch.commit();
+          return true;
+        }
+      };
+    },
     user: null,
 
     init() {
@@ -934,6 +960,11 @@
       maybeFinalizePersonVotes(next);
       Net.persistLocal();
       GD.bus.emit('room', next);
+      // Every connected player's own account archives the completed match; this does
+      // not depend on being the room host. The archive is idempotent and never blocks sync.
+      if (next.status === 'gameover' && next.gameOver && next.learning && GD.Memory && GD.Memory.archive) {
+        GD.Memory.archive(next).catch(error => console.warn('[memory] postgame archive deferred', error && error.message || 'unknown'));
+      }
     },
 
     act(fn) {
