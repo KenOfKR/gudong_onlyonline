@@ -1,0 +1,16 @@
+07aefa6d2746da54e02bf40f862c10c2fe006a2664aa3e9d42a3b454a5834fb2  ./.gitignore.v10.11.4.additions
+ef8c9423cd029c80047f2f59839a68b32aae4f21fb6f2d375cb948c91e6a225f  ./CHANGELOG-v10.11.4.md
+2fae0951880839fd3a5f43ee26532cb8d28e742d9d07c2edef97a5789061a76f  ./FIRESTORE-RULES-v10.11.4-COMPLETE.rules
+433ae8d6569d73f479b158f54dd59b63bef9b6627f9cbda9b9e57f1019ceb686  ./INSTALL-v10.11.4.md
+2011ad259f7662c197864886f1871f36cc72b35ac36c06f7ff34674ec88efa8d  ./README-v10.11.4.md
+f2279f190b874fb0442ceb722c3479a87c92a978af083c45b7bbf5b51e53af0b  ./TEST-REPORT-v10.11.4.md
+1166a462200f4f8cd98b966149743b0239ebf0195f522163257f9e4112ddcb30  ./firebase.emulator.v10.11.4.json
+db73c028f94b02d82a29602343132c6b27deea4a009925d87d646b4649faab41  ./js/offline-voice-tests.md
+7f34c297371ca9fa89d3ed7c709b95cfe960878e877a9e7934672110d3c8ffb8  ./js/offline-voice.js
+c27e79c1ed0afe76d0ec393501752eb5f1cb5b1888f3a2ffd9d1edcabae14841  ./js/room-security.js
+29848fea7686e96931629c7aa43ee9fefa68dfd04b987028182b88acf35240e6  ./scripts/apply-v10.11.4-edits.cjs
+5293f23afb9bfb3804c82c3f6938c6a8b09b4a22dda010438d5a885a131aed45  ./scripts/bootstrap-room-security.cjs
+43640b57a5112a3ed9559e939eabf3e2c6bbc2e422b96dccac8da9be65b9b5d5  ./sw.js
+9ac9bdfe1e89e7e0fefe9b9618b8319e923ea9b8c5caebb834216f5db23c13a3  ./tests/firestore-rules-emulator.cjs
+1028f4e746774ed3586eaf383a8ce3c0f174e61d9a19c5451cd78865ca5b0d54  ./tests/offline-voice-regression.cjs
+22e8dfc07c22d14fe7c111bdd4d879f28abaa05ab2b3af8e4d99d8f5e16915df  ./tests/patchset-static-regression.cjs

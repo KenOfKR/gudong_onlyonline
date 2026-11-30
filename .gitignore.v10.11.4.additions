@@ -1,0 +1,4 @@
+# Never commit Firebase Admin credentials used by bootstrap-room-security.cjs
+serviceAccountKey.json
+*firebase-adminsdk*.json
+*service-account*.json

@@ -1,0 +1,21 @@
+{
+  "name": "gudong_v10.11.3_clean",
+  "version": "1.0.0",
+  "description": "Gemini-only 自主玩家系統。本版優先處理 P0 對局完整性、AI 資訊來源標記與測試架構；不修改遊戲規則，也尚未改寫 AI 對話風格。下一階段才會分批改善八名 Bot 的立場差異、觀察、質疑、回應與錯誤修正能力。",
+  "main": "sw.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "firebase": "^13.4.0",
+    "firebase-tools": "^15.37.0"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "firestore": {
+    "rules": "FIRESTORE-RULES-v10.11.4-COMPLETE.rules"
+  },
+  "emulators": {
+    "firestore": { "port": 8080 },
+    "ui": { "enabled": false }
+  }
+}
