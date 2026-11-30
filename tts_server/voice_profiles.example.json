@@ -1,0 +1,296 @@
+{
+  "default": {
+    "name": "預設聲線（僅作缺省；建議為每位玩家分別設定）",
+    "style": "conversational",
+    "direction": "自然、清晰的台灣華語口語",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_001": {
+    "name": "愛飛翔",
+    "style": "warm-quirky",
+    "direction": "台灣華語，親切自然，帶一點獨特個性與輕微幽默",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_002": {
+    "name": "筑",
+    "style": "soft-persuasive",
+    "direction": "台灣華語，柔和親切、語尾自然，帶說服力但不要刻意嗲聲",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_003": {
+    "name": "水豚",
+    "style": "warm-quirky",
+    "direction": "台灣華語，親切自然，帶一點獨特個性與輕微幽默",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_004": {
+    "name": "順欸",
+    "style": "bright-expressive",
+    "direction": "台灣華語，節奏活潑，語氣自然有變化，像熟悉桌遊的朋友聊天",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_005": {
+    "name": "Abby",
+    "style": "playful-energetic",
+    "direction": "台灣華語，反應靈敏、稍有活力，能表現玩笑與緊張",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_006": {
+    "name": "柚子",
+    "style": "dry-confident",
+    "direction": "台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_007": {
+    "name": "羽涵",
+    "style": "cool-determined",
+    "direction": "台灣華語，沉著偏冷、咬字清楚，重點句帶堅定感",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_008": {
+    "name": "偉翔",
+    "style": "dry-confident",
+    "direction": "台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_009": {
+    "name": "漢傑",
+    "style": "bright-expressive",
+    "direction": "台灣華語，節奏活潑，語氣自然有變化，像熟悉桌遊的朋友聊天",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_010": {
+    "name": "皓鈞",
+    "style": "dry-confident",
+    "direction": "台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_011": {
+    "name": "彥棋",
+    "style": "calm-precise",
+    "direction": "台灣華語，穩定清晰、節奏精準，像冷靜分析的玩家",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_012": {
+    "name": "包包",
+    "style": "dry-confident",
+    "direction": "台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_013": {
+    "name": "隻貓",
+    "style": "bright-expressive",
+    "direction": "台灣華語，節奏活潑，語氣自然有變化，像熟悉桌遊的朋友聊天",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_014": {
+    "name": "丞峻",
+    "style": "dry-confident",
+    "direction": "台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_015": {
+    "name": "H小姐",
+    "style": "dry-confident",
+    "direction": "台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_016": {
+    "name": "Molly",
+    "style": "bright-expressive",
+    "direction": "台灣華語，節奏活潑，語氣自然有變化，像熟悉桌遊的朋友聊天",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_017": {
+    "name": "薏涵",
+    "style": "dry-confident",
+    "direction": "台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_018": {
+    "name": "Peter倫",
+    "style": "calm-precise",
+    "direction": "台灣華語，穩定清晰、節奏精準，像冷靜分析的玩家",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_019": {
+    "name": "凱基柏宇",
+    "style": "assertive-rhythmic",
+    "direction": "台灣華語，果斷有節奏，重點詞清楚但不需要喊叫",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_020": {
+    "name": "昱全",
+    "style": "calm-precise",
+    "direction": "台灣華語，穩定清晰、節奏精準，像冷靜分析的玩家",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_021": {
+    "name": "源阿",
+    "style": "dry-confident",
+    "direction": "台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_022": {
+    "name": "Penny",
+    "style": "warm-persuasive",
+    "direction": "台灣華語，溫暖親切、善於說服，語氣柔中帶堅定",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_023": {
+    "name": "柏仰",
+    "style": "bright-expressive",
+    "direction": "台灣華語，節奏活潑，語氣自然有變化，像熟悉桌遊的朋友聊天",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_024": {
+    "name": "修宏",
+    "style": "cool-determined",
+    "direction": "台灣華語，沉著偏冷、咬字清楚，重點句帶堅定感",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_025": {
+    "name": "卓毅",
+    "style": "dry-confident",
+    "direction": "台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_026": {
+    "name": "大鈞哥",
+    "style": "dry-confident",
+    "direction": "台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_027": {
+    "name": "山浤",
+    "style": "bright-expressive",
+    "direction": "台灣華語，節奏活潑，語氣自然有變化，像熟悉桌遊的朋友聊天",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_028": {
+    "name": "克雷爾",
+    "style": "dry-confident",
+    "direction": "台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_029": {
+    "name": "奕瑜",
+    "style": "bright-expressive",
+    "direction": "台灣華語，節奏活潑，語氣自然有變化，像熟悉桌遊的朋友聊天",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_030": {
+    "name": "張懿",
+    "style": "calm-precise",
+    "direction": "台灣華語，穩定清晰、節奏精準，像冷靜分析的玩家",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_031": {
+    "name": "小黛",
+    "style": "cool-determined",
+    "direction": "台灣華語，沉著偏冷、咬字清楚，重點句帶堅定感",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_032": {
+    "name": "Darien",
+    "style": "bright-expressive",
+    "direction": "台灣華語，節奏活潑，語氣自然有變化，像熟悉桌遊的朋友聊天",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_033": {
+    "name": "Alli",
+    "style": "dry-confident",
+    "direction": "台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_034": {
+    "name": "佩萱",
+    "style": "dry-confident",
+    "direction": "台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_035": {
+    "name": "漢崧",
+    "style": "dry-confident",
+    "direction": "台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_036": {
+    "name": "熊寶",
+    "style": "bright-expressive",
+    "direction": "台灣華語，節奏活潑，語氣自然有變化，像熟悉桌遊的朋友聊天",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_037": {
+    "name": "老吳",
+    "style": "bright-expressive",
+    "direction": "台灣華語，節奏活潑，語氣自然有變化，像熟悉桌遊的朋友聊天",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_038": {
+    "name": "凡凡",
+    "style": "bright-expressive",
+    "direction": "台灣華語，節奏活潑，語氣自然有變化，像熟悉桌遊的朋友聊天",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_039": {
+    "name": "洪吉",
+    "style": "warm-quirky",
+    "direction": "台灣華語，親切自然，帶一點獨特個性與輕微幽默",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_040": {
+    "name": "某呆粥",
+    "style": "warm-quirky",
+    "direction": "台灣華語，親切自然，帶一點獨特個性與輕微幽默",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  },
+  "bot_041": {
+    "name": "陳子揚",
+    "style": "dry-confident",
+    "direction": "台灣華語，清楚俐落，略帶乾脆與諷刺感，避免誇張播報腔",
+    "reference_audio": "",
+    "elevenlabs_voice_id": ""
+  }
+}
