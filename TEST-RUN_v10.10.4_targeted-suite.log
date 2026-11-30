@@ -1,7 +1,0 @@
-v10.10.2 privacy regression PASS: Xu hidden inspection, pass position, fallback leakage, approved claim polarity, and dialogue-focus targeting.
-v10.10.2 seat-reclaim regression PASS: exact-ID reclaim, action-state migration, host metadata, immutable speech/ballot history, host-only manual kick, AFK recovery, and per-turn blind-state cleanup.
-v10.10.2 Net rejoin regression PASS: exact persistent-ID auto-reclaim and no in-game nickname impersonation.
-v10.10.2 claims regression PASS: attributed/color claims, vote calls vs promises, conditional judgements, role shorthand, and deduplicated unverified skill events.
-v10.10.4 Gemini-required speech regression PASS: no local fallback, no forced pass, same speaker waits and retries, valid Gemini response commits as gemini.
-PASS v10.10.4 two-phase concurrent voting regression: eight-way beast and person votes, both seven-of-eight privacy barriers, sealed host-only queries, retries, idempotency, zero-abstention pre-seal replacement, post-seal lock and one final tally.
-v10.10.4 targeted regression suite: PASS 6/6, FAIL 0

@@ -1,4 +1,4 @@
-﻿# Local backups
+# Local backups
 *.bak
 *.bak.*
 
@@ -7,3 +7,20 @@
 
 # Browser capture / downloaded runner resources
 /install_v10_8_0_strategy_information_compat_fixed_files/
+
+# Generated test and debug logs
+*.log
+
+# Local dependencies and Firebase emulator state
+node_modules/
+.firebase/
+
+# Firebase Admin SDK credentials - never commit these
+serviceAccountKey.json
+*firebase-adminsdk*.json
+*service-account*.json
+
+# Local environment secrets
+.env
+.env.*
+!.env.example
