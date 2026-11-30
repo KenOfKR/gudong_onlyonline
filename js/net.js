@@ -51,6 +51,8 @@
   const personVoteSealAttempts = new Map();
   const personVoteFinalizeInFlight = new Set();
   const personVoteFinalizeAttempts = new Map();
+  const voteSubscriptionRetryAttempts = new Map();
+  const voteSubscriptionRetryTimers = new Map();
 
   function roundVoteKey(target, rd) {
     const game = String(target.gameId || target.roomId || 'game').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -164,14 +166,15 @@
           // Read the parent seal in the same transaction as the receipt. If the
           // coordinator seals concurrently, Firestore retries and this update
           // is rejected after observing the seal.
-          const [roomSnap, receiptSnap] = await Promise.all([tx.get(roomRef), tx.get(ref)]);
+          const sealRef = db.doc(`${C.ROOM_COLLECTION}/${docId(active.roomId)}`)
+            .collection('roundSeals').doc(roundVoteKey(active, rd));
+          const [roomSnap, receiptSnap, sealSnap] = await Promise.all([tx.get(roomRef), tx.get(ref), tx.get(sealRef)]);
           if (!roomSnap.exists) return { ok: false, reason: '房間已不存在，投票沒有送出。' };
           const serverRoom = unpackRoom(roomSnap.data());
           const serverRound = serverRoom && serverRoom.rounds && serverRoom.rounds[serverRoom.currentRoundIdx];
           if (!serverRoom || serverRoom.gameId !== receipt.gameId || serverRoom.status !== 'voting' ||
-              !serverRound || Number(serverRound.roundNum) !== Number(receipt.roundNum) ||
-              Number(serverRoom.voteSealRound) >= Number(receipt.roundNum)) {
-            return { ok: false, reason: '本輪已封票或房間階段已變更，不能再修改投票。' };
+              !serverRound || Number(serverRound.roundNum) !== Number(receipt.roundNum) || sealSnap.exists) {
+            return { ok: false, reason: '可信封票證明已成立或房間階段已變更，不能再修改投票。' };
           }
           if (receiptSnap.exists) {
             const previous = receiptSnap.data() || {};
@@ -254,10 +257,16 @@
 
   function sealRoundVotes(target, committedIds) {
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
-    if (!db || mode !== 'online' || !currentUid || !target || target.hostAuthUid !== currentUid ||
+    if (!db || mode !== 'online' || !currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target)) ||
         target.status !== 'voting' || !Array.isArray(target.players) || target.players.length !== 8) return;
     const rd = target.rounds && target.rounds[target.currentRoundIdx];
-    if (!rd || rd.voteResults || Number(target.voteSealRound) === Number(rd.roundNum)) return;
+    if (!rd || rd.voteResults) return;
+    if (Number(target.voteSealRound) === Number(rd.roundNum)) {
+      if (GD.RoomSecurity && GD.RoomSecurity.isCoordinator(target)) {
+        Promise.resolve(GD.RoomSecurity.ensureTrustedSeals(target)).catch(error => console.warn('[vote-seal] secure proof recovery failed', error && error.message || error));
+      }
+      return;
+    }
 
     const humanPlayers = target.players.filter(player => player && !player.isBot);
     const ids = committedIds instanceof Set ? committedIds : new Set(Object.keys(committedIds || {}));
@@ -302,10 +311,10 @@
 
   function maybeFinalizeRoundVotes(target, receipts) {
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
-    if (!currentUid || !target || !target.hostAuthUid || target.hostAuthUid !== currentUid) return;
+    if (!currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target))) return;
     if (!target || target.status !== 'voting' || !Array.isArray(target.players) || target.players.length !== 8) return;
     const rd = target.rounds && target.rounds[target.currentRoundIdx];
-    if (!rd || rd.voteResults || Number(target.voteSealRound) !== Number(rd.roundNum)) return;
+    if (!rd || rd.voteResults || !GD.RoomSecurity || !GD.RoomSecurity.isBeastSealed(target, rd.roundNum)) return;
     const cache = receipts || roundVoteCache.get(roundVoteKey(target, rd)) || {};
     // Every human ballot must have been fetched from the sealed receipt query.
     // Bot ballots remain in the regular room transaction, as before.
@@ -361,6 +370,30 @@
     });
   }
 
+  function scheduleVoteSubscriptionRetry(target, phase) {
+    if (!target || !target.roomId || !target.gameId) return;
+    const key = [target.roomId, target.gameId, phase, Number(target.currentRoundIdx) || 0].join('|');
+    if (voteSubscriptionRetryTimers.has(key)) return;
+    const attempts = (voteSubscriptionRetryAttempts.get(key) || 0) + 1;
+    voteSubscriptionRetryAttempts.set(key, attempts);
+    const delay = Math.min(15000, 500 * Math.pow(2, Math.min(attempts - 1, 5)));
+    const timer = setTimeout(() => {
+      voteSubscriptionRetryTimers.delete(key);
+      const latest = room || bgRoom;
+      const expectedStatus = phase === 'person' ? 'person_voting' : 'voting';
+      if (!latest || latest.roomId !== target.roomId || latest.gameId !== target.gameId || latest.status !== expectedStatus || Number(latest.currentRoundIdx) !== Number(target.currentRoundIdx)) return;
+      if (phase === 'beast') {
+        const rd = latest.rounds && latest.rounds[latest.currentRoundIdx];
+        if (!rd || rd.voteResults) return;
+      }
+      const recover = GD.RoomSecurity && typeof GD.RoomSecurity.ensureTrustedSeals === 'function'
+        ? GD.RoomSecurity.ensureTrustedSeals(latest) : Promise.resolve(false);
+      Promise.resolve(recover).catch(error => console.warn('[vote-retry] trusted seal recovery failed', error && error.message || error))
+        .finally(() => syncRoundVoteSubscription(latest));
+    }, delay);
+    voteSubscriptionRetryTimers.set(key, timer);
+  }
+
   function syncRoundVoteSubscription(target = room || bgRoom) {
     if (target && target.status === 'person_voting') {
       syncPersonVoteSubscription(target);
@@ -369,13 +402,13 @@
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
     // Only the authenticated coordinator reads commitment markers. Other players
     // never query receipts or markers belonging to another seat.
-    if (!db || mode !== 'online' || !target || !currentUid || target.hostAuthUid !== currentUid || target.status !== 'voting') {
+    if (!db || mode !== 'online' || !target || !currentUid || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target)) || target.status !== 'voting') {
       stopRoundVoteSubscription();
       return;
     }
     const rd = target.rounds && target.rounds[target.currentRoundIdx];
     if (!rd || rd.voteResults) { stopRoundVoteSubscription(); return; }
-    const sealed = Number(target.voteSealRound) === Number(rd.roundNum);
+    const sealed = !!(GD.RoomSecurity && GD.RoomSecurity.isBeastSealed(target, rd.roundNum));
     const key = `${roundVoteKey(target, rd)}|${sealed ? 'sealed-receipts' : 'commitment-markers'}`;
     if (key === watchedRoundVoteKey) {
       if (sealed) {
@@ -391,8 +424,8 @@
     stopRoundVoteSubscription();
     watchedRoundVoteKey = key;
     const collection = sealed
-      ? roundVoteCollection(target, rd).where('roundNum', '==', Number(rd.roundNum))
-      : roundVoteCommitmentCollection(target, rd).where('roundNum', '==', Number(rd.roundNum));
+      ? roundVoteCollection(target, rd).where('gameId', '==', target.gameId).where('roundNum', '==', Number(rd.roundNum))
+      : roundVoteCommitmentCollection(target, rd).where('gameId', '==', target.gameId).where('roundNum', '==', Number(rd.roundNum));
     try {
       unsubRoundVotes = collection.onSnapshot(snapshot => {
         const latest = room || bgRoom;
@@ -427,7 +460,8 @@
       }, error => {
         console.warn('[net] round vote subscription failed', error && error.message);
         stopRoundVoteSubscription();
-        GD.bus.emit('netwarn', '投票票據同步目前不可用；請檢查 Firebase 規則或連線，恢復後系統會重新訂閱。');
+        scheduleVoteSubscriptionRetry(target, 'beast');
+        GD.bus.emit('netwarn', '投票票據同步暫時中斷；系統會自動重試，票據會保留。');
       });
     } catch (error) {
       watchedRoundVoteKey = null;
@@ -462,10 +496,16 @@
 
   function sealPersonVotes(target, committedIds) {
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
-    if (!db || mode !== 'online' || !currentUid || !target || target.hostAuthUid !== currentUid ||
+    if (!db || mode !== 'online' || !currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target)) ||
         target.status !== 'person_voting' || !Array.isArray(target.players) || target.players.length !== 8) return;
     const expectedGameId = String(target.gameId || '');
-    if (!expectedGameId || String(target.personVoteSealGameId || '') === expectedGameId) return;
+    if (!expectedGameId) return;
+    if (String(target.personVoteSealGameId || '') === expectedGameId) {
+      if (GD.RoomSecurity && GD.RoomSecurity.isCoordinator(target)) {
+        Promise.resolve(GD.RoomSecurity.ensureTrustedSeals(target)).catch(error => console.warn('[person-vote-seal] secure proof recovery failed', error && error.message || error));
+      }
+      return;
+    }
     const humanPlayers = target.players.filter(player => player && !player.isBot);
     const ids = committedIds instanceof Set ? committedIds : new Set(Object.keys(committedIds || {}));
     const allHumansCommitted = humanPlayers.every(player => ids.has(String(player.id)));
@@ -501,8 +541,8 @@
 
   function maybeFinalizePersonVotes(target, receipts) {
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
-    if (!currentUid || !target || target.hostAuthUid !== currentUid || target.status !== 'person_voting' ||
-        !Array.isArray(target.players) || target.players.length !== 8 || String(target.personVoteSealGameId || '') !== String(target.gameId || '')) return;
+    if (!currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target)) || target.status !== 'person_voting' ||
+        !Array.isArray(target.players) || target.players.length !== 8 || !GD.RoomSecurity || !GD.RoomSecurity.isPersonSealed(target)) return;
     const cache = receipts || personVoteCache.get(String(target.gameId)) || {};
     const allReady = target.players.every(player => player && (player.isBot
       ? !!(target.personVotes && target.personVotes[player.id])
@@ -548,13 +588,13 @@
 
   function syncPersonVoteSubscription(target) {
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
-    if (!db || mode !== 'online' || !target || !currentUid || target.hostAuthUid !== currentUid || target.status !== 'person_voting') {
+    if (!db || mode !== 'online' || !target || !currentUid || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target)) || target.status !== 'person_voting') {
       stopRoundVoteSubscription();
       return;
     }
     const gameId = String(target.gameId || '');
     if (!gameId) { stopRoundVoteSubscription(); return; }
-    const sealed = String(target.personVoteSealGameId || '') === gameId;
+    const sealed = !!(GD.RoomSecurity && GD.RoomSecurity.isPersonSealed(target));
     const key = `${gameId}|person|${sealed ? 'sealed-receipts' : 'commitment-markers'}`;
     if (key === watchedRoundVoteKey) {
       if (sealed) {
@@ -600,7 +640,8 @@
       }, error => {
         console.warn('[net] person-vote subscription failed', error && error.message);
         stopRoundVoteSubscription();
-        GD.bus.emit('netwarn', '人物指認票同步目前不可用；請檢查 Firebase 規則或連線，恢復後系統會重新訂閱。');
+        scheduleVoteSubscriptionRetry(target, 'person');
+        GD.bus.emit('netwarn', '人物指認票同步暫時中斷；系統會自動重試，票據會保留。');
       });
     } catch (error) {
       watchedRoundVoteKey = null;
@@ -623,14 +664,19 @@
     if (mode === 'online' && (!player || player.isBot || String(player.authUid || '') !== authUid)) {
       return { ok: false, reason: '你的座位尚未完成 Firebase 身分綁定。請重新進入房間後再投票。' };
     }
-    if (mode === 'online' && (!active.hostAuthUid || !(active.players || []).some(p => p && p.id === active.hostId && p.authUid))) {
+    if (mode === 'online' && (!GD.RoomSecurity || !GD.RoomSecurity.hasAuthority(active))) {
       return { ok: false, reason: '本房房主尚未完成投票協調身分同步；請房主重新進入房間。' };
     }
-    if (mode === 'online' && active.hostId === pid && active.hostAuthUid !== authUid) {
+    if (mode === 'online' && active.hostId === pid && (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(active))) {
       return { ok: false, reason: '房主的 Firebase 身分與房間同步資料不一致。請房主重新進入房間。' };
     }
-    if (String(active.personVoteSealGameId || '') === String(active.gameId || '')) {
-      return { ok: false, reason: '人物指認票已封存，伺服器不再接受新的投票。' };
+    let trustedPersonSealed = String(active.personVoteSealGameId || '') === String(active.gameId || '');
+    if (mode === 'online' && GD.RoomSecurity && typeof GD.RoomSecurity.hasPersonSeal === 'function') {
+      try { trustedPersonSealed = await GD.RoomSecurity.hasPersonSeal(active); }
+      catch (_) { return { ok: false, reason: '目前無法確認可信人物指認封票狀態；請檢查連線後重試。' }; }
+    }
+    if (trustedPersonSealed) {
+      return { ok: false, reason: '可信人物指認封票證明已成立，伺服器不再接受新的投票。' };
     }
     const currentVotes = active.personVotes || {};
     if (currentVotes[pid]) {
@@ -689,13 +735,18 @@
     if (mode === 'online' && (!onlineSeat || onlineSeat.isBot || String(onlineSeat.authUid || '') !== authUid)) {
       return { ok: false, reason: '你的座位尚未完成 Firebase 身分綁定。請重新進入房間後再投票；目前的籌碼配置會保留。' };
     }
-    if (mode === 'online' && (!active.hostAuthUid || !(active.players || []).some(p => p && p.id === active.hostId && p.authUid))) {
+    if (mode === 'online' && (!GD.RoomSecurity || !GD.RoomSecurity.hasAuthority(active))) {
       return { ok: false, reason: '本房房主尚未完成新版投票協調身分同步，為避免票據無人結算，請房主重新進入房間後再投票。' };
     }
-    if (mode === 'online' && active.hostId === pid && active.hostAuthUid !== authUid) {
+    if (mode === 'online' && active.hostId === pid && (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(active))) {
       return { ok: false, reason: '房主的 Firebase 身分與房間同步資料不一致。請房主重新進入房間後再投票。' };
     }
     const currentRound = active.rounds && active.rounds[active.currentRoundIdx];
+    let trustedRoundSealed = !!(currentRound && Number(active.voteSealRound) === Number(currentRound.roundNum));
+    if (mode === 'online' && currentRound && GD.RoomSecurity && typeof GD.RoomSecurity.hasBeastSeal === 'function') {
+      try { trustedRoundSealed = await GD.RoomSecurity.hasBeastSeal(active, currentRound.roundNum); }
+      catch (_) { return { ok: false, reason: '目前無法確認可信封票狀態；請檢查連線後重試。你的籌碼配置已保留。' }; }
+    }
     const alreadyRecorded = currentRound && currentRound.votes && currentRound.votes[pid] !== undefined;
     const knownReceipt = currentRound && mode === 'online'
       ? (roundVoteCache.get(roundVoteKey(active, currentRound)) || {})[pid] : null;
@@ -707,7 +758,7 @@
       }
       const existingSpent = U.sum(Object.values(currentRound.votes[pid] || {}).map(v => Number(v) || 0));
       const priorSpent = knownReceipt ? Number(knownReceipt.totalSpent) || 0 : existingSpent;
-      const isSealed = Number(active.voteSealRound) === Number(currentRound.roundNum);
+      const isSealed = trustedRoundSealed;
       if (priorSpent > 0 || isSealed) return { ok: false, reason: '本輪已有實際籌碼投票或已封票，不能再次更改。' };
     }
     const prepared = Engine.prepareVote ? Engine.prepareVote(active, pid, ballot) : null;
@@ -720,8 +771,8 @@
 
     const rd = active.rounds[active.currentRoundIdx];
     const key = roundVoteKey(active, rd);
-    if (Number(active.voteSealRound) === Number(rd.roundNum)) {
-      return { ok: false, reason: '本輪已封票，伺服器不再接受新的投票。' };
+    if (trustedRoundSealed) {
+      return { ok: false, reason: '可信封票證明已成立，伺服器不再接受新的投票。' };
     }
     const player = U.byId(active, pid) || {};
     const receipt = {
@@ -1061,7 +1112,7 @@
         const signedInUid = mode === 'online' && auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
         const seatedMe = r.players.find(p => p && p.id === Net.myId && !p.isBot);
         if (seatedMe && signedInUid) seatedMe.authUid = signedInUid;
-        r.hostBeat = Date.now();
+        if (r.hostId === Net.myId) r.hostBeat = Date.now();
         r.mode = mode;
         if (fillBots && r.status === 'waiting' && r.players.length < 8) { Engine.fillBots(r); }
         return true;
@@ -1085,11 +1136,12 @@
           const task = Net.actOnRoom(leavingRoom, r => {
             const meInSeat = r.players.find(p => p.id === Net.myId && !p.isBot);
             if (!meInSeat) return false;
+            const wasHost = r.hostId === Net.myId;
             Engine.replaceWithBot(r, Net.myId, 'self-leave');
             // Host/coordinator identity follows the successor selected by the engine.
             const nextHost = r.players.find(p => p && !p.isBot && p.id === r.hostId);
             r.hostAuthUid = nextHost && nextHost.authUid ? nextHost.authUid : '';
-            r.hostBeat = Date.now();
+            if (wasHost) r.hostBeat = Date.now();
             return true;
           }, leavingMode);
           pendingSeatTakeover = task.then(ok => {

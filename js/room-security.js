@@ -1,0 +1,507 @@
+/* ============================================================================
+ * room-security.js — Trusted ticket authorization anchors.
+ * Load immediately after js/net.js.
+ *
+ * Security boundary:
+ * - Firestore Rules, not these client checks, authorize receipts and seals.
+ * - GudongRoomSecurity stores immutable room seat/UID bindings and host authority.
+ * - Ballot reads require a coordinator-created seal under this security root.
+ * ========================================================================== */
+(function (root) {
+  'use strict';
+  const GD = root.GD || (root.GD = {});
+  const Net = GD.Net;
+  if (!Net) throw new Error('room-security.js must load after js/net.js');
+
+  const C = GD.CONFIG;
+  const authorityCache = new Map();
+  const authorityWatchers = new Map();
+  const bindingWatchers = new Map();
+  const sealWatchers = new Map();
+  const beastSealCache = new Set();
+  const personSealCache = new Set();
+  const boundKeys = new Set();
+  let heartbeatTimer = null;
+  let lastWarnAt = 0;
+  const docId = code => C.ROOM_PREFIX + String(code || '');
+  const db = () => typeof firebase !== 'undefined' && firebase.apps.length ? firebase.firestore() : null;
+  const auth = () => typeof firebase !== 'undefined' && firebase.apps.length ? firebase.auth().currentUser : null;
+  const rootRef = room => db().collection('GudongRoomSecurity').doc(docId(room.roomId));
+  const nowUid = () => String((auth() || {}).uid || '');
+
+  function warn(message) {
+    const now = Date.now();
+    if (now - lastWarnAt < 5000) return;
+    lastWarnAt = now;
+    GD.bus && GD.bus.emit('netwarn', message);
+  }
+
+  function assertRoom(room, requireGame = false) {
+    if (!room || !room.roomId || (requireGame && !room.gameId)) throw new Error('房間缺少必要的 roomId/gameId，無法建立投票授權。');
+    if (!db() || !nowUid()) throw new Error('Firebase Auth 尚未完成，無法建立投票授權。');
+  }
+
+  function humanBindings(room) {
+    return (room.players || []).filter(p => p && !p.isBot && p.id && p.authUid)
+      .map(p => ({ playerId: String(p.id), authUid: String(p.authUid) }));
+  }
+
+  function bindingData(room, playerId, uid) {
+    return { roomId: String(room.roomId), playerId: String(playerId), authUid: String(uid), schema: 1 };
+  }
+
+  function watchAuthority(room) {
+    if (!room || !db()) return;
+    const key = docId(room.roomId);
+    if (authorityWatchers.has(key)) return;
+    const ref = rootRef(room);
+    const off = ref.onSnapshot(snapshot => {
+      const previous = authorityCache.get(key) || null;
+      if (!snapshot.exists) {
+        authorityCache.delete(key);
+        for (const boundKey of [...boundKeys]) if (boundKey.startsWith(`${room.roomId}|`)) boundKeys.delete(boundKey);
+        return;
+      }
+      const next = snapshot.data() || {};
+      authorityCache.set(key, next);
+      const identityChanged = !previous || String(previous.hostUid) !== String(next.hostUid) ||
+        String(previous.hostPlayerId) !== String(next.hostPlayerId) || String(previous.gameId || '') !== String(next.gameId || '');
+      if (identityChanged) {
+        const active = Net.room() || Net.bgRoom();
+        if (active && active.roomId === room.roomId) Net.commit(active);
+      }
+    }, error => warn('可信投票授權監聽中斷；票據讀取會保持 fail-closed。' + (error && error.message ? `（${error.message}）` : '')));
+    authorityWatchers.set(key, off);
+  }
+
+  function watchOwnBinding(room) {
+    if (!room || !db()) return;
+    const uid = nowUid();
+    const player = (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
+    if (!uid || !player) return;
+    const key = `${room.roomId}|${uid}|${player.id}`;
+    if (bindingWatchers.has(key)) return;
+    const base = rootRef(room);
+    const seatRef = base.collection('seats').doc(String(player.id));
+    const uidRef = base.collection('uids').doc(uid);
+    let seat = null, uidEntry = null, lastBound = false;
+    const evaluate = () => {
+      const valid = !!(seat && uidEntry &&
+        String(seat.roomId) === String(room.roomId) && String(uidEntry.roomId) === String(room.roomId) &&
+        String(seat.playerId) === String(player.id) && String(uidEntry.playerId) === String(player.id) &&
+        String(seat.authUid) === uid && String(uidEntry.authUid) === uid &&
+        Number(seat.schema) === 1 && Number(uidEntry.schema) === 1);
+      if (valid) boundKeys.add(key); else boundKeys.delete(key);
+      if (valid !== lastBound) {
+        lastBound = valid;
+        const active = Net.room() || Net.bgRoom();
+        if (active && active.roomId === room.roomId) Net.commit(active);
+      }
+    };
+    const offSeat = seatRef.onSnapshot(snapshot => { seat = snapshot.exists ? snapshot.data() || {} : null; evaluate(); },
+      error => warn('玩家座位授權讀取失敗；投票功能保持鎖定。' + (error && error.message ? `（${error.message}）` : '')));
+    const offUid = uidRef.onSnapshot(snapshot => { uidEntry = snapshot.exists ? snapshot.data() || {} : null; evaluate(); },
+      error => warn('Firebase 帳號授權讀取失敗；投票功能保持鎖定。' + (error && error.message ? `（${error.message}）` : '')));
+    bindingWatchers.set(key, () => { try { offSeat(); } catch (_) {} try { offUid(); } catch (_) {} });
+  }
+
+  async function registerOwnSeat(room) {
+    assertRoom(room);
+    const uid = nowUid();
+    const player = (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
+    if (!player) return false;
+    const base = rootRef(room);
+    const seatRef = base.collection('seats').doc(String(player.id));
+    const uidRef = base.collection('uids').doc(uid);
+    const [seatSnap, uidSnap] = await Promise.all([seatRef.get(), uidRef.get()]);
+    const seat = seatSnap.exists ? seatSnap.data() || {} : {};
+    const uidEntry = uidSnap.exists ? uidSnap.data() || {} : {};
+    if (!seatSnap.exists || !uidSnap.exists || String(seat.authUid) !== uid ||
+        String(seat.playerId) !== String(player.id) || String(uidEntry.playerId) !== String(player.id) ||
+        String(uidEntry.authUid) !== uid || String(seat.roomId) !== String(room.roomId) ||
+        String(uidEntry.roomId) !== String(room.roomId)) {
+      throw new Error('這個 Firebase 帳號尚未取得可信座位綁定；請房主同步座位授權，或執行舊房間 bootstrap。');
+    }
+    boundKeys.add(`${room.roomId}|${uid}|${player.id}`);
+    return true;
+  }
+
+  async function syncSeatBindings(room) {
+    // Seat/UID bindings are security roots. They are intentionally provisioned
+    // by the Admin SDK bootstrap utility, never minted by an ordinary browser
+    // client from mutable room.playerAuth metadata.
+    assertRoom(room);
+    await registerOwnSeat(room);
+    return true;
+  }
+
+  async function ensureAuthority(room) {
+    assertRoom(room);
+    const base = rootRef(room);
+    const snapshot = await base.get();
+    if (!snapshot.exists) {
+      throw new Error('房間尚未建立可信授權。請使用 Firebase Admin SDK 執行 scripts/bootstrap-room-security.cjs；瀏覽器不會自行建立房主或座位授權。');
+    }
+    const current = snapshot.data() || {};
+    if (String(current.roomId) !== String(room.roomId) || String(current.gameId || '') !== String(room.gameId || '') || Number(current.schema) !== 1) {
+      throw new Error('房間可信授權資料與目前對局不一致。');
+    }
+    authorityCache.set(docId(room.roomId), current);
+    watchAuthority(room);
+    watchOwnBinding(room);
+    return current;
+  }
+
+  async function hasBeastSeal(room, roundNum) {
+    assertRoom(room, true);
+    const key = roundKey(room, roundNum);
+    const snap = await rootRef(room).collection('roundSeals').doc(key).get();
+    if (!snap.exists) { beastSealCache.delete(beastSealKey(room, roundNum)); return false; }
+    const data = snap.data() || {};
+    if (String(data.roomId) !== String(room.roomId) || String(data.gameId) !== String(room.gameId) || Number(data.roundNum) !== Number(roundNum)) {
+      throw new Error('獸首封票證明與目前對局不一致；已拒絕提交。');
+    }
+    beastSealCache.add(beastSealKey(room, roundNum));
+    return true;
+  }
+
+  async function hasPersonSeal(room) {
+    assertRoom(room, true);
+    const snap = await rootRef(room).collection('personVoteSeals').doc(String(room.gameId)).get();
+    if (!snap.exists) { personSealCache.delete(personSealKey(room)); return false; }
+    const data = snap.data() || {};
+    if (String(data.roomId) !== String(room.roomId) || String(data.gameId) !== String(room.gameId)) {
+      throw new Error('人物指認封票證明與目前對局不一致；已拒絕提交。');
+    }
+    personSealCache.add(personSealKey(room));
+    return true;
+  }
+
+  function beastSealKey(room, roundNum) {
+    return `${room.roomId}|${room.gameId}|${Number(roundNum)}`;
+  }
+  function personSealKey(room) { return `${room.roomId}|${room.gameId}`; }
+
+  function watchActiveSeals(room) {
+    if (!room || Net.mode() !== 'online' || !db() || !room.gameId) return;
+    const active = () => Net.room() || Net.bgRoom();
+    const watch = (kind, ref, key, cache, validate) => {
+      const watchKey = `${kind}|${key}`;
+      if (sealWatchers.has(watchKey)) return;
+      const off = ref.onSnapshot(snapshot => {
+        const was = cache.has(key);
+        if (snapshot.exists) {
+          const data = snapshot.data() || {};
+          if (validate(data)) cache.add(key); else cache.delete(key);
+        } else cache.delete(key);
+        if (was !== cache.has(key)) {
+          const latest = active();
+          if (latest && latest.roomId === room.roomId && latest.gameId === room.gameId) Net.commit(latest);
+        }
+      }, error => warn('可信封票狀態監聽中斷；投票會保持安全鎖定。' + (error && error.message ? `（${error.message}）` : '')));
+      sealWatchers.set(watchKey, off);
+    };
+    if (room.status === 'voting') {
+      const rd = room.rounds && room.rounds[room.currentRoundIdx];
+      if (rd && Number(rd.roundNum) >= 1) {
+        const key = beastSealKey(room, rd.roundNum);
+        watch('beast', rootRef(room).collection('roundSeals').doc(roundKey(room, rd.roundNum)), key, beastSealCache,
+          data => String(data.roomId) === String(room.roomId) && String(data.gameId) === String(room.gameId) && Number(data.roundNum) === Number(rd.roundNum));
+      }
+    } else if (room.status === 'person_voting') {
+      const key = personSealKey(room);
+      watch('person', rootRef(room).collection('personVoteSeals').doc(String(room.gameId)), key, personSealCache,
+        data => String(data.roomId) === String(room.roomId) && String(data.gameId) === String(room.gameId));
+    }
+  }
+
+  async function createSeal(room, kind, key, expectedValue) {
+    assertRoom(room, true);
+    const uid = nowUid();
+    const base = rootRef(room);
+    const collection = kind === 'beast' ? 'roundSeals' : kind === 'person' ? 'personVoteSeals' : 'gameOverSeals';
+    const sealRef = base.collection(collection).doc(String(key));
+    await db().runTransaction(async tx => {
+      const [authoritySnap, sealSnap] = await Promise.all([tx.get(base), tx.get(sealRef)]);
+      if (!authoritySnap.exists) throw new Error('缺少可信房主授權文件，拒絕封存票據。');
+      const authority = authoritySnap.data() || {};
+      if (String(authority.hostUid) !== uid || String(authority.hostPlayerId) !== String(room.hostId)) {
+        throw new Error('目前帳號不是可信投票協調者，拒絕建立封票證明。');
+      }
+      if (String(authority.gameId) !== String(room.gameId)) throw new Error('可信授權文件尚未同步至目前對局。');
+      if (sealSnap.exists) {
+        const previous = sealSnap.data() || {};
+        if (String(previous.gameId) !== String(room.gameId) || String(previous.sealedBy) !== uid) {
+          throw new Error('已存在不一致的封票證明，拒絕覆蓋。');
+        }
+        return;
+      }
+      const data = {
+        roomId: String(room.roomId), gameId: String(room.gameId), sealedBy: uid,
+        schema: 1, sealedAt: firebase.firestore.FieldValue.serverTimestamp()
+      };
+      if (kind === 'beast') data.roundNum = Number(expectedValue);
+      if (kind === 'person' || kind === 'gameover') data.gameId = String(expectedValue || room.gameId);
+      tx.set(sealRef, data); // create-only enforced by Rules; transaction read above prevents overwrite.
+    });
+  }
+
+  function roundKey(room, roundNum) {
+    const game = String(room.gameId || room.roomId || 'game').replace(/[^a-zA-Z0-9_-]/g, '_');
+    return `${game}_r${Number(roundNum || 0)}`;
+  }
+
+  async function allBeastBallotsReady(room, roundNum) {
+    if (!room || room.status !== 'voting' || Number(room.voteSealRound) !== Number(roundNum)) return false;
+    const rd = room.rounds && room.rounds[room.currentRoundIdx];
+    if (!rd || Number(rd.roundNum) !== Number(roundNum) || rd.voteResults) return false;
+    const humans = (room.players || []).filter(p => p && !p.isBot);
+    const bots = (room.players || []).filter(p => p && p.isBot);
+    if (!bots.every(p => rd.votes && rd.votes[p.id] !== undefined)) return false;
+    const col = db().doc(`${C.ROOM_COLLECTION}/${docId(room.roomId)}`)
+      .collection('roundVoteCommitments').doc(roundKey(room, roundNum)).collection('players')
+      .where('gameId', '==', String(room.gameId)).where('roundNum', '==', Number(roundNum));
+    const snap = await col.get();
+    const ids = new Set(snap.docs.map(doc => {
+      const data = doc.data() || {};
+      return data.gameId === room.gameId && Number(data.roundNum) === Number(roundNum) &&
+        String(data.playerId) === String(doc.id) && String(data.receiptId) === String(doc.id) ? String(doc.id) : '';
+    }).filter(Boolean));
+    return humans.every(p => ids.has(String(p.id)));
+  }
+
+  async function allPersonVotesReady(room) {
+    if (!room || room.status !== 'person_voting' || String(room.personVoteSealGameId || '') !== String(room.gameId || '')) return false;
+    const humans = (room.players || []).filter(p => p && !p.isBot);
+    const bots = (room.players || []).filter(p => p && p.isBot);
+    if (!bots.every(p => room.personVotes && room.personVotes[p.id])) return false;
+    const col = db().doc(`${C.ROOM_COLLECTION}/${docId(room.roomId)}`)
+      .collection('personVoteCommitments').doc(String(room.gameId)).collection('players')
+      .where('gameId', '==', String(room.gameId));
+    const snap = await col.get();
+    const ids = new Set(snap.docs.map(doc => {
+      const data = doc.data() || {};
+      return data.gameId === room.gameId && String(data.playerId) === String(doc.id) &&
+        String(data.receiptId) === String(doc.id) ? String(doc.id) : '';
+    }).filter(Boolean));
+    return humans.every(p => ids.has(String(p.id)));
+  }
+
+  async function ensureTrustedSeals(room) {
+    if (!room || Net.mode() !== 'online' || !Security.isCoordinator(room)) return false;
+    if (room.status === 'voting' && Number(room.voteSealRound) > 0) {
+      const rd = room.rounds && room.rounds[room.currentRoundIdx];
+      const sealKey = roundKey(room, room.voteSealRound);
+      if (rd && Number(rd.roundNum) === Number(room.voteSealRound) && await allBeastBallotsReady(room, room.voteSealRound)) {
+        await createSeal(room, 'beast', sealKey, room.voteSealRound);
+      }
+    }
+    if (room.status === 'person_voting' && String(room.personVoteSealGameId || '') === String(room.gameId || '') && await allPersonVotesReady(room)) {
+      await createSeal(room, 'person', String(room.gameId), String(room.gameId));
+    }
+    if (room.status === 'gameover' && String(room.personVoteSealGameId || '') === String(room.gameId || '')) {
+      const ref = rootRef(room).collection('personVoteSeals').doc(String(room.gameId));
+      const snap = await ref.get();
+      if (snap.exists) await createSeal(room, 'gameover', String(room.gameId), String(room.gameId));
+    }
+    return true;
+  }
+
+  async function heartbeat() {
+    const uid = nowUid();
+    const room = Net.room() || Net.bgRoom();
+    if (!room || Net.mode() !== 'online' || !db() || !uid) return;
+    const ref = rootRef(room);
+    try {
+      const snap = await ref.get();
+      const data = snap.exists ? snap.data() || {} : {};
+      if (!snap.exists || String(data.hostUid) !== uid || String(data.hostPlayerId) !== String(room.hostId)) return;
+      await ref.update({ heartbeatAt: firebase.firestore.FieldValue.serverTimestamp() });
+    } catch (error) {
+      console.warn('[room-security] heartbeat update failed', error && error.message || error);
+    }
+  }
+
+  async function transferAuthority(oldRoom, newRoom) {
+    const uid = nowUid();
+    if (!oldRoom || !newRoom || !uid || oldRoom.hostId === newRoom.hostId || !db()) return;
+    const ref = rootRef(newRoom);
+    const existingAuthority = await ref.get();
+    if (!existingAuthority.exists) return; // First-time/legacy bootstrap is handled explicitly, never inferred from mutable room fields.
+    const newHost = (newRoom.players || []).find(p => p && p.id === newRoom.hostId && !p.isBot);
+    if (!newHost || !newHost.authUid) return;
+    await db().runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new Error('房主轉移失敗：可信授權文件不存在。');
+      const current = snap.data() || {};
+      const isCurrentHost = String(current.hostUid) === uid;
+      const heartbeat = current.heartbeatAt && typeof current.heartbeatAt.toMillis === 'function'
+        ? current.heartbeatAt.toMillis() : 0;
+      const isStaleTakeover = !isCurrentHost && heartbeat > 0 && Date.now() - heartbeat > 25000 &&
+        String(newHost.authUid) === uid;
+      if (!isCurrentHost && !isStaleTakeover) return;
+      const seatRef = ref.collection('seats').doc(String(newHost.id));
+      const uidRef = ref.collection('uids').doc(String(newHost.authUid));
+      const [seatSnap, uidSnap] = await Promise.all([tx.get(seatRef), tx.get(uidRef)]);
+      if (!seatSnap.exists || !uidSnap.exists || String(seatSnap.data().authUid) !== String(newHost.authUid) ||
+          String(uidSnap.data().playerId) !== String(newHost.id)) {
+        throw new Error('新房主缺少不可變身分綁定，拒絕移交協調權。');
+      }
+      tx.update(ref, { hostPlayerId: String(newHost.id), hostUid: String(newHost.authUid),
+        gameId: newRoom.gameId ? String(newRoom.gameId) : null, heartbeatAt: firebase.firestore.FieldValue.serverTimestamp() });
+    });
+    const snap = await ref.get();
+    if (snap.exists) authorityCache.set(docId(newRoom.roomId), snap.data());
+  }
+
+  const Security = {
+    async afterJoin(room) {
+      if (!room || Net.mode() !== 'online') return true;
+      const activeKey = docId(room.roomId);
+      for (const [key, off] of authorityWatchers.entries()) {
+        if (key !== activeKey) { try { off(); } catch (_) {} authorityWatchers.delete(key); authorityCache.delete(key); }
+      }
+      for (const [key, off] of bindingWatchers.entries()) {
+        if (!key.startsWith(`${room.roomId}|`)) { try { off(); } catch (_) {} bindingWatchers.delete(key); boundKeys.delete(key); }
+      }
+      for (const [key, off] of sealWatchers.entries()) {
+        if (!key.includes(`|${room.roomId}|`)) { try { off(); } catch (_) {} sealWatchers.delete(key); }
+      }
+      watchAuthority(room);
+      watchOwnBinding(room);
+      watchActiveSeals(room);
+      const authority = await ensureAuthority(room);
+      await registerOwnSeat(room);
+      if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成可信座位綁定；請房主使用 Admin SDK 更新房間授權。');
+      if (!heartbeatTimer) heartbeatTimer = root.setInterval(() => { void heartbeat(); }, 12000);
+      Net.commit(Net.room() || room); // Re-evaluate vote coordination after the security cache is ready.
+      return true;
+    },
+    registerOwnSeat,
+    syncSeatBindings,
+    ensureAuthority,
+    createSeal,
+    hasBeastSeal,
+    hasPersonSeal,
+    isBeastSealed(room, roundNum) { return !!room && beastSealCache.has(beastSealKey(room, roundNum)); },
+    isPersonSealed(room) { return !!room && personSealCache.has(personSealKey(room)); },
+    ensureTrustedSeals,
+    hasAuthority(room) {
+      const entry = room && authorityCache.get(docId(room.roomId));
+      const uid = nowUid();
+      const player = room && (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
+      return !!(uid && player && entry && String(entry.roomId) === String(room.roomId) &&
+        String(entry.gameId || '') === String(room.gameId || '') && Number(entry.schema) === 1 &&
+        boundKeys.has(`${room.roomId}|${uid}|${player.id}`));
+    },
+    isCoordinator(room) {
+      const uid = nowUid();
+      const entry = room && authorityCache.get(docId(room.roomId));
+      const player = room && (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
+      return !!(uid && player && entry && String(entry.gameId || '') === String(room.gameId || '') &&
+        String(entry.hostUid) === uid && String(entry.hostPlayerId) === String(Net.myId) &&
+        boundKeys.has(`${room.roomId}|${uid}|${player.id}`));
+    },
+    async refresh(room) {
+      if (!room || Net.mode() !== 'online' || !db()) return null;
+      const snap = await rootRef(room).get();
+      if (!snap.exists) { authorityCache.delete(docId(room.roomId)); return null; }
+      const data = snap.data() || {};
+      authorityCache.set(docId(room.roomId), data);
+      watchAuthority(room);
+      watchOwnBinding(room);
+      watchActiveSeals(room);
+      const player = (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
+      if (player) {
+        try { await registerOwnSeat(room); } catch (_) { /* unbound client is not allowed to create its own binding */ }
+      }
+      if (!heartbeatTimer) heartbeatTimer = root.setInterval(() => { void heartbeat(); }, 12000);
+      if (this.isCoordinator(room)) await ensureTrustedSeals(room);
+      return data;
+    },
+    stop() {
+      if (heartbeatTimer) root.clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+      bindingWatchers.forEach(off => { try { off(); } catch (_) {} });
+      bindingWatchers.clear();
+      authorityWatchers.forEach(off => { try { off(); } catch (_) {} });
+      authorityWatchers.clear();
+      sealWatchers.forEach(off => { try { off(); } catch (_) {} });
+      sealWatchers.clear();
+      authorityCache.clear();
+      beastSealCache.clear();
+      personSealCache.clear();
+      boundKeys.clear();
+    }
+  };
+  GD.RoomSecurity = Security;
+
+  const originalJoin = Net.join.bind(Net);
+  Net.join = async options => {
+    const joined = await originalJoin(options);
+    if (Net.mode() === 'online' && joined) {
+      try { await Security.afterJoin(joined); }
+      catch (error) {
+        warn('房間安全授權尚未完成；投票功能會保持鎖定，不會退回公開房間票單。' + (error && error.message ? `（${error.message}）` : ''));
+      }
+    }
+    return joined;
+  };
+
+  async function afterCommitted(before, latest) {
+    if (!before || !latest || Net.mode() !== 'online' || before.roomId !== latest.roomId) return;
+    try {
+      if (before.hostId !== latest.hostId) await transferAuthority(before, latest);
+      if (before.gameId !== latest.gameId && latest.gameId) {
+        const ref = rootRef(latest), uid = nowUid();
+        await db().runTransaction(async tx => {
+          const snap = await tx.get(ref);
+          if (!snap.exists || String((snap.data() || {}).hostUid) !== uid ||
+              String((snap.data() || {}).hostPlayerId) !== String(latest.hostId)) return;
+          tx.update(ref, { gameId: latest.gameId ? String(latest.gameId) : null });
+        });
+        const refreshed = await ref.get();
+        if (refreshed.exists) authorityCache.set(docId(latest.roomId), refreshed.data());
+      }
+      await ensureTrustedSeals(latest);
+    } catch (error) {
+      warn('可信投票授權／封票證明尚未同步；票據不會退回公開房間欄位。' + (error && error.message ? `（${error.message}）` : ''));
+    }
+  }
+
+  // Only transactions initiated by this client may request an authority handoff
+  // or issue a seal. Remote room snapshots must never cause this client to accept
+  // a forged public hostId / seal marker as an authorized command.
+  const originalActOnRoom = Net.actOnRoom.bind(Net);
+  Net.actOnRoom = async (target, fn, targetMode) => {
+    const before = target ? { roomId: target.roomId, gameId: target.gameId, hostId: target.hostId,
+      voteSealRound: Number(target.voteSealRound) || 0,
+      personVoteSealGameId: String(target.personVoteSealGameId || ''), status: target.status } : null;
+    const ok = await originalActOnRoom(target, fn, targetMode);
+    if (ok && before) {
+      const latest = Net.room() || Net.bgRoom();
+      if (latest && latest.roomId === before.roomId) await afterCommitted(before, latest);
+    }
+    return ok;
+  };
+  const originalAct = Net.act.bind(Net);
+  Net.act = async fn => {
+    const active = Net.room() || Net.bgRoom();
+    const before = active ? { roomId: active.roomId, gameId: active.gameId, hostId: active.hostId,
+      voteSealRound: Number(active.voteSealRound) || 0,
+      personVoteSealGameId: String(active.personVoteSealGameId || ''), status: active.status } : null;
+    const ok = await originalAct(fn);
+    if (ok && before) {
+      const latest = Net.room() || Net.bgRoom();
+      if (latest && latest.roomId === before.roomId) await afterCommitted(before, latest);
+    }
+    return ok;
+  };
+
+  GD.bus && GD.bus.on('room', room => {
+    if (room && Net.mode() === 'online') {
+      void Security.refresh(room).catch(error => warn('房間安全授權同步失敗，投票會保持鎖定。' + (error && error.message ? `（${error.message}）` : '')));
+    }
+  });
+  GD.bus && GD.bus.on('left', () => { if (!Net.room() && !Net.bgRoom()) Security.stop(); });
+})(typeof window !== 'undefined' ? window : globalThis);
