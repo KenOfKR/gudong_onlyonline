@@ -468,7 +468,7 @@
       }
 
       const canShowKick = (room.status === 'waiting') ||
-                          (room.status !== 'gameover' && room.hostId === me.id && !p.isBot && !isMe);
+                    (room.status !== 'gameover' && !!me && room.hostId === me.id && !p.isBot && !isMe);
       const kickBtn = canShowKick
         ? `<button type="button" class="btn red gd-kick-btn" data-kick-id="${p.id}" title="${room.status === 'waiting' ? '踢除此座位玩家' : '將離線玩家轉交電腦接管'}" style="position:absolute;top:-10px;right:-10px;width:22px;height:22px;padding:0;line-height:20px;text-align:center;border-radius:50%;z-index:30;font-size:11px;font-weight:900;box-shadow:0 2px 5px rgba(0,0,0,0.45);cursor:pointer">✕</button>`
         : '';

@@ -552,7 +552,7 @@
           ${gameUsage ? `<div class="xs mute">最近對局用量</div>${gameUsage}` : '<div class="xs mute">尚無成功的 Gemini 用量回報。</div>'}
         </section>
         <section class="panel col">
-          <div class="row between"><b class="red">🎭 AI 角色神經語音</b><span class="xs mute">v10.11.3</span></div>
+          <div class="row between"><b class="red">🎭 AI 角色神經語音</b><span class="xs mute">v10.11.4</span></div>
           <label class="sm b">語音引擎
             <select class="input" id="cfgTtsProvider">
               <option value="cosyvoice" ${ts.provider === 'cosyvoice' ? 'selected' : ''}>CosyVoice 3（本機優先）</option>
