@@ -438,6 +438,10 @@
       watchAuthority(room);
       watchOwnBinding(room);
       watchActiveSeals(room);
+      // A host may be rejoining a room whose gameId was published by another
+      // client before the trusted Root was synchronized. Repair it before the
+      // strict ensureAuthority comparison so the existing room remains usable.
+      await syncTrustedGame(room);
       const authority = await ensureAuthority(room);
       await registerOwnSeat(room);
       if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
