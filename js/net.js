@@ -878,7 +878,7 @@
       playerIds: (r.players || []).map(p => p && p.id).filter(Boolean),
       turnStartTime: r.turnStartTime || Date.now(),
       spectators: r.spectators || [],
-      lobbyPlayers: (r.players || []).map(p => ({ id: p.id, name: p.name, isBot: p.isBot }))
+      lobbyPlayers: (r.players || []).map(p => ({ id: p.id, name: p.name, isBot: p.isBot, replacedHumanId: p.replacedHumanId || '', reclaimable: p.reclaimable === true }))
     };
 
     const secret = { ...r };
@@ -920,8 +920,12 @@
     target.hostAuthUid = host && host.authUid ? String(host.authUid) : '';
   }
 
+  const localPlayerId = persistentPlayerId();
+
   const Net = {
-    myId: persistentPlayerId(),
+    myId: localPlayerId,
+    localPlayerId: () => localPlayerId,
+    setMyId(id) { Net.myId = String(id || localPlayerId); return Net.myId; },
     room: () => room,
     bgRoom: () => bgRoom,
     mode: () => mode,
@@ -1041,7 +1045,9 @@
       // 若剛從進行中的賽局離開，必須先確定 AI 接管已寫入；否則快速重入可能讀到舊的人類座位。
       try { await pendingSeatTakeover; } catch (error) { console.warn('[net] 等待座位接管完成時發生錯誤', error); }
       Net.leave(true, true);
-      mode = (asMode === 'online' && db) ? 'online' : 'solo';
+      if (asMode === 'online' && !db) throw new Error('Firebase 連線未初始化，線上模式已停止；請確認網路與 Firebase SDK 載入狀態。');
+      mode = asMode === 'online' ? 'online' : 'solo';
+      Net.setMyId(mode === 'online' ? Net.myId : localPlayerId);
       const key = docId(code);
       let existing = null;
       const cleanName = String(name || '掌眼人').trim();
@@ -1052,11 +1058,12 @@
           const snap = await withTimeout(db.doc(`${C.ROOM_COLLECTION}/${key}`).get(), 7000);
           existing = snap.exists ? unpackRoom(snap.data()) : null;
         } catch (e) {
-          console.warn('[net] 讀取遠端房間失敗，改用單人模式', e);
-          mode = 'solo';
+          console.error('[net] 線上房間讀取失敗，拒絕降級為單機模式', e);
+          throw new Error('無法讀取雲端房間；為避免誤開本機房間，線上加入已取消。請檢查網路後重試。');
         }
+      } else {
+        existing = unpackRoom(GD.store.get(C.STORAGE.room + code, null));
       }
-      if (mode === 'solo') existing = unpackRoom(GD.store.get(C.STORAGE.room + code, null));
 
       if (existing && (existing.closed || Date.now() - (existing.updatedAt || 0) > C.ROOM_STALE_MS)) existing = null;
       room = existing || Engine.newRoom(code, Net.myId);
@@ -1067,7 +1074,7 @@
 
         const byIdPlayer = r.players.find(p => p.id === Net.myId);
         // 遊戲進行中絕不只憑暱稱冒領真人座位；同名只能在等待大廳協助找回。
-        const byNamePlayer = r.status === 'waiting'
+        const byNamePlayer = mode === 'solo' && r.status === 'waiting'
           ? r.players.find(p => !p.isBot && String(p.name).trim() === cleanName)
           : null;
         const ownedBotSeat = !byIdPlayer && Engine.reclaimBotSeat
@@ -1079,14 +1086,14 @@
           if (!Engine.reclaimBotSeat(r, Net.myId, cleanName)) return false;
         } else if (mine) {
           if (Engine.reclaimPlayer) {
-            Engine.reclaimPlayer(r, mine.id, Net.myId, cleanName);
+            Engine.reclaimPlayer(r, mine.id, Net.myId, cleanName, mode !== 'online');
           } else {
             mine.id = Net.myId;
             mine.name = cleanName;
           }
         } else if (r.status === 'waiting' && r.players.length < 8) {
           r.spectators = r.spectators.filter(s => s.id !== Net.myId && s.name !== cleanName);
-          if (!Engine.addPlayer(r, { id: Net.myId, name: cleanName })) return false;
+          if (!Engine.addPlayer(r, { id: Net.myId, name: cleanName, matchByName: mode !== 'online' })) return false;
         } else if (r.status === 'waiting' && r.players.length >= 8 && r.players.some(p => p.isBot)) {
           r.spectators = r.spectators.filter(s => s.id !== Net.myId && s.name !== cleanName);
           if (!Engine.addPlayer(r, { id: Net.myId, name: cleanName })) return false;
