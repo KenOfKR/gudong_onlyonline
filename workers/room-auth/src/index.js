@@ -13,9 +13,10 @@ let cachedTokenUntil = 0;
 let cachedKeyId = '';
 
 class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, retryable) {
     super(message);
     this.status = status;
+    this.retryable = retryable === true;
   }
 }
 
@@ -237,7 +238,7 @@ async function firestoreCommit(env, token, writes) {
     const message = firestoreErrorMessage(payload, 'Firestore 寫入失敗。');
     const conflict = response.status === 409 || response.status === 412 ||
       /ALREADY_EXISTS|FAILED_PRECONDITION|ABORTED|updateTime|precondition/i.test(message);
-    throw new HttpError(conflict ? 409 : (response.status >= 500 ? 503 : response.status), message);
+    throw new HttpError(conflict ? 409 : (response.status >= 500 ? 503 : response.status), message, conflict);
   }
   return payload;
 }
@@ -488,6 +489,21 @@ async function ensureSeat(request, env, uid, body) {
     createWrite(env, uidDocPath(code, uid), seat)
   ]);
   return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
+}
+
+async function ensureSeatWithRetry(request, env, uid, body) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await ensureSeat(request, env, uid, body);
+    } catch (error) {
+      lastError = error;
+      if (!(error instanceof HttpError) || error.retryable !== true || attempt > 0) throw error;
+      // A competing join updated the same trusted Root. Re-read all seat and
+      // reservation state once so the next decision is based on the new version.
+    }
+  }
+  throw lastError || new HttpError(503, '房間座位授權暫時失敗，請重試。');
 }
 
 async function activateSeat(env, token, uid, code) {
@@ -744,7 +760,7 @@ async function handleRequest(request, env) {
     let result;
 
     if (route === '/v1/seat/ensure') {
-      result = await ensureSeat(request, env, uid, body);
+      result = await ensureSeatWithRetry(request, env, uid, body);
     } else if (route === '/v1/seat/activate') {
       result = await activateSeat(env, token, uid, code);
     } else if (route === '/v1/seat/deactivate') {
