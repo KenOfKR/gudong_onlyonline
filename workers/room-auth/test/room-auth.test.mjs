@@ -9,6 +9,26 @@ test('room code accepts exactly four numeric digits after normalization', () => 
   assert.throws(() => __test.validateRoomCode('abcd'));
 });
 
+test('Firestore commit writes use resource names rather than full REST URLs', () => {
+  const env = { FIREBASE_PROJECT_ID: 'gudong-787878' };
+  const path = 'GudongRoomSecurity/v9_room_3660/seats/p_test';
+  const expectedName = 'projects/gudong-787878/databases/(default)/documents/GudongRoomSecurity/v9_room_3660/seats/p_test';
+
+  assert.equal(__test.documentResourceName(env, path), expectedName);
+  assert.equal(__test.createWrite(env, path, { schema: 2 }).update.name, expectedName);
+  assert.equal(__test.patchWrite(env, path, { active: true }, '2026-12-01T00:00:00.000Z').update.name, expectedName);
+  assert.equal(__test.deleteWrite(env, path).delete, expectedName);
+
+  for (const name of [
+    __test.createWrite(env, path, { schema: 2 }).update.name,
+    __test.patchWrite(env, path, { active: true }).update.name,
+    __test.deleteWrite(env, path).delete
+  ]) {
+    assert.equal(name.startsWith('https://'), false);
+    assert.equal(name.startsWith('projects/'), true);
+  }
+});
+
 test('Firestore values round-trip nested data and timestamp markers', () => {
   const sample = {
     roomId: '4536',
