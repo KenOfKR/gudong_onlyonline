@@ -1,0 +1,31 @@
+name: v10.11.5 room-auth checks
+
+on:
+  push:
+    branches:
+      - feat/auto-room-auth-v10.11.5
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  client-syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+  worker-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: workers/room-auth
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run check
+      - run: npm test

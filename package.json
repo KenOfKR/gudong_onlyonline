@@ -1,5 +1,5 @@
 {
-  "name": "gudong_v10.11.3_clean",
+  "name": "gudong_v10.11.5",
   "version": "1.0.0",
   "description": "Gemini-only 自主玩家系統。本版優先處理 P0 對局完整性、AI 資訊來源標記與測試架構；不修改遊戲規則，也尚未改寫 AI 對話風格。下一階段才會分批改善八名 Bot 的立場差異、觀察、質疑、回應與錯誤修正能力。",
   "main": "sw.js",
@@ -7,7 +7,8 @@
     "test": "tests"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "npm run check:syntax && npm --prefix workers/room-auth run check && npm --prefix workers/room-auth test && node tests/v10-10-2-seat-reclaim-regression.js && node tests/v10-10-2-net-rejoin-regression.js",
+    "check:syntax": "node --check js/config.js && node --check js/net.js && node --check js/room-security.js && node --check js/core/engine.js"
   },
   "keywords": [],
   "author": "",

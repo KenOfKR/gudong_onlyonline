@@ -1,0 +1,9 @@
+{
+  "name": "gudong-room-auth-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check src/index.js",
+    "test": "node --test"
+  }
+}

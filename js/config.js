@@ -7,7 +7,9 @@
   const GD = root.GD || (root.GD = {});
 
   GD.CONFIG = {
-    VERSION: '10.11.4',
+    VERSION: '10.11.5',
+    // Set to the deployed gudong-room-auth Worker URL before enabling online rooms.
+    ROOM_AUTH_URL: 'https://gudong-room-auth.gjack61112.workers.dev',
     PROXY_URL: 'https://gudong-proxy.gjack61112.workers.dev',
     GEMINI_MODELS: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'],
     GEMINI_TIMEOUT_MS: 30000,

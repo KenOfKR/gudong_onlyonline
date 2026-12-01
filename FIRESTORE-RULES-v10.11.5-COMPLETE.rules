@@ -30,7 +30,17 @@ service cloud.firestore {
         && get(uidPath(roomDocId, uid)).data.playerId == playerId
         && get(uidPath(roomDocId, uid)).data.authUid == uid
         && get(seatPath(roomDocId, playerId)).data.roomId == roomData(roomDocId).roomId
-        && get(uidPath(roomDocId, uid)).data.roomId == roomData(roomDocId).roomId;
+        && get(uidPath(roomDocId, uid)).data.roomId == roomData(roomDocId).roomId
+        && get(seatPath(roomDocId, playerId)).data.active == true
+        && get(uidPath(roomDocId, uid)).data.active == true
+        && get(seatPath(roomDocId, playerId)).data.schema == 2
+        && get(uidPath(roomDocId, uid)).data.schema == 2
+        && exists(securityPath(roomDocId))
+        && get(securityPath(roomDocId)).data.activePlayerIds is list
+        && get(securityPath(roomDocId)).data.activePlayerIds.hasAny([playerId])
+        && get(securityPath(roomDocId)).data.activeBindings[playerId] == uid
+        && roomData(roomDocId).playerIds is list
+        && roomData(roomDocId).playerIds.hasAny([playerId]);
     }
     function isBoundRoomPlayer(roomDocId, playerId) {
       return request.auth != null && isBoundIdentity(roomDocId, playerId, request.auth.uid);
@@ -42,7 +52,17 @@ service cloud.firestore {
         && get(uidPath(roomDocId, request.auth.uid)).data.authUid == request.auth.uid
         && get(uidPath(roomDocId, request.auth.uid)).data.roomId == roomData(roomDocId).roomId
         && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.authUid == request.auth.uid
-        && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.roomId == roomData(roomDocId).roomId;
+        && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.roomId == roomData(roomDocId).roomId
+        && get(uidPath(roomDocId, request.auth.uid)).data.active == true
+        && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.active == true
+        && get(uidPath(roomDocId, request.auth.uid)).data.schema == 2
+        && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.schema == 2
+        && exists(securityPath(roomDocId))
+        && get(securityPath(roomDocId)).data.activePlayerIds is list
+        && get(securityPath(roomDocId)).data.activePlayerIds.hasAny([get(uidPath(roomDocId, request.auth.uid)).data.playerId])
+        && get(securityPath(roomDocId)).data.activeBindings[get(uidPath(roomDocId, request.auth.uid)).data.playerId] == request.auth.uid
+        && roomData(roomDocId).playerIds is list
+        && roomData(roomDocId).playerIds.hasAny([get(uidPath(roomDocId, request.auth.uid)).data.playerId]);
     }
     function isOwnSeat(roomDocId, playerId) {
       return request.auth != null
@@ -52,10 +72,12 @@ service cloud.firestore {
         && isBoundRoomPlayer(roomDocId, playerId);
     }
     function isRoomCoordinator(roomDocId) {
-      // hostUid is anchored in an Admin-created root; seat/UID transfer is checked on root updates.
+      // hostUid and hostPlayerId are anchored in a schema-2 Admin-created root.
       return request.auth != null
         && exists(securityPath(roomDocId))
+        && get(securityPath(roomDocId)).data.schema == 2
         && get(securityPath(roomDocId)).data.hostUid == request.auth.uid
+        && get(securityPath(roomDocId)).data.hostPlayerId == roomData(roomDocId).hostId
         && get(securityPath(roomDocId)).data.roomId == roomData(roomDocId).roomId;
     }
     function roundSealPath(roomDocId, roundKey) {
@@ -96,35 +118,59 @@ service cloud.firestore {
         );
     }
 
+    function trustedActivePlayer(roomDocId, playerId) {
+      let rootData = get(securityPath(roomDocId)).data;
+      return exists(securityPath(roomDocId))
+        && rootData.schema == 2
+        && rootData.activePlayerIds is list
+        && rootData.activePlayerIds.hasAny([playerId])
+        && rootData.activeBindings is map
+        && rootData.activeBindings.keys().hasAny([playerId]);
+    }
+
+    function trustedRoundMarkerMatches(roomDocId, roundKey, playerId, expectedGameId, expectedRoundNum) {
+      let rootData = get(securityPath(roomDocId)).data;
+      return trustedActivePlayer(roomDocId, playerId)
+        && roundMarkerMatches(roomDocId, roundKey, playerId, rootData.activeBindings[playerId], expectedGameId, expectedRoundNum);
+    }
+
+    function trustedPersonMarkerMatches(roomDocId, gameId, playerId, expectedGameId) {
+      let rootData = get(securityPath(roomDocId)).data;
+      return trustedActivePlayer(roomDocId, playerId)
+        && personMarkerMatches(roomDocId, gameId, playerId, rootData.activeBindings[playerId], expectedGameId);
+    }
+
     function allCurrentRoundMarkersPresent(roomDocId, roundKey) {
       let room = roomData(roomDocId);
-      let people = room.playerAuth;
+      let people = get(securityPath(roomDocId)).data.activePlayerIds;
       let expectedRoundNum = room.currentRoundIdx + 1;
 
-      return people is list && people.size() <= 8
-        && (people.size() < 1 || roundMarkerMatches(roomDocId, roundKey, people[0].id, people[0].uid, room.gameId, expectedRoundNum))
-        && (people.size() < 2 || roundMarkerMatches(roomDocId, roundKey, people[1].id, people[1].uid, room.gameId, expectedRoundNum))
-        && (people.size() < 3 || roundMarkerMatches(roomDocId, roundKey, people[2].id, people[2].uid, room.gameId, expectedRoundNum))
-        && (people.size() < 4 || roundMarkerMatches(roomDocId, roundKey, people[3].id, people[3].uid, room.gameId, expectedRoundNum))
-        && (people.size() < 5 || roundMarkerMatches(roomDocId, roundKey, people[4].id, people[4].uid, room.gameId, expectedRoundNum))
-        && (people.size() < 6 || roundMarkerMatches(roomDocId, roundKey, people[5].id, people[5].uid, room.gameId, expectedRoundNum))
-        && (people.size() < 7 || roundMarkerMatches(roomDocId, roundKey, people[6].id, people[6].uid, room.gameId, expectedRoundNum))
-        && (people.size() < 8 || roundMarkerMatches(roomDocId, roundKey, people[7].id, people[7].uid, room.gameId, expectedRoundNum));
+      return exists(securityPath(roomDocId))
+        && people is list && people.size() <= 8
+        && (people.size() < 1 || trustedRoundMarkerMatches(roomDocId, roundKey, people[0], room.gameId, expectedRoundNum))
+        && (people.size() < 2 || trustedRoundMarkerMatches(roomDocId, roundKey, people[1], room.gameId, expectedRoundNum))
+        && (people.size() < 3 || trustedRoundMarkerMatches(roomDocId, roundKey, people[2], room.gameId, expectedRoundNum))
+        && (people.size() < 4 || trustedRoundMarkerMatches(roomDocId, roundKey, people[3], room.gameId, expectedRoundNum))
+        && (people.size() < 5 || trustedRoundMarkerMatches(roomDocId, roundKey, people[4], room.gameId, expectedRoundNum))
+        && (people.size() < 6 || trustedRoundMarkerMatches(roomDocId, roundKey, people[5], room.gameId, expectedRoundNum))
+        && (people.size() < 7 || trustedRoundMarkerMatches(roomDocId, roundKey, people[6], room.gameId, expectedRoundNum))
+        && (people.size() < 8 || trustedRoundMarkerMatches(roomDocId, roundKey, people[7], room.gameId, expectedRoundNum));
     }
 
     function allCurrentPersonMarkersPresent(roomDocId, gameId) {
       let room = roomData(roomDocId);
-      let people = room.playerAuth;
+      let people = get(securityPath(roomDocId)).data.activePlayerIds;
 
-      return people is list && people.size() <= 8
-        && (people.size() < 1 || personMarkerMatches(roomDocId, gameId, people[0].id, people[0].uid, room.gameId))
-        && (people.size() < 2 || personMarkerMatches(roomDocId, gameId, people[1].id, people[1].uid, room.gameId))
-        && (people.size() < 3 || personMarkerMatches(roomDocId, gameId, people[2].id, people[2].uid, room.gameId))
-        && (people.size() < 4 || personMarkerMatches(roomDocId, gameId, people[3].id, people[3].uid, room.gameId))
-        && (people.size() < 5 || personMarkerMatches(roomDocId, gameId, people[4].id, people[4].uid, room.gameId))
-        && (people.size() < 6 || personMarkerMatches(roomDocId, gameId, people[5].id, people[5].uid, room.gameId))
-        && (people.size() < 7 || personMarkerMatches(roomDocId, gameId, people[6].id, people[6].uid, room.gameId))
-        && (people.size() < 8 || personMarkerMatches(roomDocId, gameId, people[7].id, people[7].uid, room.gameId));
+      return exists(securityPath(roomDocId))
+        && people is list && people.size() <= 8
+        && (people.size() < 1 || trustedPersonMarkerMatches(roomDocId, gameId, people[0], room.gameId))
+        && (people.size() < 2 || trustedPersonMarkerMatches(roomDocId, gameId, people[1], room.gameId))
+        && (people.size() < 3 || trustedPersonMarkerMatches(roomDocId, gameId, people[2], room.gameId))
+        && (people.size() < 4 || trustedPersonMarkerMatches(roomDocId, gameId, people[3], room.gameId))
+        && (people.size() < 5 || trustedPersonMarkerMatches(roomDocId, gameId, people[4], room.gameId))
+        && (people.size() < 6 || trustedPersonMarkerMatches(roomDocId, gameId, people[5], room.gameId))
+        && (people.size() < 7 || trustedPersonMarkerMatches(roomDocId, gameId, people[6], room.gameId))
+        && (people.size() < 8 || trustedPersonMarkerMatches(roomDocId, gameId, people[7], room.gameId));
     }
 
     function gameOverSealPath(roomDocId, gameId) {
@@ -238,33 +284,14 @@ service cloud.firestore {
       allow get: if request.auth != null;
       allow list: if false;
 
-      // A new room may be bootstrapped by its host while still in the lobby.
-      // Existing/active rooms must be migrated by Admin SDK before these rules
-      // are published; never let an arbitrary active-room client claim authority.
-      // Creation is Admin SDK only. Public room fields are client-writable, so
-      // a browser must never bootstrap its own coordinator/seat authority.
+      // The room-auth Worker creates schema-2 roots with the Admin SDK.
+      // Browser clients must never bootstrap coordinator or seat authority from
+      // mutable public room fields, even while the room is still in the lobby.
       allow create: if false;
 
-      // Current host may heartbeat/transfer. A seat-bound replacement may take
-      // over only after the immutable authority heartbeat is stale for 25 sec.
-      allow update: if request.auth != null
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'gameId', 'hostPlayerId', 'hostUid', 'heartbeatAt'
-        ])
-        && request.resource.data.roomDocId == resource.data.roomDocId
-        && request.resource.data.roomId == resource.data.roomId
-        && request.resource.data.schema == resource.data.schema
-        && request.resource.data.gameId == roomData(roomDocId).gameId
-        && (
-          (resource.data.hostUid == request.auth.uid
-            && isBoundIdentity(roomDocId, request.resource.data.hostPlayerId, request.resource.data.hostUid))
-          ||
-          (request.resource.data.hostUid == request.auth.uid
-            && resource.data.heartbeatAt is timestamp
-            && resource.data.heartbeatAt < request.time - duration.value(25, 's')
-            && isBoundRoomPlayer(roomDocId, request.resource.data.hostPlayerId))
-        );
-      allow delete: if false;
+      // Root authority is written only by the trusted room-auth Worker (Admin SDK).
+      // Browser clients may read their own authorization state but never mutate it.
+      allow update, delete: if false;
 
       // Two immutable documents bind one Firebase UID to exactly one human seat.
       // They must be created together in a Firestore transaction (getAfter).

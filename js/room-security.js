@@ -15,6 +15,7 @@
 
   const C = GD.CONFIG;
   const authorityCache = new Map();
+  const gameSyncInFlight = new Map();
   const authorityWatchers = new Map();
   const bindingWatchers = new Map();
   const sealWatchers = new Map();
@@ -25,9 +26,94 @@
   let lastWarnAt = 0;
   const docId = code => C.ROOM_PREFIX + String(code || '');
   const db = () => typeof firebase !== 'undefined' && firebase.apps.length ? firebase.firestore() : null;
-  const auth = () => typeof firebase !== 'undefined' && firebase.apps.length ? firebase.auth().currentUser : null;
+  const authService = () => typeof firebase !== 'undefined' && firebase.apps.length ? firebase.auth() : null;
+  const auth = () => { const service = authService(); return service && service.currentUser || null; };
+  const roomAuthUrl = () => String(C.ROOM_AUTH_URL || '').trim().replace(/\/+$/, '');
+
+  async function waitForFirebaseUser(timeoutMs = 9000) {
+    const service = authService();
+    if (!service) throw new Error('Firebase Auth 尚未初始化。');
+    if (service.currentUser) return service.currentUser;
+    return new Promise((resolve, reject) => {
+      let done = false, off = null;
+      const finish = (error, user) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (off) { try { off(); } catch (_) {} }
+        if (error) reject(error); else resolve(user);
+      };
+      const timer = setTimeout(() => finish(new Error('等待 Firebase 身分驗證逾時。')), timeoutMs);
+      off = service.onAuthStateChanged(user => { if (user) finish(null, user); }, error => finish(error));
+      if (done && off) off();
+    });
+  }
+
+  async function workerRequest(path, payload) {
+    const base = roomAuthUrl();
+    if (!base) throw new Error('尚未設定房間授權 Worker URL。請先部署 gudong-room-auth，再設定 CONFIG.ROOM_AUTH_URL。');
+    const user = await waitForFirebaseUser();
+    const idToken = await user.getIdToken();
+    const response = await fetch(base + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + idToken },
+      body: JSON.stringify(payload || {})
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result || result.ok !== true) {
+      const message = result && result.error ? result.error : `房間授權服務回應失敗（HTTP ${response.status}）。`;
+      console.error('[room-security] Worker request rejected', {
+        path: String(path || ''),
+        status: response.status,
+        error: message
+      });
+      throw new Error(message);
+    }
+    return result.data || {};
+  }
+
   const rootRef = room => db().collection('GudongRoomSecurity').doc(docId(room.roomId));
   const nowUid = () => String((auth() || {}).uid || '');
+
+  // A room may be started by a non-host client because the room document is
+  // collaboratively writable. Only the trusted Root host can sync gameId.
+  // Every client can observe the room update, so the host repairs the Root
+  // when its snapshot listener receives the new gameId.
+  async function syncTrustedGame(room) {
+    if (!room || !room.gameId || Net.mode() !== 'online' || !db()) return null;
+    const key = docId(room.roomId);
+    if (gameSyncInFlight.has(key)) return gameSyncInFlight.get(key);
+
+    const task = (async () => {
+      const base = rootRef(room);
+      const snapshot = await base.get();
+      if (!snapshot.exists) return null;
+      const current = snapshot.data() || {};
+      const isTrustedHost = Number(current.schema) === 2 &&
+        String(current.roomId) === String(room.roomId) &&
+        String(current.hostUid || '') === nowUid() &&
+        String(current.hostPlayerId || '') === String(room.hostId || '') &&
+        String(room.hostId || '') === String(Net.myId || '');
+      if (!isTrustedHost || String(current.gameId || '') === String(room.gameId || '')) return current;
+
+      await workerRequest('/v1/authority/sync-game', {
+        roomCode: String(room.roomId),
+        gameId: String(room.gameId)
+      });
+      const refreshed = await base.get();
+      if (!refreshed.exists) throw new Error('同步本局可信授權後找不到 Root 文件。');
+      const updated = refreshed.data() || {};
+      authorityCache.set(key, updated);
+      return updated;
+    })();
+
+    gameSyncInFlight.set(key, task);
+    try {
+      return await task;
+    } finally {
+      if (gameSyncInFlight.get(key) === task) gameSyncInFlight.delete(key);
+    }
+  }
 
   function warn(message) {
     const now = Date.now();
@@ -90,7 +176,8 @@
         String(seat.roomId) === String(room.roomId) && String(uidEntry.roomId) === String(room.roomId) &&
         String(seat.playerId) === String(player.id) && String(uidEntry.playerId) === String(player.id) &&
         String(seat.authUid) === uid && String(uidEntry.authUid) === uid &&
-        Number(seat.schema) === 1 && Number(uidEntry.schema) === 1);
+        seat.active === true && uidEntry.active === true &&
+        Number(seat.schema) === 2 && Number(uidEntry.schema) === 2);
       if (valid) boundKeys.add(key); else boundKeys.delete(key);
       if (valid !== lastBound) {
         lastBound = valid;
@@ -116,20 +203,25 @@
     const [seatSnap, uidSnap] = await Promise.all([seatRef.get(), uidRef.get()]);
     const seat = seatSnap.exists ? seatSnap.data() || {} : {};
     const uidEntry = uidSnap.exists ? uidSnap.data() || {} : {};
+    const authority = authorityCache.get(docId(room.roomId));
     if (!seatSnap.exists || !uidSnap.exists || String(seat.authUid) !== uid ||
         String(seat.playerId) !== String(player.id) || String(uidEntry.playerId) !== String(player.id) ||
         String(uidEntry.authUid) !== uid || String(seat.roomId) !== String(room.roomId) ||
-        String(uidEntry.roomId) !== String(room.roomId)) {
-      throw new Error('這個 Firebase 帳號尚未取得可信座位綁定；請房主同步座位授權，或執行舊房間 bootstrap。');
+        String(uidEntry.roomId) !== String(room.roomId) || seat.active !== true || uidEntry.active !== true ||
+        Number(seat.schema) !== 2 || Number(uidEntry.schema) !== 2 ||
+        !authority || !Array.isArray(authority.activePlayerIds) ||
+        !authority.activePlayerIds.includes(String(player.id)) ||
+        !authority.activeBindings || String(authority.activeBindings[String(player.id)] || '') !== uid) {
+      throw new Error('這個 Firebase 帳號尚未取得有效的新版座位授權；請重新加入房間，並確認房間授權 Worker 已正常運作。');
     }
     boundKeys.add(`${room.roomId}|${uid}|${player.id}`);
     return true;
   }
 
   async function syncSeatBindings(room) {
-    // Seat/UID bindings are security roots. They are intentionally provisioned
-    // by the Admin SDK bootstrap utility, never minted by an ordinary browser
-    // client from mutable room.playerAuth metadata.
+    // Seat/UID bindings are security roots. They are provisioned only by the
+    // trusted Cloudflare Worker after Firebase ID Token verification; browser
+    // clients never mint bindings from mutable room.playerAuth metadata.
     assertRoom(room);
     await registerOwnSeat(room);
     return true;
@@ -140,10 +232,10 @@
     const base = rootRef(room);
     const snapshot = await base.get();
     if (!snapshot.exists) {
-      throw new Error('房間尚未建立可信授權。請使用 Firebase Admin SDK 執行 scripts/bootstrap-room-security.cjs；瀏覽器不會自行建立房主或座位授權。');
+      throw new Error('房間尚未建立新版可信授權。請使用新版房間授權 Worker 建立房間；舊版房間不能依靠公開欄位自動認領。');
     }
     const current = snapshot.data() || {};
-    if (String(current.roomId) !== String(room.roomId) || String(current.gameId || '') !== String(room.gameId || '') || Number(current.schema) !== 1) {
+    if (String(current.roomId) !== String(room.roomId) || String(current.gameId || '') !== String(room.gameId || '') || Number(current.schema) !== 2) {
       throw new Error('房間可信授權資料與目前對局不一致。');
     }
     authorityCache.set(docId(room.roomId), current);
@@ -225,7 +317,7 @@
       const [authoritySnap, sealSnap] = await Promise.all([tx.get(base), tx.get(sealRef)]);
       if (!authoritySnap.exists) throw new Error('缺少可信房主授權文件，拒絕封存票據。');
       const authority = authoritySnap.data() || {};
-      if (String(authority.hostUid) !== uid || String(authority.hostPlayerId) !== String(room.hostId)) {
+      if (Number(authority.schema) !== 2 || String(authority.hostUid) !== uid || String(authority.hostPlayerId) !== String(room.hostId)) {
         throw new Error('目前帳號不是可信投票協調者，拒絕建立封票證明。');
       }
       if (String(authority.gameId) !== String(room.gameId)) throw new Error('可信授權文件尚未同步至目前對局。');
@@ -308,50 +400,32 @@
   }
 
   async function heartbeat() {
-    const uid = nowUid();
-    const room = Net.room() || Net.bgRoom();
-    if (!room || Net.mode() !== 'online' || !db() || !uid) return;
-    const ref = rootRef(room);
+    const activeRoom = Net.room() || Net.bgRoom();
+    // Only the trusted room coordinator may send the Worker heartbeat.
+    // Regular players still keep their active seats; they simply do not call
+    // this host-only endpoint and therefore do not generate expected 403s.
+    if (
+      !activeRoom ||
+      Net.mode() !== 'online' ||
+      !nowUid() ||
+      !Security.isCoordinator(activeRoom)
+    ) return;
     try {
-      const snap = await ref.get();
-      const data = snap.exists ? snap.data() || {} : {};
-      if (!snap.exists || String(data.hostUid) !== uid || String(data.hostPlayerId) !== String(room.hostId)) return;
-      await ref.update({ heartbeatAt: firebase.firestore.FieldValue.serverTimestamp() });
+      await workerRequest('/v1/authority/heartbeat', { roomCode: String(activeRoom.roomId) });
     } catch (error) {
-      console.warn('[room-security] heartbeat update failed', error && error.message || error);
+      console.warn('[room-security] trusted heartbeat failed', error && error.message || error);
     }
   }
 
   async function transferAuthority(oldRoom, newRoom) {
-    const uid = nowUid();
-    if (!oldRoom || !newRoom || !uid || oldRoom.hostId === newRoom.hostId || !db()) return;
-    const ref = rootRef(newRoom);
-    const existingAuthority = await ref.get();
-    if (!existingAuthority.exists) return; // First-time/legacy bootstrap is handled explicitly, never inferred from mutable room fields.
-    const newHost = (newRoom.players || []).find(p => p && p.id === newRoom.hostId && !p.isBot);
-    if (!newHost || !newHost.authUid) return;
-    await db().runTransaction(async tx => {
-      const snap = await tx.get(ref);
-      if (!snap.exists) throw new Error('房主轉移失敗：可信授權文件不存在。');
-      const current = snap.data() || {};
-      const isCurrentHost = String(current.hostUid) === uid;
-      const heartbeat = current.heartbeatAt && typeof current.heartbeatAt.toMillis === 'function'
-        ? current.heartbeatAt.toMillis() : 0;
-      const isStaleTakeover = !isCurrentHost && heartbeat > 0 && Date.now() - heartbeat > 25000 &&
-        String(newHost.authUid) === uid;
-      if (!isCurrentHost && !isStaleTakeover) return;
-      const seatRef = ref.collection('seats').doc(String(newHost.id));
-      const uidRef = ref.collection('uids').doc(String(newHost.authUid));
-      const [seatSnap, uidSnap] = await Promise.all([tx.get(seatRef), tx.get(uidRef)]);
-      if (!seatSnap.exists || !uidSnap.exists || String(seatSnap.data().authUid) !== String(newHost.authUid) ||
-          String(uidSnap.data().playerId) !== String(newHost.id)) {
-        throw new Error('新房主缺少不可變身分綁定，拒絕移交協調權。');
-      }
-      tx.update(ref, { hostPlayerId: String(newHost.id), hostUid: String(newHost.authUid),
-        gameId: newRoom.gameId ? String(newRoom.gameId) : null, heartbeatAt: firebase.firestore.FieldValue.serverTimestamp() });
+    if (!oldRoom || !newRoom || !nowUid() || oldRoom.hostId === newRoom.hostId || !db()) return;
+    await workerRequest('/v1/authority/transfer', {
+      roomCode: String(newRoom.roomId),
+      newHostPlayerId: String(newRoom.hostId || '')
     });
-    const snap = await ref.get();
-    if (snap.exists) authorityCache.set(docId(newRoom.roomId), snap.data());
+    const snap = await rootRef(newRoom).get();
+    if (!snap.exists) throw new Error('房主移交後找不到可信授權 Root。');
+    authorityCache.set(docId(newRoom.roomId), snap.data() || {});
   }
 
   const Security = {
@@ -370,9 +444,13 @@
       watchAuthority(room);
       watchOwnBinding(room);
       watchActiveSeals(room);
+      // A host may be rejoining a room whose gameId was published by another
+      // client before the trusted Root was synchronized. Repair it before the
+      // strict ensureAuthority comparison so the existing room remains usable.
+      await syncTrustedGame(room);
       const authority = await ensureAuthority(room);
       await registerOwnSeat(room);
-      if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成可信座位綁定；請房主使用 Admin SDK 更新房間授權。');
+      if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
       if (!heartbeatTimer) heartbeatTimer = root.setInterval(() => { void heartbeat(); }, 12000);
       Net.commit(Net.room() || room); // Re-evaluate vote coordination after the security cache is ready.
       return true;
@@ -391,22 +469,37 @@
       const uid = nowUid();
       const player = room && (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
       return !!(uid && player && entry && String(entry.roomId) === String(room.roomId) &&
-        String(entry.gameId || '') === String(room.gameId || '') && Number(entry.schema) === 1 &&
+        String(entry.gameId || '') === String(room.gameId || '') && Number(entry.schema) === 2 &&
+        Array.isArray(entry.activePlayerIds) && entry.activePlayerIds.includes(String(player.id)) &&
+        entry.activeBindings && String(entry.activeBindings[String(player.id)] || '') === uid &&
         boundKeys.has(`${room.roomId}|${uid}|${player.id}`));
     },
     isCoordinator(room) {
+      // Coordinator power is intentionally separate from a player's vote seat.
+      // A departing host may still coordinate the bot-only continuation until
+      // a trusted Worker handoff changes the root authority.
       const uid = nowUid();
       const entry = room && authorityCache.get(docId(room.roomId));
-      const player = room && (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
-      return !!(uid && player && entry && String(entry.gameId || '') === String(room.gameId || '') &&
+      return !!(uid && entry && Number(entry.schema) === 2 &&
+        String(entry.roomId) === String(room.roomId) &&
+        String(entry.gameId || '') === String(room.gameId || '') &&
         String(entry.hostUid) === uid && String(entry.hostPlayerId) === String(Net.myId) &&
-        boundKeys.has(`${room.roomId}|${uid}|${player.id}`));
+        String(room.hostId) === String(Net.myId));
     },
     async refresh(room) {
       if (!room || Net.mode() !== 'online' || !db()) return null;
       const snap = await rootRef(room).get();
       if (!snap.exists) { authorityCache.delete(docId(room.roomId)); return null; }
-      const data = snap.data() || {};
+      let data = snap.data() || {};
+      if (room.gameId && String(data.gameId || '') !== String(room.gameId)) {
+        try {
+          const synced = await syncTrustedGame(room);
+          if (synced) data = synced;
+        } catch (error) {
+          warn('本局可信投票協調身分同步失敗；投票會保持鎖定。' +
+            (error && error.message ? `（${error.message}）` : ''));
+        }
+      }
       authorityCache.set(docId(room.roomId), data);
       watchAuthority(room);
       watchOwnBinding(room);
@@ -436,32 +529,117 @@
   };
   GD.RoomSecurity = Security;
 
-  const originalJoin = Net.join.bind(Net);
-  Net.join = async options => {
-    const joined = await originalJoin(options);
-    if (Net.mode() === 'online' && joined) {
-      try { await Security.afterJoin(joined); }
-      catch (error) {
-        warn('房間安全授權尚未完成；投票功能會保持鎖定，不會退回公開房間票單。' + (error && error.message ? `（${error.message}）` : ''));
+  Security.activateOwnSeat = async room => workerRequest('/v1/seat/activate', { roomCode: String(room.roomId) });
+  Security.deactivateOwnSeat = async room => {
+    const uid = nowUid();
+    try {
+      return await workerRequest('/v1/seat/deactivate', { roomCode: String(room.roomId) });
+    } finally {
+      const prefix = String(room.roomId) + '|' + uid + '|';
+      for (const key of [...boundKeys]) if (key.startsWith(prefix)) boundKeys.delete(key);
+      for (const [key, off] of bindingWatchers.entries()) {
+        if (key.startsWith(prefix)) {
+          try { off(); } catch (_) {}
+          bindingWatchers.delete(key);
+        }
       }
     }
-    return joined;
+  };
+
+  const originalJoin = Net.join.bind(Net);
+  Net.join = async options => {
+    if (!options || options.asMode !== 'online') {
+      if (Net.room() || Net.bgRoom()) {
+        const leaveResult = Net.leave(true);
+        if (leaveResult && typeof leaveResult.then === 'function') await leaveResult;
+        if (Net.waitForPendingSeatTakeover) await Net.waitForPendingSeatTakeover();
+      }
+      Net.setMyId(Net.localPlayerId());
+      return originalJoin(options || {});
+    }
+
+    const targetRoomCode = String(options.code || '').replace(/\D/g, '').slice(0, 4);
+    const currentRoom = Net.room() || Net.bgRoom();
+    const isRejoiningSameRoom = !!(currentRoom &&
+      String(currentRoom.roomId || '') === targetRoomCode);
+
+    // Re-entering the same room must not run the normal leave flow first:
+    // leave() replaces the human with a Bot and asynchronously deactivates
+    // this same trusted seat. Calling ensure before that teardown used to
+    // return active:true, then teardown revoked the seat before activate().
+    // For the same room, stop only this tab's listeners and preserve the
+    // existing human seat. Different-room joins still use the normal handoff.
+    if (isRejoiningSameRoom) {
+      if (Net.waitForPendingSeatTakeover) await Net.waitForPendingSeatTakeover();
+      await Net.leave(true, true);
+    }
+
+    const reservation = await workerRequest('/v1/seat/ensure', {
+      roomCode: targetRoomCode,
+      displayName: String(options.name || '')
+    });
+    if (!reservation.playerId) throw new Error('授權服務沒有簽發玩家座位 ID，已拒絕加入。');
+
+    if (!isRejoiningSameRoom && (Net.room() || Net.bgRoom())) {
+      const leaveResult = Net.leave(true);
+      if (leaveResult && typeof leaveResult.then === 'function') await leaveResult;
+      if (Net.waitForPendingSeatTakeover) await Net.waitForPendingSeatTakeover();
+    }
+    Net.setMyId(reservation.playerId);
+    let joined = null;
+    try {
+      joined = await originalJoin(options);
+      await Security.activateOwnSeat(joined);
+      await Security.afterJoin(joined);
+      Net.commit(Net.room() || joined);
+      return joined;
+    } catch (error) {
+      try {
+        const leaveResult = Net.leave(true);
+        if (leaveResult && typeof leaveResult.then === 'function') await leaveResult;
+      } catch (_) {
+        try { Net.leave(true, true); } catch (_) {}
+      }
+      Net.setMyId(Net.localPlayerId());
+      throw error;
+    }
   };
 
   async function afterCommitted(before, latest) {
     if (!before || !latest || Net.mode() !== 'online' || before.roomId !== latest.roomId) return;
     try {
-      if (before.hostId !== latest.hostId) await transferAuthority(before, latest);
+      if (before.hostId !== latest.hostId && latest.hostId) await transferAuthority(before, latest);
+
+      // The trusted Root, not the mutable room.playerAuth array, defines
+      // which human UIDs must submit commitments before a seal is issued.
+      // Reconcile any stale active voter seat after a host-authorized kick,
+      // AFK replacement, or an interrupted earlier deactivation request.
+      if (Security.isCoordinator(latest)) {
+        const rootSnapshot = await rootRef(latest).get();
+        if (rootSnapshot.exists) {
+          const trustedRoot = rootSnapshot.data() || {};
+          authorityCache.set(docId(latest.roomId), trustedRoot);
+          const currentHumans = new Set((latest.players || [])
+            .filter(player => player && !player.isBot).map(player => String(player.id)));
+          const activeIds = Array.isArray(trustedRoot.activePlayerIds) ? trustedRoot.activePlayerIds : [];
+          for (const removedId of activeIds) {
+            if (String(removedId) === String(Net.myId) || currentHumans.has(String(removedId))) continue;
+            const replacement = (latest.players || []).find(player => player && player.isBot &&
+              String(player.replacedHumanId || '') === String(removedId));
+            await workerRequest('/v1/seat/deactivate-player', {
+              roomCode: String(latest.roomId),
+              playerId: String(removedId),
+              reclaimable: !!(replacement && replacement.reclaimable === true)
+            });
+          }
+          const refreshedRoot = await rootRef(latest).get();
+          if (refreshedRoot.exists) authorityCache.set(docId(latest.roomId), refreshedRoot.data() || {});
+        }
+      }
+
       if (before.gameId !== latest.gameId && latest.gameId) {
-        const ref = rootRef(latest), uid = nowUid();
-        await db().runTransaction(async tx => {
-          const snap = await tx.get(ref);
-          if (!snap.exists || String((snap.data() || {}).hostUid) !== uid ||
-              String((snap.data() || {}).hostPlayerId) !== String(latest.hostId)) return;
-          tx.update(ref, { gameId: latest.gameId ? String(latest.gameId) : null });
-        });
-        const refreshed = await ref.get();
-        if (refreshed.exists) authorityCache.set(docId(latest.roomId), refreshed.data());
+        const refreshed = await syncTrustedGame(latest);
+        if (refreshed) authorityCache.set(docId(latest.roomId), refreshed);
       }
       await ensureTrustedSeals(latest);
     } catch (error) {
@@ -476,7 +654,8 @@
   Net.actOnRoom = async (target, fn, targetMode) => {
     const before = target ? { roomId: target.roomId, gameId: target.gameId, hostId: target.hostId,
       voteSealRound: Number(target.voteSealRound) || 0,
-      personVoteSealGameId: String(target.personVoteSealGameId || ''), status: target.status } : null;
+      personVoteSealGameId: String(target.personVoteSealGameId || ''), status: target.status,
+      humanPlayerIds: (target.players || []).filter(player => player && !player.isBot).map(player => String(player.id)) } : null;
     const ok = await originalActOnRoom(target, fn, targetMode);
     if (ok && before) {
       const latest = Net.room() || Net.bgRoom();
@@ -489,7 +668,8 @@
     const active = Net.room() || Net.bgRoom();
     const before = active ? { roomId: active.roomId, gameId: active.gameId, hostId: active.hostId,
       voteSealRound: Number(active.voteSealRound) || 0,
-      personVoteSealGameId: String(active.personVoteSealGameId || ''), status: active.status } : null;
+      personVoteSealGameId: String(active.personVoteSealGameId || ''), status: active.status,
+      humanPlayerIds: (active.players || []).filter(player => player && !player.isBot).map(player => String(player.id)) } : null;
     const ok = await originalAct(fn);
     if (ok && before) {
       const latest = Net.room() || Net.bgRoom();
