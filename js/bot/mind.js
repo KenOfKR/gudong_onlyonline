@@ -95,6 +95,138 @@
     })).sort((a, b) => a.speechIndex - b.speechIndex || a.passIndex - b.passIndex);
   }
 
+  // Multi-round audit built only from public speeches, public pass/speech order and opened vote results.
+  // Rank-1 truth and other players' private inspections are intentionally never read here.
+  function buildLongitudinalEvidence(room, throughRound) {
+    const rounds = Array.isArray(room && room.rounds) ? room.rounds : [];
+    const lastIndex = Math.min(rounds.length - 1, Number.isInteger(throughRound) ? throughRound : rounds.length - 1);
+    const players = Array.isArray(room && room.players) ? room.players : [];
+    const byPlayer = Object.fromEntries(players.filter(p => p && p.id).map(p => [String(p.id), {
+      playerId: String(p.id), rounds: [], voteRiskScore: 0, allInPublicFakeRounds: [],
+      secondRoundAnomaly: false, claimResultMismatches: [], speechVoteMismatches: []
+    }]));
+    const roundSummaries = [], oneOfConflicts = [];
+    for (let r = 0; r <= lastIndex; r += 1) {
+      const rd = rounds[r];
+      if (!rd) continue;
+      const passOrder = Array.isArray(rd.passOrder) ? rd.passOrder : [];
+      const speechOrder = Array.isArray(rd.speechOrder) ? rd.speechOrder : [];
+      const claimGroups = new Map();
+      const speechByPlayer = new Map();
+      const speechRows = orderedSpeechRows(rd);
+      speechRows.forEach(({ sp, speechIndex, passIndex }) => {
+        if (!sp || !sp.playerId) return;
+        const pid = String(sp.playerId);
+        const parsed = speechData(sp, room, rd);
+        const claims = (Array.isArray(parsed.claims) ? parsed.claims : [])
+          .filter(item => item && item.beast && typeof item.real === 'boolean')
+          .map(item => ({ beast: String(item.beast), real: item.real }));
+        const callTargets = [...new Set([...(parsed.callBeasts || []), parsed.callBeast]
+          .filter(Boolean).map(String))];
+        const row = {
+          playerId: pid, round: r + 1,
+          passPosition: passIndex >= 0 ? passIndex + 1 : null,
+          speechPosition: speechIndex >= 0 ? speechIndex + 1 : null,
+          claims, callTargets, publicSelfRole: parsed.selfRole || null
+        };
+        speechByPlayer.set(pid, row);
+        claims.forEach(claim => {
+          const key = claim.beast;
+          if (!claimGroups.has(key)) claimGroups.set(key, { beast: key, trueIds: new Set(), falseIds: new Set() });
+          const group = claimGroups.get(key);
+          (claim.real ? group.trueIds : group.falseIds).add(pid);
+        });
+      });
+      claimGroups.forEach(group => {
+        if (!group.trueIds.size || !group.falseIds.size) return;
+        const trueIds = [...group.trueIds], falseIds = [...group.falseIds];
+        oneOfConflicts.push({
+          round: r + 1, beast: group.beast,
+          trueClaimantIds: trueIds, falseClaimantIds: falseIds,
+          candidateIds: [...new Set([...trueIds, ...falseIds])],
+          relationship: 'one-of-conflict', guiltStatus: 'unresolved',
+          rule: 'opposing public claims create a conflict group; neither claimant is individually confirmed evil'
+        });
+      });
+
+      const completed = r < lastIndex || room.status === 'gameover';
+      const rank2 = completed && rd.voteResults && rd.voteResults.rank2 && rd.voteResults.rank2.hidden !== true
+        ? rd.voteResults.rank2 : null;
+      const voterRows = [];
+      if (completed && rank2) {
+        Object.entries(rd.votes || {}).forEach(([pidRaw, ballot]) => {
+          const pid = String(pidRaw);
+          const publicSpeech = speechByPlayer.get(pid) || { claims: [], callTargets: [], passPosition: null, speechPosition: null };
+          const cleanBallot = {};
+          Object.entries(ballot || {}).forEach(([beast, count]) => {
+            const n = Math.max(0, Number(count) || 0);
+            if (n > 0) cleanBallot[String(beast)] = n;
+          });
+          const total = Object.values(cleanBallot).reduce((sum, value) => sum + value, 0);
+          const rank2Votes = Number(cleanBallot[rank2.name] || 0);
+          const concentration = total > 0 ? rank2Votes / total : 0;
+          const allInOnPublicFake = rank2.isReal === false && total > 0 && concentration >= 0.999;
+          const claimOnRank2 = publicSpeech.claims.find(item => item.beast === String(rank2.name));
+          const claimResultMismatch = !!(claimOnRank2 && claimOnRank2.real !== !!rank2.isReal);
+          const callTargets = publicSpeech.callTargets || [];
+          const committedCallTarget = callTargets.some(beast => Number(cleanBallot[beast] || 0) > 0);
+          const speechVoteMismatch = total > 0 && callTargets.length > 0 && !committedCallTarget;
+          // Position affects the credibility weight of a claim/result mismatch, not the skill's actual order.
+          const passPosition = publicSpeech.passPosition;
+          const positionWeight = passPosition == null ? 0.35 : passPosition <= 2 ? 1 : passPosition <= 4 ? 0.62 : 0.28;
+          const audit = {
+            playerId: pid, round: r + 1, passPosition: passPosition,
+            speechPosition: publicSpeech.speechPosition,
+            ballot: cleanBallot, totalVotes: total,
+            rank2Beast: String(rank2.name), rank2PublicReal: !!rank2.isReal,
+            rank2Votes, rank2Concentration: Number(concentration.toFixed(3)),
+            allInOnPublicFake, claimResultMismatch, mismatchPositionWeight: positionWeight,
+            speechVoteMismatch, callTargets
+          };
+          voterRows.push(audit);
+          if (!byPlayer[pid]) return;
+          const history = byPlayer[pid];
+          history.rounds.push(audit);
+          if (allInOnPublicFake) {
+            history.allInPublicFakeRounds.push(r + 1);
+            const roundBonus = r === 1 ? 0.8 : 0;
+            const latePassBonus = passPosition != null && passPosition >= 6 ? 0.45 : 0;
+            history.voteRiskScore += 2.2 + roundBonus + latePassBonus;
+            if (r === 1) history.secondRoundAnomaly = true;
+          }
+          if (claimResultMismatch) {
+            history.claimResultMismatches.push({ round: r + 1, beast: String(rank2.name), weight: positionWeight,
+              passPosition, speechPosition: publicSpeech.speechPosition });
+            history.voteRiskScore += 0.9 * positionWeight;
+          }
+          if (speechVoteMismatch) {
+            history.speechVoteMismatches.push({ round: r + 1, callTargets: callTargets.slice(), ballot: cleanBallot });
+            history.voteRiskScore += 1.1;
+          }
+        });
+      }
+      roundSummaries.push({ round: r + 1, passOrder: passOrder.slice(), speechOrder: speechOrder.slice(),
+        publicClaimConflictCount: [...claimGroups.values()].filter(group => group.trueIds.size && group.falseIds.size).length,
+        completed, openedRank2: rank2 ? { name: String(rank2.name), isReal: !!rank2.isReal } : null,
+        voters: voterRows });
+    }
+    Object.values(byPlayer).forEach(history => {
+      history.voteRiskScore = Number(Math.min(9, history.voteRiskScore).toFixed(2));
+      history.hasRepeatedVoteRisk = history.allInPublicFakeRounds.length >= 2 ||
+        (history.claimResultMismatches.length + history.speechVoteMismatches.length >= 2);
+      // Deliberately no negative adjustment in a later round: a good-looking round 3
+      // cannot silently erase questionable completed-round actions from round 1/2.
+    });
+    return {
+      throughRound: lastIndex + 1,
+      roundCount: roundSummaries.length,
+      rounds: roundSummaries,
+      oneOfConflicts,
+      byPlayer,
+      provenance: 'public-speeches-public-votes-opened-rank2-only-no-private-opponent-inspections-no-hidden-first-place-truth'
+    };
+  }
+
   // This is a source label for a PUBLIC CLAIM, not proof of an actual private inspection.
   // A player's "I checked it" remains a self-report until independently cross-checked.
   function classifyPublicClaim(sp, parsed, repeatedSameVerdict) {
@@ -1416,6 +1548,18 @@
       })));
     }
     ctx.inferredPartners = inferredPartners.slice();
+    ctx.longitudinal = buildLongitudinalEvidence(room, t);
+    Object.entries(ctx.longitudinal.byPlayer).forEach(([pid, history]) => {
+      const rec = prof[pid];
+      if (!rec) return;
+      rec.longitudinalEvidence = history;
+      if (history.voteRiskScore > 0) {
+        bump(rec, {
+          evil: history.voteRiskScore,
+          why: `跨局實際票型覆盤：累計 ${history.allInPublicFakeRounds.length} 次全押公開贗品第二名、${history.claimResultMismatches.length} 次公開主張與開出結果不同、${history.speechVoteMismatches.length} 次號召與實際落票不一致；這是行為風險，不是身份定案`
+        });
+      }
+    });
     buildInformationSkill(ctx, prof);
     return prof;
   }
@@ -1688,7 +1832,8 @@
     const A = {
       ctx, prof, post: pst.post, laoAt: pst.laoAt, confident: pst.confident,
       socialGraph: ctx.socialGraph || { signals: [], relationshipEdges: [], relationshipSummary: [], abilityReports: [], coalitions: [], pressureByPlayer: {}, echoByPlayer: {}, provenance: 'public-speech-only-no-private-opponent-mind' },
-      laoTiming, claimEvidence, consensusDecomposition: claimEvidence.groups, consensusAlerts: claimEvidence.alerts,
+      laoTiming, claimEvidence, longitudinal: ctx.longitudinal || null,
+      consensusDecomposition: claimEvidence.groups, consensusAlerts: claimEvidence.alerts,
       uncertaintyReports: ctx.uncertaintyReports || [],
       roleClaimAudit: roleClaimAudit.rows,
       roleSwapPairs: evaluateRoleSwapHypotheses(ctx, prof, roleClaimAudit),
@@ -1714,6 +1859,63 @@
     return A;
   }
 
+  function evaluateXuDisclosurePolicy(bot, room, analysis) {
+    const rd = room && room.rounds && room.rounds[room.currentRoundIdx];
+    if (!bot || !room || !rd || bot.role !== '許願' || !GD.isGood(bot.role)) return null;
+    const passOrder = Array.isArray(rd.passOrder) ? rd.passOrder : [];
+    const speechOrder = Array.isArray(rd.speechOrder) ? rd.speechOrder : [];
+    const passIndex = passOrder.findIndex(id => String(id) === String(bot.id));
+    const speechIndex = speechOrder.findIndex(id => String(id) === String(bot.id));
+    const passPosition = passIndex >= 0 ? passIndex + 1 : null;
+    const speechPosition = speechIndex >= 0 ? speechIndex + 1 : null;
+    const roleAudit = Array.isArray(analysis && analysis.roleClaimAudit) ? analysis.roleClaimAudit : [];
+    const publicXuClaimIds = new Set(roleAudit.filter(row => row && row.role === '許願' &&
+      String(row.playerId) !== String(bot.id)).map(row => String(row.playerId)));
+    const inferredXuIds = Object.entries(analysis && analysis.prof || {}).filter(([id, rec]) =>
+      String(id) !== String(bot.id) && !rec.knownEvil && rec.knownCamp !== 'evil' &&
+      Number(rec.probs && rec.probs['許願'] || 0) >= 28).map(([id]) => String(id));
+    const competingXuIds = [...new Set([...publicXuClaimIds, ...inferredXuIds])];
+    const publicXuPressure = roleAudit.filter(row => row && row.role === '許願' &&
+      String(row.playerId) === String(bot.id)).length;
+    const ownTag = String(bot.name || '');
+    const roleMentionPressure = (rd.speeches || []).filter(sp => sp && sp.playerId !== bot.id &&
+      /許願|雙查驗|第二尊|兩筆查驗|多查驗/.test(String(sp.text || '')) &&
+      (ownTag && String(sp.text || '').includes(ownTag))).length;
+    const priorOpened = (room.rounds || []).slice(0, room.currentRoundIdx + (room.status === 'gameover' ? 1 : 0))
+      .filter((historyRound, index) => index < room.currentRoundIdx || room.status === 'gameover')
+      .map(historyRound => historyRound && historyRound.voteResults && historyRound.voteResults.rank2)
+      .filter(rank2 => rank2 && rank2.hidden !== true);
+    const publicRealCount = priorOpened.filter(rank2 => rank2.isReal === true).length;
+    const publicFakeCount = priorOpened.filter(rank2 => rank2.isReal === false).length;
+    const roundNumber = Number(rd.roundNum) || Number(room.currentRoundIdx) + 1;
+    const urgency = roundNumber >= 3 && publicRealCount <= 1 ? 'high'
+      : roundNumber >= 2 && publicFakeCount >= 1 && publicRealCount <= 1 ? 'medium' : 'low';
+    const latePass = passPosition != null && passPosition >= 6;
+    const lateSpeech = speechPosition != null && speechPosition >= 6;
+    const competing = competingXuIds.length > 0;
+    let mode = 'selective-one';
+    if ((latePass || lateSpeech) && urgency !== 'high') mode = competing ? 'conceal' : 'hint';
+    else if (competing && urgency !== 'high') mode = 'conceal';
+    else if (latePass || lateSpeech) mode = urgency === 'high' ? 'selective-one' : 'hint';
+    else if (urgency === 'high') mode = 'selective-one';
+    const allowFangCover = urgency === 'high' && (competing || publicXuPressure > 0 || roleMentionPressure > 0);
+    const allowDualInspection = urgency === 'high' && speechPosition === speechOrder.length &&
+      passPosition != null && passPosition <= 3 && !competing;
+    return {
+      mode, urgency, round: roundNumber,
+      passPosition, speechPosition,
+      competingXuCount: competingXuIds.length,
+      publicXuPressure: publicXuPressure + roleMentionPressure,
+      priorPublicRank2Real: publicRealCount, priorPublicRank2Fake: publicFakeCount,
+      maxPublicClaims: mode === 'conceal' || mode === 'hint' ? 0 : (allowDualInspection ? 2 : 1),
+      allowFangCover, allowDualInspection,
+      rationale: mode === 'conceal' ? '桌上已有競爭許願訊號，且目前公開收益不足以抵銷身份暴露風險' :
+        mode === 'hint' ? '目前處於較晚傳牌或發言位置，優先用公開票型與矛盾暗示，不直接攤出私有查驗' :
+          urgency === 'high' ? '公開分數壓力偏高，允許選擇性揭露一項；只有尾位且早傳牌等嚴格條件成立才可考慮雙報' :
+            '前段位置可自然提供一項可核對資訊，其餘查驗仍保留'
+    };
+  }
+
   function findAskedMe(ctx) {
     const hit = (ctx.rd.speeches || []).find(sp => sp.playerId !== ctx.bot.id && (speechData(sp, ctx.room, ctx.rd).asked || []).includes(ctx.bot.id));
     return hit ? { callerId: hit.playerId, callerName: hit.speakerName, round: ctx.t + 1 } : null;
@@ -1733,6 +1935,6 @@
     return call;
   }
 
-  GD.Mind = { analyze, context, posterior, buildProfiles, buildInformationSkill, pubFakeVotes, passPositionPrior, voteViewAdjustment, inspectionTruth, observedTruth, auditTruth, blindCandidateWindows, orderedSpeechRows, classifyPublicClaim, collectPublicClaimEvidence, collectPublicRoleClaimAudit, collectSocialIntentGraph, buildLaoTimeline, EVIL };
+  GD.Mind = { analyze, context, posterior, buildProfiles, buildInformationSkill, pubFakeVotes, passPositionPrior, voteViewAdjustment, inspectionTruth, observedTruth, auditTruth, blindCandidateWindows, orderedSpeechRows, buildLongitudinalEvidence, evaluateXuDisclosurePolicy, classifyPublicClaim, collectPublicClaimEvidence, collectPublicRoleClaimAudit, collectSocialIntentGraph, buildLaoTimeline, EVIL };
   if (typeof module !== 'undefined' && module.exports) module.exports = GD.Mind;
 })(typeof window !== 'undefined' ? window : global);

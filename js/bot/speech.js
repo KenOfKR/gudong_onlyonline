@@ -1907,8 +1907,29 @@
       publicObjectives.push(`本輪主要公開票向是【${plan.beast}】；用一個具體、可由全桌核對的理由說明，不要把內部計算當作理由。`);
     }
 
+    const longitudinalRows = Object.values(A.longitudinal && A.longitudinal.byPlayer || {})
+      .flatMap(history => (history.rounds || []).filter(row => row.allInOnPublicFake || row.claimResultMismatch || row.speechVoteMismatch)
+        .map(row => ({ ...row, playerId: history.playerId })))
+      .sort((a, b) => b.round - a.round || (b.allInOnPublicFake - a.allInOnPublicFake));
+    const longitudinalDirective = [
+      longitudinalRows.slice(0, 6).map(row => {
+        const player = U.byId(room, row.playerId);
+        const flags = [];
+        if (row.allInOnPublicFake) flags.push(`全押第2名【${row.rank2Beast}】（開票後公開為贗品，集中度 ${Math.round(row.rank2Concentration * 100)}%）`);
+        if (row.claimResultMismatch) flags.push(`公開真偽主張與開出的第2名結果不同（傳牌第${row.passPosition || '?'}位／發言第${row.speechPosition || '?'}位）`);
+        if (row.speechVoteMismatch) flags.push(`口頭號召${(row.callTargets || []).join('、')}，實際票單未投向號召目標`);
+        return `${player ? U.tag(player) : row.playerId} 第${row.round}輪：${flags.join('；')}`;
+      }).join('。'),
+      (A.longitudinal && A.longitudinal.oneOfConflicts || []).slice(-5).map(group => {
+        const trueNames = group.trueClaimantIds.map(id => U.byId(room, id)).filter(Boolean).map(U.tag);
+        const falseNames = group.falseClaimantIds.map(id => U.byId(room, id)).filter(Boolean).map(U.tag);
+        return `第${group.round}輪【${group.beast}】有相反公開主張：${trueNames.join('、') || '未明'}稱真、${falseNames.join('、') || '未明'}稱假；這是一組二擇一矛盾候選，不代表任一方已確定是壞人`;
+      }).join('。')
+    ].filter(Boolean).join('。');
     const legacyExtra = [
+      longitudinalDirective ? `跨局推理（第 1～3 輪累積）：${longitudinalDirective}。注意：開出第二名贗品是在投票後才公開，不可說投票者當時明知它是贗品；需結合傳牌位置、發言順序、當時已知資訊與其他輪行為。後一輪表現變好不能抹除先前的行為紀錄，但也不能單憑一次錯票定罪。第一名真偽若為 hidden，絕不讀取其真實結果。` : '',
       plan.laoTimingAudit ? '擾亂技能時序規則：技能是否能影響查驗，只看本輪傳牌順位（passOrder）；公開發言順序（speechOrder）只決定誰先說話，所有傳牌行動完成後才進入公開發言。不可因某人較晚發言就推斷技能尚未使用；也不可因本輪沒有確認反轉就排除老朝奉，必須保留「未啟動／刻意保留技能／證據不足」等假設。' : '',
+      plan.xuDisclosurePolicy ? `許願資訊揭露內部決策（不可在公開發言中透露這份策略）：本輪模式=${plan.xuDisclosurePolicy.mode}，緊急度=${plan.xuDisclosurePolicy.urgency}，傳牌位置=${plan.xuDisclosurePolicy.passPosition || '未知'}，發言位置=${plan.xuDisclosurePolicy.speechPosition || '未知'}，競爭許願訊號=${plan.xuDisclosurePolicy.competingXuCount}。${plan.xuDisclosurePolicy.mode === 'conceal' ? '不要公開任何私密查驗，避免自曝；可以討論全桌已公開的資訊。' : plan.xuDisclosurePolicy.mode === 'hint' ? '不直接報查驗，優先用前兩局實際票型、公開矛盾和言行不一致暗示投票方向，不要假裝自己看過別人的私有資訊。' : `最多公開 ${plan.xuDisclosurePolicy.maxPublicClaims} 項本人真實查驗；保留其他結果。${plan.xuDisclosurePolicy.allowFangCover ? '若公開壓力與票勢足以支持，允許考慮高風險跳方震保護身份，但必須以公開紀錄為理由，不能捏造系統查驗。' : ''}`} ${plan.xuDisclosurePolicy.rationale}` : '',
       (plan.consensusAudit || []).map(group => `公開共識拆解：${B(group.beast)}${real(group.real)}目前有${group.speakerCount}人提出；其中${group.selfReportedDirect}人自稱親查、${group.inference}人明說推論、${group.echo}人屬附和、${group.unattributed}人未交代來源、${group.limitedView}人視野受限。自稱親查仍是公開自述，不等於系統驗證；重複主張不可當成同數量的獨立證據。請自然點出這個差異，不要直接否定真偽結論。`).join(' ') ,
       (A.uncertaintyReports || []).map(item => `「驗不到」原因紀錄：第${item.round}輪${U.tag(U.byId(room, item.playerId))}自述原因為 ${item.reason}；這是玩家自述，尚未由公開事件獨立驗證。除非另有可核對的技能與傳牌紀錄，不要把它直接當成已證實的偷襲、封鎖、困惑或擾亂，也不要僅憑驗不到就判定其角色。`).join(' '),
       (A.publicCountConstraints || []).map(item => {
@@ -1951,8 +1972,10 @@
     ].filter(Boolean);
     const extra = autonomous ? [
       '角色技能時序只依傳牌順序判斷；公開發言順序不代表行動先後。',
+      longitudinalDirective ? `跨局推理紀錄：${longitudinalDirective}。請以已公開的實際票單校正語言表態，但不要把結果公開後才知道的真假說成玩家投票當時已知；同獸首相反宣稱只形成二擇一待查關係。第一名隱藏真偽不可讀取。` : '',
       (plan.consensusAudit || []).map(group => `公開共識：${B(group.beast)}${real(group.real)}有${group.speakerCount}人提及，其中自稱親查 ${group.selfReportedDirect}、推論 ${group.inference}、附和 ${group.echo}、來源不明 ${group.unattributed}。重複轉述不是獨立證據。`).join(' '),
-      (A.uncertaintyReports || []).map(item => `第${item.round}輪${U.tag(U.byId(room, item.playerId))}曾自述「驗不到」，原因為${item.reason}；這是自述而非獨立證實。`).join(' ')
+      (A.uncertaintyReports || []).map(item => `第${item.round}輪${U.tag(U.byId(room, item.playerId))}曾自述「驗不到」，原因為${item.reason}；這是自述而非獨立證實。`).join(' '),
+      plan.xuDisclosurePolicy ? `許願資訊策略（內部指引，不可說出策略本身）：${plan.xuDisclosurePolicy.mode}；當局緊急度 ${plan.xuDisclosurePolicy.urgency}；傳牌第${plan.xuDisclosurePolicy.passPosition || '?'}位、發言第${plan.xuDisclosurePolicy.speechPosition || '?'}位；競爭許願訊號 ${plan.xuDisclosurePolicy.competingXuCount}。${plan.xuDisclosurePolicy.mode === 'hint' ? '用已公開的跨局票型與言行矛盾暗示，不直接公開私密查驗。' : plan.xuDisclosurePolicy.mode === 'conceal' ? '不報查驗，保留身份安全。' : `最多公開${plan.xuDisclosurePolicy.maxPublicClaims}項真實查驗。`}${plan.xuDisclosurePolicy.allowFangCover ? '僅在有具體公開壓力時，可評估高風險跳方震；不可虛構私密查驗。' : ''}` : ''
     ].filter(Boolean) : legacyExtra;
 
     const task = actionMode ? [] : autonomous ? [

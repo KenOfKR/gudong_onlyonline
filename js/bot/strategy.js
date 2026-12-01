@@ -2303,6 +2303,10 @@
     const plan = { mode: 'truth', beast: ranked[0].name, avoid: [], claims: [], suspectId: null, softShadeId: null, fakeFangClaim: null,
       roleBluff: openingRoleBluff, roleSwapTrap: roleSwapContext, ambushFrame: null, ambushFrameHypothesis: null,
       tacticalLine: '', tactics: null, padBeast: null, partnerBeast: null, why };
+    if (ctx.isGood && bot.role === '許願' && Mind.evaluateXuDisclosurePolicy) {
+      plan.xuDisclosurePolicy = Mind.evaluateXuDisclosurePolicy(bot, room, A);
+      why.push(`許願資訊策略：${plan.xuDisclosurePolicy.mode}； urgency=${plan.xuDisclosurePolicy.urgency}；傳牌第${plan.xuDisclosurePolicy.passPosition || '?'}位／發言第${plan.xuDisclosurePolicy.speechPosition || '?'}位；${plan.xuDisclosurePolicy.rationale}`);
+    }
     const log = ctx.log;
     if (log.blind !== true && (log.blindTiming != null || log.blindSourceRound != null)) {
       persistOwnLog(ctx, { blindTiming: null, blindSourceRound: null });
@@ -2446,12 +2450,16 @@
       }
 
       /* ★ 定案 6：收斂無證據的開局假跳機率，移除原本 0.45 的固定隨機假跳分支 */
-      const canFakeFang = (bot.role === '黃煙煙' || bot.role === '木戶加奈' || bot.role === '姬雲浮');
+      const canFakeFang = (bot.role === '黃煙煙' || bot.role === '木戶加奈' || bot.role === '姬雲浮' ||
+        (bot.role === '許願' && plan.xuDisclosurePolicy && plan.xuDisclosurePolicy.allowFangCover));
       const suspectedFangId = canFakeFang ? detectSuspectedFangOnBoard(room, bot.id) : null;
       const pressuredAllyForBluff = ctx.isGood ? findCrediblePressuredAlly(room, rd, bot, A) : null;
       const alreadyFakeJumped = (rd.speeches || []).some(sp => /我驗了|查驗.*是好人|查驗.*是壞人|看不到獸首/.test(sp.text || ''));
+      const xuHighRiskCover = bot.role === '許願' && canFakeFang;
       const wantToProtectFang = canFakeFang && !alreadyFakeJumped && !!pressuredAllyForBluff &&
-        rnd() < U.clamp(0.18 + 0.28 * genes.assertiveness + 0.10 * genes.camouflage, 0.12, 0.55);
+        rnd() < (xuHighRiskCover
+          ? U.clamp(0.08 + 0.16 * genes.assertiveness + 0.06 * genes.camouflage, 0.08, 0.28)
+          : U.clamp(0.18 + 0.28 * genes.assertiveness + 0.10 * genes.camouflage, 0.12, 0.55));
 
       if (wantToProtectFang) {
         const pickEvil = A.topSuspect && A.topSuspect.evil >= 30;
@@ -3120,6 +3128,17 @@
     // 只把策略核准的公開主張留在 plan.claims；未公開查驗只留在本次發言流程的暫存 plan，
     // 持久化 mind 僅記數量與原因，避免把私密獸首名稱寫進公開可讀的診斷資料。
     if (ctx.isGood && bot.role === '許願' && !plan.confess && !plan.roleBluff && !plan.fakeFangClaim) {
+      const xuPolicy = plan.xuDisclosurePolicy || null;
+      if (xuPolicy && ['conceal', 'hint'].includes(xuPolicy.mode)) {
+        plan.claims = [];
+        plan.withholdInfo = true;
+        plan.withholdReason = xuPolicy.mode === 'conceal'
+          ? '競爭許願訊號與資訊暴露風險偏高，保留所有私密查驗'
+          : '後置位優先以公開票型與矛盾暗示，不直接公開私密查驗';
+      } else if (xuPolicy && xuPolicy.maxPublicClaims === 1 && Array.isArray(plan.claims) && plan.claims.length > 1) {
+        plan.claims = plan.claims.slice(0, 1);
+        plan.withholdInfo = true;
+      }
       const publicKeys = new Set((plan.claims || []).map(item => `${item.beast}|${!!item.real}`));
       const withheldInspections = (myIns || []).filter(item => item && item.beastName &&
         !publicKeys.has(`${item.beastName}|${!!GD.Mind.inspectionTruth(item)}`));
@@ -3144,6 +3163,19 @@
       revealFang: !!plan.revealFang, roleAbilityCover: plan.roleAbilityCover || null,
       withholdInfo: !!plan.withholdInfo, withheldClaimCount: (plan.withheldClaims || []).length,
       withholdReason: plan.withholdReason || null,
+      xuDisclosureAudit: plan.xuDisclosurePolicy ? {
+        mode: plan.xuDisclosurePolicy.mode, urgency: plan.xuDisclosurePolicy.urgency,
+        round: plan.xuDisclosurePolicy.round, passPosition: plan.xuDisclosurePolicy.passPosition,
+        speechPosition: plan.xuDisclosurePolicy.speechPosition,
+        competingXuCount: plan.xuDisclosurePolicy.competingXuCount,
+        publicXuPressure: plan.xuDisclosurePolicy.publicXuPressure,
+        priorPublicRank2Real: plan.xuDisclosurePolicy.priorPublicRank2Real,
+        priorPublicRank2Fake: plan.xuDisclosurePolicy.priorPublicRank2Fake,
+        maxPublicClaims: plan.xuDisclosurePolicy.maxPublicClaims,
+        allowFangCover: !!plan.xuDisclosurePolicy.allowFangCover,
+        allowDualInspection: !!plan.xuDisclosurePolicy.allowDualInspection,
+        rationale: plan.xuDisclosurePolicy.rationale
+      } : null,
       evilPosture: plan.evilPosture || null, evilStyle: plan.evilStyle || null,
       teamDeceptionPosture: plan.teamDeceptionPosture || null,
       estimatedGoodScore: plan.estimatedGoodScore == null ? null : plan.estimatedGoodScore,

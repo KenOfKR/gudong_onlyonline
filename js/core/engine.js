@@ -252,12 +252,12 @@
     });
   }
 
-  Engine.reclaimPlayer = function (room, oldId, newId, name) {
+  Engine.reclaimPlayer = function (room, oldId, newId, name, matchByName = true) {
     const cleanName = String(name || '掌眼人').trim();
     const target = room.players.find(p => p.id === oldId);
     if (!target) return false;
     const oldName = String(target.name || '');
-    if (room.status === 'waiting') {
+    if (matchByName && room.status === 'waiting') {
       for (let i = room.players.length - 1; i >= 0; i--) {
         const p = room.players[i];
         if (p !== target && !p.isBot && String(p.name).trim() === cleanName) {
@@ -279,12 +279,12 @@
     return true;
   };
 
-  Engine.addPlayer = function (room, { id, name, isBot = false, botId = null }) {
+  Engine.addPlayer = function (room, { id, name, isBot = false, botId = null, matchByName = true }) {
     const cleanName = String(name || '掌眼人').trim();
     const old = room.players.find(p => p.id === id) ||
-                (!isBot ? room.players.find(p => !p.isBot && String(p.name).trim() === cleanName) : null);
+                (!isBot && matchByName ? room.players.find(p => !p.isBot && String(p.name).trim() === cleanName) : null);
     if (old) {
-      Engine.reclaimPlayer(room, old.id, id, cleanName);
+      Engine.reclaimPlayer(room, old.id, id, cleanName, matchByName);
       return old;
     }
     if (room.status !== 'waiting' && room.status !== 'gameover') return null;
@@ -412,7 +412,7 @@
 
   // 只有原本的持久 player ID 可以拿回自己的 bot 座位；不允許只靠暱稱冒領。
   // bot 接管期間已發生的操作全部保留，不回滾票單、技能或已完成的回合行動。
-  Engine.reclaimBotSeat = function (room, humanId, name) {
+  Engine.reclaimBotSeat = function (room, humanId, name, restorePreviousHost = true) {
     const cleanName = String(name || '掌眼人').trim();
     if (!room || !humanId || !['playing', 'discussion', 'voting', 'person_voting'].includes(room.status)) return false;
     if ((room.players || []).some(player => String(player.id) === String(humanId))) return false;
@@ -422,7 +422,7 @@
 
     const oldBotId = target.id;
     const now = Date.now();
-    const restoreHost = !!target.replacedHumanWasHost &&
+    const restoreHost = restorePreviousHost && !!target.replacedHumanWasHost &&
       (!target.replacedHostSuccessorId || String(room.hostId) === String(target.replacedHostSuccessorId));
 
     target.id = humanId;
