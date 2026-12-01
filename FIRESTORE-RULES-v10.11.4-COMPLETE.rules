@@ -65,6 +65,7 @@ service cloud.firestore {
         && exists(securityPath(roomDocId))
         && get(securityPath(roomDocId)).data.schema == 2
         && get(securityPath(roomDocId)).data.hostUid == request.auth.uid
+        && get(securityPath(roomDocId)).data.hostPlayerId == roomData(roomDocId).hostId
         && get(securityPath(roomDocId)).data.roomId == roomData(roomDocId).roomId;
     }
     function roundSealPath(roomDocId, roundKey) {
