@@ -252,12 +252,12 @@
     });
   }
 
-  Engine.reclaimPlayer = function (room, oldId, newId, name) {
+  Engine.reclaimPlayer = function (room, oldId, newId, name, matchByName = true) {
     const cleanName = String(name || '掌眼人').trim();
     const target = room.players.find(p => p.id === oldId);
     if (!target) return false;
     const oldName = String(target.name || '');
-    if (room.status === 'waiting') {
+    if (matchByName && room.status === 'waiting') {
       for (let i = room.players.length - 1; i >= 0; i--) {
         const p = room.players[i];
         if (p !== target && !p.isBot && String(p.name).trim() === cleanName) {
@@ -279,12 +279,12 @@
     return true;
   };
 
-  Engine.addPlayer = function (room, { id, name, isBot = false, botId = null }) {
+  Engine.addPlayer = function (room, { id, name, isBot = false, botId = null, matchByName = true }) {
     const cleanName = String(name || '掌眼人').trim();
     const old = room.players.find(p => p.id === id) ||
-                (!isBot ? room.players.find(p => !p.isBot && String(p.name).trim() === cleanName) : null);
+                (!isBot && matchByName ? room.players.find(p => !p.isBot && String(p.name).trim() === cleanName) : null);
     if (old) {
-      Engine.reclaimPlayer(room, old.id, id, cleanName);
+      Engine.reclaimPlayer(room, old.id, id, cleanName, matchByName);
       return old;
     }
     if (room.status !== 'waiting' && room.status !== 'gameover') return null;
