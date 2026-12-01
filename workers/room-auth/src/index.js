@@ -406,9 +406,10 @@ async function ensureSeat(request, env, uid, body) {
       }
       const activeSeat = Object.assign({}, seat.data, { active: true, pendingUntil: 0 });
       const activeUid = Object.assign({}, mapped.data, { active: true, pendingUntil: 0 });
+      const wasPending = Number(seat.data.pendingUntil || 0) > now;
       const patch = {
-        activeSeats: Math.max(1, Number(root.activeSeats || 0)),
-        pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (Number(seat.data.pendingUntil || 0) > now ? 1 : 0))
+        activeSeats: Math.max(0, Number(root.activeSeats || 0)) + 1,
+        pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0))
       };
       await firestoreCommit(env, token, [
         patchWrite(env, rootPath, patch, rootSnap.updateTime),
@@ -422,9 +423,11 @@ async function ensureSeat(request, env, uid, body) {
       const pendingUntil = now + RESERVATION_MS;
       const pendingSeat = Object.assign({}, seat.data, { active: false, pendingUntil: pendingUntil });
       const pendingUid = Object.assign({}, mapped.data, { active: false, pendingUntil: pendingUntil });
-      const pendingSeats = Math.max(0, Number(root.pendingSeats || 0)) + (Number(seat.data.pendingUntil || 0) > now ? 0 : 1);
+      const wasAlreadyPending = Number(seat.data.pendingUntil || 0) > now;
+      const pendingSeats = Math.max(0, Number(root.pendingSeats || 0)) + (wasAlreadyPending ? 0 : 1);
+      const activeSeats = Math.max(0, Number(root.activeSeats || 0) - (seat.data.active === true ? 1 : 0));
       await firestoreCommit(env, token, [
-        patchWrite(env, rootPath, { pendingSeats: pendingSeats }, rootSnap.updateTime),
+        patchWrite(env, rootPath, { activeSeats: activeSeats, pendingSeats: pendingSeats }, rootSnap.updateTime),
         patchWrite(env, seatDocPath(code, playerId), pendingSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid), pendingUid, mapped.updateTime)
       ]);
