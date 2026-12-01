@@ -1093,13 +1093,14 @@
             mine.name = cleanName;
           }
         } else if (r.status === 'waiting' && r.players.length < 8) {
-          r.spectators = r.spectators.filter(s => s.id !== Net.myId && s.name !== cleanName);
+          r.spectators = r.spectators.filter(s => s.id !== Net.myId && (mode === 'solo' ? s.name !== cleanName : true));
           if (!Engine.addPlayer(r, { id: Net.myId, name: cleanName, matchByName: mode !== 'online' })) return false;
         } else if (r.status === 'waiting' && r.players.length >= 8 && r.players.some(p => p.isBot)) {
-          r.spectators = r.spectators.filter(s => s.id !== Net.myId && s.name !== cleanName);
-          if (!Engine.addPlayer(r, { id: Net.myId, name: cleanName })) return false;
+          r.spectators = r.spectators.filter(s => s.id !== Net.myId && (mode === 'solo' ? s.name !== cleanName : true));
+          if (!Engine.addPlayer(r, { id: Net.myId, name: cleanName, matchByName: mode !== 'online' })) return false;
         } else {
-          const spec = r.spectators.find(s => s.id === Net.myId) || r.spectators.find(s => s.name === cleanName);
+          const spec = r.spectators.find(s => s.id === Net.myId) ||
+            (mode === 'solo' ? r.spectators.find(s => s.name === cleanName) : null);
           if (spec) {
             spec.id = Net.myId;
             spec.name = cleanName;
