@@ -412,7 +412,7 @@
 
   // 只有原本的持久 player ID 可以拿回自己的 bot 座位；不允許只靠暱稱冒領。
   // bot 接管期間已發生的操作全部保留，不回滾票單、技能或已完成的回合行動。
-  Engine.reclaimBotSeat = function (room, humanId, name) {
+  Engine.reclaimBotSeat = function (room, humanId, name, restorePreviousHost = true) {
     const cleanName = String(name || '掌眼人').trim();
     if (!room || !humanId || !['playing', 'discussion', 'voting', 'person_voting'].includes(room.status)) return false;
     if ((room.players || []).some(player => String(player.id) === String(humanId))) return false;
@@ -422,7 +422,7 @@
 
     const oldBotId = target.id;
     const now = Date.now();
-    const restoreHost = !!target.replacedHumanWasHost &&
+    const restoreHost = restorePreviousHost && !!target.replacedHumanWasHost &&
       (!target.replacedHostSuccessorId || String(room.hostId) === String(target.replacedHostSuccessorId));
 
     target.id = humanId;
