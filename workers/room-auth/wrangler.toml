@@ -6,4 +6,4 @@ workers_dev = true
 [vars]
 FIREBASE_PROJECT_ID = "gudong-787878"
 FIREBASE_API_KEY = "AIzaSyDYjZgkYowjqDt0tidAF5sgLlLAdU7Jhxw"
-ALLOWED_ORIGIN = "http://localhost:8000,http://127.0.0.1:8000,http://localhost:8001,http://127.0.0.1:8001,https://kenofkr.github.io"
+ALLOWED_ORIGIN = "http://localhost:8000,http://127.0.0.1:8000,https://kenofkr.github.io"

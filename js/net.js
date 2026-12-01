@@ -17,7 +17,22 @@
   const clone = o => JSON.parse(JSON.stringify(o));
   const docId = code => C.ROOM_PREFIX + code;
   const sleep = ms => new Promise(res => setTimeout(res, ms));
-  const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+  const withTimeout = (promise, ms) => {
+    let timer = null;
+    return Promise.race([
+      Promise.resolve(promise),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); })
+    ]).finally(() => { if (timer) clearTimeout(timer); });
+  };
+
+  // A spectator is deliberately not a player identity. Keep this predicate
+  // based on the room's two authoritative lists so it also works after sync.
+  function isSpectatorSeat(target, playerId = Net.myId) {
+    const id = String(playerId || '');
+    if (!target || !id) return false;
+    const isPlayer = (target.players || []).some(player => player && String(player.id) === id);
+    return !isPlayer && (target.spectators || []).some(spectator => spectator && String(spectator.id) === id);
+  }
 
   function waitForAuth(timeoutMs = 9000) {
     if (auth && auth.currentUser) return Promise.resolve(auth.currentUser);
@@ -62,6 +77,14 @@
   function roundVoteCollection(target, rd) {
     return db.doc(`${C.ROOM_COLLECTION}/${docId(target.roomId)}`)
       .collection('roundVoteReceipts').doc(roundVoteKey(target, rd)).collection('players');
+  }
+
+  // Trusted round seals live under GudongRoomSecurity, not GudongOnlineGame.
+  // Keep this reference separate from the public room/receipt collections so
+  // transaction reads match FIRESTORE-RULES-v10.11.5-COMPLETE.rules exactly.
+  function roundSealRef(target, rd) {
+    return db.doc(`GudongRoomSecurity/${docId(target.roomId)}`)
+      .collection('roundSeals').doc(roundVoteKey(target, rd));
   }
 
   // Keep commitment membership as non-persisted host-local metadata. It lets AFK
@@ -166,8 +189,7 @@
           // Read the parent seal in the same transaction as the receipt. If the
           // coordinator seals concurrently, Firestore retries and this update
           // is rejected after observing the seal.
-          const sealRef = db.doc(`${C.ROOM_COLLECTION}/${docId(active.roomId)}`)
-            .collection('roundSeals').doc(roundVoteKey(active, rd));
+          const sealRef = roundSealRef(active, rd);
           const [roomSnap, receiptSnap, sealSnap] = await Promise.all([tx.get(roomRef), tx.get(ref), tx.get(sealRef)]);
           if (!roomSnap.exists) return { ok: false, reason: '房間已不存在，投票沒有送出。' };
           const serverRoom = unpackRoom(roomSnap.data());
@@ -654,6 +676,7 @@
     const pid = String(Net.myId || '');
     const target = String(targetId || '');
     if (!active || !pid) return { ok: false, reason: '目前沒有可投票的座位。' };
+    if (isSpectatorSeat(active, pid)) return { ok: false, reason: '觀戰者沒有投票權，請以真人座位身分加入等待中的房間。' };
     if (active.status !== 'person_voting' || !target || target === pid || !U.byId(active, target)) {
       return { ok: false, reason: '請選擇一位有效的其他玩家。' };
     }
@@ -704,7 +727,7 @@
       const code = String(error && (error.code || error.message) || '').toLowerCase();
       const detail = error && (error.message || error.code);
       if (code.includes('permission-denied') || code.includes('missing or insufficient permissions')) {
-        return { ok: false, reason: 'Firestore 尚未允許私人指認票單。請管理者部署新版 FIRESTORE-RULES-v10.10.6-VOTE-RECEIPTS.patch.txt；目前選擇已保留。' };
+        return { ok: false, reason: 'Firestore 拒絕存取私人指認票據。請確認已部署 FIRESTORE-RULES-v10.11.5-COMPLETE.rules，並檢查被拒絕的文件路徑；目前選擇已保留。' };
       }
       return { ok: false, reason: `伺服器尚未確認收到人物指認票${detail ? `（${detail}）` : ''}；請檢查連線後重試。` };
     }
@@ -728,6 +751,7 @@
     const active = room;
     const pid = String(Net.myId || '');
     if (!active || !pid) return { ok: false, reason: '目前沒有可投票的座位。' };
+    if (isSpectatorSeat(active, pid)) return { ok: false, reason: '觀戰者沒有投票權，不能提交獸首票。' };
     if (mode === 'online' && !db) return { ok: false, reason: '線上連線目前不可用，投票沒有送出；請確認網路後重試。' };
     const authUid = mode === 'online' && auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
     if (mode === 'online' && !authUid) return { ok: false, reason: 'Firebase 身分驗證尚未完成，投票沒有送出；請稍候再試。' };
@@ -800,7 +824,7 @@
       const code = String(error && (error.code || error.message) || '').toLowerCase();
       const detail = error && (error.message || error.code);
       if (code.includes('permission-denied') || code.includes('missing or insufficient permissions')) {
-        return { ok: false, reason: 'Firestore 尚未允許本版私人投票票據。請管理者部署 FIRESTORE-RULES-v10.10.6-VOTE-RECEIPTS.patch.txt，並確認沒有開放所有人讀取子集合的 catch-all 規則；你的籌碼配置已保留。' };
+        return { ok: false, reason: 'Firestore 拒絕存取本版私人獸首票據或可信封票文件。請確認已部署 FIRESTORE-RULES-v10.11.5-COMPLETE.rules，並檢查被拒絕的文件路徑；你的籌碼配置已保留。' };
       }
       return { ok: false, reason: `伺服器尚未確認收到投票${detail ? `（${detail}）` : ''}。你的籌碼配置已保留，請檢查連線後再按一次送出。` };
     }
@@ -931,6 +955,7 @@
     bgRoom: () => bgRoom,
     mode: () => mode,
     me: () => (room ? U.byId(room, Net.myId) : null),
+    isSpectator: target => isSpectatorSeat(target || room || bgRoom, Net.myId),
     onlineAvailable: () => !!db,
     submitVote(ballot) { return submitVote(ballot); },
     submitPersonVote(targetId) { return submitPersonVote(targetId); },
@@ -1037,12 +1062,14 @@
 
     publishVoiceTranscript(text) {
       const clean = String(text || '').trim();
-      if (!room || clean.length < 2 || clean.length > 260) return Promise.resolve(false);
+      if (!room || !U.byId(room, Net.myId) || isSpectatorSeat(room, Net.myId) || clean.length < 2 || clean.length > 260) {
+        return Promise.resolve(false);
+      }
       const messageId = U.uid('vt');
       return Net.act(r => Engine.recordVoiceTranscript && Engine.recordVoiceTranscript(r, Net.myId, clean, messageId));
     },
 
-    async join({ code, name, asMode, fillBots = false }) {
+    async join({ code, name, asMode, fillBots = false, spectatorOnly = false }) {
       // 若剛從進行中的賽局離開，必須先確定 AI 接管已寫入；否則快速重入可能讀到舊的人類座位。
       try { await pendingSeatTakeover; } catch (error) { console.warn('[net] 等待座位接管完成時發生錯誤', error); }
       Net.leave(true, true);
@@ -1073,6 +1100,7 @@
         if (!r.spectators) r.spectators = [];
 
         const byIdPlayer = r.players.find(p => p.id === Net.myId);
+        const forceSpectator = mode === 'online' && spectatorOnly === true;
         // 遊戲進行中絕不只憑暱稱冒領真人座位；同名只能在等待大廳協助找回。
         const byNamePlayer = mode === 'solo' && r.status === 'waiting'
           ? r.players.find(p => !p.isBot && String(p.name).trim() === cleanName)
@@ -1082,7 +1110,18 @@
           : null;
         const mine = byIdPlayer || byNamePlayer;
 
-        if (ownedBotSeat) {
+        if (forceSpectator) {
+          // A spectator-only join never occupies a player slot, takes a Bot,
+          // or enters the human playerIds list. Abort if the game reverted to
+          // the waiting room between Worker rejection and this transaction.
+          if (r.status === 'waiting' || r.closed) return false;
+          const spec = r.spectators.find(s => String(s.id) === String(Net.myId));
+          if (spec) spec.name = cleanName;
+          else {
+            r.spectators.push({ id: Net.myId, name: cleanName });
+            if (r.spectators.length > 20) r.spectators.shift();
+          }
+        } else if (ownedBotSeat) {
           if (!Engine.reclaimBotSeat(r, Net.myId, cleanName, mode !== 'online')) return false;
         } else if (mine) {
           if (Engine.reclaimPlayer) {
@@ -1115,7 +1154,9 @@
         );
         if (!hostValid) {
           const nextHost = r.players.find(p => !p.isBot);
-          r.hostId = nextHost ? nextHost.id : Net.myId;
+          // A read-only spectator must never become the fallback host when a
+          // room has no remaining human seat.
+          r.hostId = nextHost ? nextHost.id : (forceSpectator ? null : Net.myId);
         }
         const signedInUid = mode === 'online' && auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
         const seatedMe = r.players.find(p => p && p.id === Net.myId && !p.isBot);
@@ -1134,6 +1175,38 @@
     },
 
     leave(silent, hardStop = false) {
+      if (!hardStop && room && isSpectatorSeat(room, Net.myId)) {
+        const leavingRoom = room;
+        const leavingMode = mode;
+        const leavingObserverId = String(Net.myId);
+        bgRoom = leavingRoom;
+        room = null;
+        const task = Net.actOnRoom(leavingRoom, r => {
+          const before = (r.spectators || []).length;
+          r.spectators = (r.spectators || []).filter(s => String(s.id) !== leavingObserverId);
+          return r.spectators.length !== before;
+        }, leavingMode);
+        pendingSeatTakeover = task.then(ok => {
+          if (unsub) { unsub(); unsub = null; }
+          stopRoundVoteSubscription();
+          clearInterval(beatTimer); beatTimer = null;
+          if (bgRoom && bgRoom.roomId === leavingRoom.roomId) bgRoom = null;
+          GD.Driver && GD.Driver.reset();
+          if (!silent) GD.bus.emit('left');
+          return ok;
+        }).catch(error => {
+          console.error('[net] 觀戰者離席清理失敗', error);
+          if (unsub) { unsub(); unsub = null; }
+          stopRoundVoteSubscription();
+          clearInterval(beatTimer); beatTimer = null;
+          if (bgRoom && bgRoom.roomId === leavingRoom.roomId) bgRoom = null;
+          GD.Driver && GD.Driver.reset();
+          if (!silent) GD.bus.emit('left');
+          return false;
+        });
+        return pendingSeatTakeover;
+      }
+
       if (!hardStop && room && room.status !== 'waiting' && room.status !== 'gameover') {
         const leavingRoom = room;
         const leavingMode = mode;
@@ -1243,15 +1316,17 @@
         syncRoundVoteSubscription(bgRoom);
         startBeat();
 
-        if (isHostStale(bgRoom)) {
+        const localHumanSeat = (bgRoom.players || []).some(p => p && !p.isBot && String(p.id) === String(Net.myId));
+        if (isHostStale(bgRoom) && localHumanSeat) {
           Net.act(r => {
             if (!isHostStale(r)) return false;
+            const self = r.players.find(p => p && p.id === Net.myId && !p.isBot);
+            if (!self) return false;
             r.hostId = Net.myId;
             r.hostBeat = Date.now();
-            const self = r.players.find(p => p && p.id === Net.myId && !p.isBot);
-            if (self && auth && auth.currentUser) self.authUid = String(auth.currentUser.uid || '');
-            r.hostAuthUid = self && self.authUid || '';
-            // ★ 移除危險批次替換，背景接管僅負責轉移主機權以維持系統運作
+            if (auth && auth.currentUser) self.authUid = String(auth.currentUser.uid || '');
+            r.hostAuthUid = self.authUid || '';
+            // Background takeover is restricted to an existing human player seat.
             return true;
           }).then(ok => {
             if (ok && GD.Driver && GD.Driver.schedule) GD.Driver.schedule();
@@ -1441,7 +1516,7 @@
     clearInterval(beatTimer);
     beatTimer = setInterval(() => {
       const active = room || bgRoom;
-      if (!active || active.status === 'gameover') return;
+      if (!active || active.status === 'gameover' || isSpectatorSeat(active, Net.myId)) return;
       const isHost = active.hostId === Net.myId;
 
       if (isHost) {
@@ -1454,7 +1529,7 @@
         }
       } else {
         const hostStale = Date.now() - (active.hostBeat || 0) > HOST_STALE_MS;
-        const firstHuman = (active.players || []).find(p => !p.isBot) || (active.spectators || [])[0];
+        const firstHuman = (active.players || []).find(p => p && !p.isBot);
         
         // ★ 強制事務隔離：非主機玩家若要接管，必須透過 Net.act 發起具備 rev 遞增的交易！
         if (hostStale && firstHuman && firstHuman.id === Net.myId) {

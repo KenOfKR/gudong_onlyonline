@@ -591,6 +591,10 @@
 
   function isDriver(room) {
     if (!room || room.closed) return false;
+    // A spectator may read and follow the room but must never run the Bot
+    // scheduler, even when all human seats have left or this room is adopted
+    // into the local background view.
+    if (GD.Net && typeof GD.Net.isSpectator === 'function' && GD.Net.isSpectator(room)) return false;
     if (GD.Net.mode && GD.Net.mode() === 'solo') return true;
     if (GD.Net.bgRoom && GD.Net.bgRoom() && GD.Net.bgRoom().roomId === room.roomId) return true;
 

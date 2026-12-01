@@ -29,6 +29,43 @@
   const authService = () => typeof firebase !== 'undefined' && firebase.apps.length ? firebase.auth() : null;
   const auth = () => { const service = authService(); return service && service.currentUser || null; };
   const roomAuthUrl = () => String(C.ROOM_AUTH_URL || '').trim().replace(/\/+$/, '');
+  const MID_GAME_JOIN_REJECTION = '賽局已開始，新帳號不能中途加入。';
+  const OBSERVER_SESSION_KEY = 'gudong_v10_observer_id';
+
+  function getObserverId() {
+    try {
+      let id = root.sessionStorage && root.sessionStorage.getItem(OBSERVER_SESSION_KEY);
+      if (!/^obs_[A-Za-z0-9_-]{1,100}$/.test(String(id || ''))) {
+        id = GD.U && GD.U.uid ? GD.U.uid('obs') : `obs_${Date.now().toString(36)}`;
+        if (root.sessionStorage) root.sessionStorage.setItem(OBSERVER_SESSION_KEY, id);
+      }
+      return String(id);
+    } catch (_) {
+      return GD.U && GD.U.uid ? GD.U.uid('obs') : `obs_${Date.now().toString(36)}`;
+    }
+  }
+
+  function isNewMidGameJoinRejection(error) {
+    return !!(error && Number(error.status) === 409 &&
+      String(error.path || '') === '/v1/seat/ensure' &&
+      String(error.message || '') === MID_GAME_JOIN_REJECTION);
+  }
+
+  async function readRoomForSpectating(code) {
+    const service = db();
+    if (!service) throw new Error('Firebase 尚未連線，無法確認觀戰房間。');
+    const snapshot = await service.doc(`${C.ROOM_COLLECTION}/${docId(code)}`).get();
+    if (!snapshot.exists) throw new Error('觀戰房間已不存在，請重新整理大廳。');
+    const data = snapshot.data() || {};
+    const updatedAt = Number(data.updatedAt || 0);
+    const fresh = updatedAt > 0 && Date.now() - updatedAt <= Number(C.ROOM_STALE_MS || 600000);
+    if (String(data.roomId || '') !== String(code) || data.closed === true || !fresh ||
+        !data.status || data.status === 'waiting' || !Array.isArray(data.playerIds) ||
+        !Array.isArray(data.lobbyPlayers)) {
+      throw new Error('房間狀態已改變或已逾時，無法以觀戰身分加入。');
+    }
+    return data;
+  }
 
   async function waitForFirebaseUser(timeoutMs = 9000) {
     const service = authService();
@@ -62,12 +99,19 @@
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result || result.ok !== true) {
       const message = result && result.error ? result.error : `房間授權服務回應失敗（HTTP ${response.status}）。`;
-      console.error('[room-security] Worker request rejected', {
-        path: String(path || ''),
-        status: response.status,
-        error: message
-      });
-      throw new Error(message);
+      const error = new Error(message);
+      error.status = response.status;
+      error.path = String(path || '');
+      if (isNewMidGameJoinRejection(error)) {
+        console.info('[room-security] 新帳號不能取得中途玩家座位，改走唯讀觀戰流程。', {
+          path: error.path, status: error.status
+        });
+      } else {
+        console.error('[room-security] Worker request rejected', {
+          path: error.path, status: error.status, error: message
+        });
+      }
+      throw error;
     }
     return result.data || {};
   }
@@ -429,8 +473,13 @@
   }
 
   const Security = {
+    isNewMidGameJoinRejection,
     async afterJoin(room) {
       if (!room || Net.mode() !== 'online') return true;
+      if (Net.isSpectator && Net.isSpectator(room)) {
+        this.stop();
+        return true;
+      }
       const activeKey = docId(room.roomId);
       for (const [key, off] of authorityWatchers.entries()) {
         if (key !== activeKey) { try { off(); } catch (_) {} authorityWatchers.delete(key); authorityCache.delete(key); }
@@ -487,7 +536,14 @@
         String(room.hostId) === String(Net.myId));
     },
     async refresh(room) {
-      if (!room || Net.mode() !== 'online' || !db()) return null;
+      if (!room || Net.mode() !== 'online') return null;
+      // Spectators do not read Seat/UID/Seal authorization documents. Their
+      // public room subscription is sufficient; stop any stale player watcher.
+      if (Net.isSpectator && Net.isSpectator(room)) {
+        this.stop();
+        return null;
+      }
+      if (!db()) return null;
       const snap = await rootRef(room).get();
       if (!snap.exists) { authorityCache.delete(docId(room.roomId)); return null; }
       let data = snap.data() || {};
@@ -579,11 +635,48 @@
       await Net.leave(true, true);
     }
 
-    const reservation = await workerRequest('/v1/seat/ensure', {
-      roomCode: targetRoomCode,
-      displayName: String(options.name || '')
-    });
-    if (!reservation.playerId) throw new Error('授權服務沒有簽發玩家座位 ID，已拒絕加入。');
+    let reservation;
+    try {
+      reservation = await workerRequest('/v1/seat/ensure', {
+        roomCode: targetRoomCode,
+        displayName: String(options.name || '')
+      });
+    } catch (error) {
+      // Only the exact "new account during an active game" rejection may
+      // transition to spectator mode. Stale rooms, CORS, 403, and all other
+      // Worker errors remain hard failures.
+      if (!isNewMidGameJoinRejection(error)) throw error;
+      await readRoomForSpectating(targetRoomCode);
+
+      if (!isRejoiningSameRoom && (Net.room() || Net.bgRoom())) {
+        const leaveResult = Net.leave(true);
+        if (leaveResult && typeof leaveResult.then === 'function') await leaveResult;
+        if (Net.waitForPendingSeatTakeover) await Net.waitForPendingSeatTakeover();
+      }
+
+      const spectatorId = getObserverId();
+      Net.setMyId(spectatorId);
+      Security.stop();
+      try {
+        const observed = await originalJoin({
+          ...normalizedOptions,
+          fillBots: false,
+          spectatorOnly: true
+        });
+        if (!Net.isSpectator || !Net.isSpectator(observed) ||
+            (observed.players || []).some(player => String(player.id) === spectatorId) ||
+            !(observed.spectators || []).some(spectator => String(spectator.id) === spectatorId)) {
+          throw new Error('觀戰加入驗證失敗：觀戰者不得取得真人座位。');
+        }
+        console.info('[room-security] 已以唯讀觀戰身分加入房間。', { roomCode: targetRoomCode });
+        return observed;
+      } catch (observerError) {
+        try { Net.leave(true, true); } catch (_) {}
+        Net.setMyId(Net.localPlayerId());
+        throw observerError;
+      }
+    }
+    if (!reservation || !reservation.playerId) throw new Error('授權服務沒有簽發玩家座位 ID，已拒絕加入。');
 
     if (!isRejoiningSameRoom && (Net.room() || Net.bgRoom())) {
       const leaveResult = Net.leave(true);
@@ -681,7 +774,7 @@
   };
 
   GD.bus && GD.bus.on('room', room => {
-    if (room && Net.mode() === 'online') {
+    if (room && Net.mode() === 'online' && !(Net.isSpectator && Net.isSpectator(room))) {
       void Security.refresh(room).catch(error => warn('房間安全授權同步失敗，投票會保持鎖定。' + (error && error.message ? `（${error.message}）` : '')));
     }
   });

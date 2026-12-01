@@ -133,12 +133,18 @@ test('seat activation enforces waiting rejoin vs short-lived bot reclaim reserva
 
 
 test('Worker CORS accepts both local development and the configured GitHub Pages origin', async () => {
-  const env = { ALLOWED_ORIGIN: 'http://localhost:8000,https://kenofkr.github.io' };
+  const env = { ALLOWED_ORIGIN: 'http://localhost:8000,http://127.0.0.1:8000,https://kenofkr.github.io' };
   const local = await worker.fetch(new Request('https://worker.test/health', {
     headers: { origin: 'http://localhost:8000' }
   }), env);
   assert.equal(local.status, 200);
   assert.equal(local.headers.get('access-control-allow-origin'), 'http://localhost:8000');
+
+  const loopback = await worker.fetch(new Request('https://worker.test/health', {
+    headers: { origin: 'http://127.0.0.1:8000' }
+  }), env);
+  assert.equal(loopback.status, 200);
+  assert.equal(loopback.headers.get('access-control-allow-origin'), 'http://127.0.0.1:8000');
 
   const pages = await worker.fetch(new Request('https://worker.test/health', {
     headers: { origin: 'https://kenofkr.github.io' }
