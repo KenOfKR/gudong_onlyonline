@@ -52,7 +52,7 @@
     const base = roomAuthUrl();
     if (!base) throw new Error('尚未設定房間授權 Worker URL。請先部署 gudong-room-auth，再設定 CONFIG.ROOM_AUTH_URL。');
     const user = await waitForFirebaseUser();
-    const idToken = await user.getIdToken(true);
+    const idToken = await user.getIdToken();
     const response = await fetch(base + path, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + idToken },
@@ -168,9 +168,9 @@
   }
 
   async function syncSeatBindings(room) {
-    // Seat/UID bindings are security roots. They are intentionally provisioned
-    // by the Admin SDK bootstrap utility, never minted by an ordinary browser
-    // client from mutable room.playerAuth metadata.
+    // Seat/UID bindings are security roots. They are provisioned only by the
+    // trusted Cloudflare Worker after Firebase ID Token verification; browser
+    // clients never mint bindings from mutable room.playerAuth metadata.
     assertRoom(room);
     await registerOwnSeat(room);
     return true;
@@ -387,7 +387,7 @@
       watchActiveSeals(room);
       const authority = await ensureAuthority(room);
       await registerOwnSeat(room);
-      if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成可信座位綁定；請房主使用 Admin SDK 更新房間授權。');
+      if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
       if (!heartbeatTimer) heartbeatTimer = root.setInterval(() => { void heartbeat(); }, 12000);
       Net.commit(Net.room() || room); // Re-evaluate vote coordination after the security cache is ready.
       return true;
