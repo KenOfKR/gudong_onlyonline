@@ -27,7 +27,7 @@
   const db = () => typeof firebase !== 'undefined' && firebase.apps.length ? firebase.firestore() : null;
   const authService = () => typeof firebase !== 'undefined' && firebase.apps.length ? firebase.auth() : null;
   const auth = () => { const service = authService(); return service && service.currentUser || null; };
-  const roomAuthUrl = () => String(C.ROOM_AUTH_URL || '').trim().replace(/\\/+$/, '');
+  const roomAuthUrl = () => String(C.ROOM_AUTH_URL || '').trim().replace(/\/+$/, '');
 
   async function waitForFirebaseUser(timeoutMs = 9000) {
     const service = authService();
@@ -457,6 +457,11 @@
   const originalJoin = Net.join.bind(Net);
   Net.join = async options => {
     if (!options || options.asMode !== 'online') {
+      if (Net.room() || Net.bgRoom()) {
+        const leaveResult = Net.leave(true);
+        if (leaveResult && typeof leaveResult.then === 'function') await leaveResult;
+        if (Net.waitForPendingSeatTakeover) await Net.waitForPendingSeatTakeover();
+      }
       Net.setMyId(Net.localPlayerId());
       return originalJoin(options || {});
     }
@@ -481,7 +486,12 @@
       Net.commit(Net.room() || joined);
       return joined;
     } catch (error) {
-      try { Net.leave(true, true); } catch (_) {}
+      try {
+        const leaveResult = Net.leave(true);
+        if (leaveResult && typeof leaveResult.then === 'function') await leaveResult;
+      } catch (_) {
+        try { Net.leave(true, true); } catch (_) {}
+      }
       Net.setMyId(Net.localPlayerId());
       throw error;
     }
