@@ -410,12 +410,16 @@
         boundKeys.has(`${room.roomId}|${uid}|${player.id}`));
     },
     isCoordinator(room) {
+      // Coordinator power is intentionally separate from a player's vote seat.
+      // A departing host may still coordinate the bot-only continuation until
+      // a trusted Worker handoff changes the root authority.
       const uid = nowUid();
       const entry = room && authorityCache.get(docId(room.roomId));
-      const player = room && (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
-      return !!(uid && player && entry && Number(entry.schema) === 2 && String(entry.gameId || '') === String(room.gameId || '') &&
+      return !!(uid && entry && Number(entry.schema) === 2 &&
+        String(entry.roomId) === String(room.roomId) &&
+        String(entry.gameId || '') === String(room.gameId || '') &&
         String(entry.hostUid) === uid && String(entry.hostPlayerId) === String(Net.myId) &&
-        boundKeys.has(`${room.roomId}|${uid}|${player.id}`));
+        String(room.hostId) === String(Net.myId));
     },
     async refresh(room) {
       if (!room || Net.mode() !== 'online' || !db()) return null;
@@ -452,7 +456,21 @@
   GD.RoomSecurity = Security;
 
   Security.activateOwnSeat = async room => workerRequest('/v1/seat/activate', { roomCode: String(room.roomId) });
-  Security.deactivateOwnSeat = async room => workerRequest('/v1/seat/deactivate', { roomCode: String(room.roomId) });
+  Security.deactivateOwnSeat = async room => {
+    const uid = nowUid();
+    try {
+      return await workerRequest('/v1/seat/deactivate', { roomCode: String(room.roomId) });
+    } finally {
+      const prefix = String(room.roomId) + '|' + uid + '|';
+      for (const key of [...boundKeys]) if (key.startsWith(prefix)) boundKeys.delete(key);
+      for (const [key, off] of bindingWatchers.entries()) {
+        if (key.startsWith(prefix)) {
+          try { off(); } catch (_) {}
+          bindingWatchers.delete(key);
+        }
+      }
+    }
+  };
 
   const originalJoin = Net.join.bind(Net);
   Net.join = async options => {
