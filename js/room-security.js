@@ -519,6 +519,25 @@
     if (!before || !latest || Net.mode() !== 'online' || before.roomId !== latest.roomId) return;
     try {
       if (before.hostId !== latest.hostId && latest.hostId) await transferAuthority(before, latest);
+
+      // The trusted Root, not the mutable room.playerAuth array, defines which
+      // human UIDs must submit ballot-free commitments before a seal is issued.
+      // A coordinator deactivates other seats removed by kick/AFK replacement.
+      if (Security.isCoordinator(latest) && Array.isArray(before.humanPlayerIds)) {
+        const currentHumans = new Set((latest.players || []).filter(player => player && !player.isBot).map(player => String(player.id)));
+        const currentBots = latest.players || [];
+        for (const removedId of before.humanPlayerIds) {
+          if (String(removedId) === String(Net.myId) || currentHumans.has(String(removedId))) continue;
+          const replacement = currentBots.find(player => player && player.isBot &&
+            String(player.replacedHumanId || '') === String(removedId));
+          await workerRequest('/v1/seat/deactivate-player', {
+            roomCode: String(latest.roomId),
+            playerId: String(removedId),
+            reclaimable: !!(replacement && replacement.reclaimable === true)
+          });
+        }
+      }
+
       if (before.gameId !== latest.gameId && latest.gameId) {
         await workerRequest('/v1/authority/sync-game', {
           roomCode: String(latest.roomId),
@@ -540,7 +559,8 @@
   Net.actOnRoom = async (target, fn, targetMode) => {
     const before = target ? { roomId: target.roomId, gameId: target.gameId, hostId: target.hostId,
       voteSealRound: Number(target.voteSealRound) || 0,
-      personVoteSealGameId: String(target.personVoteSealGameId || ''), status: target.status } : null;
+      personVoteSealGameId: String(target.personVoteSealGameId || ''), status: target.status,
+      humanPlayerIds: (target.players || []).filter(player => player && !player.isBot).map(player => String(player.id)) } : null;
     const ok = await originalActOnRoom(target, fn, targetMode);
     if (ok && before) {
       const latest = Net.room() || Net.bgRoom();
@@ -553,7 +573,8 @@
     const active = Net.room() || Net.bgRoom();
     const before = active ? { roomId: active.roomId, gameId: active.gameId, hostId: active.hostId,
       voteSealRound: Number(active.voteSealRound) || 0,
-      personVoteSealGameId: String(active.personVoteSealGameId || ''), status: active.status } : null;
+      personVoteSealGameId: String(active.personVoteSealGameId || ''), status: active.status,
+      humanPlayerIds: (active.players || []).filter(player => player && !player.isBot).map(player => String(player.id)) } : null;
     const ok = await originalAct(fn);
     if (ok && before) {
       const latest = Net.room() || Net.bgRoom();
