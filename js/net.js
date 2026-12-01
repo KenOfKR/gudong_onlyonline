@@ -926,6 +926,7 @@
     myId: localPlayerId,
     localPlayerId: () => localPlayerId,
     setMyId(id) { Net.myId = String(id || localPlayerId); return Net.myId; },
+    waitForPendingSeatTakeover: () => pendingSeatTakeover,
     room: () => room,
     bgRoom: () => bgRoom,
     mode: () => mode,
@@ -1136,23 +1137,27 @@
       if (!hardStop && room && room.status !== 'waiting' && room.status !== 'gameover') {
         const leavingRoom = room;
         const leavingMode = mode;
+        const leavingPlayerId = Net.myId;
         bgRoom = leavingRoom;
         room = null;
         if (Engine.replaceWithBot) {
-          // 指定離開當下的房間快照，避免快速切房時舊接管交易誤套到新房間。
+          // Capture the old identity before any subsequent join can switch Net.myId.
           const task = Net.actOnRoom(leavingRoom, r => {
-            const meInSeat = r.players.find(p => p.id === Net.myId && !p.isBot);
+            const meInSeat = r.players.find(p => p.id === leavingPlayerId && !p.isBot);
             if (!meInSeat) return false;
-            const wasHost = r.hostId === Net.myId;
-            Engine.replaceWithBot(r, Net.myId, 'self-leave');
-            // Host/coordinator identity follows the successor selected by the engine.
+            const wasHost = r.hostId === leavingPlayerId;
+            Engine.replaceWithBot(r, leavingPlayerId, 'self-leave');
             const nextHost = r.players.find(p => p && !p.isBot && p.id === r.hostId);
             r.hostAuthUid = nextHost && nextHost.authUid ? nextHost.authUid : '';
             if (wasHost) r.hostBeat = Date.now();
             return true;
           }, leavingMode);
-          pendingSeatTakeover = task.then(ok => {
+          pendingSeatTakeover = task.then(async ok => {
             if (!ok) console.warn('[net] 真人離席後的 AI 座位接管未完成');
+            if (ok && leavingMode === 'online' && GD.RoomSecurity && GD.RoomSecurity.deactivateOwnSeat) {
+              try { await GD.RoomSecurity.deactivateOwnSeat(leavingRoom); }
+              catch (error) { console.warn('[net] 離席座位停用延後處理', error && error.message || error); }
+            }
             if (GD.Driver && GD.Driver.schedule) GD.Driver.schedule();
             return ok;
           }).catch(error => {
@@ -1161,7 +1166,51 @@
           });
         }
         if (!silent) GD.bus.emit('left');
-        return;
+        return pendingSeatTakeover;
+      }
+
+      if (!hardStop && room && (room.status === 'waiting' || room.status === 'gameover')) {
+        const leavingRoom = room;
+        const leavingMode = mode;
+        const leavingPlayerId = Net.myId;
+        bgRoom = leavingRoom;
+        room = null;
+        const task = Net.actOnRoom(leavingRoom, r => {
+          const index = r.players.findIndex(p => p && p.id === leavingPlayerId && !p.isBot);
+          if (index < 0) return false;
+          const wasHost = String(r.hostId || '') === String(leavingPlayerId);
+          r.players.splice(index, 1);
+          if (Array.isArray(r.spectators)) {
+            r.spectators = r.spectators.filter(s => String(s.id) !== String(leavingPlayerId));
+          }
+          if (wasHost) {
+            const nextHost = r.players.find(p => p && !p.isBot);
+            r.hostId = nextHost ? nextHost.id : null;
+            r.hostAuthUid = nextHost && nextHost.authUid ? nextHost.authUid : '';
+            r.hostBeat = Date.now();
+          }
+          if (!r.players.some(p => p && !p.isBot)) r.closed = true;
+          return true;
+        }, leavingMode);
+        pendingSeatTakeover = task.then(async ok => {
+          if (ok && leavingMode === 'online' && GD.RoomSecurity && GD.RoomSecurity.deactivateOwnSeat) {
+            try { await GD.RoomSecurity.deactivateOwnSeat(leavingRoom); }
+            catch (error) { console.warn('[net] 等待大廳座位停用延後處理', error && error.message || error); }
+          }
+          if (bgRoom && bgRoom.roomId === leavingRoom.roomId) {
+            if (unsub) { unsub(); unsub = null; }
+            stopRoundVoteSubscription();
+            clearInterval(beatTimer); beatTimer = null;
+            bgRoom = null;
+            GD.Driver && GD.Driver.reset();
+          }
+          if (!silent) GD.bus.emit('left');
+          return ok;
+        }).catch(error => {
+          console.error('[net] 等待大廳離席失敗', error);
+          return false;
+        });
+        return pendingSeatTakeover;
       }
 
       if (unsub) { unsub(); unsub = null; }
@@ -1172,6 +1221,7 @@
       bgRoom = null;
       GD.Driver && GD.Driver.reset();
       if (!silent) GD.bus.emit('left');
+      return Promise.resolve(true);
     },
 
     adoptInBackground(data, srcMode) {
