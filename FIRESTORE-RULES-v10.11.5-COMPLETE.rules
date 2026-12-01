@@ -35,6 +35,10 @@ service cloud.firestore {
         && get(uidPath(roomDocId, uid)).data.active == true
         && get(seatPath(roomDocId, playerId)).data.schema == 2
         && get(uidPath(roomDocId, uid)).data.schema == 2
+        && exists(securityPath(roomDocId))
+        && get(securityPath(roomDocId)).data.activePlayerIds is list
+        && get(securityPath(roomDocId)).data.activePlayerIds.hasAny([playerId])
+        && get(securityPath(roomDocId)).data.activeBindings[playerId] == uid
         && roomData(roomDocId).playerIds is list
         && roomData(roomDocId).playerIds.hasAny([playerId]);
     }
@@ -53,6 +57,10 @@ service cloud.firestore {
         && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.active == true
         && get(uidPath(roomDocId, request.auth.uid)).data.schema == 2
         && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.schema == 2
+        && exists(securityPath(roomDocId))
+        && get(securityPath(roomDocId)).data.activePlayerIds is list
+        && get(securityPath(roomDocId)).data.activePlayerIds.hasAny([get(uidPath(roomDocId, request.auth.uid)).data.playerId])
+        && get(securityPath(roomDocId)).data.activeBindings[get(uidPath(roomDocId, request.auth.uid)).data.playerId] == request.auth.uid
         && roomData(roomDocId).playerIds is list
         && roomData(roomDocId).playerIds.hasAny([get(uidPath(roomDocId, request.auth.uid)).data.playerId]);
     }
