@@ -58,6 +58,7 @@
   const roundCommitmentCache = new Map();
   const personVoteCache = new Map();
   const personCommitmentCache = new Map();
+  const voteProgressPublicationState = new Map();
   const voteFinalizeInFlight = new Set();
   const voteFinalizeAttempts = new Map();
   const voteSealInFlight = new Set();
@@ -149,6 +150,69 @@
   function personVoteCommitmentCollection(target) {
     return db.doc(`${C.ROOM_COLLECTION}/${docId(target.roomId)}`)
       .collection('personVoteCommitments').doc(String(target.gameId)).collection('players');
+  }
+
+  // Publish only aggregate submission counts. Never expose player IDs, ballot
+  // direction, chip counts, or person-vote targets. This field is informational
+  // only; the private commitment collection remains the sole source for sealing.
+  function buildVoteProgress(target, phase, committedIds) {
+    if (!target || !Array.isArray(target.players)) return null;
+    const humans = target.players.filter(player => player && !player.isBot);
+    const bots = target.players.filter(player => player && player.isBot);
+    const committed = committedIds instanceof Set ? committedIds : new Set(committedIds || []);
+    let roundNum = null, botSubmittedCount = 0;
+    if (phase === 'beast') {
+      const rd = target.rounds && target.rounds[target.currentRoundIdx];
+      if (!rd) return null;
+      roundNum = Number(rd.roundNum) || Number(target.currentRoundIdx || 0) + 1;
+      botSubmittedCount = bots.filter(player => rd.votes && rd.votes[player.id] !== undefined).length;
+    } else if (phase === 'person') {
+      botSubmittedCount = bots.filter(player => target.personVotes && target.personVotes[player.id]).length;
+    } else return null;
+    const humanSubmittedCount = humans.filter(player => committed.has(String(player.id))).length;
+    const totalCount = humans.length + bots.length;
+    const submittedCount = Math.min(totalCount, humanSubmittedCount + botSubmittedCount);
+    return {
+      phase, gameId: String(target.gameId || ''),
+      roundNum: phase === 'beast' ? roundNum : null,
+      submittedCount, totalCount, pendingCount: Math.max(0, totalCount - submittedCount),
+      humanSubmittedCount, humanTotalCount: humans.length,
+      botSubmittedCount, botTotalCount: bots.length,
+      updatedAt: Date.now()
+    };
+  }
+
+  function publishVoteProgress(target, phase, committedIds) {
+    if (!db || mode !== 'online' || !target || !GD.RoomSecurity ||
+        !GD.RoomSecurity.isCoordinator(target)) return false;
+    const progress = buildVoteProgress(target, phase, committedIds);
+    if (!progress) return false;
+    const key = `${target.roomId}|${target.gameId}|${phase}|${progress.roundNum || 'final'}`;
+    const signature = [progress.submittedCount, progress.totalCount,
+      progress.humanSubmittedCount, progress.botSubmittedCount].join('/');
+    const previous = target.voteProgress;
+    const targetAlreadyMatches = !!(previous && previous.phase === progress.phase &&
+      String(previous.gameId || '') === progress.gameId &&
+      Number(previous.roundNum || 0) === Number(progress.roundNum || 0) &&
+      Number(previous.submittedCount) === progress.submittedCount &&
+      Number(previous.totalCount) === progress.totalCount &&
+      Number(previous.pendingCount) === progress.pendingCount);
+    // Another participant's room transaction may carry an older public snapshot
+    // and overwrite this informational field. Re-publish if the field disappeared,
+    // even when this coordinator already published the same count once.
+    if (voteProgressPublicationState.get(key) === signature && targetAlreadyMatches) return false;
+
+    voteProgressPublicationState.set(key, signature);
+    target.voteProgress = progress;
+    // Re-render the coordinator immediately; other clients receive the same
+    // count-only field through the normal room snapshot listener.
+    Net.persistLocal();
+    GD.bus.emit('room', target);
+    db.doc(`${C.ROOM_COLLECTION}/${docId(target.roomId)}`).update({ voteProgress: progress }).catch(error => {
+      if (voteProgressPublicationState.get(key) === signature) voteProgressPublicationState.delete(key);
+      console.warn('[vote-progress] aggregate publication failed', error && (error.code || error.message) || error);
+    });
+    return true;
   }
 
   async function writeImmutableVoteDoc(ref, payload, matchesExisting, label) {
@@ -437,9 +501,11 @@
         applyCachedRoundVotes(target);
         maybeFinalizeRoundVotes(target);
       } else {
+        const committedIds = roundCommitmentCache.get(key) || new Set();
+        publishVoteProgress(target, 'beast', committedIds);
         // A bot may finish its ordinary room-document ballot after the last
         // human marker arrived. Re-check sealing on every room commit too.
-        sealRoundVotes(target, roundCommitmentCache.get(key) || new Set());
+        sealRoundVotes(target, committedIds);
       }
       return;
     }
@@ -478,6 +544,7 @@
         });
         roundCommitmentCache.set(key, committedIds);
         applyCachedRoundCommitments(latest);
+        publishVoteProgress(latest, 'beast', committedIds);
         sealRoundVotes(latest, committedIds);
       }, error => {
         console.warn('[net] round vote subscription failed', error && error.message);
@@ -623,7 +690,9 @@
         applyCachedPersonVotes(target);
         maybeFinalizePersonVotes(target);
       } else {
-        sealPersonVotes(target, personCommitmentCache.get(key) || new Set());
+        const committedIds = personCommitmentCache.get(key) || new Set();
+        publishVoteProgress(target, 'person', committedIds);
+        sealPersonVotes(target, committedIds);
       }
       return;
     }
@@ -658,6 +727,7 @@
         });
         personCommitmentCache.set(key, committedIds);
         applyCachedPersonCommitments(latest);
+        publishVoteProgress(latest, 'person', committedIds);
         sealPersonVotes(latest, committedIds);
       }, error => {
         console.warn('[net] person-vote subscription failed', error && error.message);
@@ -885,7 +955,7 @@
   const PUBLIC_KEYS = [
     'roomId', 'gameId', 'status', 'mode', 'closed', 'rev',
     'updatedAt', 'hostId', 'hostBeat', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'voteSealRound', 'personVoteSealGameId', 'playerIds',
-    'turnStartTime', 'spectators'
+    'turnStartTime', 'spectators', 'voteProgress'
   ];
 
   function packRoom(r) {
@@ -902,6 +972,7 @@
       playerIds: (r.players || []).map(p => p && p.id).filter(Boolean),
       turnStartTime: r.turnStartTime || Date.now(),
       spectators: r.spectators || [],
+      voteProgress: r.voteProgress || null,
       lobbyPlayers: (r.players || []).map(p => ({ id: p.id, name: p.name, isBot: p.isBot, replacedHumanId: p.replacedHumanId || '', reclaimable: p.reclaimable === true }))
     };
 
@@ -959,6 +1030,7 @@
     onlineAvailable: () => !!db,
     submitVote(ballot) { return submitVote(ballot); },
     submitPersonVote(targetId) { return submitPersonVote(targetId); },
+    buildVoteProgress(target, phase, committedIds) { return buildVoteProgress(target, phase, committedIds); },
     // 個人策略資料庫：每位 Google 使用者只讀寫自己的經驗，避免跨帳號洩漏賽局私有資料。
     memoryAPI() {
       const uid = Net.user && Net.user.uid && auth && auth.currentUser && !auth.currentUser.isAnonymous
@@ -1502,7 +1574,8 @@
         bgRoom = null;
         return;
       }
-      if ((remote.rev || 0) > (active.rev || 0) || remote.gameId !== active.gameId) {
+      const progressChanged = JSON.stringify(remote.voteProgress || null) !== JSON.stringify(active.voteProgress || null);
+      if ((remote.rev || 0) > (active.rev || 0) || remote.gameId !== active.gameId || progressChanged) {
         Net.commit(remote);
       } else {
         applyCachedRoundVotes(active);

@@ -13,6 +13,36 @@
     return `<button class="btn" ${disAttr} data-act="${act}" data-arg="${p.id}">${label ? U.esc(label) + '<br>' : ''}<b>${U.esc(p.name)}</b></button>`;
   };
 
+  function voteProgressMarkup(room, phase, rd) {
+    const progress = room && room.voteProgress;
+    const roundNum = phase === 'beast' && rd ? Number(rd.roundNum) : null;
+    const matches = progress && String(progress.phase) === phase &&
+      String(progress.gameId || '') === String(room.gameId || '') &&
+      (phase !== 'beast' || Number(progress.roundNum) === roundNum);
+    if (matches) {
+      const total = Math.max(0, Number(progress.totalCount) || 0);
+      const submitted = Math.max(0, Math.min(total, Number(progress.submittedCount) || 0));
+      const pending = Math.max(0, total - submitted);
+      return `<div class="note center" style="margin:0 0 12px;padding:10px 12px;border:1px solid rgba(34,197,94,.28)">
+        <div class="b">📊 投票進度：已提交 <span class="jade">${submitted} / ${total}</span></div>
+        <div class="sm ${pending ? 'red' : 'jade'} b" style="margin-top:3px">${pending ? `尚有 ${pending} 位玩家未投票` : '全員已提交，正在封存票單'}</div>
+        <div class="xs mute" style="margin-top:3px">只顯示提交人數，不公開票向、籌碼或指認目標</div>
+      </div>`;
+    }
+    if (Net.mode() === 'online') {
+      return `<div class="note center" style="margin:0 0 12px;padding:9px 12px"><span class="xs mute">正在同步全員投票進度…</span></div>`;
+    }
+    let submitted = 0, total = (room.players || []).length;
+    if (phase === 'beast' && rd) submitted = Object.keys(rd.votes || {}).length;
+    else if (phase === 'person') submitted = Object.keys(room.personVotes || {}).length;
+    submitted = Math.max(0, Math.min(total, submitted));
+    const pending = Math.max(0, total - submitted);
+    return `<div class="note center" style="margin:0 0 12px;padding:10px 12px">
+      <div class="b">📊 投票進度：已提交 <span class="jade">${submitted} / ${total}</span></div>
+      <div class="sm ${pending ? 'red' : 'jade'} b" style="margin-top:3px">${pending ? `尚有 ${pending} 位玩家未投票` : '全員已提交'}</div>
+    </div>`;
+  }
+
   UI.renderConsole = function (room, me, rd) {
     const box = UI.byId('console');
     const st = room.status;
@@ -29,7 +59,10 @@
           <button class="btn red big block" data-act="advance">${room.currentRoundIdx < 2 ? '進入下一回合（抽新獸首、籌碼累積）➔' : '進入終局鑑人 🎯'}</button>`);
       }
       if (isSpec) {
-        return UI.html(box, '<div class="mute center b" style="font-size:1.1rem;padding:15px;color:#9ca3af">👀 您目前為「觀戰者」（座位由電腦代管自動進行中），可隨時觀看局勢。</div>');
+        const progress = st === 'voting' && rd && !rd.voteResults
+          ? voteProgressMarkup(room, 'beast', rd)
+          : st === 'person_voting' ? voteProgressMarkup(room, 'person', rd) : '';
+        return UI.html(box, `${progress}<div class="mute center b" style="font-size:1.1rem;padding:15px;color:#9ca3af">👀 您目前為「觀戰者」（沒有投票權），可隨時觀看局勢。</div>`);
       }
       return UI.html(box, '<div class="mute center">您尚未入座</div>');
     }
@@ -102,6 +135,7 @@
     }
 
     if (st === 'voting') {
+      const progress = voteProgressMarkup(room, 'beast', rd);
       const myAvail = Engine.availableChips ? Engine.availableChips(room, me.id) : me.voteBank;
       if (rd.voteResults) {
         const a = rd.voteResults.rank1, b = rd.voteResults.rank2;
@@ -110,21 +144,22 @@
           <div class="note"><b class="jade">🥈 第二名（${b.votes} 票）</b><div class="xl b">【${b.name}】</div><b class="sm ${b.isReal ? 'jade' : 'red'}">${b.isReal ? '✓ 真品' : '✕ 贗品'}</b></div></div>
           <button class="btn red big block" data-act="advance">${room.currentRoundIdx < 2 ? '進入下一回合（抽新獸首、籌碼累積）➔' : '進入終局鑑人 🎯'}</button>`);
       }
-      if (rd.votes[me.id] !== undefined) return UI.html(box, `<div class="center b jade">✓ 伺服器已確認收到你的投票（保留 ${me.voteBank} 票到下輪）。${Net.mode() === 'online' ? '等待其他玩家完成提交；票向尚未公開。' : `等待其他人…（已收 ${Object.keys(rd.votes).length}/8）`}</div>`);
+      if (rd.votes[me.id] !== undefined) return UI.html(box, `${progress}<div class="center b jade">✓ 伺服器已確認收到你的投票（保留 ${me.voteBank} 票到下輪）。${Net.mode() === 'online' ? '等待其他玩家完成提交；票向尚未公開。' : '票向尚未公開。'}</div>`);
       if (S.voteSubmitting && Number(S.voteSubmitRound) === Number(rd.roundNum)) {
         return UI.html(box, `<div class="center b" style="padding:18px">⏳ 正在向伺服器確認你的投票…<div class="xs mute" style="margin-top:6px">請保持此頁開啟；收到確認前不會清除你的籌碼配置。</div></div>`);
       }
       const used = U.sum(Object.values(S.ballot)), keep = Math.max(0, myAvail - used);
-      return UI.html(box, `<div class="row between wrap"><b class="sm">🗳️ 可用 <span class="red">${myAvail}</span> 票｜已配 ${used}｜保留 <span class="jade">${keep}</span></b><a href="#" class="xs red b" data-act="ballotReset">重設</a></div>
+      return UI.html(box, `${progress}<div class="row between wrap"><b class="sm">🗳️ 可用 <span class="red">${myAvail}</span> 票｜已配 ${used}｜保留 <span class="jade">${keep}</span></b><a href="#" class="xs red b" data-act="ballotReset">重設</a></div>
         <div class="grid g4 wrapsm">${rd.beasts.map(b => `<div class="panel sm center"><b class="xl">【${b.name}】</b><div class="row center"><button class="btn sq" data-act="ballot" data-arg="${b.name}|-1">−</button><b class="mono lg" style="min-width:22px">${S.ballot[b.name] || 0}</b><button class="btn gold sq" data-act="ballot" data-arg="${b.name}|1">＋</button></div></div>`).join('')}</div>
         <button class="btn red big block" data-act="ballotSend">確認投出 ${used} 票（保留 ${keep} 票）🗳️</button>`);
     }
 
     if (st === 'person_voting') {
-      if (room.personVotes[me.id]) return UI.html(box, `<div class="center b jade">✓ 伺服器已確認收到你的指認票。${Net.mode() === 'online' ? '等待其他玩家完成提交；目標尚未公開。' : '等待其他玩家投票…'}</div>`);
+      const progress = voteProgressMarkup(room, 'person', rd);
+      if (room.personVotes[me.id]) return UI.html(box, `${progress}<div class="center b jade">✓ 伺服器已確認收到你的指認票。${Net.mode() === 'online' ? '等待其他玩家完成提交；目標尚未公開。' : '目標尚未公開。'}</div>`);
       if (S.personVoteSubmitting) return UI.html(box, `<div class="center b" style="padding:18px">⏳ 正在向伺服器確認你的人物指認票…<div class="xs mute" style="margin-top:6px">收到確認前請保持此頁開啟。</div></div>`);
       const title = { '老朝奉': '你是【老朝奉】！指認誰是【許願】（抓中好人少 2 分）', '藥不然': '你是【藥不然】！指認誰是【方震】（抓中好人少 1 分）', '鄭國渠': '你是【鄭國渠】，你的鑑人票無效，仍請投票' }[me.role] || '🎯 指認誰是幕後黑手【老朝奉】？';
-      return UI.html(box, `<b class="red sm">${title}</b><div class="grid g4 wrapsm">${room.players.filter(p => p.id !== me.id).map(p => colorBtn(p, 'pvote', '指認')).join('')}</div>`);
+      return UI.html(box, `${progress}<b class="red sm">${title}</b><div class="grid g4 wrapsm">${room.players.filter(p => p.id !== me.id).map(p => colorBtn(p, 'pvote', '指認')).join('')}</div>`);
     }
 
     UI.html(box, '<div class="center b red">👇 向下捲動查看終局揭曉、全員查驗明細與推理覆盤 👇</div>');
