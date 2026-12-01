@@ -1,18 +1,18 @@
-/* Gudong v10.11.9 app-shell + local speech runtime cache.
+/* Gudong v10.11.10 app-shell + local speech runtime cache.
  * Whisper weights are stored by browser-whisper in OPFS; they are not copied
  * into Cache API. This service worker caches the app and runtime JS/WASM only.
  */
-const CACHE_VERSION = 'gudong-v10.11.9-shell';
+const CACHE_VERSION = 'gudong-v10.11.10-shell';
 const APP_FILES = [
-  './', './index.html', './css/style.css?v=10.11.9',
-  './js/config.js?v=10.11.9', './js/utils.js?v=10.11.9', './js/roster.js?v=10.11.9',
-  './js/core/rules.js?v=10.11.9', './js/core/claims.js?v=10.11.9', './js/core/conversation.js?v=10.11.9', './js/core/engine.js?v=10.11.9',
-  './js/bot/genes.js?v=10.11.9', './js/bot/mind.js?v=10.11.9', './js/bot/dialogueBank.js?v=10.11.9', './js/bot/tactics.js?v=10.11.9',
-  './js/bot/strategy.js?v=10.11.9', './js/bot/speech.js?v=10.11.9', './js/bot/gemini.js?v=10.11.9', './js/bot/driver.js?v=10.11.9',
-  './js/bot/learning.js?v=10.11.9', './js/bot/memory.js?v=10.11.9', './js/bot/review.js?v=10.11.9',
-  './js/net.js?v=10.11.9', './js/room-security.js?v=10.11.9', './js/voice.js?v=10.11.9', './js/offline-voice.js?v=10.11.9', './js/tts.js?v=10.11.9',
-  './js/ui/art.js?v=10.11.9', './js/ui/ui.js?v=10.11.9', './js/ui/home.js?v=10.11.9', './js/ui/board.js?v=10.11.9',
-  './js/ui/console.js?v=10.11.9', './js/ui/speech.js?v=10.11.9', './js/ui/gameover.js?v=10.11.9', './js/main.js?v=10.11.9'
+  './', './index.html', './css/style.css?v=10.11.10',
+  './js/config.js?v=10.11.10', './js/utils.js?v=10.11.10', './js/roster.js?v=10.11.10',
+  './js/core/rules.js?v=10.11.10', './js/core/claims.js?v=10.11.10', './js/core/conversation.js?v=10.11.10', './js/core/engine.js?v=10.11.10',
+  './js/bot/genes.js?v=10.11.10', './js/bot/mind.js?v=10.11.10', './js/bot/dialogueBank.js?v=10.11.10', './js/bot/tactics.js?v=10.11.10',
+  './js/bot/strategy.js?v=10.11.10', './js/bot/speech.js?v=10.11.10', './js/bot/gemini.js?v=10.11.10', './js/bot/driver.js?v=10.11.10',
+  './js/bot/learning.js?v=10.11.10', './js/bot/memory.js?v=10.11.10', './js/bot/review.js?v=10.11.10',
+  './js/net.js?v=10.11.10', './js/room-security.js?v=10.11.10', './js/voice.js?v=10.11.10', './js/offline-voice.js?v=10.11.10', './js/tts.js?v=10.11.10',
+  './js/ui/art.js?v=10.11.10', './js/ui/ui.js?v=10.11.10', './js/ui/home.js?v=10.11.10', './js/ui/board.js?v=10.11.10',
+  './js/ui/console.js?v=10.11.10', './js/ui/speech.js?v=10.11.10', './js/ui/gameover.js?v=10.11.10', './js/main.js?v=10.11.10'
 ];
 const RUNTIME_HOSTS = new Set(['esm.sh', 'cdn.jsdelivr.net']);
 

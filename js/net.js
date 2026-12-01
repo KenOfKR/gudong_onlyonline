@@ -59,6 +59,10 @@
   const personVoteCache = new Map();
   const personCommitmentCache = new Map();
   const voteProgressPublicationState = new Map();
+  // Each signed-in human restores only their own private receipt after a page
+  // reload. Aggregate progress never identifies voters or exposes ballot data.
+  const ownVoteRestoreState = new Map();
+  const ownVoteRestoreInFlight = new Map();
   const voteFinalizeInFlight = new Set();
   const voteFinalizeAttempts = new Map();
   const voteSealInFlight = new Set();
@@ -150,6 +154,121 @@
   function personVoteCommitmentCollection(target) {
     return db.doc(`${C.ROOM_COLLECTION}/${docId(target.roomId)}`)
       .collection('personVoteCommitments').doc(String(target.gameId)).collection('players');
+  }
+
+  function ownVoteRestoreKey(target, phase, playerId = Net.myId) {
+    const pid = String(playerId || '');
+    const rd = phase === 'beast' && target && target.rounds
+      ? target.rounds[target.currentRoundIdx] : null;
+    return [target && target.roomId, target && target.gameId, phase,
+      phase === 'beast' ? Number(rd && rd.roundNum || 0) : 'final', pid].join('|');
+  }
+
+  function ownVoteStatus(target, phase) {
+    if (mode !== 'online' || !target || !['beast', 'person'].includes(phase)) return 'not-required';
+    if (isSpectatorSeat(target) || !U.byId(target, Net.myId)) return 'not-applicable';
+    const expectedStatus = phase === 'beast' ? 'voting' : 'person_voting';
+    if (target.status !== expectedStatus) return 'not-applicable';
+    return ownVoteRestoreState.get(ownVoteRestoreKey(target, phase)) || 'none';
+  }
+
+  function publishOwnVoteRestoreState(target, phase, status, playerId = Net.myId) {
+    const key = ownVoteRestoreKey(target, phase, playerId);
+    ownVoteRestoreState.set(key, status);
+    const latest = room || bgRoom;
+    if (latest && latest.roomId === target.roomId && latest.gameId === target.gameId &&
+        latest.status === target.status && ownVoteRestoreKey(latest, phase, playerId) === key && String(Net.myId || '') === String(playerId || '')) {
+      Net.persistLocal();
+      GD.bus.emit('room', latest);
+    }
+    return status;
+  }
+
+  // Restore exactly one document: the current authenticated player's own receipt.
+  // Firestore Rules permit this owner-only get before sealing; other players'
+  // receipts and ballot directions remain unreadable until the trusted seal.
+  async function restoreOwnVoteReceipt(target, phase, force = false) {
+    if (!target || mode !== 'online' || !db || !['beast', 'person'].includes(phase)) return 'not-required';
+    const pid = String(Net.myId || '');
+    if (!pid || isSpectatorSeat(target, pid)) return 'not-applicable';
+    const expectedStatus = phase === 'beast' ? 'voting' : 'person_voting';
+    if (target.status !== expectedStatus) return 'not-applicable';
+    const rd = phase === 'beast' && target.rounds ? target.rounds[target.currentRoundIdx] : null;
+    if (phase === 'beast' && (!rd || rd.voteResults)) return 'not-applicable';
+    const player = U.byId(target, pid);
+    if (!player || player.isBot) return 'not-applicable';
+    const uid = String(auth && auth.currentUser && auth.currentUser.uid || '');
+    const key = ownVoteRestoreKey(target, phase, pid);
+    if (!uid || String(player.authUid || '') !== uid) {
+      return publishOwnVoteRestoreState(target, phase, 'error', pid);
+    }
+    const inFlight = ownVoteRestoreInFlight.get(key);
+    if (inFlight) return inFlight;
+    const previousState = ownVoteRestoreState.get(key);
+    if (!force && ['submitted', 'none', 'error'].includes(previousState)) return previousState;
+
+    publishOwnVoteRestoreState(target, phase, 'checking', pid);
+    const task = (async () => {
+      try {
+        const receiptRef = phase === 'beast'
+          ? roundVoteCollection(target, rd).doc(pid)
+          : personVoteCollection(target).doc(pid);
+        const snapshot = await receiptRef.get();
+        if (!snapshot.exists) return publishOwnVoteRestoreState(target, phase, 'none', pid);
+
+        const receipt = snapshot.data() || {};
+        const identityValid = String(receipt.gameId || '') === String(target.gameId || '') &&
+          String(receipt.roomId || '') === String(target.roomId || '') &&
+          String(receipt.playerId || '') === pid && String(receipt.receiptId || '') === pid &&
+          String(receipt.authUid || '') === uid;
+        const phaseValid = phase === 'beast'
+          ? Number(receipt.roundNum) === Number(rd.roundNum) && receipt.ballot && typeof receipt.ballot === 'object'
+          : !!receipt.targetId && String(receipt.targetId) !== pid && !!U.byId(target, String(receipt.targetId));
+        if (!identityValid || !phaseValid) {
+          console.error('[vote-restore] own receipt identity/phase mismatch', {
+            phase, roomId: target.roomId, gameId: target.gameId, playerId: pid
+          });
+          return publishOwnVoteRestoreState(target, phase, 'error', pid);
+        }
+
+        // Only hydrate if the same room/game/phase is still active. A late read
+        // from a previous room must never overwrite the current table.
+        const latest = room || bgRoom;
+        if (!latest || latest.roomId !== target.roomId || latest.gameId !== target.gameId || latest.status !== expectedStatus) {
+          return publishOwnVoteRestoreState(target, phase, 'submitted', pid);
+        }
+        if (phase === 'beast') {
+          const latestRound = latest.rounds && latest.rounds[latest.currentRoundIdx];
+          if (!latestRound || Number(latestRound.roundNum) !== Number(receipt.roundNum)) {
+            return publishOwnVoteRestoreState(target, phase, 'error', pid);
+          }
+          const cacheKey = roundVoteKey(latest, latestRound);
+          const cache = roundVoteCache.get(cacheKey) || {};
+          cache[pid] = clone(receipt);
+          roundVoteCache.set(cacheKey, cache);
+          publishOwnVoteRestoreState(latest, phase, 'submitted', pid);
+          receiveRoundVoteReceipt(latest, receipt);
+        } else {
+          const cache = personVoteCache.get(String(latest.gameId)) || {};
+          cache[pid] = clone(receipt);
+          personVoteCache.set(String(latest.gameId), cache);
+          publishOwnVoteRestoreState(latest, phase, 'submitted', pid);
+          receivePersonVoteReceipt(latest, receipt);
+        }
+        return 'submitted';
+      } catch (error) {
+        console.warn('[vote-restore] could not restore own vote receipt', {
+          phase, roomId: target.roomId, code: error && error.code, message: error && error.message
+        });
+        return publishOwnVoteRestoreState(target, phase, 'error', pid);
+      }
+    })();
+    ownVoteRestoreInFlight.set(key, task);
+    try {
+      return await task;
+    } finally {
+      if (ownVoteRestoreInFlight.get(key) === task) ownVoteRestoreInFlight.delete(key);
+    }
   }
 
   // Publish only aggregate submission counts. Never expose player IDs, ballot
@@ -331,6 +450,7 @@
     const rd = target && target.rounds && target.rounds[target.currentRoundIdx];
     if (!target || !rd || !receipt || receipt.gameId !== target.gameId ||
         Number(receipt.roundNum) !== Number(rd.roundNum) || !receipt.playerId) return;
+    if (String(receipt.playerId) === String(Net.myId || '')) publishOwnVoteRestoreState(target, 'beast', 'submitted', receipt.playerId);
     const key = roundVoteKey(target, rd);
     const cache = roundVoteCache.get(key) || {};
     cache[receipt.playerId] = clone(receipt);
@@ -482,8 +602,17 @@
 
   function syncRoundVoteSubscription(target = room || bgRoom) {
     if (target && target.status === 'person_voting') {
+      // A non-coordinator still restores their own private target after reload;
+      // this is a single owner-only get, not a collection query.
+      void restoreOwnVoteReceipt(target, 'person');
       syncPersonVoteSubscription(target);
       return;
+    }
+    if (target && target.status === 'voting') {
+      // Restore the current player's own ballot before rendering the vote panel.
+      // This prevents a page refresh from presenting an already-submitted player
+      // with a fresh ballot form while aggregate progress still counts their marker.
+      void restoreOwnVoteReceipt(target, 'beast');
     }
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
     // Only the authenticated coordinator reads commitment markers. Other players
@@ -574,6 +703,7 @@
   function receivePersonVoteReceipt(target, receipt) {
     if (!target || target.status !== 'person_voting' || !receipt || receipt.gameId !== target.gameId ||
         !receipt.playerId || !receipt.targetId || receipt.playerId === receipt.targetId || !U.byId(target, receipt.targetId)) return;
+    if (String(receipt.playerId) === String(Net.myId || '')) publishOwnVoteRestoreState(target, 'person', 'submitted', receipt.playerId);
     const cache = personVoteCache.get(String(target.gameId)) || {};
     cache[receipt.playerId] = clone(receipt);
     personVoteCache.set(String(target.gameId), cache);
@@ -750,6 +880,12 @@
     if (active.status !== 'person_voting' || !target || target === pid || !U.byId(active, target)) {
       return { ok: false, reason: '請選擇一位有效的其他玩家。' };
     }
+    if (mode === 'online' && ownVoteStatus(active, 'person') === 'checking') {
+      return { ok: false, reason: '正在確認你是否已提交人物指認票，請稍候，不要重複送出。' };
+    }
+    if (mode === 'online' && ownVoteStatus(active, 'person') === 'error') {
+      return { ok: false, reason: '目前無法確認你先前的人物指認票狀態，為避免重複指認已暫時鎖定；請重新確認。' };
+    }
     if (mode === 'online' && !db) return { ok: false, reason: '線上連線目前不可用，人物指認票沒有送出；請確認網路後重試。' };
     const authUid = mode === 'online' && auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
     if (mode === 'online' && !authUid) return { ok: false, reason: 'Firebase 身分驗證尚未完成，人物指認票沒有送出；請稍候再試。' };
@@ -828,6 +964,12 @@
     const onlineSeat = mode === 'online' ? U.byId(active, pid) : null;
     if (mode === 'online' && (!onlineSeat || onlineSeat.isBot || String(onlineSeat.authUid || '') !== authUid)) {
       return { ok: false, reason: '你的座位尚未完成 Firebase 身分綁定。請重新進入房間後再投票；目前的籌碼配置會保留。' };
+    }
+    if (mode === 'online' && ownVoteStatus(active, 'beast') === 'checking') {
+      return { ok: false, reason: '正在確認你是否已提交本輪票單，請稍候，不要重複送出。' };
+    }
+    if (mode === 'online' && ownVoteStatus(active, 'beast') === 'error') {
+      return { ok: false, reason: '目前無法確認你先前的票單狀態，為避免重複投票已暫時鎖定；請重新確認票單狀態。' };
     }
     if (mode === 'online' && (!GD.RoomSecurity || !GD.RoomSecurity.hasAuthority(active))) {
       return { ok: false, reason: '本房房主尚未完成新版投票協調身分同步，為避免票據無人結算，請房主重新進入房間後再投票。' };
@@ -1030,6 +1172,8 @@
     onlineAvailable: () => !!db,
     submitVote(ballot) { return submitVote(ballot); },
     submitPersonVote(targetId) { return submitPersonVote(targetId); },
+    ownVoteStatus(target, phase) { return ownVoteStatus(target, phase); },
+    restoreOwnVoteReceipt(target, phase, force = false) { return restoreOwnVoteReceipt(target, phase, force); },
     buildVoteProgress(target, phase, committedIds) { return buildVoteProgress(target, phase, committedIds); },
     // 個人策略資料庫：每位 Google 使用者只讀寫自己的經驗，避免跨帳號洩漏賽局私有資料。
     memoryAPI() {

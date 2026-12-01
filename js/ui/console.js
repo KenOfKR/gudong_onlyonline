@@ -136,6 +136,7 @@
 
     if (st === 'voting') {
       const progress = voteProgressMarkup(room, 'beast', rd);
+      const ownVoteStatus = typeof Net.ownVoteStatus === 'function' ? Net.ownVoteStatus(room, 'beast') : 'none';
       const myAvail = Engine.availableChips ? Engine.availableChips(room, me.id) : me.voteBank;
       if (rd.voteResults) {
         const a = rd.voteResults.rank1, b = rd.voteResults.rank2;
@@ -144,7 +145,9 @@
           <div class="note"><b class="jade">🥈 第二名（${b.votes} 票）</b><div class="xl b">【${b.name}】</div><b class="sm ${b.isReal ? 'jade' : 'red'}">${b.isReal ? '✓ 真品' : '✕ 贗品'}</b></div></div>
           <button class="btn red big block" data-act="advance">${room.currentRoundIdx < 2 ? '進入下一回合（抽新獸首、籌碼累積）➔' : '進入終局鑑人 🎯'}</button>`);
       }
-      if (rd.votes[me.id] !== undefined) return UI.html(box, `${progress}<div class="center b jade">✓ 伺服器已確認收到你的投票（保留 ${me.voteBank} 票到下輪）。${Net.mode() === 'online' ? '等待其他玩家完成提交；票向尚未公開。' : '票向尚未公開。'}</div>`);
+      if (ownVoteStatus === 'checking') return UI.html(box, `${progress}<div class="center b" style="padding:18px">🔎 正在確認你是否已提交本輪票單…<div class="xs mute" style="margin-top:6px">確認完成前暫時鎖定投票，避免重新整理後重複提交。</div></div>`);
+      if (ownVoteStatus === 'error') return UI.html(box, `${progress}<div class="center b red" style="padding:14px">⚠️ 目前無法確認你自己的票單狀態，已暫時鎖定投票以避免重複提交。<button class="btn block" style="margin-top:8px" data-act="retryOwnVoteRestore" data-arg="beast">重新確認我的票單</button></div>`);
+      if (rd.votes[me.id] !== undefined || ownVoteStatus === 'submitted') return UI.html(box, `${progress}<div class="center b jade">✓ 伺服器已確認收到你的投票（保留 ${me.voteBank} 票到下輪）。${Net.mode() === 'online' ? '等待其他玩家完成提交；票向尚未公開。' : '票向尚未公開。'}</div>`);
       if (S.voteSubmitting && Number(S.voteSubmitRound) === Number(rd.roundNum)) {
         return UI.html(box, `<div class="center b" style="padding:18px">⏳ 正在向伺服器確認你的投票…<div class="xs mute" style="margin-top:6px">請保持此頁開啟；收到確認前不會清除你的籌碼配置。</div></div>`);
       }
@@ -156,7 +159,10 @@
 
     if (st === 'person_voting') {
       const progress = voteProgressMarkup(room, 'person', rd);
-      if (room.personVotes[me.id]) return UI.html(box, `${progress}<div class="center b jade">✓ 伺服器已確認收到你的指認票。${Net.mode() === 'online' ? '等待其他玩家完成提交；目標尚未公開。' : '目標尚未公開。'}</div>`);
+      const ownVoteStatus = typeof Net.ownVoteStatus === 'function' ? Net.ownVoteStatus(room, 'person') : 'none';
+      if (ownVoteStatus === 'checking') return UI.html(box, `${progress}<div class="center b" style="padding:18px">🔎 正在確認你是否已提交人物指認票…<div class="xs mute" style="margin-top:6px">確認完成前暫時鎖定指認，避免重新整理後重複提交。</div></div>`);
+      if (ownVoteStatus === 'error') return UI.html(box, `${progress}<div class="center b red" style="padding:14px">⚠️ 目前無法確認你自己的指認票狀態，已暫時鎖定以避免重複提交。<button class="btn block" style="margin-top:8px" data-act="retryOwnVoteRestore" data-arg="person">重新確認我的指認票</button></div>`);
+      if (room.personVotes[me.id] || ownVoteStatus === 'submitted') return UI.html(box, `${progress}<div class="center b jade">✓ 伺服器已確認收到你的指認票。${Net.mode() === 'online' ? '等待其他玩家完成提交；目標尚未公開。' : '目標尚未公開。'}</div>`);
       if (S.personVoteSubmitting) return UI.html(box, `<div class="center b" style="padding:18px">⏳ 正在向伺服器確認你的人物指認票…<div class="xs mute" style="margin-top:6px">收到確認前請保持此頁開啟。</div></div>`);
       const title = { '老朝奉': '你是【老朝奉】！指認誰是【許願】（抓中好人少 2 分）', '藥不然': '你是【藥不然】！指認誰是【方震】（抓中好人少 1 分）', '鄭國渠': '你是【鄭國渠】，你的鑑人票無效，仍請投票' }[me.role] || '🎯 指認誰是幕後黑手【老朝奉】？';
       return UI.html(box, `${progress}<b class="red sm">${title}</b><div class="grid g4 wrapsm">${room.players.filter(p => p.id !== me.id).map(p => colorBtn(p, 'pvote', '指認')).join('')}</div>`);
@@ -213,6 +219,15 @@
     UI.render();
   });
   UI.on('ballotReset', () => { if (S.voteSubmitting) return; S.ballot = {}; UI.render(); });
+  UI.on('retryOwnVoteRestore', async phase => {
+    const room = Net.room();
+    if (!room || !['beast', 'person'].includes(String(phase || ''))) return;
+    try {
+      await Net.restoreOwnVoteReceipt(room, String(phase), true);
+    } finally {
+      UI.render();
+    }
+  });
   UI.on('ballotSend', async () => {
     const room = Net.room(), me = UI.me();
     if (!room || !me || S.voteSubmitting) return;
