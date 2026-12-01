@@ -571,6 +571,63 @@ async function deactivateSeat(env, token, uid, code) {
   return { roomCode: code, playerId: playerId, deactivated: true };
 }
 
+async function deactivatePlayer(env, token, callerUid, code, targetPlayerId, allowReclaim) {
+  if (!/^p_[A-Za-z0-9_-]{1,100}$/.test(targetPlayerId)) throw new HttpError(400, '目標座位 ID 格式錯誤。');
+  const [roomSnap, rootSnap] = await Promise.all([
+    firestoreGet(env, token, roomDocPath(code)),
+    firestoreGet(env, token, rootDocPath(code))
+  ]);
+  if (!roomSnap || !rootSnap || Number(rootSnap.data.schema) !== 2) throw new HttpError(404, '找不到新版房間授權。');
+  const room = roomSnap.data || {};
+  const root = rootSnap.data || {};
+  if (String(root.hostUid || '') !== callerUid || String(root.hostPlayerId || '') !== String(room.hostId || '')) {
+    throw new HttpError(403, '只有目前可信房主可以停用其他玩家的座位。');
+  }
+  if (Array.isArray(room.playerIds) && room.playerIds.includes(targetPlayerId) && isHumanPlayer(room, targetPlayerId)) {
+    throw new HttpError(409, '目標玩家仍在房間真人名單中，不能停用。');
+  }
+
+  const seatSnap = await firestoreGet(env, token, seatDocPath(code, targetPlayerId));
+  if (!seatSnap) return { roomCode: code, playerId: targetPlayerId, deactivated: false };
+  const targetUid = String(seatSnap.data.authUid || '');
+  const uidSnap = targetUid ? await firestoreGet(env, token, uidDocPath(code, targetUid)) : null;
+  if (!uidSnap || String(seatSnap.data.roomId || '') !== code ||
+      String(seatSnap.data.playerId || '') !== targetPlayerId ||
+      String(uidSnap.data.roomId || '') !== code ||
+      String(uidSnap.data.playerId || '') !== targetPlayerId ||
+      String(uidSnap.data.authUid || '') !== targetUid ||
+      Number(seatSnap.data.schema) !== 2 || Number(uidSnap.data.schema) !== 2) {
+    throw new HttpError(403, '目標座位與 UID 綁定不一致，拒絕停用。');
+  }
+
+  const lobby = Array.isArray(room.lobbyPlayers) ? room.lobbyPlayers : [];
+  const replacement = lobby.find(player => player && player.isBot === true &&
+    String(player.replacedHumanId || '') === targetPlayerId);
+  const reclaimable = !!(allowReclaim && replacement && replacement.reclaimable === true);
+  const wasActive = seatSnap.data.active === true;
+  const wasPending = Number(seatSnap.data.pendingUntil || 0) > 0;
+  const activePlayerIds = (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : [])
+    .filter(id => String(id) !== targetPlayerId);
+  const activeBindings = Object.assign({}, root.activeBindings || {});
+  delete activeBindings[targetPlayerId];
+
+  await firestoreCommit(env, token, [
+    patchWrite(env, rootDocPath(code), {
+      activeSeats: Math.max(0, Number(root.activeSeats || 0) - (wasActive ? 1 : 0)),
+      pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
+      activePlayerIds: activePlayerIds,
+      activeBindings: activeBindings
+    }, rootSnap.updateTime),
+    patchWrite(env, seatDocPath(code, targetPlayerId), Object.assign({}, seatSnap.data, {
+      active: false, pendingUntil: 0, reclaimable: reclaimable
+    }), seatSnap.updateTime),
+    patchWrite(env, uidDocPath(code, targetUid), Object.assign({}, uidSnap.data, {
+      active: false, pendingUntil: 0
+    }), uidSnap.updateTime)
+  ]);
+  return { roomCode: code, playerId: targetPlayerId, deactivated: true, reclaimable: reclaimable };
+}
+
 async function heartbeat(env, token, uid, code) {
   const [roomSnap, rootSnap, uidSnap] = await Promise.all([
     firestoreGet(env, token, roomDocPath(code)),
@@ -691,6 +748,9 @@ async function handleRequest(request, env) {
       result = await activateSeat(env, token, uid, code);
     } else if (route === '/v1/seat/deactivate') {
       result = await deactivateSeat(env, token, uid, code);
+    } else if (route === '/v1/seat/deactivate-player') {
+      result = await deactivatePlayer(env, token, uid, code,
+        String(body.playerId || ''), body.reclaimable === true);
     } else if (route === '/v1/authority/heartbeat') {
       result = await heartbeat(env, token, uid, code);
     } else if (route === '/v1/authority/transfer') {
