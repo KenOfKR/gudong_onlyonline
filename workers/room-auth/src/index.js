@@ -177,9 +177,9 @@ async function verifyFirebaseToken(request, env) {
     const googleMessage = String(upstreamError.message || 'NO_MESSAGE')
       .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED_API_KEY]')
       .replace(/eyJ[A-Za-z0-9._-]+/g, '[REDACTED_TOKEN]')
-      .replace(/https?:\\/\\/\\S+/g, '[REDACTED_URL]')
-      .replace(/[\\r\\n\\t]+/g, ' ')
-      .replace(/\\s{2,}/g, ' ')
+      .replace(/https?:\/\/\S+/g, '[REDACTED_URL]')
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/\s{2,}/g, ' ')
       .trim()
       .slice(0, 180);
     const reasons = Array.isArray(upstreamError.details)
