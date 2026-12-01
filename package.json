@@ -7,7 +7,7 @@
     "test": "tests"
   },
   "scripts": {
-    "test": "npm run check:syntax",
+    "test": "npm run check:syntax && npm --prefix workers/room-auth run check && npm --prefix workers/room-auth test",
     "check:syntax": "node --check js/config.js && node --check js/net.js && node --check js/room-security.js && node --check js/core/engine.js"
   },
   "keywords": [],
