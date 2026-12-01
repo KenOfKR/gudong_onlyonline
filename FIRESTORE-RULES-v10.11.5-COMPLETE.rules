@@ -33,6 +33,8 @@ service cloud.firestore {
         && get(uidPath(roomDocId, uid)).data.roomId == roomData(roomDocId).roomId
         && get(seatPath(roomDocId, playerId)).data.active == true
         && get(uidPath(roomDocId, uid)).data.active == true
+        && get(seatPath(roomDocId, playerId)).data.schema == 2
+        && get(uidPath(roomDocId, uid)).data.schema == 2
         && roomData(roomDocId).playerIds is list
         && roomData(roomDocId).playerIds.hasAny([playerId]);
     }
@@ -49,6 +51,8 @@ service cloud.firestore {
         && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.roomId == roomData(roomDocId).roomId
         && get(uidPath(roomDocId, request.auth.uid)).data.active == true
         && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.active == true
+        && get(uidPath(roomDocId, request.auth.uid)).data.schema == 2
+        && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.schema == 2
         && roomData(roomDocId).playerIds is list
         && roomData(roomDocId).playerIds.hasAny([get(uidPath(roomDocId, request.auth.uid)).data.playerId]);
     }
@@ -60,7 +64,7 @@ service cloud.firestore {
         && isBoundRoomPlayer(roomDocId, playerId);
     }
     function isRoomCoordinator(roomDocId) {
-      // hostUid is anchored in an Admin-created root; seat/UID transfer is checked on root updates.
+      // hostUid and hostPlayerId are anchored in a schema-2 Admin-created root.
       return request.auth != null
         && exists(securityPath(roomDocId))
         && get(securityPath(roomDocId)).data.schema == 2
