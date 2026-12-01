@@ -1,7 +1,7 @@
 {
-  "name": "gudong_v10.11.10",
+  "name": "gudong_v10.11.11",
   "version": "1.0.0",
-  "description": "修復重新整理後個人私密票單狀態未恢復的問題；顯示聚合投票進度且不公開票向、籌碼或指認目標。",
+  "description": "修正可信房間授權流程的重複 Firestore 讀取；保留私密投票與既有遊戲規則。",
   "main": "sw.js",
   "directories": {
     "test": "tests"
