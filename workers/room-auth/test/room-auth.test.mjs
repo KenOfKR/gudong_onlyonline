@@ -57,3 +57,29 @@ test('bot identity is never treated as a human seat', () => {
   assert.equal(__test.hasReclaimableBot(room, 'p_former'), true);
   assert.equal(__test.hasReclaimableBot(room, 'p_unknown'), false);
 });
+
+test('seat activation enforces waiting rejoin vs in-game bot reclaim permissions', () => {
+  const waitingRoom = {
+    status: 'waiting',
+    lobbyPlayers: [{ id: 'p_wait', isBot: false }]
+  };
+  assert.equal(__test.canActivateSeat({ rejoinAllowed: true }, false, waitingRoom, 'p_wait'), true);
+  assert.equal(__test.canActivateSeat({ rejoinAllowed: false }, false, waitingRoom, 'p_wait'), false);
+
+  const gameRoom = {
+    status: 'discussion',
+    lobbyPlayers: [
+      { id: 'bot_replaced', isBot: true, replacedHumanId: 'p_return', reclaimable: true }
+    ]
+  };
+  assert.equal(__test.canActivateSeat({ rejoinAllowed: true }, false, gameRoom, 'p_return'), false,
+    'waiting-room rejoin permission cannot be used to join an already-running game');
+  assert.equal(__test.canActivateSeat({ reclaimable: true }, false, gameRoom, 'p_return'), true,
+    'in-game reclaim requires the matching reclaimable bot');
+  assert.equal(__test.canActivateSeat({ reclaimable: true }, false, gameRoom, 'p_other'), false,
+    'a reclaimable flag alone is insufficient without the matching bot seat');
+  assert.equal(__test.canActivateSeat({ rejoinAllowed: false, reclaimable: false }, false, gameRoom, 'p_return'), false,
+    'a kicked player cannot reactivate a disabled seat');
+  assert.equal(__test.canActivateSeat({ active: true }, true, gameRoom, 'p_alive'), true,
+    'an already-active seat remains active');
+});
