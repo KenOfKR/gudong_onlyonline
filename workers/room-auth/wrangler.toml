@@ -5,5 +5,5 @@ workers_dev = true
 
 [vars]
 FIREBASE_PROJECT_ID = "gudong-787878"
-FIREBASE_API_KEY = "AIzaSyDYZgkYowjqDt0tidAF5sgLlLAdU7Jhxw"
+FIREBASE_API_KEY = "AIzaSyDYjZgkYowjqDt0tidAF5sgLlLAdU7Jhxw"
 ALLOWED_ORIGIN = "https://kenofkr.github.io"
