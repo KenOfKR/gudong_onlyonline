@@ -1048,7 +1048,6 @@
       Net.leave(true, true);
       if (asMode === 'online' && !db) throw new Error('Firebase 連線未初始化，線上模式已停止；請確認網路與 Firebase SDK 載入狀態。');
       mode = asMode === 'online' ? 'online' : 'solo';
-      Net.setMyId(mode === 'online' ? Net.myId : localPlayerId);
       const key = docId(code);
       let existing = null;
       const cleanName = String(name || '掌眼人').trim();
