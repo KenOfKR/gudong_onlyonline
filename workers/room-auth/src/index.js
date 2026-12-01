@@ -374,6 +374,7 @@ async function ensureSeat(request, env, uid, body) {
     const seat = playerId ? await firestoreGet(env, token, seatDocPath(code, playerId)) : null;
     if (!seat || String(seat.data.authUid || '') !== uid ||
         String(seat.data.playerId || '') !== playerId || String(seat.data.roomId || '') !== code ||
+        Number(seat.data.schema) !== 2 || Number(mapped.data.schema) !== 2 ||
         String(mapped.data.authUid || '') !== uid || String(mapped.data.roomId || '') !== code) {
       throw new HttpError(403, 'Firebase UID 與座位綁定不一致，已拒絕使用此座位。');
     }
@@ -484,6 +485,10 @@ async function activateSeat(env, token, uid, code) {
   const seatSnap = await firestoreGet(env, token, seatDocPath(code, playerId));
   const room = roomSnap.data || {};
   if (!seatSnap || String(seatSnap.data.authUid || '') !== uid ||
+      String(seatSnap.data.playerId || '') !== playerId || String(seatSnap.data.roomId || '') !== code ||
+      String(uidSnap.data.authUid || '') !== uid || String(uidSnap.data.playerId || '') !== playerId ||
+      String(uidSnap.data.roomId || '') !== code ||
+      Number(seatSnap.data.schema) !== 2 || Number(uidSnap.data.schema) !== 2 ||
       !Array.isArray(room.playerIds) || !room.playerIds.includes(playerId) ||
       !isHumanPlayer(room, playerId)) {
     throw new HttpError(403, '房間尚未確認此 UID 對應的人類座位，拒絕啟用投票權限。');
@@ -515,6 +520,12 @@ async function deactivateSeat(env, token, uid, code) {
   const playerId = String(uidSnap.data.playerId || '');
   const seatSnap = await firestoreGet(env, token, seatDocPath(code, playerId));
   if (!seatSnap) return { roomCode: code, deactivated: false };
+  if (String(uidSnap.data.authUid || '') !== uid || String(uidSnap.data.playerId || '') !== playerId ||
+      String(uidSnap.data.roomId || '') !== code || String(seatSnap.data.authUid || '') !== uid ||
+      String(seatSnap.data.playerId || '') !== playerId || String(seatSnap.data.roomId || '') !== code ||
+      Number(uidSnap.data.schema) !== 2 || Number(seatSnap.data.schema) !== 2) {
+    throw new HttpError(403, 'Firebase UID 與座位綁定不一致，拒絕停用其他人的座位。');
+  }
   if (isHumanPlayer((roomSnap || {}).data || {}, playerId) && ((roomSnap || {}).data || {}).playerIds &&
       ((roomSnap || {}).data || {}).playerIds.includes(playerId)) {
     throw new HttpError(409, '玩家仍在房間人類座位中，不能提前停用授權。');
