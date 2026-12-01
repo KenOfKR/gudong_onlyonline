@@ -19,7 +19,7 @@ class HttpError extends Error {
 }
 
 function json(data, status, origin) {
-  return new Response(JSON.stringify(data), {
+  return new Response(status === 204 ? null : JSON.stringify(data), {
     status: status || 200,
     headers: {
       'content-type': 'application/json; charset=utf-8',
@@ -320,6 +320,17 @@ async function ensureSeat(request, env, uid, body) {
     if (!old.reservationUid || !old.reservationPlayerId) {
       throw new HttpError(409, '房間授權資料與房間文件不一致，拒絕重新分配。');
     }
+    if (String(old.reservationUid) === uid) {
+      const reservedUid = await firestoreGet(env, token, uidDocPath(code, uid));
+      if (!reservedUid || String(reservedUid.data.playerId || '') !== String(old.reservationPlayerId)) {
+        throw new HttpError(409, '房間建立預約資料不完整，請重新選擇房號。');
+      }
+      const extendedUntil = now + RESERVATION_MS;
+      await firestoreCommit(env, token, [
+        patchWrite(env, rootPath, { reservationExpiresAt: extendedUntil }, rootSnap.updateTime)
+      ]);
+      return { roomCode: code, playerId: String(old.reservationPlayerId), active: false, reservation: true, isNewRoom: true };
+    }
     const oldSeatPath = seatDocPath(code, old.reservationPlayerId);
     const oldUidPath = uidDocPath(code, old.reservationUid);
     const oldSeat = await firestoreGet(env, token, oldSeatPath);
@@ -336,7 +347,7 @@ async function ensureSeat(request, env, uid, body) {
     const writes = [patchWrite(env, rootPath, root, rootSnap.updateTime)];
     if (oldSeat && oldSeat.updateTime) writes.push(deleteWrite(env, oldSeatPath, oldSeat.updateTime));
     if (oldUid && oldUid.updateTime) writes.push(deleteWrite(env, oldUidPath, oldUid.updateTime));
-    writes.push(createWrite(env, oldSeat ? seatDocPath(code, playerId) : seatDocPath(code, playerId), seat));
+    writes.push(createWrite(env, seatDocPath(code, playerId), seat));
     writes.push(createWrite(env, uidDocPath(code, uid), seat));
     await firestoreCommit(env, token, writes);
     return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
@@ -397,8 +408,8 @@ async function ensureSeat(request, env, uid, body) {
       const pendingSeats = Math.max(0, Number(root.pendingSeats || 0)) + (Number(seat.data.pendingUntil || 0) > now ? 0 : 1);
       await firestoreCommit(env, token, [
         patchWrite(env, rootPath, { pendingSeats: pendingSeats }, rootSnap.updateTime),
-        patchWrite(env, token, seatDocPath(code, playerId), pendingSeat, seat.updateTime),
-        patchWrite(env, token, uidDocPath(code, uid), pendingUid, mapped.updateTime)
+        patchWrite(env, seatDocPath(code, playerId), pendingSeat, seat.updateTime),
+        patchWrite(env, uidDocPath(code, uid), pendingUid, mapped.updateTime)
       ]);
       return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
     }
