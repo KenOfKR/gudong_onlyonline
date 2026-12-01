@@ -354,7 +354,15 @@
 
   async function heartbeat() {
     const activeRoom = Net.room() || Net.bgRoom();
-    if (!activeRoom || Net.mode() !== 'online' || !nowUid()) return;
+    // Only the trusted room coordinator may send the Worker heartbeat.
+    // Regular players still keep their active seats; they simply do not call
+    // this host-only endpoint and therefore do not generate expected 403s.
+    if (
+      !activeRoom ||
+      Net.mode() !== 'online' ||
+      !nowUid() ||
+      !Security.isCoordinator(activeRoom)
+    ) return;
     try {
       await workerRequest('/v1/authority/heartbeat', { roomCode: String(activeRoom.roomId) });
     } catch (error) {
