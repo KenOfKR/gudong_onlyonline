@@ -293,7 +293,7 @@ async function ensureSeat(request, env, uid, body) {
       const playerId = makePlayerId();
       const until = now + RESERVATION_MS;
       const seat = {
-        roomId: code, playerId: playerId, authUid: uid, active: false,
+        roomId: code, playerId: playerId, authUid: uid, active: false, rejoinAllowed: true,
         pendingUntil: until, schema: 2
       };
       const root = {
@@ -342,7 +342,7 @@ async function ensureSeat(request, env, uid, body) {
     const oldUid = await firestoreGet(env, token, oldUidPath);
     const playerId = makePlayerId();
     const until = now + RESERVATION_MS;
-    const seat = { roomId: code, playerId: playerId, authUid: uid, active: false, pendingUntil: until, schema: 2 };
+    const seat = { roomId: code, playerId: playerId, authUid: uid, active: false, rejoinAllowed: true, pendingUntil: until, schema: 2 };
     const root = {
       roomDocId: ROOM_PREFIX + code, roomId: code, gameId: '',
       hostPlayerId: playerId, hostUid: uid, heartbeatAt: timestampNow(),
@@ -380,7 +380,8 @@ async function ensureSeat(request, env, uid, body) {
       throw new HttpError(403, 'Firebase UID 與座位綁定不一致，已拒絕使用此座位。');
     }
     const isCurrentHuman = isHumanPlayer(room, playerId) && Array.isArray(room.playerIds) && room.playerIds.includes(playerId);
-    if (!isCurrentHuman && room.status === 'waiting' && seat.data.active !== true) {
+    if (!isCurrentHuman && room.status === 'waiting' && seat.data.active !== true &&
+        seat.data.rejoinAllowed === true) {
       const pendingUntil = Number(seat.data.pendingUntil || 0);
       if (pendingUntil > now) {
         return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
@@ -581,7 +582,8 @@ async function deactivateSeat(env, token, uid, code) {
       activeBindings: activeBindings
     }, rootSnap.updateTime),
     patchWrite(env, seatDocPath(code, playerId), Object.assign({}, seatSnap.data, {
-      active: false, pendingUntil: 0, reclaimable: reclaimable
+      active: false, pendingUntil: 0, reclaimable: reclaimable,
+      rejoinAllowed: currentRoom.status === 'waiting' || reclaimable
     }), seatSnap.updateTime),
     patchWrite(env, uidDocPath(code, uid), Object.assign({}, uidSnap.data, { active: false, pendingUntil: 0 }), uidSnap.updateTime)
   ]);
@@ -636,7 +638,8 @@ async function deactivatePlayer(env, token, callerUid, code, targetPlayerId, all
       activeBindings: activeBindings
     }, rootSnap.updateTime),
     patchWrite(env, seatDocPath(code, targetPlayerId), Object.assign({}, seatSnap.data, {
-      active: false, pendingUntil: 0, reclaimable: reclaimable
+      active: false, pendingUntil: 0, reclaimable: reclaimable,
+      rejoinAllowed: reclaimable
     }), seatSnap.updateTime),
     patchWrite(env, uidDocPath(code, targetUid), Object.assign({}, uidSnap.data, {
       active: false, pendingUntil: 0
