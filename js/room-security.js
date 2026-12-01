@@ -156,11 +156,15 @@
     const [seatSnap, uidSnap] = await Promise.all([seatRef.get(), uidRef.get()]);
     const seat = seatSnap.exists ? seatSnap.data() || {} : {};
     const uidEntry = uidSnap.exists ? uidSnap.data() || {} : {};
+    const authority = authorityCache.get(docId(room.roomId));
     if (!seatSnap.exists || !uidSnap.exists || String(seat.authUid) !== uid ||
         String(seat.playerId) !== String(player.id) || String(uidEntry.playerId) !== String(player.id) ||
         String(uidEntry.authUid) !== uid || String(seat.roomId) !== String(room.roomId) ||
         String(uidEntry.roomId) !== String(room.roomId) || seat.active !== true || uidEntry.active !== true ||
-        Number(seat.schema) !== 2 || Number(uidEntry.schema) !== 2) {
+        Number(seat.schema) !== 2 || Number(uidEntry.schema) !== 2 ||
+        !authority || !Array.isArray(authority.activePlayerIds) ||
+        !authority.activePlayerIds.includes(String(player.id)) ||
+        !authority.activeBindings || String(authority.activeBindings[String(player.id)] || '') !== uid) {
       throw new Error('這個 Firebase 帳號尚未取得有效的新版座位授權；請重新加入房間，並確認房間授權 Worker 已正常運作。');
     }
     boundKeys.add(`${room.roomId}|${uid}|${player.id}`);
@@ -407,6 +411,8 @@
       const player = room && (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
       return !!(uid && player && entry && String(entry.roomId) === String(room.roomId) &&
         String(entry.gameId || '') === String(room.gameId || '') && Number(entry.schema) === 2 &&
+        Array.isArray(entry.activePlayerIds) && entry.activePlayerIds.includes(String(player.id)) &&
+        entry.activeBindings && String(entry.activeBindings[String(player.id)] || '') === uid &&
         boundKeys.has(`${room.roomId}|${uid}|${player.id}`));
     },
     isCoordinator(room) {
