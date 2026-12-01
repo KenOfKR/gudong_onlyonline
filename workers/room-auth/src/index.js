@@ -298,7 +298,7 @@ async function ensureSeat(request, env, uid, body) {
       const root = {
         roomDocId: ROOM_PREFIX + code, roomId: code, gameId: '',
         hostPlayerId: playerId, hostUid: uid, heartbeatAt: timestampNow(),
-        schema: 2, activeSeats: 0, pendingSeats: 1,
+        schema: 2, activeSeats: 0, pendingSeats: 1, activePlayerIds: [], activeBindings: {},
         reservationExpiresAt: until, reservationUid: uid, reservationPlayerId: playerId
       };
       const writes = [
@@ -402,33 +402,40 @@ async function ensureSeat(request, env, uid, body) {
     }
 
     if (isCurrentHuman) {
-      if (seat.data.active === true && mapped.data.active === true) {
-        return { roomCode: code, playerId: playerId, active: true, reservation: false, isNewRoom: false };
-      }
+      const wasAlreadyActive = seat.data.active === true && mapped.data.active === true;
+      const wasPending = Number(seat.data.pendingUntil || 0) > now;
+      const activeIds = Array.from(new Set([...(Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []), playerId]));
+      const activeBindings = Object.assign({}, root.activeBindings || {}, { [playerId]: uid });
       const activeSeat = Object.assign({}, seat.data, { active: true, pendingUntil: 0 });
       const activeUid = Object.assign({}, mapped.data, { active: true, pendingUntil: 0 });
-      const wasPending = Number(seat.data.pendingUntil || 0) > now;
-      const patch = {
-        activeSeats: Math.max(0, Number(root.activeSeats || 0)) + 1,
-        pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0))
-      };
       await firestoreCommit(env, token, [
-        patchWrite(env, rootPath, patch, rootSnap.updateTime),
+        patchWrite(env, rootPath, {
+          activeSeats: Math.max(0, Number(root.activeSeats || 0)) + (wasAlreadyActive ? 0 : 1),
+          pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
+          activePlayerIds: activeIds,
+          activeBindings: activeBindings
+        }, rootSnap.updateTime),
         patchWrite(env, seatDocPath(code, playerId), activeSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid), activeUid, mapped.updateTime)
       ]);
       return { roomCode: code, playerId: playerId, active: true, reservation: false, isNewRoom: false };
     }
 
-    if (hasReclaimableBot(room, playerId) && room.status !== 'waiting' && room.status !== 'gameover') {
+    if (seat.data.reclaimable === true && hasReclaimableBot(room, playerId) && room.status !== 'waiting' && room.status !== 'gameover') {
       const pendingUntil = now + RESERVATION_MS;
       const pendingSeat = Object.assign({}, seat.data, { active: false, pendingUntil: pendingUntil });
       const pendingUid = Object.assign({}, mapped.data, { active: false, pendingUntil: pendingUntil });
       const wasAlreadyPending = Number(seat.data.pendingUntil || 0) > now;
       const pendingSeats = Math.max(0, Number(root.pendingSeats || 0)) + (wasAlreadyPending ? 0 : 1);
       const activeSeats = Math.max(0, Number(root.activeSeats || 0) - (seat.data.active === true ? 1 : 0));
+      const activePlayerIds = (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []).filter(id => String(id) !== playerId);
+      const activeBindings = Object.assign({}, root.activeBindings || {});
+      delete activeBindings[playerId];
       await firestoreCommit(env, token, [
-        patchWrite(env, rootPath, { activeSeats: activeSeats, pendingSeats: pendingSeats }, rootSnap.updateTime),
+        patchWrite(env, rootPath, {
+          activeSeats: activeSeats, pendingSeats: pendingSeats,
+          activePlayerIds: activePlayerIds, activeBindings: activeBindings
+        }, rootSnap.updateTime),
         patchWrite(env, seatDocPath(code, playerId), pendingSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid), pendingUid, mapped.updateTime)
       ]);
@@ -439,9 +446,17 @@ async function ensureSeat(request, env, uid, body) {
       const pendingUntil = now + RESERVATION_MS;
       const pendingSeat = Object.assign({}, seat.data, { active: false, pendingUntil: pendingUntil });
       const pendingUid = Object.assign({}, mapped.data, { active: false, pendingUntil: pendingUntil });
-      const pendingSeats = Math.max(0, Number(root.pendingSeats || 0)) + (Number(seat.data.pendingUntil || 0) > now ? 0 : 1);
+      const wasAlreadyPending = Number(seat.data.pendingUntil || 0) > now;
+      const pendingSeats = Math.max(0, Number(root.pendingSeats || 0)) + (wasAlreadyPending ? 0 : 1);
+      const activeSeats = Math.max(0, Number(root.activeSeats || 0) - (seat.data.active === true ? 1 : 0));
+      const activePlayerIds = (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []).filter(id => String(id) !== playerId);
+      const activeBindings = Object.assign({}, root.activeBindings || {});
+      delete activeBindings[playerId];
       await firestoreCommit(env, token, [
-        patchWrite(env, rootPath, { pendingSeats: pendingSeats }, rootSnap.updateTime),
+        patchWrite(env, rootPath, {
+          activeSeats: activeSeats, pendingSeats: pendingSeats,
+          activePlayerIds: activePlayerIds, activeBindings: activeBindings
+        }, rootSnap.updateTime),
         patchWrite(env, seatDocPath(code, playerId), pendingSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid), pendingUid, mapped.updateTime)
       ]);
@@ -493,15 +508,17 @@ async function activateSeat(env, token, uid, code) {
       !isHumanPlayer(room, playerId)) {
     throw new HttpError(403, '房間尚未確認此 UID 對應的人類座位，拒絕啟用投票權限。');
   }
-  if (seatSnap.data.active === true && uidSnap.data.active === true) {
-    return { roomCode: code, playerId: playerId, active: true };
-  }
   const root = rootSnap.data || {};
+  const wasAlreadyActive = seatSnap.data.active === true && uidSnap.data.active === true;
   const wasPending = Number(seatSnap.data.pendingUntil || 0) > 0;
+  const activePlayerIds = Array.from(new Set([...(Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []), playerId]));
+  const activeBindings = Object.assign({}, root.activeBindings || {}, { [playerId]: uid });
   const writes = [
     patchWrite(env, rootDocPath(code), {
-      activeSeats: Math.max(0, Number(root.activeSeats || 0)) + 1,
-      pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0))
+      activeSeats: Math.max(0, Number(root.activeSeats || 0)) + (wasAlreadyActive ? 0 : 1),
+      pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
+      activePlayerIds: activePlayerIds,
+      activeBindings: activeBindings
     }, rootSnap.updateTime),
     patchWrite(env, seatDocPath(code, playerId), Object.assign({}, seatSnap.data, { active: true, pendingUntil: 0 }), seatSnap.updateTime),
     patchWrite(env, uidDocPath(code, uid), Object.assign({}, uidSnap.data, { active: true, pendingUntil: 0 }), uidSnap.updateTime)
@@ -533,12 +550,22 @@ async function deactivateSeat(env, token, uid, code) {
   const root = rootSnap.data || {};
   const wasActive = seatSnap.data.active === true;
   const wasPending = Number(seatSnap.data.pendingUntil || 0) > 0;
+  const activePlayerIds = (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []).filter(id => String(id) !== playerId);
+  const activeBindings = Object.assign({}, root.activeBindings || {});
+  delete activeBindings[playerId];
+  const currentRoom = (roomSnap || {}).data || {};
+  const reclaimable = currentRoom.status !== 'waiting' && currentRoom.status !== 'gameover' &&
+    hasReclaimableBot(currentRoom, playerId);
   await firestoreCommit(env, token, [
     patchWrite(env, rootDocPath(code), {
       activeSeats: Math.max(0, Number(root.activeSeats || 0) - (wasActive ? 1 : 0)),
-      pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0))
+      pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
+      activePlayerIds: activePlayerIds,
+      activeBindings: activeBindings
     }, rootSnap.updateTime),
-    patchWrite(env, seatDocPath(code, playerId), Object.assign({}, seatSnap.data, { active: false, pendingUntil: 0 }), seatSnap.updateTime),
+    patchWrite(env, seatDocPath(code, playerId), Object.assign({}, seatSnap.data, {
+      active: false, pendingUntil: 0, reclaimable: reclaimable
+    }), seatSnap.updateTime),
     patchWrite(env, uidDocPath(code, uid), Object.assign({}, uidSnap.data, { active: false, pendingUntil: 0 }), uidSnap.updateTime)
   ]);
   return { roomCode: code, playerId: playerId, deactivated: true };
