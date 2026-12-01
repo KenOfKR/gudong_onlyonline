@@ -99,6 +99,12 @@ function docsBase(env) {
   return 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents';
 }
 
+function documentResourceName(env, path) {
+  const project = env.FIREBASE_PROJECT_ID || PROJECT_ID;
+  return 'projects/' + project + '/databases/(default)/documents/' +
+    path.split('/').map(pathSegment).join('/');
+}
+
 function documentName(env, path) {
   return docsBase(env) + '/' + path.split('/').map(pathSegment).join('/');
 }
@@ -241,14 +247,14 @@ async function firestoreList(env, token, path, limit) {
 
 function createWrite(env, path, data) {
   return {
-    update: { name: documentName(env, path), fields: encodeFields(data) },
+    update: { name: documentResourceName(env, path), fields: encodeFields(data) },
     currentDocument: { exists: false }
   };
 }
 
 function patchWrite(env, path, data, updateTime) {
   return {
-    update: { name: documentName(env, path), fields: encodeFields(data) },
+    update: { name: documentResourceName(env, path), fields: encodeFields(data) },
     updateMask: { fieldPaths: Object.keys(data) },
     currentDocument: updateTime ? { updateTime: updateTime } : { exists: true }
   };
@@ -256,7 +262,7 @@ function patchWrite(env, path, data, updateTime) {
 
 function deleteWrite(env, path, updateTime) {
   return {
-    delete: documentName(env, path),
+    delete: documentResourceName(env, path),
     currentDocument: updateTime ? { updateTime: updateTime } : { exists: true }
   };
 }
@@ -854,6 +860,10 @@ async function handleRequest(request, env) {
 
 export const __test = Object.freeze({
   validateRoomCode,
+  documentResourceName,
+  createWrite,
+  patchWrite,
+  deleteWrite,
   encodeValue,
   decodeValue,
   encodeFields,
