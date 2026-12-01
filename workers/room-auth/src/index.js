@@ -167,7 +167,24 @@ async function verifyFirebaseToken(request, env) {
   );
   const payload = await response.json().catch(() => ({}));
   const user = payload && payload.users && payload.users[0];
-  if (!response.ok || !user || !user.localId) throw new HttpError(401, 'Firebase 身分驗證失敗，請重新連線後再試。');
+  if (!response.ok) {
+    // Return only Google's non-sensitive error identifier for diagnosis.
+    // Never log or return the ID Token, API key, or full request payload.
+    const rawCode = String(payload && payload.error && payload.error.message || '');
+    const safeCode = /^[A-Z0-9_]+$/.test(rawCode) ? rawCode : 'UPSTREAM_REJECTED';
+    console.error('[room-auth] Identity Toolkit accounts:lookup rejected request', {
+      httpStatus: response.status,
+      errorCode: safeCode
+    });
+    throw new HttpError(401,
+      `Firebase 身分驗證失敗（Identity Toolkit HTTP ${response.status}: ${safeCode}）。`);
+  }
+  if (!user || !user.localId) {
+    console.error('[room-auth] Identity Toolkit returned no user record', {
+      httpStatus: response.status
+    });
+    throw new HttpError(401, 'Firebase 身分驗證失敗（Identity Toolkit: NO_USER_RECORD）。');
+  }
   return String(user.localId);
 }
 
