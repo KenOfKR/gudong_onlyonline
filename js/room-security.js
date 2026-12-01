@@ -15,6 +15,7 @@
 
   const C = GD.CONFIG;
   const authorityCache = new Map();
+  const gameSyncInFlight = new Map();
   const authorityWatchers = new Map();
   const bindingWatchers = new Map();
   const sealWatchers = new Map();
@@ -67,6 +68,46 @@
 
   const rootRef = room => db().collection('GudongRoomSecurity').doc(docId(room.roomId));
   const nowUid = () => String((auth() || {}).uid || '');
+
+  // A room may be started by a non-host client because the room document is
+  // collaboratively writable. Only the trusted Root host can sync gameId.
+  // Every client can observe the room update, so the host repairs the Root
+  // when its snapshot listener receives the new gameId.
+  async function syncTrustedGame(room) {
+    if (!room || !room.gameId || Net.mode() !== 'online' || !db()) return null;
+    const key = docId(room.roomId);
+    if (gameSyncInFlight.has(key)) return gameSyncInFlight.get(key);
+
+    const task = (async () => {
+      const base = rootRef(room);
+      const snapshot = await base.get();
+      if (!snapshot.exists) return null;
+      const current = snapshot.data() || {};
+      const isTrustedHost = Number(current.schema) === 2 &&
+        String(current.roomId) === String(room.roomId) &&
+        String(current.hostUid || '') === nowUid() &&
+        String(current.hostPlayerId || '') === String(room.hostId || '') &&
+        String(room.hostId || '') === String(Net.myId || '');
+      if (!isTrustedHost || String(current.gameId || '') === String(room.gameId || '')) return current;
+
+      await workerRequest('/v1/authority/sync-game', {
+        roomCode: String(room.roomId),
+        gameId: String(room.gameId)
+      });
+      const refreshed = await base.get();
+      if (!refreshed.exists) throw new Error('同步本局可信授權後找不到 Root 文件。');
+      const updated = refreshed.data() || {};
+      authorityCache.set(key, updated);
+      return updated;
+    })();
+
+    gameSyncInFlight.set(key, task);
+    try {
+      return await task;
+    } finally {
+      if (gameSyncInFlight.get(key) === task) gameSyncInFlight.delete(key);
+    }
+  }
 
   function warn(message) {
     const now = Date.now();
@@ -439,7 +480,16 @@
       if (!room || Net.mode() !== 'online' || !db()) return null;
       const snap = await rootRef(room).get();
       if (!snap.exists) { authorityCache.delete(docId(room.roomId)); return null; }
-      const data = snap.data() || {};
+      let data = snap.data() || {};
+      if (room.gameId && String(data.gameId || '') !== String(room.gameId)) {
+        try {
+          const synced = await syncTrustedGame(room);
+          if (synced) data = synced;
+        } catch (error) {
+          warn('本局可信投票協調身分同步失敗；投票會保持鎖定。' +
+            (error && error.message ? `（${error.message}）` : ''));
+        }
+      }
       authorityCache.set(docId(room.roomId), data);
       watchAuthority(room);
       watchOwnBinding(room);
@@ -562,12 +612,8 @@
       }
 
       if (before.gameId !== latest.gameId && latest.gameId) {
-        await workerRequest('/v1/authority/sync-game', {
-          roomCode: String(latest.roomId),
-          gameId: String(latest.gameId)
-        });
-        const refreshed = await rootRef(latest).get();
-        if (refreshed.exists) authorityCache.set(docId(latest.roomId), refreshed.data());
+        const refreshed = await syncTrustedGame(latest);
+        if (refreshed) authorityCache.set(docId(latest.roomId), refreshed);
       }
       await ensureTrustedSeals(latest);
     } catch (error) {
