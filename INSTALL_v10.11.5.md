@@ -69,7 +69,8 @@ GET https://<實際 Worker URL>/health
 新版 Rules 的重點：
 - Root 只允許 Worker/Admin SDK 建立與更新；瀏覽器無法修改 Root。
 - 座位及 UID 綁定文件只允許 Worker/Admin SDK 寫入。
-- 投票提交者必須有 active 的 seat/UID 綁定，且 playerId 仍出現在房間文件的 `playerIds`。
+- 投票提交者必須有 active 的 seat/UID 綁定、Root `activePlayerIds`／`activeBindings` 對照，且 playerId 仍出現在房間文件的 `playerIds`。
+- 封票完整性檢查以 Root 的可信真人名單計算應有 commitment，不採信公開 `playerAuth`。
 - 原有 commitment、receipt、seal 的驗證架構保留；不允許公開票單 fallback。
 
 **不要在新版 Rules 部署前先讓新版前端上線，也不要把舊版 bootstrap 腳本重新啟用。**
