@@ -184,11 +184,14 @@ async function firestoreGet(env, token, path) {
 }
 
 async function firestoreList(env, token, path, limit) {
-  const url = documentName(env, path) + '?pageSize=' + String(limit || 100);
+  const url = documentName(env, path) + '?pageSize=' + String(Math.min(1000, Number(limit) || 1000));
   const response = await fetch(url, { headers: { authorization: 'Bearer ' + token } });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok && response.status !== 404) {
     throw new HttpError(response.status >= 500 ? 503 : response.status, firestoreErrorMessage(payload, 'Firestore 清單讀取失敗。'));
+  }
+  if (payload.nextPageToken) {
+    throw new HttpError(503, '房間授權座位紀錄超過單次安全檢查上限；為避免錯誤超賣座位，已停止加入。');
   }
   return (payload.documents || []).map(doc => ({
     data: decodeFields(doc.fields || {}),
@@ -378,7 +381,7 @@ async function ensureSeat(request, env, uid, body) {
       }
       const slots = availableSlots(room);
       if (slots < 1) throw new HttpError(409, '房間已滿，沒有可重新預約的空位。');
-      const seatDocs = await firestoreList(env, token, rootPath + '/seats', 100);
+      const seatDocs = await firestoreList(env, token, rootPath + '/seats', 1000);
       const pendingCount = seatDocs.filter(item => item.data.active !== true &&
         Number(item.data.pendingUntil || 0) > now).length;
       if (pendingCount >= slots) throw new HttpError(409, '目前空位已被其他玩家預約，請稍後再試。');
@@ -444,7 +447,7 @@ async function ensureSeat(request, env, uid, body) {
   const slots = availableSlots(room);
   if (slots < 1) throw new HttpError(409, '房間已滿，沒有可加入的空位或電腦座位。');
 
-  const seatDocs = await firestoreList(env, token, rootPath + '/seats', 100);
+  const seatDocs = await firestoreList(env, token, rootPath + '/seats', 1000);
   const pendingCount = seatDocs.filter(item => item.data.active !== true && Number(item.data.pendingUntil || 0) > now).length;
   if (pendingCount >= slots) throw new HttpError(409, '目前可用座位已被其他玩家預約，請稍後再試。');
 
