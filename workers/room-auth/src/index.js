@@ -384,7 +384,8 @@ async function ensureSeat(request, env, uid, body) {
       if (pendingUntil > now) {
         return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
       }
-      const slots = availableSlots(room);
+      const trustedActiveCount = Array.isArray(root.activePlayerIds) ? root.activePlayerIds.length : Number(root.activeSeats || 0);
+      const slots = Math.min(availableSlots(room), Math.max(0, MAX_PLAYERS - trustedActiveCount));
       if (slots < 1) throw new HttpError(409, '房間已滿，沒有可重新預約的空位。');
       const seatDocs = await firestoreList(env, token, rootPath + '/seats', 1000);
       const pendingCount = seatDocs.filter(item => item.data.active !== true &&
@@ -442,7 +443,7 @@ async function ensureSeat(request, env, uid, body) {
       return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
     }
 
-    if (hasReclaimableBot(room, playerId) && room.status === 'waiting') {
+    if (seat.data.reclaimable === true && hasReclaimableBot(room, playerId) && room.status === 'waiting') {
       const pendingUntil = now + RESERVATION_MS;
       const pendingSeat = Object.assign({}, seat.data, { active: false, pendingUntil: pendingUntil });
       const pendingUid = Object.assign({}, mapped.data, { active: false, pendingUntil: pendingUntil });
@@ -467,10 +468,10 @@ async function ensureSeat(request, env, uid, body) {
   }
 
   if (room.status !== 'waiting') throw new HttpError(409, '賽局已開始，新帳號不能中途加入。');
-  const slots = availableSlots(room);
-  if (slots < 1) throw new HttpError(409, '房間已滿，沒有可加入的空位或電腦座位。');
-
   const seatDocs = await firestoreList(env, token, rootPath + '/seats', 1000);
+  const trustedActiveCount = Array.isArray(root.activePlayerIds) ? root.activePlayerIds.length : Number(root.activeSeats || 0);
+  const slots = Math.min(availableSlots(room), Math.max(0, MAX_PLAYERS - trustedActiveCount));
+  if (slots < 1) throw new HttpError(409, '房間已滿，沒有可加入的空位或電腦座位。');
   const pendingCount = seatDocs.filter(item => item.data.active !== true && Number(item.data.pendingUntil || 0) > now).length;
   if (pendingCount >= slots) throw new HttpError(409, '目前可用座位已被其他玩家預約，請稍後再試。');
 
