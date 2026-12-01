@@ -168,16 +168,36 @@ async function verifyFirebaseToken(request, env) {
   const payload = await response.json().catch(() => ({}));
   const user = payload && payload.users && payload.users[0];
   if (!response.ok) {
-    // Return only Google's non-sensitive error identifier for diagnosis.
-    // Never log or return the ID Token, API key, or full request payload.
-    const rawCode = String(payload && payload.error && payload.error.message || '');
-    const safeCode = /^[A-Z0-9_]+$/.test(rawCode) ? rawCode : 'UPSTREAM_REJECTED';
+    // Surface a bounded, redacted upstream diagnostic. Never expose the
+    // Firebase ID Token, API key, private key, or full request/response.
+    const upstreamError = payload && payload.error && typeof payload.error === 'object'
+      ? payload.error : {};
+    const googleStatus = String(upstreamError.status || 'NO_STATUS')
+      .replace(/[^A-Z0-9_]/g, '').slice(0, 40);
+    const googleMessage = String(upstreamError.message || 'NO_MESSAGE')
+      .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED_API_KEY]')
+      .replace(/eyJ[A-Za-z0-9._-]+/g, '[REDACTED_TOKEN]')
+      .replace(/https?:\\/\\/\\S+/g, '[REDACTED_URL]')
+      .replace(/[\\r\\n\\t]+/g, ' ')
+      .replace(/\\s{2,}/g, ' ')
+      .trim()
+      .slice(0, 180);
+    const reasons = Array.isArray(upstreamError.details)
+      ? upstreamError.details
+          .map(item => item && item.reason ? String(item.reason) : '')
+          .filter(reason => /^[A-Za-z0-9_.-]{1,80}$/.test(reason))
+          .slice(0, 3)
+      : [];
     console.error('[room-auth] Identity Toolkit accounts:lookup rejected request', {
       httpStatus: response.status,
-      errorCode: safeCode
+      googleStatus,
+      googleMessage,
+      reasons
     });
+    const diagnostic = [googleStatus, googleMessage, reasons.length ? 'reasons=' + reasons.join(',') : '']
+      .filter(Boolean).join('; ');
     throw new HttpError(401,
-      `Firebase 身分驗證失敗（Identity Toolkit HTTP ${response.status}: ${safeCode}）。`);
+      `Firebase 身分驗證失敗（Identity Toolkit HTTP ${response.status}: ${diagnostic}）。`);
   }
   if (!user || !user.localId) {
     console.error('[room-auth] Identity Toolkit returned no user record', {
