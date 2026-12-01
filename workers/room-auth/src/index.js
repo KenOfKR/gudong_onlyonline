@@ -484,7 +484,7 @@ async function ensureSeat(request, env, uid, body) {
   const pendingUntil = now + RESERVATION_MS;
   const seat = {
     roomId: code, playerId: playerId, authUid: uid, active: false,
-    pendingUntil: pendingUntil, schema: 2
+    rejoinAllowed: true, pendingUntil: pendingUntil, schema: 2
   };
   const rootPatch = { pendingSeats: pendingCount + 1, reservationExpiresAt: 0, reservationUid: '', reservationPlayerId: '' };
   await firestoreCommit(env, token, [
