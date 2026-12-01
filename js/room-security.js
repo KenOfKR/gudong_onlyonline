@@ -16,6 +16,13 @@
   const C = GD.CONFIG;
   const authorityCache = new Map();
   const gameSyncInFlight = new Map();
+  const refreshInFlight = new Map();
+  const seatCheckInFlight = new Map();
+  const seatCheckLastAt = new Map();
+  const sealCheckInFlight = new Map();
+  const sealCheckLastAt = new Map();
+  const sealCheckTimers = new Map();
+  const gameOverSealCache = new Set();
   const authorityWatchers = new Map();
   const bindingWatchers = new Map();
   const sealWatchers = new Map();
@@ -425,22 +432,67 @@
 
   async function ensureTrustedSeals(room) {
     if (!room || Net.mode() !== 'online' || !Security.isCoordinator(room)) return false;
+
+    let phaseKey = '';
     if (room.status === 'voting' && Number(room.voteSealRound) > 0) {
-      const rd = room.rounds && room.rounds[room.currentRoundIdx];
-      const sealKey = roundKey(room, room.voteSealRound);
-      if (rd && Number(rd.roundNum) === Number(room.voteSealRound) && await allBeastBallotsReady(room, room.voteSealRound)) {
-        await createSeal(room, 'beast', sealKey, room.voteSealRound);
+      phaseKey = String(room.roomId) + '|' + String(room.gameId) + '|beast|' + Number(room.voteSealRound);
+      if (beastSealCache.has(beastSealKey(room, room.voteSealRound))) return true;
+    } else if (room.status === 'person_voting' && String(room.personVoteSealGameId || '') === String(room.gameId || '')) {
+      phaseKey = String(room.roomId) + '|' + String(room.gameId) + '|person';
+      if (personSealCache.has(personSealKey(room))) return true;
+    } else if (room.status === 'gameover' && String(room.personVoteSealGameId || '') === String(room.gameId || '')) {
+      phaseKey = String(room.roomId) + '|' + String(room.gameId) + '|gameover';
+      if (gameOverSealCache.has(phaseKey)) return true;
+    } else {
+      return true;
+    }
+
+    const pending = sealCheckInFlight.get(phaseKey);
+    if (pending) return pending;
+    const now = Date.now();
+    const lastAt = sealCheckLastAt.get(phaseKey) || 0;
+    const cooldownMs = 1200;
+    if (now - lastAt < cooldownMs) {
+      if (!sealCheckTimers.has(phaseKey)) {
+        const timer = root.setTimeout(() => {
+          sealCheckTimers.delete(phaseKey);
+          void ensureTrustedSeals(room).catch(error =>
+            warn('可信封票狀態確認失敗；票據保持鎖定。' + (error && error.message ? '（' + error.message + '）' : '')));
+        }, cooldownMs - (now - lastAt) + 25);
+        sealCheckTimers.set(phaseKey, timer);
       }
+      return false;
     }
-    if (room.status === 'person_voting' && String(room.personVoteSealGameId || '') === String(room.gameId || '') && await allPersonVotesReady(room)) {
-      await createSeal(room, 'person', String(room.gameId), String(room.gameId));
+    sealCheckLastAt.set(phaseKey, now);
+
+    const task = (async () => {
+      if (room.status === 'voting') {
+        const rd = room.rounds && room.rounds[room.currentRoundIdx];
+        if (rd && Number(rd.roundNum) === Number(room.voteSealRound) && await allBeastBallotsReady(room, room.voteSealRound)) {
+          await createSeal(room, 'beast', roundKey(room, room.voteSealRound), room.voteSealRound);
+          beastSealCache.add(beastSealKey(room, room.voteSealRound));
+        }
+      } else if (room.status === 'person_voting') {
+        if (await allPersonVotesReady(room)) {
+          await createSeal(room, 'person', String(room.gameId), String(room.gameId));
+          personSealCache.add(personSealKey(room));
+        }
+      } else if (room.status === 'gameover') {
+        const ref = rootRef(room).collection('personVoteSeals').doc(String(room.gameId));
+        const snap = await ref.get();
+        if (snap.exists) {
+          await createSeal(room, 'gameover', String(room.gameId), String(room.gameId));
+          gameOverSealCache.add(phaseKey);
+        }
+      }
+      return true;
+    })();
+    sealCheckInFlight.set(phaseKey, task);
+    try {
+      return await task;
+    } finally {
+      if (sealCheckInFlight.get(phaseKey) === task) sealCheckInFlight.delete(phaseKey);
     }
-    if (room.status === 'gameover' && String(room.personVoteSealGameId || '') === String(room.gameId || '')) {
-      const ref = rootRef(room).collection('personVoteSeals').doc(String(room.gameId));
-      const snap = await ref.get();
-      if (snap.exists) await createSeal(room, 'gameover', String(room.gameId), String(room.gameId));
-    }
-    return true;
   }
 
   async function heartbeat() {
@@ -535,38 +587,80 @@
         String(entry.hostUid) === uid && String(entry.hostPlayerId) === String(Net.myId) &&
         String(room.hostId) === String(Net.myId));
     },
-    async refresh(room) {
-      if (!room || Net.mode() !== 'online') return null;
-      // Spectators do not read Seat/UID/Seal authorization documents. Their
-      // public room subscription is sufficient; stop any stale player watcher.
+    refresh(room) {
+      if (!room || Net.mode() !== 'online') return Promise.resolve(null);
       if (Net.isSpectator && Net.isSpectator(room)) {
         this.stop();
-        return null;
+        return Promise.resolve(null);
       }
-      if (!db()) return null;
-      const snap = await rootRef(room).get();
-      if (!snap.exists) { authorityCache.delete(docId(room.roomId)); return null; }
-      let data = snap.data() || {};
-      if (room.gameId && String(data.gameId || '') !== String(room.gameId)) {
-        try {
-          const synced = await syncTrustedGame(room);
-          if (synced) data = synced;
-        } catch (error) {
-          warn('本局可信投票協調身分同步失敗；投票會保持鎖定。' +
-            (error && error.message ? `（${error.message}）` : ''));
+      if (!db()) return Promise.resolve(null);
+
+      const uid = nowUid();
+      const refreshKey = docId(room.roomId) + '|' + String(room.gameId || '') + '|' + String(uid || '') + '|' + String(Net.myId || '');
+      const existing = refreshInFlight.get(refreshKey);
+      if (existing) return existing;
+
+      const task = (async () => {
+        const roomKey = docId(room.roomId);
+        // Root snapshot listener maintains this cache after the first read.
+        // Room/UI events must not cause another Root.get() on every update.
+        let data = authorityCache.get(roomKey);
+        if (!data) {
+          const snap = await rootRef(room).get();
+          if (!snap.exists) {
+            authorityCache.delete(roomKey);
+            return null;
+          }
+          data = snap.data() || {};
+          authorityCache.set(roomKey, data);
         }
-      }
-      authorityCache.set(docId(room.roomId), data);
-      watchAuthority(room);
-      watchOwnBinding(room);
-      watchActiveSeals(room);
-      const player = (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
-      if (player) {
-        try { await registerOwnSeat(room); } catch (_) { /* unbound client is not allowed to create its own binding */ }
-      }
-      if (!heartbeatTimer) heartbeatTimer = root.setInterval(() => { void heartbeat(); }, 12000);
-      if (this.isCoordinator(room)) await ensureTrustedSeals(room);
-      return data;
+
+        if (room.gameId && String(data.gameId || '') !== String(room.gameId)) {
+          try {
+            const synced = await syncTrustedGame(room);
+            if (synced) data = synced;
+          } catch (error) {
+            warn('本局可信投票協調身分同步失敗；投票會保持鎖定。' +
+              (error && error.message ? '（' + error.message + '）' : ''));
+          }
+        }
+
+        authorityCache.set(roomKey, data);
+        watchAuthority(room);
+        watchOwnBinding(room);
+        watchActiveSeals(room);
+
+        const player = (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
+        if (player && uid) {
+          const bindingKey = String(room.roomId) + '|' + String(uid) + '|' + String(player.id);
+          if (!boundKeys.has(bindingKey)) {
+            const pendingSeatCheck = seatCheckInFlight.get(bindingKey);
+            if (pendingSeatCheck) {
+              await pendingSeatCheck;
+            } else {
+              const lastCheck = seatCheckLastAt.get(bindingKey) || 0;
+              if (Date.now() - lastCheck >= 3000) {
+                seatCheckLastAt.set(bindingKey, Date.now());
+                const check = registerOwnSeat(room).catch(() => false).finally(() => {
+                  if (seatCheckInFlight.get(bindingKey) === check) seatCheckInFlight.delete(bindingKey);
+                });
+                seatCheckInFlight.set(bindingKey, check);
+                await check;
+              }
+            }
+          }
+        }
+
+        if (!heartbeatTimer) heartbeatTimer = root.setInterval(() => { void heartbeat(); }, 12000);
+        if (this.isCoordinator(room)) await ensureTrustedSeals(room);
+        return data;
+      })();
+
+      refreshInFlight.set(refreshKey, task);
+      task.finally(() => {
+        if (refreshInFlight.get(refreshKey) === task) refreshInFlight.delete(refreshKey);
+      }).catch(() => {});
+      return task;
     },
     stop() {
       if (heartbeatTimer) root.clearInterval(heartbeatTimer);
@@ -580,6 +674,14 @@
       authorityCache.clear();
       beastSealCache.clear();
       personSealCache.clear();
+      gameOverSealCache.clear();
+      refreshInFlight.clear();
+      seatCheckInFlight.clear();
+      seatCheckLastAt.clear();
+      sealCheckInFlight.clear();
+      sealCheckLastAt.clear();
+      sealCheckTimers.forEach(timer => { try { root.clearTimeout(timer); } catch (_) {} });
+      sealCheckTimers.clear();
       boundKeys.clear();
     }
   };
