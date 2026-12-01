@@ -538,7 +538,12 @@ async function heartbeat(env, token, uid, code) {
   const root = rootSnap.data || {};
   if (String(root.hostUid) !== uid || String(root.hostPlayerId) !== playerId ||
       String((roomSnap.data || {}).hostId || '') !== playerId ||
-      !seatSnap || seatSnap.data.active !== true || uidSnap.data.active !== true) {
+      !seatSnap || String(seatSnap.data.roomId || '') !== code ||
+      String(seatSnap.data.playerId || '') !== playerId ||
+      String(seatSnap.data.authUid || '') !== uid ||
+      String(uidSnap.data.roomId || '') !== code ||
+      String(uidSnap.data.playerId || '') !== playerId ||
+      String(uidSnap.data.authUid || '') !== uid) {
     throw new HttpError(403, '目前帳號不是有效的可信房間協調者。');
   }
   await firestoreCommit(env, token, [
@@ -557,12 +562,22 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
   const room = roomSnap.data || {};
   const root = rootSnap.data || {};
   if (String(room.hostId || '') !== newHostPlayerId) throw new HttpError(409, '公開房主欄位與移交目標不一致。');
+  if (!Array.isArray(room.playerIds) || !room.playerIds.includes(newHostPlayerId) ||
+      !isHumanPlayer(room, newHostPlayerId)) {
+    throw new HttpError(403, '移交目標不是房間內的真人座位。');
+  }
   const targetSeat = await firestoreGet(env, token, seatDocPath(code, newHostPlayerId));
-  if (!targetSeat || targetSeat.data.active !== true) throw new HttpError(403, '新房主沒有有效的人類座位綁定。');
+  if (!targetSeat || targetSeat.data.active !== true ||
+      String(targetSeat.data.roomId || '') !== code ||
+      String(targetSeat.data.playerId || '') !== newHostPlayerId) {
+    throw new HttpError(403, '新房主沒有有效的人類座位綁定。');
+  }
   const targetUid = String(targetSeat.data.authUid || '');
   const targetUidSnap = await firestoreGet(env, token, uidDocPath(code, targetUid));
   if (!targetUidSnap || targetUidSnap.data.active !== true ||
-      String(targetUidSnap.data.playerId || '') !== newHostPlayerId) {
+      String(targetUidSnap.data.playerId || '') !== newHostPlayerId ||
+      String(targetUidSnap.data.authUid || '') !== targetUid ||
+      String(targetUidSnap.data.roomId || '') !== code) {
     throw new HttpError(403, '新房主 UID 與座位綁定不一致。');
   }
   const currentHost = String(root.hostUid || '') === uid;
@@ -590,7 +605,13 @@ async function syncGame(env, token, uid, code, requestedGameId) {
   const room = roomSnap.data || {};
   const root = rootSnap.data || {};
   const gameId = String(room.gameId || '');
-  if (String(root.hostUid || '') !== uid || String(root.hostPlayerId || '') !== String(room.hostId || '') ||
+  const uidSnap = await firestoreGet(env, token, uidDocPath(code, uid));
+  const seatId = String(root.hostPlayerId || '');
+  const seatSnap = seatId ? await firestoreGet(env, token, seatDocPath(code, seatId)) : null;
+  if (String(root.hostUid || '') !== uid || seatId !== String(room.hostId || '') ||
+      !uidSnap || !seatSnap || String(uidSnap.data.playerId || '') !== seatId ||
+      String(uidSnap.data.authUid || '') !== uid || String(uidSnap.data.roomId || '') !== code ||
+      String(seatSnap.data.authUid || '') !== uid || String(seatSnap.data.roomId || '') !== code ||
       gameId !== String(requestedGameId || '')) {
     throw new HttpError(403, '目前帳號無權同步此對局的可信授權。');
   }
