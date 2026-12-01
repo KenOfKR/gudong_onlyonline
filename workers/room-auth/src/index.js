@@ -370,7 +370,30 @@ async function ensureSeat(request, env, uid, body) {
         String(mapped.data.authUid || '') !== uid || String(mapped.data.roomId || '') !== code) {
       throw new HttpError(403, 'Firebase UID 與座位綁定不一致，已拒絕使用此座位。');
     }
-    if (isHumanPlayer(room, playerId) && room.playerIds && room.playerIds.includes(playerId)) {
+    const isCurrentHuman = isHumanPlayer(room, playerId) && Array.isArray(room.playerIds) && room.playerIds.includes(playerId);
+    if (!isCurrentHuman && room.status === 'waiting' && seat.data.active !== true) {
+      const pendingUntil = Number(seat.data.pendingUntil || 0);
+      if (pendingUntil > now) {
+        return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
+      }
+      const slots = availableSlots(room);
+      if (slots < 1) throw new HttpError(409, '房間已滿，沒有可重新預約的空位。');
+      const seatDocs = await firestoreList(env, token, rootPath + '/seats', 100);
+      const pendingCount = seatDocs.filter(item => item.data.active !== true &&
+        Number(item.data.pendingUntil || 0) > now).length;
+      if (pendingCount >= slots) throw new HttpError(409, '目前空位已被其他玩家預約，請稍後再試。');
+      const renewedUntil = now + RESERVATION_MS;
+      const renewedSeat = Object.assign({}, seat.data, { active: false, pendingUntil: renewedUntil });
+      const renewedUid = Object.assign({}, mapped.data, { active: false, pendingUntil: renewedUntil });
+      await firestoreCommit(env, token, [
+        patchWrite(env, rootPath, { pendingSeats: pendingCount + 1 }, rootSnap.updateTime),
+        patchWrite(env, seatDocPath(code, playerId), renewedSeat, seat.updateTime),
+        patchWrite(env, uidDocPath(code, uid), renewedUid, mapped.updateTime)
+      ]);
+      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
+    }
+
+    if (isCurrentHuman) {
       if (seat.data.active === true && mapped.data.active === true) {
         return { roomCode: code, playerId: playerId, active: true, reservation: false, isNewRoom: false };
       }
