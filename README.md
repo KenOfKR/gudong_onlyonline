@@ -8,7 +8,7 @@ Gemini-only 自主玩家系統。本版重點是線上房間身分授權重構�
 - 線上人類玩家座位 ID 由 Worker 以安全亂數簽發；Bot 不建立 Firebase UID，也不佔用人類 UID 綁定。
 - 支援 1–8 位真人玩家，並保留 Bot 代位、原 UID 重連及可取回座位流程。
 - 線上加入不再以暱稱認領座位；授權或雲端讀取失敗時直接停止，不會降級成單機假裝成功。
-- Firestore Rules 要求有效座位綁定為 active，且玩家 ID 仍在房間名單；瀏覽器不得更新可信 Root。
+- Firestore Rules 要求有效座位綁定為 active，且玩家 ID 同時存在於可信 Root `activePlayerIds`／`activeBindings` 與房間名單；封票完整性檢查不再依賴公開 `playerAuth`。瀏覽器不得更新可信 Root。
 - 舊版 `scripts/bootstrap-room-security.cjs` 已停用，因為舊腳本會從可由用戶端修改的公開房間欄位推導可信身分。
 - Gemini Proxy Worker 與遊戲規則模組未修改。
 
