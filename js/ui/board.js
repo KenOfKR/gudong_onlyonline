@@ -239,10 +239,18 @@
   });
   UI.on('peek', () => { S.peek = !S.peek; UI.render(); });
   UI.on('shift', d => Net.act(r => Engine.shiftSeat(r, Net.myId, +d)));
-  UI.on('fill', () => Net.act(r => {
-    if (r.players.length < 8) Engine.fillBots(r);
-    return r.players.length === 8 && Engine.start(r);
-  }));
+  UI.on('fill', () => {
+    const active = Net.room();
+    if (Net.mode() === 'online' &&
+        (!active || !GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(active))) {
+      UI.toast('線上房間只能由已完成可信授權的房主開始對局。', 'warn');
+      return;
+    }
+    return Net.act(r => {
+      if (r.players.length < 8) Engine.fillBots(r);
+      return r.players.length === 8 && Engine.start(r);
+    });
+  });
   UI.on('color', id => Net.act(r => Engine.setColor(r, Net.myId, id)));
 
   const clampRound = (i, room) => U.clamp(i, 0, Math.max(0, room.rounds.length - 1));
@@ -312,7 +320,9 @@
 
     UI.text('bRound', rd ? `第 ${rd.roundNum} 回合` : '大廳準備中');
     UI.text('bPhase', PHASE[room.status] || '');
-    UI.show('bFill', room.status === 'waiting' && isPlayer);
+    const canStartRoom = Net.mode() !== 'online' ||
+      !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
+    UI.show('bFill', room.status === 'waiting' && isPlayer && canStartRoom);
     if (room.status === 'waiting') {
       UI.text('bFill', room.players.length >= 8 ? '🎮 立即開始遊戲' : '🤖 補電腦開局');
     }
