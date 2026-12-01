@@ -526,21 +526,30 @@
     try {
       if (before.hostId !== latest.hostId && latest.hostId) await transferAuthority(before, latest);
 
-      // The trusted Root, not the mutable room.playerAuth array, defines which
-      // human UIDs must submit ballot-free commitments before a seal is issued.
-      // A coordinator deactivates other seats removed by kick/AFK replacement.
-      if (Security.isCoordinator(latest) && Array.isArray(before.humanPlayerIds)) {
-        const currentHumans = new Set((latest.players || []).filter(player => player && !player.isBot).map(player => String(player.id)));
-        const currentBots = latest.players || [];
-        for (const removedId of before.humanPlayerIds) {
-          if (String(removedId) === String(Net.myId) || currentHumans.has(String(removedId))) continue;
-          const replacement = currentBots.find(player => player && player.isBot &&
-            String(player.replacedHumanId || '') === String(removedId));
-          await workerRequest('/v1/seat/deactivate-player', {
-            roomCode: String(latest.roomId),
-            playerId: String(removedId),
-            reclaimable: !!(replacement && replacement.reclaimable === true)
-          });
+      // The trusted Root, not the mutable room.playerAuth array, defines
+      // which human UIDs must submit commitments before a seal is issued.
+      // Reconcile any stale active voter seat after a host-authorized kick,
+      // AFK replacement, or an interrupted earlier deactivation request.
+      if (Security.isCoordinator(latest)) {
+        const rootSnapshot = await rootRef(latest).get();
+        if (rootSnapshot.exists) {
+          const trustedRoot = rootSnapshot.data() || {};
+          authorityCache.set(docId(latest.roomId), trustedRoot);
+          const currentHumans = new Set((latest.players || [])
+            .filter(player => player && !player.isBot).map(player => String(player.id)));
+          const activeIds = Array.isArray(trustedRoot.activePlayerIds) ? trustedRoot.activePlayerIds : [];
+          for (const removedId of activeIds) {
+            if (String(removedId) === String(Net.myId) || currentHumans.has(String(removedId))) continue;
+            const replacement = (latest.players || []).find(player => player && player.isBot &&
+              String(player.replacedHumanId || '') === String(removedId));
+            await workerRequest('/v1/seat/deactivate-player', {
+              roomCode: String(latest.roomId),
+              playerId: String(removedId),
+              reclaimable: !!(replacement && replacement.reclaimable === true)
+            });
+          }
+          const refreshedRoot = await rootRef(latest).get();
+          if (refreshedRoot.exists) authorityCache.set(docId(latest.roomId), refreshedRoot.data() || {});
         }
       }
 
