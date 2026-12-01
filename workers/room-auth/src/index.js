@@ -267,6 +267,14 @@ function hasReclaimableBot(room, playerId) {
       String(p.replacedHumanId || '') === String(playerId));
 }
 
+function canActivateSeat(seat, wasAlreadyActive, room, playerId) {
+  if (wasAlreadyActive) return true;
+  if (seat && seat.rejoinAllowed === true && room && room.status === 'waiting') return true;
+  return !!(seat && seat.reclaimable === true && room &&
+    room.status !== 'waiting' && room.status !== 'gameover' &&
+    hasReclaimableBot(room, playerId));
+}
+
 function availableSlots(room) {
   const players = Array.isArray(room && room.lobbyPlayers) ? room.lobbyPlayers : [];
   const bots = players.filter(p => p && p.isBot).length;
@@ -406,8 +414,8 @@ async function ensureSeat(request, env, uid, body) {
 
     if (isCurrentHuman) {
       const wasAlreadyActive = seat.data.active === true && mapped.data.active === true;
-      if (!wasAlreadyActive && seat.data.rejoinAllowed !== true && seat.data.reclaimable !== true) {
-        throw new HttpError(403, '此座位已由房主停用，不允許重新加入。');
+      if (!canActivateSeat(seat.data, wasAlreadyActive, room, playerId)) {
+        throw new HttpError(403, '此座位目前沒有有效的重新加入或 Bot 取回授權。');
       }
       const wasPending = Number(seat.data.pendingUntil || 0) > now;
       const activeIds = Array.from(new Set([...(Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []), playerId]));
@@ -533,12 +541,8 @@ async function activateSeat(env, token, uid, code) {
   }
   const root = rootSnap.data || {};
   const wasAlreadyActive = seatSnap.data.active === true && uidSnap.data.active === true;
-  if (!wasAlreadyActive && seatSnap.data.rejoinAllowed !== true && seatSnap.data.reclaimable !== true) {
-    throw new HttpError(403, '此座位已由房主停用，不允許啟用。');
-  }
-  if (seatSnap.data.reclaimable === true &&
-      !hasReclaimableBot(room, playerId)) {
-    throw new HttpError(403, '此座位沒有對應的可取回 Bot，拒絕啟用。');
+  if (!canActivateSeat(seatSnap.data, wasAlreadyActive, room, playerId)) {
+    throw new HttpError(403, '此座位目前沒有有效的重新加入或 Bot 取回授權。');
   }
   const wasPending = Number(seatSnap.data.pendingUntil || 0) > 0;
   const activePlayerIds = Array.from(new Set([...(Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []), playerId]));
@@ -808,7 +812,8 @@ export const __test = Object.freeze({
   decodeFields,
   availableSlots,
   isHumanPlayer,
-  hasReclaimableBot
+  hasReclaimableBot,
+  canActivateSeat
 });
 
 export default {
