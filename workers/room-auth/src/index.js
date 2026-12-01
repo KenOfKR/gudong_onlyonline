@@ -5,6 +5,7 @@ const ROOM_PREFIX = 'v9_room_';
 const MAX_PLAYERS = 8;
 const RESERVATION_MS = 120000;
 const HOST_STALE_MS = 25000;
+const ROOM_STALE_MS = 10 * 60 * 1000;
 const enc = new TextEncoder();
 
 let cachedToken = '';
@@ -358,6 +359,9 @@ async function ensureSeat(request, env, uid, body) {
 
   const room = roomSnap.data || {};
   if (String(room.roomId || '') !== code) throw new HttpError(409, '房間文件的 roomId 不一致，拒絕授權。');
+  if (room.closed === true || !Number(room.updatedAt) || now - Number(room.updatedAt) > ROOM_STALE_MS) {
+    throw new HttpError(409, '這個房間已關閉或逾時，請建立新房間，不會重新使用舊的授權 Root。');
+  }
   if (!rootSnap || Number((rootSnap.data || {}).schema) !== 2 ||
       String(rootSnap.data.roomId || '') !== code) {
     throw new HttpError(409, '此房間尚未建立新版可信授權。舊房間不能依靠公開欄位自動認領，請建立新房間。');
