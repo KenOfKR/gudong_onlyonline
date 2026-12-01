@@ -406,6 +406,9 @@ async function ensureSeat(request, env, uid, body) {
 
     if (isCurrentHuman) {
       const wasAlreadyActive = seat.data.active === true && mapped.data.active === true;
+      if (!wasAlreadyActive && seat.data.rejoinAllowed !== true && seat.data.reclaimable !== true) {
+        throw new HttpError(403, '此座位已由房主停用，不允許重新加入。');
+      }
       const wasPending = Number(seat.data.pendingUntil || 0) > now;
       const activeIds = Array.from(new Set([...(Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []), playerId]));
       const activeBindings = Object.assign({}, root.activeBindings || {}, { [playerId]: uid });
