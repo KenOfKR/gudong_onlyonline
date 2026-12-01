@@ -267,12 +267,16 @@ function hasReclaimableBot(room, playerId) {
       String(p.replacedHumanId || '') === String(playerId));
 }
 
-function canActivateSeat(seat, wasAlreadyActive, room, playerId) {
+function canActivateSeat(seat, wasAlreadyActive, room) {
   if (wasAlreadyActive) return true;
-  if (seat && seat.rejoinAllowed === true && room && room.status === 'waiting') return true;
-  return !!(seat && seat.reclaimable === true && room &&
-    room.status !== 'waiting' && room.status !== 'gameover' &&
-    hasReclaimableBot(room, playerId));
+  const pendingUntil = Number(seat && seat.pendingUntil || 0);
+  if (!seat || pendingUntil <= Date.now() || !room) return false;
+  if (seat.rejoinAllowed === true && room.status === 'waiting') return true;
+  // ensure-seat verifies the original reclaimable bot before issuing this
+  // short-lived flag; the bot is expected to be gone after Net.join replaces it.
+  if (seat.reclaimPending === true &&
+      room.status !== 'gameover') return true;
+  return false;
 }
 
 function availableSlots(room) {
@@ -414,7 +418,7 @@ async function ensureSeat(request, env, uid, body) {
 
     if (isCurrentHuman) {
       const wasAlreadyActive = seat.data.active === true && mapped.data.active === true;
-      if (!canActivateSeat(seat.data, wasAlreadyActive, room, playerId)) {
+      if (!canActivateSeat(seat.data, wasAlreadyActive, room)) {
         throw new HttpError(403, '此座位目前沒有有效的重新加入或 Bot 取回授權。');
       }
       const wasPending = Number(seat.data.pendingUntil || 0) > now;
@@ -437,7 +441,9 @@ async function ensureSeat(request, env, uid, body) {
 
     if (seat.data.reclaimable === true && hasReclaimableBot(room, playerId) && room.status !== 'waiting' && room.status !== 'gameover') {
       const pendingUntil = now + RESERVATION_MS;
-      const pendingSeat = Object.assign({}, seat.data, { active: false, pendingUntil: pendingUntil });
+      const pendingSeat = Object.assign({}, seat.data, {
+        active: false, pendingUntil: pendingUntil, reclaimPending: true
+      });
       const pendingUid = Object.assign({}, mapped.data, { active: false, pendingUntil: pendingUntil });
       const wasAlreadyPending = Number(seat.data.pendingUntil || 0) > now;
       const pendingSeats = Math.max(0, Number(root.pendingSeats || 0)) + (wasAlreadyPending ? 0 : 1);
@@ -458,7 +464,9 @@ async function ensureSeat(request, env, uid, body) {
 
     if (seat.data.reclaimable === true && hasReclaimableBot(room, playerId) && room.status === 'waiting') {
       const pendingUntil = now + RESERVATION_MS;
-      const pendingSeat = Object.assign({}, seat.data, { active: false, pendingUntil: pendingUntil });
+      const pendingSeat = Object.assign({}, seat.data, {
+        active: false, pendingUntil: pendingUntil, reclaimPending: true
+      });
       const pendingUid = Object.assign({}, mapped.data, { active: false, pendingUntil: pendingUntil });
       const wasAlreadyPending = Number(seat.data.pendingUntil || 0) > now;
       const pendingSeats = Math.max(0, Number(root.pendingSeats || 0)) + (wasAlreadyPending ? 0 : 1);
@@ -541,7 +549,7 @@ async function activateSeat(env, token, uid, code) {
   }
   const root = rootSnap.data || {};
   const wasAlreadyActive = seatSnap.data.active === true && uidSnap.data.active === true;
-  if (!canActivateSeat(seatSnap.data, wasAlreadyActive, room, playerId)) {
+  if (!canActivateSeat(seatSnap.data, wasAlreadyActive, room)) {
     throw new HttpError(403, '此座位目前沒有有效的重新加入或 Bot 取回授權。');
   }
   const wasPending = Number(seatSnap.data.pendingUntil || 0) > 0;
@@ -554,7 +562,10 @@ async function activateSeat(env, token, uid, code) {
       activePlayerIds: activePlayerIds,
       activeBindings: activeBindings
     }, rootSnap.updateTime),
-    patchWrite(env, seatDocPath(code, playerId), Object.assign({}, seatSnap.data, { active: true, pendingUntil: 0 }), seatSnap.updateTime),
+    patchWrite(env, seatDocPath(code, playerId), Object.assign({}, seatSnap.data, {
+      active: true, pendingUntil: 0, rejoinAllowed: false,
+      reclaimable: false, reclaimPending: false
+    }), seatSnap.updateTime),
     patchWrite(env, uidDocPath(code, uid), Object.assign({}, uidSnap.data, { active: true, pendingUntil: 0 }), uidSnap.updateTime)
   ];
   await firestoreCommit(env, token, writes);
