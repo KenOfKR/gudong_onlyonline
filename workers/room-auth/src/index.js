@@ -516,7 +516,9 @@ async function activateSeat(env, token, uid, code) {
     firestoreGet(env, token, rootDocPath(code)),
     firestoreGet(env, token, uidDocPath(code, uid))
   ]);
-  if (!roomSnap || !rootSnap || !uidSnap) throw new HttpError(409, '房間或座位預約已不存在，請重新加入。');
+  if (!roomSnap || !rootSnap || !uidSnap || Number(rootSnap.data.schema) !== 2) {
+    throw new HttpError(409, '房間或座位預約已不存在，請重新加入。');
+  }
   const playerId = String(uidSnap.data.playerId || '');
   const seatSnap = await firestoreGet(env, token, seatDocPath(code, playerId));
   const room = roomSnap.data || {};
@@ -531,6 +533,13 @@ async function activateSeat(env, token, uid, code) {
   }
   const root = rootSnap.data || {};
   const wasAlreadyActive = seatSnap.data.active === true && uidSnap.data.active === true;
+  if (!wasAlreadyActive && seatSnap.data.rejoinAllowed !== true && seatSnap.data.reclaimable !== true) {
+    throw new HttpError(403, '此座位已由房主停用，不允許啟用。');
+  }
+  if (seatSnap.data.reclaimable === true &&
+      !hasReclaimableBot(room, playerId)) {
+    throw new HttpError(403, '此座位沒有對應的可取回 Bot，拒絕啟用。');
+  }
   const wasPending = Number(seatSnap.data.pendingUntil || 0) > 0;
   const activePlayerIds = Array.from(new Set([...(Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []), playerId]));
   const activeBindings = Object.assign({}, root.activeBindings || {}, { [playerId]: uid });
