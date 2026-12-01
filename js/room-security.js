@@ -558,7 +558,7 @@
       return originalJoin(options || {});
     }
 
-    const targetRoomCode = String(options.code || '').replace(/\\D/g, '').slice(0, 4);
+    const targetRoomCode = String(options.code || '').replace(/\D/g, '').slice(0, 4);
     const currentRoom = Net.room() || Net.bgRoom();
     const isRejoiningSameRoom = !!(currentRoom &&
       String(currentRoom.roomId || '') === targetRoomCode);
