@@ -1084,7 +1084,7 @@
         const mine = byIdPlayer || byNamePlayer;
 
         if (ownedBotSeat) {
-          if (!Engine.reclaimBotSeat(r, Net.myId, cleanName)) return false;
+          if (!Engine.reclaimBotSeat(r, Net.myId, cleanName, mode !== 'online')) return false;
         } else if (mine) {
           if (Engine.reclaimPlayer) {
             Engine.reclaimPlayer(r, mine.id, Net.myId, cleanName, mode !== 'online');
