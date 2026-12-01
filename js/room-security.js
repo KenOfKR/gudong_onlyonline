@@ -467,6 +467,11 @@
     });
     if (!reservation.playerId) throw new Error('授權服務沒有簽發玩家座位 ID，已拒絕加入。');
 
+    if (Net.room() || Net.bgRoom()) {
+      const leaveResult = Net.leave(true);
+      if (leaveResult && typeof leaveResult.then === 'function') await leaveResult;
+      if (Net.waitForPendingSeatTakeover) await Net.waitForPendingSeatTakeover();
+    }
     Net.setMyId(reservation.playerId);
     let joined = null;
     try {
@@ -485,7 +490,7 @@
   async function afterCommitted(before, latest) {
     if (!before || !latest || Net.mode() !== 'online' || before.roomId !== latest.roomId) return;
     try {
-      if (before.hostId !== latest.hostId) await transferAuthority(before, latest);
+      if (before.hostId !== latest.hostId && latest.hostId) await transferAuthority(before, latest);
       if (before.gameId !== latest.gameId && latest.gameId) {
         await workerRequest('/v1/authority/sync-game', {
           roomCode: String(latest.roomId),
