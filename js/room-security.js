@@ -61,7 +61,13 @@
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result || result.ok !== true) {
-      throw new Error(result && result.error ? result.error : `房間授權服務回應失敗（HTTP ${response.status}）。`);
+      const message = result && result.error ? result.error : `房間授權服務回應失敗（HTTP ${response.status}）。`;
+      console.error('[room-security] Worker request rejected', {
+        path: String(path || ''),
+        status: response.status,
+        error: message
+      });
+      throw new Error(message);
     }
     return result.data || {};
   }
@@ -552,13 +558,29 @@
       return originalJoin(options || {});
     }
 
+    const targetRoomCode = String(options.code || '').replace(/\\D/g, '').slice(0, 4);
+    const currentRoom = Net.room() || Net.bgRoom();
+    const isRejoiningSameRoom = !!(currentRoom &&
+      String(currentRoom.roomId || '') === targetRoomCode);
+
+    // Re-entering the same room must not run the normal leave flow first:
+    // leave() replaces the human with a Bot and asynchronously deactivates
+    // this same trusted seat. Calling ensure before that teardown used to
+    // return active:true, then teardown revoked the seat before activate().
+    // For the same room, stop only this tab's listeners and preserve the
+    // existing human seat. Different-room joins still use the normal handoff.
+    if (isRejoiningSameRoom) {
+      if (Net.waitForPendingSeatTakeover) await Net.waitForPendingSeatTakeover();
+      await Net.leave(true, true);
+    }
+
     const reservation = await workerRequest('/v1/seat/ensure', {
-      roomCode: String(options.code || ''),
+      roomCode: targetRoomCode,
       displayName: String(options.name || '')
     });
     if (!reservation.playerId) throw new Error('授權服務沒有簽發玩家座位 ID，已拒絕加入。');
 
-    if (Net.room() || Net.bgRoom()) {
+    if (!isRejoiningSameRoom && (Net.room() || Net.bgRoom())) {
       const leaveResult = Net.leave(true);
       if (leaveResult && typeof leaveResult.then === 'function') await leaveResult;
       if (Net.waitForPendingSeatTakeover) await Net.waitForPendingSeatTakeover();
