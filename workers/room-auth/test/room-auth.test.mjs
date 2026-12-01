@@ -58,28 +58,31 @@ test('bot identity is never treated as a human seat', () => {
   assert.equal(__test.hasReclaimableBot(room, 'p_unknown'), false);
 });
 
-test('seat activation enforces waiting rejoin vs in-game bot reclaim permissions', () => {
+test('seat activation enforces waiting rejoin vs short-lived bot reclaim reservations', () => {
+  const pendingUntil = Date.now() + 30_000;
   const waitingRoom = {
     status: 'waiting',
     lobbyPlayers: [{ id: 'p_wait', isBot: false }]
   };
-  assert.equal(__test.canActivateSeat({ rejoinAllowed: true }, false, waitingRoom, 'p_wait'), true);
-  assert.equal(__test.canActivateSeat({ rejoinAllowed: false }, false, waitingRoom, 'p_wait'), false);
+  assert.equal(__test.canActivateSeat({ rejoinAllowed: true, pendingUntil }, false, waitingRoom, 'p_wait'), true);
+  assert.equal(__test.canActivateSeat({ rejoinAllowed: false, pendingUntil }, false, waitingRoom, 'p_wait'), false);
 
   const gameRoom = {
     status: 'discussion',
     lobbyPlayers: [
-      { id: 'bot_replaced', isBot: true, replacedHumanId: 'p_return', reclaimable: true }
+      { id: 'p_return', isBot: false }
     ]
   };
-  assert.equal(__test.canActivateSeat({ rejoinAllowed: true }, false, gameRoom, 'p_return'), false,
+  assert.equal(__test.canActivateSeat({ rejoinAllowed: true, pendingUntil }, false, gameRoom, 'p_return'), false,
     'waiting-room rejoin permission cannot be used to join an already-running game');
-  assert.equal(__test.canActivateSeat({ reclaimable: true }, false, gameRoom, 'p_return'), true,
-    'in-game reclaim requires the matching reclaimable bot');
-  assert.equal(__test.canActivateSeat({ reclaimable: true }, false, gameRoom, 'p_other'), false,
-    'a reclaimable flag alone is insufficient without the matching bot seat');
-  assert.equal(__test.canActivateSeat({ rejoinAllowed: false, reclaimable: false }, false, gameRoom, 'p_return'), false,
-    'a kicked player cannot reactivate a disabled seat');
+  assert.equal(__test.canActivateSeat({ reclaimPending: true, pendingUntil }, false, gameRoom, 'p_return'), true,
+    'a Worker-approved short-lived reclaim reservation survives the bot-to-human replacement');
+  assert.equal(__test.canActivateSeat({ reclaimable: true, pendingUntil }, false, gameRoom, 'p_return'), false,
+    'a reclaimable flag alone is insufficient without a Worker-issued pending reservation');
+  assert.equal(__test.canActivateSeat({ reclaimPending: true, pendingUntil: Date.now() - 1 }, false, gameRoom, 'p_return'), false,
+    'an expired bot reclaim reservation cannot activate');
+  assert.equal(__test.canActivateSeat({ reclaimPending: true, pendingUntil }, false, { status: 'gameover' }, 'p_return'), false,
+    'a completed game cannot accept a bot reclaim');
   assert.equal(__test.canActivateSeat({ active: true }, true, gameRoom, 'p_alive'), true,
     'an already-active seat remains active');
 });
