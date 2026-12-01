@@ -30,7 +30,11 @@ service cloud.firestore {
         && get(uidPath(roomDocId, uid)).data.playerId == playerId
         && get(uidPath(roomDocId, uid)).data.authUid == uid
         && get(seatPath(roomDocId, playerId)).data.roomId == roomData(roomDocId).roomId
-        && get(uidPath(roomDocId, uid)).data.roomId == roomData(roomDocId).roomId;
+        && get(uidPath(roomDocId, uid)).data.roomId == roomData(roomDocId).roomId
+        && get(seatPath(roomDocId, playerId)).data.active == true
+        && get(uidPath(roomDocId, uid)).data.active == true
+        && roomData(roomDocId).playerIds is list
+        && roomData(roomDocId).playerIds.hasAny([playerId]);
     }
     function isBoundRoomPlayer(roomDocId, playerId) {
       return request.auth != null && isBoundIdentity(roomDocId, playerId, request.auth.uid);
@@ -42,7 +46,11 @@ service cloud.firestore {
         && get(uidPath(roomDocId, request.auth.uid)).data.authUid == request.auth.uid
         && get(uidPath(roomDocId, request.auth.uid)).data.roomId == roomData(roomDocId).roomId
         && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.authUid == request.auth.uid
-        && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.roomId == roomData(roomDocId).roomId;
+        && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.roomId == roomData(roomDocId).roomId
+        && get(uidPath(roomDocId, request.auth.uid)).data.active == true
+        && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.active == true
+        && roomData(roomDocId).playerIds is list
+        && roomData(roomDocId).playerIds.hasAny([get(uidPath(roomDocId, request.auth.uid)).data.playerId]);
     }
     function isOwnSeat(roomDocId, playerId) {
       return request.auth != null
@@ -55,6 +63,7 @@ service cloud.firestore {
       // hostUid is anchored in an Admin-created root; seat/UID transfer is checked on root updates.
       return request.auth != null
         && exists(securityPath(roomDocId))
+        && get(securityPath(roomDocId)).data.schema == 2
         && get(securityPath(roomDocId)).data.hostUid == request.auth.uid
         && get(securityPath(roomDocId)).data.roomId == roomData(roomDocId).roomId;
     }
@@ -245,26 +254,9 @@ service cloud.firestore {
       // a browser must never bootstrap its own coordinator/seat authority.
       allow create: if false;
 
-      // Current host may heartbeat/transfer. A seat-bound replacement may take
-      // over only after the immutable authority heartbeat is stale for 25 sec.
-      allow update: if request.auth != null
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'gameId', 'hostPlayerId', 'hostUid', 'heartbeatAt'
-        ])
-        && request.resource.data.roomDocId == resource.data.roomDocId
-        && request.resource.data.roomId == resource.data.roomId
-        && request.resource.data.schema == resource.data.schema
-        && request.resource.data.gameId == roomData(roomDocId).gameId
-        && (
-          (resource.data.hostUid == request.auth.uid
-            && isBoundIdentity(roomDocId, request.resource.data.hostPlayerId, request.resource.data.hostUid))
-          ||
-          (request.resource.data.hostUid == request.auth.uid
-            && resource.data.heartbeatAt is timestamp
-            && resource.data.heartbeatAt < request.time - duration.value(25, 's')
-            && isBoundRoomPlayer(roomDocId, request.resource.data.hostPlayerId))
-        );
-      allow delete: if false;
+      // Root authority is written only by the trusted room-auth Worker (Admin SDK).
+      // Browser clients may read their own authorization state but never mutate it.
+      allow update, delete: if false;
 
       // Two immutable documents bind one Firebase UID to exactly one human seat.
       // They must be created together in a Firestore transaction (getAfter).
