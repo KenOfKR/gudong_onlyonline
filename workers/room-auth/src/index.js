@@ -642,6 +642,17 @@ async function handleRequest(request, env) {
   }
 }
 
+export const __test = Object.freeze({
+  validateRoomCode,
+  encodeValue,
+  decodeValue,
+  encodeFields,
+  decodeFields,
+  availableSlots,
+  isHumanPlayer,
+  hasReclaimableBot
+});
+
 export default {
   async fetch(request, env) {
     return handleRequest(request, env);
