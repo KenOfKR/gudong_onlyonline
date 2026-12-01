@@ -284,11 +284,9 @@ service cloud.firestore {
       allow get: if request.auth != null;
       allow list: if false;
 
-      // A new room may be bootstrapped by its host while still in the lobby.
-      // Existing/active rooms must be migrated by Admin SDK before these rules
-      // are published; never let an arbitrary active-room client claim authority.
-      // Creation is Admin SDK only. Public room fields are client-writable, so
-      // a browser must never bootstrap its own coordinator/seat authority.
+      // The room-auth Worker creates schema-2 roots with the Admin SDK.
+      // Browser clients must never bootstrap coordinator or seat authority from
+      // mutable public room fields, even while the room is still in the lobby.
       allow create: if false;
 
       // Root authority is written only by the trusted room-auth Worker (Admin SDK).
