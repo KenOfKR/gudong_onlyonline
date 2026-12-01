@@ -1,0 +1,612 @@
+'use strict';
+
+const PROJECT_ID = 'gudong-787878';
+const ROOM_PREFIX = 'v9_room_';
+const MAX_PLAYERS = 8;
+const RESERVATION_MS = 120000;
+const HOST_STALE_MS = 25000;
+const enc = new TextEncoder();
+
+let cachedToken = '';
+let cachedTokenUntil = 0;
+let cachedKeyId = '';
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function json(data, status, origin) {
+  return new Response(JSON.stringify(data), {
+    status: status || 200,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'access-control-allow-origin': origin || 'https://kenofkr.github.io',
+      'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-allow-headers': 'Authorization, Content-Type',
+      'access-control-max-age': '86400',
+      'vary': 'Origin'
+    }
+  });
+}
+
+function base64url(input) {
+  const bytes = typeof input === 'string' ? enc.encode(input) : new Uint8Array(input);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+function pemBytes(pem) {
+  const raw = String(pem || '').replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, '');
+  const binary = atob(raw);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
+}
+
+function encodeValue(value) {
+  if (value === null || value === undefined) return { nullValue: null };
+  if (typeof value === 'boolean') return { booleanValue: value };
+  if (typeof value === 'string') return { stringValue: value };
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
+  }
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(encodeValue) } };
+  if (typeof value === 'object') {
+    if (value.__timestamp) return { timestampValue: value.__timestamp };
+    return { mapValue: { fields: encodeFields(value) } };
+  }
+  return { stringValue: String(value) };
+}
+
+function encodeFields(data) {
+  const fields = {};
+  for (const key of Object.keys(data || {})) fields[key] = encodeValue(data[key]);
+  return fields;
+}
+
+function decodeValue(value) {
+  if (!value || typeof value !== 'object') return null;
+  if ('stringValue' in value) return value.stringValue;
+  if ('integerValue' in value) return Number(value.integerValue);
+  if ('doubleValue' in value) return Number(value.doubleValue);
+  if ('booleanValue' in value) return !!value.booleanValue;
+  if ('timestampValue' in value) return value.timestampValue;
+  if ('nullValue' in value) return null;
+  if ('arrayValue' in value) return (value.arrayValue.values || []).map(decodeValue);
+  if ('mapValue' in value) return decodeFields(value.mapValue.fields || {});
+  return null;
+}
+
+function decodeFields(fields) {
+  const out = {};
+  for (const key of Object.keys(fields || {})) out[key] = decodeValue(fields[key]);
+  return out;
+}
+
+function pathSegment(value) {
+  return encodeURIComponent(String(value));
+}
+
+function docsBase(env) {
+  const project = env.FIREBASE_PROJECT_ID || PROJECT_ID;
+  return 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents';
+}
+
+function documentName(env, path) {
+  return docsBase(env) + '/' + path.split('/').map(pathSegment).join('/');
+}
+
+function firestoreErrorMessage(payload, fallback) {
+  return payload && payload.error && payload.error.message ? payload.error.message : fallback;
+}
+
+async function getAdminToken(env) {
+  const raw = env.FIREBASE_SERVICE_ACCOUNT;
+  if (!raw) throw new HttpError(503, 'Worker 尚未設定 FIREBASE_SERVICE_ACCOUNT Secret。');
+  let account;
+  try { account = JSON.parse(raw); }
+  catch (_) { throw new HttpError(503, 'FIREBASE_SERVICE_ACCOUNT 不是有效 JSON。'); }
+  if (!account.client_email || !account.private_key) {
+    throw new HttpError(503, 'Service Account 缺少 client_email 或 private_key。');
+  }
+  const keyId = String(account.private_key_id || account.client_email);
+  if (cachedToken && cachedTokenUntil > Date.now() + 60000 && cachedKeyId === keyId) return cachedToken;
+
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: account.private_key_id || undefined }));
+  const claim = base64url(JSON.stringify({
+    iss: account.client_email,
+    scope: 'https://www.googleapis.com/auth/datastore',
+    aud: account.token_uri || 'https://oauth2.googleapis.com/token',
+    iat: now,
+    exp: now + 3600
+  }));
+  const unsigned = header + '.' + claim;
+  const key = await crypto.subtle.importKey(
+    'pkcs8', pemBytes(account.private_key),
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']
+  );
+  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, enc.encode(unsigned));
+  const assertion = unsigned + '.' + base64url(signature);
+  const response = await fetch(account.token_uri || 'https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion: assertion
+    })
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload.access_token) {
+    throw new HttpError(503, firestoreErrorMessage(payload, '無法取得 Firestore Admin OAuth Token。'));
+  }
+  cachedToken = payload.access_token;
+  cachedTokenUntil = Date.now() + Math.max(60, Number(payload.expires_in) || 3600) * 1000;
+  cachedKeyId = keyId;
+  return cachedToken;
+}
+
+async function verifyFirebaseToken(request, env) {
+  const match = String(request.headers.get('authorization') || '').match(/^Bearer\s+(.+)$/i);
+  if (!match) throw new HttpError(401, '缺少 Firebase ID Token。');
+  if (!env.FIREBASE_API_KEY) throw new HttpError(503, 'Worker 尚未設定 FIREBASE_API_KEY。');
+  const response = await fetch(
+    'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(env.FIREBASE_API_KEY),
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ idToken: match[1] })
+    }
+  );
+  const payload = await response.json().catch(() => ({}));
+  const user = payload && payload.users && payload.users[0];
+  if (!response.ok || !user || !user.localId) throw new HttpError(401, 'Firebase 身分驗證失敗，請重新連線後再試。');
+  return String(user.localId);
+}
+
+async function firestoreGet(env, token, path) {
+  const response = await fetch(documentName(env, path), {
+    headers: { authorization: 'Bearer ' + token }
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (response.status === 404) return null;
+  if (!response.ok) throw new HttpError(response.status >= 500 ? 503 : response.status, firestoreErrorMessage(payload, 'Firestore 讀取失敗。'));
+  return {
+    data: decodeFields(payload.fields || {}),
+    updateTime: payload.updateTime || null,
+    name: payload.name
+  };
+}
+
+async function firestoreList(env, token, path, limit) {
+  const url = documentName(env, path) + '?pageSize=' + String(limit || 100);
+  const response = await fetch(url, { headers: { authorization: 'Bearer ' + token } });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok && response.status !== 404) {
+    throw new HttpError(response.status >= 500 ? 503 : response.status, firestoreErrorMessage(payload, 'Firestore 清單讀取失敗。'));
+  }
+  return (payload.documents || []).map(doc => ({
+    data: decodeFields(doc.fields || {}),
+    updateTime: doc.updateTime || null,
+    name: doc.name
+  }));
+}
+
+function createWrite(env, path, data) {
+  return {
+    update: { name: documentName(env, path), fields: encodeFields(data) },
+    currentDocument: { exists: false }
+  };
+}
+
+function patchWrite(env, path, data, updateTime) {
+  return {
+    update: { name: documentName(env, path), fields: encodeFields(data) },
+    updateMask: { fieldPaths: Object.keys(data) },
+    currentDocument: updateTime ? { updateTime: updateTime } : { exists: true }
+  };
+}
+
+function deleteWrite(env, path, updateTime) {
+  return {
+    delete: documentName(env, path),
+    currentDocument: updateTime ? { updateTime: updateTime } : { exists: true }
+  };
+}
+
+async function firestoreCommit(env, token, writes) {
+  const response = await fetch(docsBase(env) + ':commit', {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer ' + token,
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify({ writes: writes })
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = firestoreErrorMessage(payload, 'Firestore 寫入失敗。');
+    const conflict = response.status === 409 || response.status === 412 ||
+      /ALREADY_EXISTS|FAILED_PRECONDITION|ABORTED|updateTime|precondition/i.test(message);
+    throw new HttpError(conflict ? 409 : (response.status >= 500 ? 503 : response.status), message);
+  }
+  return payload;
+}
+
+function roomDocPath(code) { return 'GudongOnlineGame/' + ROOM_PREFIX + code; }
+function rootDocPath(code) { return 'GudongRoomSecurity/' + ROOM_PREFIX + code; }
+function seatDocPath(code, playerId) { return rootDocPath(code) + '/seats/' + playerId; }
+function uidDocPath(code, uid) { return rootDocPath(code) + '/uids/' + uid; }
+function makePlayerId() { return 'p_' + crypto.randomUUID().replace(/-/g, ''); }
+function timestampNow() { return { __timestamp: new Date().toISOString() }; }
+
+function validateRoomCode(value) {
+  const code = String(value || '').replace(/\D/g, '').slice(0, 4);
+  if (!/^\d{4}$/.test(code)) throw new HttpError(400, '房號必須是四位數字。');
+  return code;
+}
+
+function isHumanPlayer(room, playerId) {
+  return Array.isArray(room && room.lobbyPlayers) &&
+    room.lobbyPlayers.some(p => p && !p.isBot && String(p.id) === String(playerId));
+}
+
+function hasReclaimableBot(room, playerId) {
+  return Array.isArray(room && room.lobbyPlayers) &&
+    room.lobbyPlayers.some(p => p && p.isBot && p.reclaimable === true &&
+      String(p.replacedHumanId || '') === String(playerId));
+}
+
+function availableSlots(room) {
+  const players = Array.isArray(room && room.lobbyPlayers) ? room.lobbyPlayers : [];
+  const bots = players.filter(p => p && p.isBot).length;
+  return Math.max(0, MAX_PLAYERS - players.length + bots);
+}
+
+async function requireProjectConfig(env) {
+  if (!env.FIREBASE_API_KEY) throw new HttpError(503, 'Worker 尚未設定 FIREBASE_API_KEY。');
+  if (!env.FIREBASE_SERVICE_ACCOUNT) throw new HttpError(503, 'Worker 尚未設定 FIREBASE_SERVICE_ACCOUNT Secret。');
+}
+
+async function ensureSeat(request, env, uid, body) {
+  const code = validateRoomCode(body.roomCode);
+  await requireProjectConfig(env);
+  const token = await getAdminToken(env);
+  const roomPath = roomDocPath(code);
+  const rootPath = rootDocPath(code);
+  const roomSnap = await firestoreGet(env, token, roomPath);
+  const rootSnap = await firestoreGet(env, token, rootPath);
+  const now = Date.now();
+
+  if (!roomSnap) {
+    if (!rootSnap) {
+      const playerId = makePlayerId();
+      const until = now + RESERVATION_MS;
+      const seat = {
+        roomId: code, playerId: playerId, authUid: uid, active: false,
+        pendingUntil: until, schema: 2
+      };
+      const root = {
+        roomDocId: ROOM_PREFIX + code, roomId: code, gameId: '',
+        hostPlayerId: playerId, hostUid: uid, heartbeatAt: timestampNow(),
+        schema: 2, activeSeats: 0, pendingSeats: 1,
+        reservationExpiresAt: until, reservationUid: uid, reservationPlayerId: playerId
+      };
+      const writes = [
+        createWrite(env, rootPath, root),
+        createWrite(env, seatDocPath(code, playerId), seat),
+        createWrite(env, uidDocPath(code, uid), seat)
+      ];
+      await firestoreCommit(env, token, writes);
+      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
+    }
+
+    const old = rootSnap.data || {};
+    if (Number(old.schema) !== 2) throw new HttpError(409, '此房間使用舊版授權格式，不能安全自動接管。請使用新房號建立房間。');
+    const expiry = Number(old.reservationExpiresAt || 0);
+    if (expiry > now) {
+      if (String(old.reservationUid || '') !== uid) throw new HttpError(409, '這個房號正在由另一位玩家建立，請稍後重新整理或使用其他房號。');
+      const mapped = await firestoreGet(env, token, uidDocPath(code, uid));
+      if (!mapped || String(mapped.data.playerId || '') !== String(old.reservationPlayerId || '')) {
+        throw new HttpError(409, '房間建立預約資料不完整，請重新選擇房號。');
+      }
+      return { roomCode: code, playerId: mapped.data.playerId, active: false, reservation: true, isNewRoom: true };
+    }
+    if (!old.reservationUid || !old.reservationPlayerId) {
+      throw new HttpError(409, '房間授權資料與房間文件不一致，拒絕重新分配。');
+    }
+    const oldSeatPath = seatDocPath(code, old.reservationPlayerId);
+    const oldUidPath = uidDocPath(code, old.reservationUid);
+    const oldSeat = await firestoreGet(env, token, oldSeatPath);
+    const oldUid = await firestoreGet(env, token, oldUidPath);
+    const playerId = makePlayerId();
+    const until = now + RESERVATION_MS;
+    const seat = { roomId: code, playerId: playerId, authUid: uid, active: false, pendingUntil: until, schema: 2 };
+    const root = {
+      roomDocId: ROOM_PREFIX + code, roomId: code, gameId: '',
+      hostPlayerId: playerId, hostUid: uid, heartbeatAt: timestampNow(),
+      schema: 2, activeSeats: 0, pendingSeats: 1,
+      reservationExpiresAt: until, reservationUid: uid, reservationPlayerId: playerId
+    };
+    const writes = [patchWrite(env, rootPath, root, rootSnap.updateTime)];
+    if (oldSeat && oldSeat.updateTime) writes.push(deleteWrite(env, oldSeatPath, oldSeat.updateTime));
+    if (oldUid && oldUid.updateTime) writes.push(deleteWrite(env, oldUidPath, oldUid.updateTime));
+    writes.push(createWrite(env, oldSeat ? seatDocPath(code, playerId) : seatDocPath(code, playerId), seat));
+    writes.push(createWrite(env, uidDocPath(code, uid), seat));
+    await firestoreCommit(env, token, writes);
+    return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
+  }
+
+  const room = roomSnap.data || {};
+  if (String(room.roomId || '') !== code) throw new HttpError(409, '房間文件的 roomId 不一致，拒絕授權。');
+  if (!rootSnap || Number((rootSnap.data || {}).schema) !== 2 ||
+      String(rootSnap.data.roomId || '') !== code) {
+    throw new HttpError(409, '此房間尚未建立新版可信授權。舊房間不能依靠公開欄位自動認領，請建立新房間。');
+  }
+  const root = rootSnap.data || {};
+  const mapped = await firestoreGet(env, token, uidDocPath(code, uid));
+
+  if (mapped) {
+    const playerId = String(mapped.data.playerId || '');
+    const seat = playerId ? await firestoreGet(env, token, seatDocPath(code, playerId)) : null;
+    if (!seat || String(seat.data.authUid || '') !== uid ||
+        String(seat.data.playerId || '') !== playerId || String(seat.data.roomId || '') !== code ||
+        String(mapped.data.authUid || '') !== uid || String(mapped.data.roomId || '') !== code) {
+      throw new HttpError(403, 'Firebase UID 與座位綁定不一致，已拒絕使用此座位。');
+    }
+    if (isHumanPlayer(room, playerId) && room.playerIds && room.playerIds.includes(playerId)) {
+      if (seat.data.active === true && mapped.data.active === true) {
+        return { roomCode: code, playerId: playerId, active: true, reservation: false, isNewRoom: false };
+      }
+      const activeSeat = Object.assign({}, seat.data, { active: true, pendingUntil: 0 });
+      const activeUid = Object.assign({}, mapped.data, { active: true, pendingUntil: 0 });
+      const patch = {
+        activeSeats: Math.max(1, Number(root.activeSeats || 0)),
+        pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (Number(seat.data.pendingUntil || 0) > now ? 1 : 0))
+      };
+      await firestoreCommit(env, token, [
+        patchWrite(env, rootPath, patch, rootSnap.updateTime),
+        patchWrite(env, seatDocPath(code, playerId), activeSeat, seat.updateTime),
+        patchWrite(env, uidDocPath(code, uid), activeUid, mapped.updateTime)
+      ]);
+      return { roomCode: code, playerId: playerId, active: true, reservation: false, isNewRoom: false };
+    }
+
+    if (hasReclaimableBot(room, playerId) && room.status !== 'waiting' && room.status !== 'gameover') {
+      const pendingUntil = now + RESERVATION_MS;
+      const pendingSeat = Object.assign({}, seat.data, { active: false, pendingUntil: pendingUntil });
+      const pendingUid = Object.assign({}, mapped.data, { active: false, pendingUntil: pendingUntil });
+      const pendingSeats = Math.max(0, Number(root.pendingSeats || 0)) + (Number(seat.data.pendingUntil || 0) > now ? 0 : 1);
+      await firestoreCommit(env, token, [
+        patchWrite(env, rootPath, { pendingSeats: pendingSeats }, rootSnap.updateTime),
+        patchWrite(env, seatDocPath(code, playerId), pendingSeat, seat.updateTime),
+        patchWrite(env, uidDocPath(code, uid), pendingUid, mapped.updateTime)
+      ]);
+      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
+    }
+
+    if (hasReclaimableBot(room, playerId) && room.status === 'waiting') {
+      const pendingUntil = now + RESERVATION_MS;
+      const pendingSeat = Object.assign({}, seat.data, { active: false, pendingUntil: pendingUntil });
+      const pendingUid = Object.assign({}, mapped.data, { active: false, pendingUntil: pendingUntil });
+      const pendingSeats = Math.max(0, Number(root.pendingSeats || 0)) + (Number(seat.data.pendingUntil || 0) > now ? 0 : 1);
+      await firestoreCommit(env, token, [
+        patchWrite(env, rootPath, { pendingSeats: pendingSeats }, rootSnap.updateTime),
+        patchWrite(env, token, seatDocPath(code, playerId), pendingSeat, seat.updateTime),
+        patchWrite(env, token, uidDocPath(code, uid), pendingUid, mapped.updateTime)
+      ]);
+      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
+    }
+
+    throw new HttpError(403, '此帳號原座位目前不可取回；若遭房主移除，請聯絡房主確認。');
+  }
+
+  if (room.status !== 'waiting') throw new HttpError(409, '賽局已開始，新帳號不能中途加入。');
+  const slots = availableSlots(room);
+  if (slots < 1) throw new HttpError(409, '房間已滿，沒有可加入的空位或電腦座位。');
+
+  const seatDocs = await firestoreList(env, token, rootPath + '/seats', 100);
+  const pendingCount = seatDocs.filter(item => item.data.active !== true && Number(item.data.pendingUntil || 0) > now).length;
+  if (pendingCount >= slots) throw new HttpError(409, '目前可用座位已被其他玩家預約，請稍後再試。');
+
+  const playerId = makePlayerId();
+  const pendingUntil = now + RESERVATION_MS;
+  const seat = {
+    roomId: code, playerId: playerId, authUid: uid, active: false,
+    pendingUntil: pendingUntil, schema: 2
+  };
+  const rootPatch = { pendingSeats: pendingCount + 1, reservationExpiresAt: 0, reservationUid: '', reservationPlayerId: '' };
+  await firestoreCommit(env, token, [
+    patchWrite(env, rootPath, rootPatch, rootSnap.updateTime),
+    createWrite(env, seatDocPath(code, playerId), seat),
+    createWrite(env, uidDocPath(code, uid), seat)
+  ]);
+  return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
+}
+
+async function activateSeat(env, token, uid, code) {
+  const [roomSnap, rootSnap, uidSnap] = await Promise.all([
+    firestoreGet(env, token, roomDocPath(code)),
+    firestoreGet(env, token, rootDocPath(code)),
+    firestoreGet(env, token, uidDocPath(code, uid))
+  ]);
+  if (!roomSnap || !rootSnap || !uidSnap) throw new HttpError(409, '房間或座位預約已不存在，請重新加入。');
+  const playerId = String(uidSnap.data.playerId || '');
+  const seatSnap = await firestoreGet(env, token, seatDocPath(code, playerId));
+  const room = roomSnap.data || {};
+  if (!seatSnap || String(seatSnap.data.authUid || '') !== uid ||
+      !Array.isArray(room.playerIds) || !room.playerIds.includes(playerId) ||
+      !isHumanPlayer(room, playerId)) {
+    throw new HttpError(403, '房間尚未確認此 UID 對應的人類座位，拒絕啟用投票權限。');
+  }
+  if (seatSnap.data.active === true && uidSnap.data.active === true) {
+    return { roomCode: code, playerId: playerId, active: true };
+  }
+  const root = rootSnap.data || {};
+  const wasPending = Number(seatSnap.data.pendingUntil || 0) > 0;
+  const writes = [
+    patchWrite(env, rootDocPath(code), {
+      activeSeats: Math.max(0, Number(root.activeSeats || 0)) + 1,
+      pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0))
+    }, rootSnap.updateTime),
+    patchWrite(env, seatDocPath(code, playerId), Object.assign({}, seatSnap.data, { active: true, pendingUntil: 0 }), seatSnap.updateTime),
+    patchWrite(env, uidDocPath(code, uid), Object.assign({}, uidSnap.data, { active: true, pendingUntil: 0 }), uidSnap.updateTime)
+  ];
+  await firestoreCommit(env, token, writes);
+  return { roomCode: code, playerId: playerId, active: true };
+}
+
+async function deactivateSeat(env, token, uid, code) {
+  const [roomSnap, rootSnap, uidSnap] = await Promise.all([
+    firestoreGet(env, token, roomDocPath(code)),
+    firestoreGet(env, token, rootDocPath(code)),
+    firestoreGet(env, token, uidDocPath(code, uid))
+  ]);
+  if (!rootSnap || !uidSnap) return { roomCode: code, deactivated: false };
+  const playerId = String(uidSnap.data.playerId || '');
+  const seatSnap = await firestoreGet(env, token, seatDocPath(code, playerId));
+  if (!seatSnap) return { roomCode: code, deactivated: false };
+  if (isHumanPlayer((roomSnap || {}).data || {}, playerId) && ((roomSnap || {}).data || {}).playerIds &&
+      ((roomSnap || {}).data || {}).playerIds.includes(playerId)) {
+    throw new HttpError(409, '玩家仍在房間人類座位中，不能提前停用授權。');
+  }
+  const root = rootSnap.data || {};
+  const wasActive = seatSnap.data.active === true;
+  const wasPending = Number(seatSnap.data.pendingUntil || 0) > 0;
+  await firestoreCommit(env, token, [
+    patchWrite(env, rootDocPath(code), {
+      activeSeats: Math.max(0, Number(root.activeSeats || 0) - (wasActive ? 1 : 0)),
+      pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0))
+    }, rootSnap.updateTime),
+    patchWrite(env, seatDocPath(code, playerId), Object.assign({}, seatSnap.data, { active: false, pendingUntil: 0 }), seatSnap.updateTime),
+    patchWrite(env, uidDocPath(code, uid), Object.assign({}, uidSnap.data, { active: false, pendingUntil: 0 }), uidSnap.updateTime)
+  ]);
+  return { roomCode: code, playerId: playerId, deactivated: true };
+}
+
+async function heartbeat(env, token, uid, code) {
+  const [roomSnap, rootSnap, uidSnap] = await Promise.all([
+    firestoreGet(env, token, roomDocPath(code)),
+    firestoreGet(env, token, rootDocPath(code)),
+    firestoreGet(env, token, uidDocPath(code, uid))
+  ]);
+  if (!roomSnap || !rootSnap || !uidSnap) throw new HttpError(404, '找不到房間授權。');
+  const playerId = String(uidSnap.data.playerId || '');
+  const seatSnap = await firestoreGet(env, token, seatDocPath(code, playerId));
+  const root = rootSnap.data || {};
+  if (String(root.hostUid) !== uid || String(root.hostPlayerId) !== playerId ||
+      String((roomSnap.data || {}).hostId || '') !== playerId ||
+      !seatSnap || seatSnap.data.active !== true || uidSnap.data.active !== true) {
+    throw new HttpError(403, '目前帳號不是有效的可信房間協調者。');
+  }
+  await firestoreCommit(env, token, [
+    patchWrite(env, rootDocPath(code), { heartbeatAt: timestampNow(), reservationExpiresAt: 0, reservationUid: '', reservationPlayerId: '' }, rootSnap.updateTime)
+  ]);
+  return { roomCode: code, heartbeat: true };
+}
+
+async function transferAuthority(env, token, uid, code, newHostPlayerId) {
+  if (!/^p_[A-Za-z0-9_-]{1,100}$/.test(newHostPlayerId)) throw new HttpError(400, '新房主座位 ID 格式錯誤。');
+  const [roomSnap, rootSnap] = await Promise.all([
+    firestoreGet(env, token, roomDocPath(code)),
+    firestoreGet(env, token, rootDocPath(code))
+  ]);
+  if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到房間授權。');
+  const room = roomSnap.data || {};
+  const root = rootSnap.data || {};
+  if (String(room.hostId || '') !== newHostPlayerId) throw new HttpError(409, '公開房主欄位與移交目標不一致。');
+  const targetSeat = await firestoreGet(env, token, seatDocPath(code, newHostPlayerId));
+  if (!targetSeat || targetSeat.data.active !== true) throw new HttpError(403, '新房主沒有有效的人類座位綁定。');
+  const targetUid = String(targetSeat.data.authUid || '');
+  const targetUidSnap = await firestoreGet(env, token, uidDocPath(code, targetUid));
+  if (!targetUidSnap || targetUidSnap.data.active !== true ||
+      String(targetUidSnap.data.playerId || '') !== newHostPlayerId) {
+    throw new HttpError(403, '新房主 UID 與座位綁定不一致。');
+  }
+  const currentHost = String(root.hostUid || '') === uid;
+  const heartbeatMs = Date.parse(root.heartbeatAt || '') || 0;
+  const isStaleTakeover = !currentHost && heartbeatMs > 0 && Date.now() - heartbeatMs > HOST_STALE_MS &&
+    targetUid === uid;
+  if (!currentHost && !isStaleTakeover) throw new HttpError(403, '只有目前房主或逾時後的有效座位持有人可以移交協調權。');
+  await firestoreCommit(env, token, [
+    patchWrite(env, rootDocPath(code), {
+      hostPlayerId: newHostPlayerId,
+      hostUid: targetUid,
+      gameId: String(room.gameId || ''),
+      heartbeatAt: timestampNow()
+    }, rootSnap.updateTime)
+  ]);
+  return { roomCode: code, hostPlayerId: newHostPlayerId, transferred: true };
+}
+
+async function syncGame(env, token, uid, code, requestedGameId) {
+  const [roomSnap, rootSnap] = await Promise.all([
+    firestoreGet(env, token, roomDocPath(code)),
+    firestoreGet(env, token, rootDocPath(code))
+  ]);
+  if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到房間授權。');
+  const room = roomSnap.data || {};
+  const root = rootSnap.data || {};
+  const gameId = String(room.gameId || '');
+  if (String(root.hostUid || '') !== uid || String(root.hostPlayerId || '') !== String(room.hostId || '') ||
+      gameId !== String(requestedGameId || '')) {
+    throw new HttpError(403, '目前帳號無權同步此對局的可信授權。');
+  }
+  await firestoreCommit(env, token, [
+    patchWrite(env, rootDocPath(code), { gameId: gameId, heartbeatAt: timestampNow() }, rootSnap.updateTime)
+  ]);
+  return { roomCode: code, gameId: gameId, synced: true };
+}
+
+async function handleRequest(request, env) {
+  const allowedOrigin = env.ALLOWED_ORIGIN || 'https://kenofkr.github.io';
+  const origin = request.headers.get('origin') || allowedOrigin;
+  if (origin !== allowedOrigin) return json({ error: 'Origin not allowed.' }, 403, allowedOrigin);
+  if (request.method === 'OPTIONS') return json({ ok: true }, 204, allowedOrigin);
+  const url = new URL(request.url);
+  if (request.method === 'GET' && url.pathname === '/health') {
+    return json({ ok: true, service: 'gudong-room-auth', schema: 2 }, 200, allowedOrigin);
+  }
+  if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405, allowedOrigin);
+
+  try {
+    const uid = await verifyFirebaseToken(request, env);
+    const body = await request.json().catch(() => ({}));
+    const route = url.pathname;
+    const code = validateRoomCode(body.roomCode);
+    const token = await getAdminToken(env);
+    let result;
+
+    if (route === '/v1/seat/ensure') {
+      result = await ensureSeat(request, env, uid, body);
+    } else if (route === '/v1/seat/activate') {
+      result = await activateSeat(env, token, uid, code);
+    } else if (route === '/v1/seat/deactivate') {
+      result = await deactivateSeat(env, token, uid, code);
+    } else if (route === '/v1/authority/heartbeat') {
+      result = await heartbeat(env, token, uid, code);
+    } else if (route === '/v1/authority/transfer') {
+      result = await transferAuthority(env, token, uid, code, String(body.newHostPlayerId || ''));
+    } else if (route === '/v1/authority/sync-game') {
+      result = await syncGame(env, token, uid, code, body.gameId);
+    } else {
+      throw new HttpError(404, 'Unknown endpoint.');
+    }
+    return json({ ok: true, data: result }, 200, allowedOrigin);
+  } catch (error) {
+    const status = error instanceof HttpError ? error.status : 500;
+    const message = error && error.message ? error.message : 'Unexpected Worker error.';
+    return json({ ok: false, error: message }, status, allowedOrigin);
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    return handleRequest(request, env);
+  }
+};
