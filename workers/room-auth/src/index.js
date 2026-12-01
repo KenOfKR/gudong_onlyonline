@@ -345,7 +345,7 @@ async function ensureSeat(request, env, uid, body) {
     const root = {
       roomDocId: ROOM_PREFIX + code, roomId: code, gameId: '',
       hostPlayerId: playerId, hostUid: uid, heartbeatAt: timestampNow(),
-      schema: 2, activeSeats: 0, pendingSeats: 1,
+      schema: 2, activeSeats: 0, pendingSeats: 1, activePlayerIds: [], activeBindings: {},
       reservationExpiresAt: until, reservationUid: uid, reservationPlayerId: playerId
     };
     const writes = [patchWrite(env, rootPath, root, rootSnap.updateTime)];
