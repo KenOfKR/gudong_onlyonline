@@ -7,7 +7,8 @@
 - `GET /health`
 - `POST /v1/seat/ensure` — 建立或找回此 Firebase UID 的伺服器簽發座位 ID
 - `POST /v1/seat/activate` — 驗證房間文件已實際包含該玩家後，啟用座位
-- `POST /v1/seat/deactivate` — 玩家離開且已不在真人座位時停用綁定
+- `POST /v1/seat/deactivate` — 玩家自行離開後停用綁定
+- `POST /v1/seat/deactivate-player` — 可信房主停用遭踢除或 AFK 代位的玩家
 - `POST /v1/authority/heartbeat` — 房主心跳
 - `POST /v1/authority/transfer` — 房主移交／逾時接管
 - `POST /v1/authority/sync-game` — 同步可信 Root 的 gameId
@@ -38,5 +39,5 @@ npx wrangler deploy
 - 舊版 `GudongRoomSecurity` schema 1 與沒有 Root 的既有房間不會被自動認領；請使用新房號建立新房間。舊版 bootstrap 腳本依賴可被客戶端修改的公開房間欄位，不應再執行。
 - Worker 建立的新授權 Root 使用 schema 2。瀏覽器不可建立或更新 Root、座位或 UID 綁定。
 - 座位先以短效預約建立，房間文件成功寫入且座位確實存在後才會啟用。
-- 投票 commitment、receipt、seal 與 game-over seal 仍由既有 Firestore Rules 驗證；此 Worker 不讀取或改寫任何票面資料。
+- 投票 commitment、receipt、seal 與 game-over seal 仍由 Firestore Rules 驗證；封票完整性檢查讀取 Root 的可信 `activePlayerIds`／`activeBindings`，不再以可被客戶端改寫的公開 `playerAuth` 清單計算。此 Worker 不讀取或改寫任何票面資料。
 - 本 Worker 不會呼叫或修改既有 Gemini Proxy。
