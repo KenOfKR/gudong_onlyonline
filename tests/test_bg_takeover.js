@@ -17,8 +17,8 @@ async function testTakeover() {
   console.log(`[開局] 玩家總數：${room.players.length} ｜ 真人：${room.players.filter(p => !p.isBot).length}`);
 
   // 將房間快取寫入本地，並把時間調為過期 (模擬 30 秒前)
-  room.updatedAt = Date.now() - 30000;
-  room.hostBeat = Date.now() - 30000;
+  room.updatedAt = Date.now() - 400000;
+  room.hostBeat = Date.now() - 400000;
   GD.store.set(GD.CONFIG.STORAGE.room + 'H888', Net.packRoom ? Net.packRoom(room) : room);
 
   console.log('[動作] 模擬其他無關玩家開啟大廳，觸發 Net.lobby() 背景清理與接管...');

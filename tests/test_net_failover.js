@@ -24,8 +24,8 @@ async function testHostFailover() {
   GD.store.set(GD.CONFIG.STORAGE.room + room.roomId, Net.packRoom ? Net.packRoom(room) : room);
 
   // 2. 模擬主機 (human_1) 突然拔線，時間經過 30 秒
-  console.log('\n[30 秒] 主機異常斷線，完全沒有發送 hostBeat...');
-  timeOffset += 30000; 
+  console.log('\n[400 秒] 主機異常斷線，完全沒有發送 hostBeat...');
+  timeOffset += 400000; // > HOST_STALE_MS (300s) 
 
   // 3. 其他玩家 (假設為亂數產生的 Net.myId) 打開大廳，觸發背景接管
   console.log('[30 秒] 其他玩家刷新大廳，觸發 Net.lobby()...');
@@ -33,7 +33,7 @@ async function testHostFailover() {
 
   let bg = Net.bgRoom();
   if (!bg) {
-    console.error('✗ 失敗：主機已超時 25 秒，但 Net.lobby() 未能觸發背景接管。');
+    console.error('✗ 失敗：主機已超時 300 秒，但 Net.lobby() 未能觸發背景接管。');
     process.exit(1);
   }
   
