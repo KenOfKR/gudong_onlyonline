@@ -39,8 +39,7 @@
 
   function migratePlayerIdInRoom(room, oldId, newId, newName) {
     if (!oldId || !newId || oldId === newId) return;
-    if (!room.seatTakeoverAudit) room.seatTakeoverAudit = [];    if (room.humanActivityAt && room.humanActivityAt[oldId] !== undefined) {      delete room.humanActivityAt[oldId];
-    }
+    if (!room.seatTakeoverAudit) room.seatTakeoverAudit = [];
     if (room.hostId === oldId) room.hostId = newId;
     if (room.currentTurnPlayerId === oldId) room.currentTurnPlayerId = newId;
     if (room.currentSpeakerId === oldId) room.currentSpeakerId = newId;
@@ -120,7 +119,8 @@
 
   Engine.newRoom = function (code, hostId) {
     const now = Date.now();
-    return {      v: 9, roomId: code, hostId: hostId || null,
+    return {
+      v: 9, roomId: code, hostId: hostId || null,
       gameId: null, status: 'waiting', closed: false,
       currentRoundIdx: 0, currentTurnPlayerId: null, currentSpeakerId: null,
       turnStartTime: now, deck: [...GD.ZODIAC], players: [], spectators: [], rounds: [], personVotes: {}, voteSealRound: 0, personVoteSealGameId: '',
@@ -301,7 +301,8 @@
     if (!room.spectators) room.spectators = [];
     if (!room.spectators.some(s => s.id === oldId)) room.spectators.push({
       id: oldId, name: oldName, seatOwner: true, reclaimable, replaceReason: normalizedReason, replacedAt: now
-    });    const newId = U.uid('bot_' + botDef.id);
+    });
+    const newId = U.uid('bot_' + botDef.id);
 
     p.id = newId; p.name = botDef.name; p.isBot = true; p.botId = botDef.id;
     p.replacedHumanId = oldId;
@@ -358,7 +359,8 @@
     delete target.replacedHostSuccessorId;
 
     migratePlayerIdInRoom(room, oldBotId, humanId, cleanName);
-    room.spectators = (room.spectators || []).filter(s => String(s.id) !== String(humanId));    if (!room.humanActivityAt) room.humanActivityAt = {};    room.turnStartTime = now;
+    room.spectators = (room.spectators || []).filter(s => String(s.id) !== String(humanId));
+    room.turnStartTime = now;
     if (restoreHost) room.hostId = humanId;
 
     if (!Array.isArray(room.seatTakeoverAudit)) room.seatTakeoverAudit = [];
@@ -427,7 +429,8 @@
     room.personVoteSealGameId = '';
     room.currentTurnPlayerId = room.plan.starterId;
     room.currentSpeakerId = null;
-    room.personVotes = {};    room.gameOver = null;
+    room.personVotes = {};
+    room.gameOver = null;
     room.learning = null;
     room.status = 'playing';
     return true;
@@ -502,7 +505,8 @@
     if (!beast || log.inspect.some(x => x.beastName === beastName)) return false;
     if (log.inspect.length >= Rules.inspectQuota(p)) return false;
     const res = Rules.inspect(beast, p, rd, room.currentRoundIdx);
-    log.inspect.push(res);    room.turnStartTime = Date.now();
+    log.inspect.push(res);
+    room.turnStartTime = Date.now();
     if (log.inspect.length >= Rules.inspectQuota(p)) log.step = 'b';
     return res;
   };
@@ -567,13 +571,15 @@
     const remaining = room.players.filter(x => !rd.passOrder.includes(x.id));
     if (remaining.length > 0) {
       const actualNextId = (remaining.length === 1 && !nextId) ? remaining[0].id : nextId;
-      if (!remaining.some(x => x.id === actualNextId)) return false;      rd.passOrder.push(actualNextId);
+      if (!remaining.some(x => x.id === actualNextId)) return false;
+      rd.passOrder.push(actualNextId);
       log.nextPlayerId = actualNextId;
       room.currentTurnPlayerId = actualNextId;
       // 受襲者只有在真正接到手機、成為 currentTurnPlayerId 後，才看到致盲狀態。
       activateAmbushForTurn(room, U.byId(room, actualNextId));
       room.turnStartTime = Date.now();
-    } else {      startDiscussion(room, rd, pid);
+    } else {
+      startDiscussion(room, rd, pid);
     }
     p.isAmbushed = false;
     // 活躍致盲只屬於這一次接到手機的行動；歷史原因保留在本輪 turnLog，
@@ -591,7 +597,8 @@
     rd.speechIndex = 0;
     room.currentSpeakerId = rd.speechOrder[0];
     room.currentTurnPlayerId = null;
-    room.turnStartTime = Date.now();    room.status = 'discussion';
+    room.turnStartTime = Date.now();
+    room.status = 'discussion';
   }
 
   // Public voice captions are separate from formal turn speeches. They can be read by
@@ -626,7 +633,7 @@
     // Keep room document size bounded; AI can reason over the current round's latest captions.
     if (rd.voiceTranscripts.length > 32) rd.voiceTranscripts.splice(0, rd.voiceTranscripts.length - 32);
     // A public caption is activity, but must not reset the active player's turn deadline.
-    if (!room.humanActivityAt) room.humanActivityAt = {};    return true;
+    return true;
   };
 
   Engine.speak = function (room, pid, { text, source = 'human', summary = null, pass = false, performance = null }) {
@@ -646,10 +653,9 @@
       summary: pass ? `${label} 選擇先過` : (summary || Claims.summarize(parsed, label, room, body)),
       p: parsed, createdAt: Date.now(),
       time: ''
-    });    room.turnStartTime = Date.now();
+    });
+    room.turnStartTime = Date.now();
     rd.speechIndex++;
-    if (p && !p.isBot) {
-      if (!room.humanActivityAt) room.humanActivityAt = {};    }
     if (rd.speechIndex >= rd.speechOrder.length) {
       room.status = 'voting'; room.currentSpeakerId = null;
       const phaseStartedAt = Date.now();
@@ -659,8 +665,8 @@
         submittedPlayers: Object.keys(rd.votes || {}).length,
         missingPlayers: (room.players || []).filter(player => !rd.votes || rd.votes[player.id] === undefined).length,
         botDecisionCount: 0, commitAttempts: 0, errorClass: '', lastError: ''
-      };      (room.players || []).forEach(player => {
-        if (player && !player.isBot && rd.votes[player.id] === undefined) room.humanActivityAt[player.id] = phaseStartedAt;
+      };
+      (room.players || []).forEach(player => {
       });
       room.turnStartTime = phaseStartedAt;
     } else {
@@ -746,7 +752,8 @@
       rd.votePhaseAudit = { ...rd.votePhaseAudit, status: rd.voteResults ? 'tallied' : 'collecting',
         updatedAt: Date.now(), submittedPlayers: Object.keys(rd.votes || {}).length,
         missingPlayers: (room.players || []).filter(player => !rd.votes || rd.votes[player.id] === undefined).length };
-    }    if (!p.isBot) room.humanActivityAt[pid] = Date.now();    if (room.players.length === 8 && room.players.every(x => rd.votes[x.id] !== undefined)) {
+    }
+    if (room.players.length === 8 && room.players.every(x => rd.votes[x.id] !== undefined)) {
       rd.voteResults = Rules.tally(room, rd);
       if (rd.votePhaseAudit) rd.votePhaseAudit = { ...rd.votePhaseAudit, status: 'tallied', stage: 'complete',
         updatedAt: Date.now(), submittedPlayers: 8, missingPlayers: 0 };
@@ -757,10 +764,11 @@
 
   Engine.advance = function (room) {
     if (room.status !== 'voting' || !U.curRound(room).voteResults) return false;
-    const idx = room.currentRoundIdx, rd = U.curRound(room);    if (idx >= 2) {
+    const idx = room.currentRoundIdx, rd = U.curRound(room);
+    if (idx >= 2) {
       room.status = 'person_voting';
-      const phaseStartedAt = Date.now();      (room.players || []).forEach(player => {
-        if (player && !player.isBot && !(room.personVotes || {})[player.id]) room.humanActivityAt[player.id] = phaseStartedAt;
+      const phaseStartedAt = Date.now();
+      (room.players || []).forEach(player => {
       });
       room.turnStartTime = phaseStartedAt;
       return true;
@@ -788,7 +796,7 @@
       p.pendingAmbushSourceRound = null;
     });
     room.currentRoundIdx = idx + 1;
-    room.humanActivityAt = room.humanActivityAt || {};    room.currentTurnPlayerId = tail;
+    room.currentTurnPlayerId = tail;
     activateAmbushForTurn(room, U.byId(room, tail));
     room.turnStartTime = Date.now();
     room.status = 'playing';
@@ -799,7 +807,8 @@
     if (room.status !== 'person_voting' || pid === targetId) return false;
     const p = U.byId(room, pid);
     if (!p || !U.byId(room, targetId) || room.personVotes[pid]) return false;
-    room.personVotes[pid] = targetId;    if (!p.isBot) room.humanActivityAt[pid] = Date.now();    if (room.players.length === 8 && room.players.every(x => room.personVotes[x.id])) {
+    room.personVotes[pid] = targetId;
+    if (room.players.length === 8 && room.players.every(x => room.personVotes[x.id])) {
       room.gameOver = Rules.score(room);
       room.status = 'gameover';
       // Public captions are short-lived room data. Retain them through all Bot decisions,
