@@ -34,7 +34,6 @@ function makeHarness(geminiResponses, enabled = true) {
       sum: values => values.reduce((a, b) => a + b, 0)
     },
     Engine: {
-      afkContext: () => null,
       speak: (r, id, payload) => {
         spoken.push({ id, ...payload });
         r.rounds[r.currentRoundIdx].speeches.push({ playerId: id, text: payload.text, source: payload.source });
