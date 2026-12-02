@@ -1,5 +1,5 @@
 /* ============================================================================
- * ui/board.js — 牌桌渲染（修正偷襲即時暴雷漏洞、第一名獸首封存顯示、原生捕獲踢人按鈕、AFK 電腦接管與觀戰座標修復）
+ * ui/board.js — 牌桌渲染（修正偷襲即時暴雷漏洞、第一名獸首封存顯示、原生捕獲踢人按鈕、人工 Bot 接管與觀戰座標修復）
  * ========================================================================== */
 (function (GD) {
   'use strict';
@@ -294,7 +294,6 @@
 
     renderIntel(room, me);
     renderOval(room, me, rd);
-    checkAFK(); // Firebase room updates should refresh the target overlay immediately.
     renderColors(room, me);
     renderChains(room, me);
     renderVotes(room);
@@ -405,10 +404,6 @@
     }
 
     let seats = '';
-    const afkRescue = room.afkRescue || null;
-    const afkTarget = afkRescue && U.byId(room, afkRescue.targetId);
-    const canHelpAfk = !!(afkRescue && afkRescue.phase === 'waiting' && me && room.players.some(player => player && player.id === me.id && !player.isBot) && me.id !== afkRescue.targetId);
-    const hasOtherHumanForAfk = !!(afkRescue && room.players.some(player => player && !player.isBot && player.id !== afkRescue.targetId));
     for (let i = 0; i < 8; i++) {
       const p = players[i], rel = (i - mySeat + 8) % 8, ang = (90 + rel * 45) * Math.PI / 180;
       const left = 50 + 45 * Math.cos(ang), top = 50 + 43 * Math.sin(ang);
@@ -440,13 +435,9 @@
         ? `<button type="button" class="btn red gd-kick-btn" data-kick-id="${p.id}" title="${room.status === 'waiting' ? '踢除此座位玩家' : '經真人確認後交由電腦接管'}" style="position:absolute;top:-10px;right:-10px;width:22px;height:22px;padding:0;line-height:20px;text-align:center;border-radius:50%;z-index:30;font-size:11px;font-weight:900;box-shadow:0 2px 5px rgba(0,0,0,0.45);cursor:pointer">✕</button>`
         : '';
 
-      const afkPanel = afkRescue && afkTarget && afkTarget.id === p.id
-        ? `<div class="afk-rescue-panel" style="position:absolute;left:50%;top:-58px;transform:translateX(-50%);width:max-content;max-width:190px;background:#7f1d1d;color:#fff;border:2px solid #fbbf24;border-radius:10px;padding:5px 8px;z-index:45;box-shadow:0 3px 12px rgba(0,0,0,.55);text-align:center;cursor:default" data-stop-seat="1"><div style="font-size:11px;font-weight:900;white-space:nowrap"><span data-afk-state>${afkRescue.phase === 'confirmed' ? '已有人確認，等本人回來' : '他還在嗎？'}</span> <b data-afk-count>${Math.max(0, Math.ceil((Number(afkRescue.deadlineAt) - Date.now()) / 1000))}</b>s</div>${canHelpAfk ? '<button type="button" class="btn gold" data-act="afk-rescue" data-arg="' + p.id + '" style="margin-top:4px;padding:3px 10px;font-size:11px;white-space:nowrap">他還在</button>' : '<div style="font-size:9px;margin-top:2px">' + (hasOtherHumanForAfk ? '等待其他真人協助' : '目前沒有其他真人，請本人點選下方確認') + '</div>'}</div>`
-        : '';
 
-      seats += `<div class="seat ${acting ? 'act' : ''}" style="left:${left}%;top:${top}%;z-index:${afkTarget && afkTarget.id === p.id ? 60 : 2};${winnerSeatHalo}" data-act="seat" data-arg="${p.id}" title="點擊插入：${U.esc(U.tag(p))}">
+      seats += `<div class="seat ${acting ? 'act' : ''}" style="left:${left}%;top:${top}%;z-index:2;${winnerSeatHalo}" data-act="seat" data-arg="${p.id}" title="點擊插入：${U.esc(U.tag(p))}">
         ${kickBtn}
-        ${afkPanel}
         ${tail ? '<span class="mark tail">尾家</span>' : first ? '<span class="mark">⭐首家</span>' : ''}
         <div class="chip" style="background:${c.hex};color:${c.text};${winnerChipGlow}"><small>${c.short}${isMe ? '（我）' : ''}${p.isBot ? '' : ' 👤'}</small><span>${U.esc(p.name)}</span>${done ? '<div class="done">✓</div>' : ''}</div>
         ${showRole ? `<span class="role" style="${winnerRoleStyle}">${p.role}</span>` : ''}</div>`;
@@ -639,7 +630,5 @@
 
   GD.ChainMarkers = { count: countChainMarks, save: saveChainMark, max: MAX_CHAIN_PERSONAL_MARKS };
 
-  clearInterval(afkInterval);
-  afkInterval = setInterval(checkAFK, 1000);
 
 })(window.GD);
