@@ -35,6 +35,8 @@ assert(!/ensureTrustedSeals\(target\)/.test(beastSeal), 'beast phase must have o
 assert(!/ensureTrustedSeals\(target\)/.test(personSeal), 'person phase must have one trusted seal trigger');
 assert(beastSeal.includes('voteSealPermanentFailures') && personSeal.includes('personVoteSealPermanentFailures'));
 assert(beastSeal.includes('FirestoreRetry.retryDelay') && personSeal.includes('FirestoreRetry.retryDelay'));
+assert(beastSeal.includes('throwOnFinalError: true') && personSeal.includes('throwOnFinalError: true'));
+assert(net.includes('throwFinalError = false') && net.includes('if (throwFinalError) throw e;'));
 const trusted=body(security,'  async function ensureTrustedSeals(','  async function transferAuthority(');
 assert(trusted.includes('sealFailureState.get(phaseKey)'));
 assert(trusted.includes('recordSealFailure(room, phaseKey, error, stage)'));

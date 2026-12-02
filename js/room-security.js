@@ -913,12 +913,12 @@
   // or issue a seal. Remote room snapshots must never cause this client to accept
   // a forged public hostId / seal marker as an authorized command.
   const originalActOnRoom = Net.actOnRoom.bind(Net);
-  Net.actOnRoom = async (target, fn, targetMode) => {
+  Net.actOnRoom = async (target, fn, targetMode, options) => {
     const before = target ? { roomId: target.roomId, gameId: target.gameId, hostId: target.hostId,
       voteSealRound: Number(target.voteSealRound) || 0,
       personVoteSealGameId: String(target.personVoteSealGameId || ''), status: target.status,
       humanPlayerIds: (target.players || []).filter(player => player && !player.isBot).map(player => String(player.id)) } : null;
-    const ok = await originalActOnRoom(target, fn, targetMode);
+    const ok = await originalActOnRoom(target, fn, targetMode, options);
     if (ok && before) {
       const latest = Net.room() || Net.bgRoom();
       if (latest && latest.roomId === before.roomId) await afterCommitted(before, latest);
