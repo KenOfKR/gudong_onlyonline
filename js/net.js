@@ -1066,7 +1066,7 @@
     return { ok: true, duplicate: receiptResult.duplicate && markerResult.duplicate, replacedAbstention: !!receiptResult.replacedAbstention, serverConfirmed: true };
   }
 
-  const HOST_STALE_MS = 25000;
+  const HOST_STALE_MS = 90000; // v10.11.12: 25s -> 90s (heartbeat 12s -> 30s) to cut Firestore reads
   function isHostStale(data, now = Date.now()) {
     if (!data) return true;
     const beat = Number(data.hostBeat || 0);
@@ -1763,7 +1763,7 @@
           });
         }
       }
-    }, 12000);
+    }, 30000); // v10.11.12: was 12000
   }
 
   GD.Net = Net;

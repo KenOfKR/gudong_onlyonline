@@ -5,7 +5,7 @@ const GD = require('./harness')();
 const { Engine, Net, U, CONFIG } = GD;
 
 // 獨立的 isHostStale 供測試腳本驗證使用
-const HOST_STALE_MS = 25000;
+const HOST_STALE_MS = 90000;
 const isHostStaleLocal = (data, now = Date.now()) => {
   if (!data) return true;
   const beat = Number(data.hostBeat || 0);

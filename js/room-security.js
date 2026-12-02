@@ -552,7 +552,7 @@
       const authority = await ensureAuthority(room);
       await registerOwnSeat(room);
       if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
-      if (!heartbeatTimer) heartbeatTimer = root.setInterval(() => { void heartbeat(); }, 12000);
+      if (!heartbeatTimer) heartbeatTimer = root.setInterval(() => { void heartbeat(); }, 30000);
       Net.commit(Net.room() || room); // Re-evaluate vote coordination after the security cache is ready.
       return true;
     },
@@ -651,7 +651,7 @@
           }
         }
 
-        if (!heartbeatTimer) heartbeatTimer = root.setInterval(() => { void heartbeat(); }, 12000);
+        if (!heartbeatTimer) heartbeatTimer = root.setInterval(() => { void heartbeat(); }, 30000);
         if (this.isCoordinator(room)) await ensureTrustedSeals(room);
         return data;
       })();
