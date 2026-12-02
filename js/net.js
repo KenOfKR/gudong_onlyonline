@@ -6,6 +6,7 @@
   const GD = root.GD || (root.GD = {});
   const { U, Engine } = GD;
   const C = GD.CONFIG;
+  const FirestoreRetry = GD.FirestoreRetry || null;
 
   let db = null, auth = null, unsub = null;
   let room = null, bgRoom = null, mode = 'solo';
@@ -20,10 +21,12 @@
   // Retrying them only burns Firestore quota (rules-denied and over-quota
   // requests can still be counted) and delays the player's real error message.
   function isFinalFirestoreError(error) {
+    if (FirestoreRetry) return !FirestoreRetry.classify(error).retryable;
     const code = String(error && (error.code || error.message) || '').toLowerCase();
-    return ['permission-denied', 'missing or insufficient permissions', 'resource-exhausted',
-      'quota', 'unauthenticated', 'invalid-argument', 'not-found'].some(token => code.includes(token));
+    return ['permission-denied','missing or insufficient permissions','resource-exhausted','quota',
+      'unauthenticated','invalid-argument','not-found','failed-precondition','already-exists'].some(token => code.includes(token));
   }
+
   const withTimeout = (promise, ms) => {
     let timer = null;
     return Promise.race([
@@ -74,8 +77,10 @@
   const voteFinalizeAttempts = new Map();
   const voteSealInFlight = new Set();
   const voteSealAttempts = new Map();
+  const voteSealPermanentFailures = new Set();
   const personVoteSealInFlight = new Set();
   const personVoteSealAttempts = new Map();
+  const personVoteSealPermanentFailures = new Set();
   const personVoteFinalizeInFlight = new Set();
   const personVoteFinalizeAttempts = new Map();
   const voteSubscriptionRetryAttempts = new Map();
@@ -470,51 +475,46 @@
     if (!db || mode !== 'online' || !currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target)) ||
         target.status !== 'voting' || !Array.isArray(target.players) || target.players.length !== 8) return;
     const rd = target.rounds && target.rounds[target.currentRoundIdx];
-    if (!rd || rd.voteResults) return;
-    if (Number(target.voteSealRound) === Number(rd.roundNum)) {
-      if (GD.RoomSecurity && GD.RoomSecurity.isCoordinator(target)) {
-        Promise.resolve(GD.RoomSecurity.ensureTrustedSeals(target)).catch(error => console.warn('[vote-seal] secure proof recovery failed', error && error.message || error));
-      }
-      return;
-    }
+    if (!rd || rd.voteResults || Number(target.voteSealRound) === Number(rd.roundNum)) return;
 
     const humanPlayers = target.players.filter(player => player && !player.isBot);
     const ids = committedIds instanceof Set ? committedIds : new Set(Object.keys(committedIds || {}));
-    const allHumansCommitted = humanPlayers.every(player => ids.has(String(player.id)));
-    const botsAlreadyVoted = target.players.filter(player => player && player.isBot)
-      .every(player => rd.votes && rd.votes[player.id] !== undefined);
-    if (!allHumansCommitted || !botsAlreadyVoted) return;
+    if (!humanPlayers.every(player => ids.has(String(player.id)))) return;
+    if (!target.players.filter(player => player && player.isBot)
+      .every(player => rd.votes && rd.votes[player.id] !== undefined)) return;
 
     const key = `${target.roomId}|${target.gameId}|${rd.roundNum}`;
-    if (voteSealInFlight.has(key)) return;
+    if (voteSealInFlight.has(key) || voteSealPermanentFailures.has(key)) return;
     voteSealInFlight.add(key);
-    const expectedGameId = target.gameId;
-    const expectedRoundNum = Number(rd.roundNum);
-
+    const expectedGameId = target.gameId, expectedRoundNum = Number(rd.roundNum);
     Net.actOnRoom(target, draft => {
       if (draft.gameId !== expectedGameId || draft.status !== 'voting') return false;
       const current = draft.rounds && draft.rounds[draft.currentRoundIdx];
-      if (!current || Number(current.roundNum) !== expectedRoundNum || current.voteResults) return false;
-      if (Number(draft.voteSealRound) === expectedRoundNum) return false;
-      // This public marker seals the ballot phase; actual ballot documents stay
-      // unreadable to the coordinator until this transaction commits.
+      if (!current || Number(current.roundNum) !== expectedRoundNum || current.voteResults ||
+          Number(draft.voteSealRound) === expectedRoundNum) return false;
       draft.voteSealRound = expectedRoundNum;
       return true;
-    }).then(ok => {
-      if (ok) voteSealAttempts.delete(key);
+    }, undefined, { throwOnFinalError: true }).then(ok => {
+      if (ok) { voteSealAttempts.delete(key); voteSealPermanentFailures.delete(key); }
     }).catch(error => {
-      console.error('[vote-seal] failed', error);
-      GD.bus.emit('netwarn', '全員已提交投票，但封票確認遇到網路問題；系統會保留票據並重試。');
+      const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: String(error && error.code || 'unknown'), retryable: !isFinalFirestoreError(error) };
+      console.error('[vote-seal] room phase marker write failed', { code: info.code, retryable: info.retryable, roomId: target.roomId, roundNum: expectedRoundNum });
+      if (!info.retryable) {
+        voteSealPermanentFailures.add(key);
+        GD.bus.emit('netwarn', `Firestore 拒絕封存狀態更新（${info.code}），已停止自動重試；票向仍未公開，請檢查授權與 Rules。`);
+      } else GD.bus.emit('netwarn', `封存狀態暫時無法同步（${info.code}）；系統將採退避重試，票向仍未公開。`);
     }).finally(() => {
       voteSealInFlight.delete(key);
-      const latest = room || bgRoom;
-      const latestRound = latest && latest.rounds && latest.rounds[latest.currentRoundIdx];
+      const latest = room || bgRoom, latestRound = latest && latest.rounds && latest.rounds[latest.currentRoundIdx];
       if (latest && latest.gameId === expectedGameId && latest.status === 'voting' && latestRound &&
-          Number(latestRound.roundNum) === expectedRoundNum && Number(latest.voteSealRound) !== expectedRoundNum) {
+          Number(latestRound.roundNum) === expectedRoundNum && Number(latest.voteSealRound) !== expectedRoundNum &&
+          !voteSealPermanentFailures.has(key)) {
         const attempts = (voteSealAttempts.get(key) || 0) + 1;
         voteSealAttempts.set(key, attempts);
-        if (attempts <= 5) setTimeout(() => sealRoundVotes(latest, ids), 700 * attempts);
-        else GD.bus.emit('netwarn', '所有玩家的提交標記已收到，但封票尚未完成；請房主確認連線後重試。');
+        if (attempts <= 6) {
+          const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempts) : Math.min(30000, 1000 * Math.pow(2, attempts - 1));
+          setTimeout(() => sealRoundVotes(latest, ids), delay);
+        } else GD.bus.emit('netwarn', '封存狀態同步已達重試上限；請房主確認連線後手動重新整理。');
       }
     });
   }
@@ -730,42 +730,42 @@
     if (!db || mode !== 'online' || !currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target)) ||
         target.status !== 'person_voting' || !Array.isArray(target.players) || target.players.length !== 8) return;
     const expectedGameId = String(target.gameId || '');
-    if (!expectedGameId) return;
-    if (String(target.personVoteSealGameId || '') === expectedGameId) {
-      if (GD.RoomSecurity && GD.RoomSecurity.isCoordinator(target)) {
-        Promise.resolve(GD.RoomSecurity.ensureTrustedSeals(target)).catch(error => console.warn('[person-vote-seal] secure proof recovery failed', error && error.message || error));
-      }
-      return;
-    }
+    if (!expectedGameId || String(target.personVoteSealGameId || '') === expectedGameId) return;
+
     const humanPlayers = target.players.filter(player => player && !player.isBot);
     const ids = committedIds instanceof Set ? committedIds : new Set(Object.keys(committedIds || {}));
-    const allHumansCommitted = humanPlayers.every(player => ids.has(String(player.id)));
-    const botsAlreadyVoted = target.players.filter(player => player && player.isBot)
-      .every(player => target.personVotes && target.personVotes[player.id]);
-    if (!allHumansCommitted || !botsAlreadyVoted) return;
+    if (!humanPlayers.every(player => ids.has(String(player.id)))) return;
+    if (!target.players.filter(player => player && player.isBot)
+      .every(player => target.personVotes && target.personVotes[player.id])) return;
 
     const key = `${target.roomId}|${expectedGameId}|person`;
-    if (personVoteSealInFlight.has(key)) return;
+    if (personVoteSealInFlight.has(key) || personVoteSealPermanentFailures.has(key)) return;
     personVoteSealInFlight.add(key);
     Net.actOnRoom(target, draft => {
-      if (draft.gameId !== expectedGameId || draft.status !== 'person_voting') return false;
-      if (String(draft.personVoteSealGameId || '') === expectedGameId) return false;
+      if (draft.gameId !== expectedGameId || draft.status !== 'person_voting' ||
+          String(draft.personVoteSealGameId || '') === expectedGameId) return false;
       draft.personVoteSealGameId = expectedGameId;
       return true;
-    }).then(ok => {
-      if (ok) personVoteSealAttempts.delete(key);
+    }, undefined, { throwOnFinalError: true }).then(ok => {
+      if (ok) { personVoteSealAttempts.delete(key); personVoteSealPermanentFailures.delete(key); }
     }).catch(error => {
-      console.error('[person-vote-seal] failed', error);
-      GD.bus.emit('netwarn', '人物指認票已全部提交，但封票確認遇到網路問題；系統會保留票據並重試。');
+      const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: String(error && error.code || 'unknown'), retryable: !isFinalFirestoreError(error) };
+      console.error('[person-vote-seal] room phase marker write failed', { code: info.code, retryable: info.retryable, roomId: target.roomId });
+      if (!info.retryable) {
+        personVoteSealPermanentFailures.add(key);
+        GD.bus.emit('netwarn', `Firestore 拒絕人物指認封存（${info.code}），已停止自動重試；指認結果仍未公開。`);
+      } else GD.bus.emit('netwarn', `人物指認封存暫時無法同步（${info.code}）；系統將採退避重試。`);
     }).finally(() => {
       personVoteSealInFlight.delete(key);
       const latest = room || bgRoom;
       if (latest && latest.gameId === expectedGameId && latest.status === 'person_voting' &&
-          String(latest.personVoteSealGameId || '') !== expectedGameId) {
+          String(latest.personVoteSealGameId || '') !== expectedGameId && !personVoteSealPermanentFailures.has(key)) {
         const attempts = (personVoteSealAttempts.get(key) || 0) + 1;
         personVoteSealAttempts.set(key, attempts);
-        if (attempts <= 5) setTimeout(() => sealPersonVotes(latest, ids), 700 * attempts);
-        else GD.bus.emit('netwarn', '所有人物指認提交標記已收到，但封票尚未完成；請房主確認連線後重試。');
+        if (attempts <= 6) {
+          const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempts) : Math.min(30000, 1000 * Math.pow(2, attempts - 1));
+          setTimeout(() => sealPersonVotes(latest, ids), delay);
+        } else GD.bus.emit('netwarn', '人物指認封存已達重試上限；請房主確認連線後手動重新整理。');
       }
     });
   }
@@ -1186,6 +1186,18 @@
     ownVoteStatus(target, phase) { return ownVoteStatus(target, phase); },
     restoreOwnVoteReceipt(target, phase, force = false) { return restoreOwnVoteReceipt(target, phase, force); },
     buildVoteProgress(target, phase, committedIds) { return buildVoteProgress(target, phase, committedIds); },
+    getRoundCommitmentIds(target, roundNum) {
+      const rd = target && target.rounds && target.rounds[target.currentRoundIdx];
+      if (!rd || Number(rd.roundNum) !== Number(roundNum)) return null;
+      const ids = roundCommitmentCache.get(`${roundVoteKey(target, rd)}|commitment-markers`);
+      return ids ? new Set(ids) : null;
+    },
+    getPersonCommitmentIds(target) {
+      const gameId = String(target && target.gameId || '');
+      if (!gameId) return null;
+      const ids = personCommitmentCache.get(`${gameId}|person|commitment-markers`);
+      return ids ? new Set(ids) : null;
+    },
     // 個人策略資料庫：每位 Google 使用者只讀寫自己的經驗，避免跨帳號洩漏賽局私有資料。
     memoryAPI() {
       const uid = Net.user && Net.user.uid && auth && auth.currentUser && !auth.currentUser.isAnonymous
@@ -1281,8 +1293,8 @@
       return p;
     },
 
-    actOnRoom(targetRoom, fn, targetMode = mode) {
-      const p = chain.then(() => run(fn, targetRoom, targetMode));
+    actOnRoom(targetRoom, fn, targetMode = mode, options = {}) {
+      const p = chain.then(() => run(fn, targetRoom, targetMode, !!(options && options.throwOnFinalError)));
       chain = p.catch(() => {});
       return p;
     },
@@ -1633,7 +1645,7 @@
     }
   };
 
-  async function run(fn, activeOverride = null, modeOverride = mode) {
+  async function run(fn, activeOverride = null, modeOverride = mode, throwFinalError = false) {
     const active = activeOverride || room || bgRoom;
     const activeMode = modeOverride || mode;
     if (!active) return false;
@@ -1670,6 +1682,7 @@
           if (isFinalFirestoreError(e)) {
             console.warn('[net] 遠端交易被拒絕，不再重試：', e && (e.code || e.message));
             if (room) GD.bus.emit('netwarn', 'Firestore 拒絕這次操作（權限或額度），已停止重試；請稍後再試。');
+            if (throwFinalError) throw e;
             return false;
           }
           console.warn(`[net] 遠端交易重試 (${attempt + 1}/3)：`, e && e.message);

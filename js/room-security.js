@@ -14,14 +14,17 @@
   if (!Net) throw new Error('room-security.js must load after js/net.js');
 
   const C = GD.CONFIG;
+  const FirestoreRetry = GD.FirestoreRetry || null;
   const authorityCache = new Map();
   const gameSyncInFlight = new Map();
   const refreshInFlight = new Map();
   const seatCheckInFlight = new Map();
   const seatCheckLastAt = new Map();
   const sealCheckInFlight = new Map();
-  const sealCheckLastAt = new Map();
-  const sealCheckTimers = new Map();
+  const sealFailureState = new Map();
+  const sealRetryAttempts = new Map();
+  const sealRetryTimers = new Map();
+  const gameOverPrereqChecked = new Set();
   const gameOverSealCache = new Set();
   const authorityWatchers = new Map();
   const bindingWatchers = new Map();
@@ -393,105 +396,133 @@
     return `${game}_r${Number(roundNum || 0)}`;
   }
 
-  async function allBeastBallotsReady(room, roundNum) {
+  function allBeastBallotsReady(room, roundNum, committedIds) {
     if (!room || room.status !== 'voting' || Number(room.voteSealRound) !== Number(roundNum)) return false;
     const rd = room.rounds && room.rounds[room.currentRoundIdx];
-    if (!rd || Number(rd.roundNum) !== Number(roundNum) || rd.voteResults) return false;
-    const humans = (room.players || []).filter(p => p && !p.isBot);
-    const bots = (room.players || []).filter(p => p && p.isBot);
-    if (!bots.every(p => rd.votes && rd.votes[p.id] !== undefined)) return false;
-    const col = db().doc(`${C.ROOM_COLLECTION}/${docId(room.roomId)}`)
-      .collection('roundVoteCommitments').doc(roundKey(room, roundNum)).collection('players')
-      .where('gameId', '==', String(room.gameId)).where('roundNum', '==', Number(roundNum));
-    const snap = await col.get();
-    const ids = new Set(snap.docs.map(doc => {
-      const data = doc.data() || {};
-      return data.gameId === room.gameId && Number(data.roundNum) === Number(roundNum) &&
-        String(data.playerId) === String(doc.id) && String(data.receiptId) === String(doc.id) ? String(doc.id) : '';
-    }).filter(Boolean));
-    return humans.every(p => ids.has(String(p.id)));
+    if (!rd || Number(rd.roundNum) !== Number(roundNum) || rd.voteResults || !(committedIds instanceof Set)) return false;
+    // IDs-only snapshot cache: never query the commitment collection again here,
+    // and never expose ballot directions or chip amounts before the trusted seal.
+    const humans = (room.players || []).filter(player => player && !player.isBot);
+    const bots = (room.players || []).filter(player => player && player.isBot);
+    return bots.every(player => rd.votes && rd.votes[player.id] !== undefined) &&
+      humans.every(player => committedIds.has(String(player.id)));
   }
 
-  async function allPersonVotesReady(room) {
-    if (!room || room.status !== 'person_voting' || String(room.personVoteSealGameId || '') !== String(room.gameId || '')) return false;
-    const humans = (room.players || []).filter(p => p && !p.isBot);
-    const bots = (room.players || []).filter(p => p && p.isBot);
-    if (!bots.every(p => room.personVotes && room.personVotes[p.id])) return false;
-    const col = db().doc(`${C.ROOM_COLLECTION}/${docId(room.roomId)}`)
-      .collection('personVoteCommitments').doc(String(room.gameId)).collection('players')
-      .where('gameId', '==', String(room.gameId));
-    const snap = await col.get();
-    const ids = new Set(snap.docs.map(doc => {
-      const data = doc.data() || {};
-      return data.gameId === room.gameId && String(data.playerId) === String(doc.id) &&
-        String(data.receiptId) === String(doc.id) ? String(doc.id) : '';
-    }).filter(Boolean));
-    return humans.every(p => ids.has(String(p.id)));
+  function allPersonVotesReady(room, committedIds) {
+    if (!room || room.status !== 'person_voting' ||
+        String(room.personVoteSealGameId || '') !== String(room.gameId || '') ||
+        !(committedIds instanceof Set)) return false;
+    const humans = (room.players || []).filter(player => player && !player.isBot);
+    const bots = (room.players || []).filter(player => player && player.isBot);
+    return bots.every(player => room.personVotes && room.personVotes[player.id]) &&
+      humans.every(player => committedIds.has(String(player.id)));
+  }
+
+  function sealPhaseKey(room) {
+    if (!room || !room.roomId || !room.gameId) return '';
+    if (room.status === 'voting' && Number(room.voteSealRound) > 0)
+      return `${room.roomId}|${room.gameId}|beast|${Number(room.voteSealRound)}`;
+    if (room.status === 'person_voting' && String(room.personVoteSealGameId || '') === String(room.gameId))
+      return `${room.roomId}|${room.gameId}|person`;
+    if (room.status === 'gameover' && String(room.personVoteSealGameId || '') === String(room.gameId))
+      return `${room.roomId}|${room.gameId}|gameover`;
+    return '';
+  }
+
+  function clearSealRetry(phaseKey) {
+    const timer = sealRetryTimers.get(phaseKey);
+    if (timer) { try { root.clearTimeout(timer); } catch (_) {} }
+    sealRetryTimers.delete(phaseKey);
+    sealFailureState.delete(phaseKey);
+    sealRetryAttempts.delete(phaseKey);
+  }
+
+  function recordSealFailure(room, phaseKey, error, stage) {
+    const info = FirestoreRetry ? FirestoreRetry.classify(error) : {
+      code: String(error && (error.code || error.message) || 'unknown'),
+      retryable: !/permission-denied|missing or insufficient permissions|unauthenticated|invalid-argument|not-found|resource-exhausted|quota/i.test(String(error && (error.code || error.message) || ''))
+    };
+    const attempt = (sealRetryAttempts.get(phaseKey) || 0) + 1;
+    sealRetryAttempts.set(phaseKey, attempt);
+    console.error('[trusted-seal] failed', {
+      stage, code: info.code, retryable: info.retryable,
+      roomId: String(room.roomId), gameId: String(room.gameId),
+      phase: String(phaseKey.split('|').slice(2).join('|')), attempt
+    });
+    if (!info.retryable) {
+      sealFailureState.set(phaseKey, { terminal: true, code: info.code, stage });
+      const timer = sealRetryTimers.get(phaseKey);
+      if (timer) { try { root.clearTimeout(timer); } catch (_) {} }
+      sealRetryTimers.delete(phaseKey);
+      warn(`可信封票建立遭 Firestore 拒絕（${info.code}，${stage}）；已停止自動重試，票向仍保持隱藏。請檢查 Rules／授權資料。`);
+      return;
+    }
+    if (attempt > 6 || sealRetryTimers.has(phaseKey)) {
+      if (attempt > 6) warn(`可信封票暫時失敗（${info.code}），已達重試上限；票向仍保持隱藏。`);
+      return;
+    }
+    const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempt) : Math.min(30000, 1000 * Math.pow(2, attempt - 1));
+    const timer = root.setTimeout(() => {
+      sealRetryTimers.delete(phaseKey);
+      const latest = Net.room() || Net.bgRoom();
+      if (!latest || sealPhaseKey(latest) !== phaseKey) return;
+      void ensureTrustedSeals(latest);
+    }, delay);
+    sealRetryTimers.set(phaseKey, timer);
   }
 
   async function ensureTrustedSeals(room) {
     if (!room || Net.mode() !== 'online' || !Security.isCoordinator(room)) return false;
-
-    let phaseKey = '';
-    if (room.status === 'voting' && Number(room.voteSealRound) > 0) {
-      phaseKey = String(room.roomId) + '|' + String(room.gameId) + '|beast|' + Number(room.voteSealRound);
-      if (beastSealCache.has(beastSealKey(room, room.voteSealRound))) return true;
-    } else if (room.status === 'person_voting' && String(room.personVoteSealGameId || '') === String(room.gameId || '')) {
-      phaseKey = String(room.roomId) + '|' + String(room.gameId) + '|person';
-      if (personSealCache.has(personSealKey(room))) return true;
-    } else if (room.status === 'gameover' && String(room.personVoteSealGameId || '') === String(room.gameId || '')) {
-      phaseKey = String(room.roomId) + '|' + String(room.gameId) + '|gameover';
-      if (gameOverSealCache.has(phaseKey)) return true;
-    } else {
-      return true;
-    }
-
+    const phaseKey = sealPhaseKey(room);
+    if (!phaseKey) return true;
+    if (room.status === 'voting' && beastSealCache.has(beastSealKey(room, room.voteSealRound))) return true;
+    if (room.status === 'person_voting' && personSealCache.has(personSealKey(room))) return true;
+    if (room.status === 'gameover' && gameOverSealCache.has(phaseKey)) return true;
+    const failure = sealFailureState.get(phaseKey);
+    if (failure && failure.terminal) return false;
     const pending = sealCheckInFlight.get(phaseKey);
     if (pending) return pending;
-    const now = Date.now();
-    const lastAt = sealCheckLastAt.get(phaseKey) || 0;
-    const cooldownMs = 1200;
-    if (now - lastAt < cooldownMs) {
-      if (!sealCheckTimers.has(phaseKey)) {
-        const timer = root.setTimeout(() => {
-          sealCheckTimers.delete(phaseKey);
-          void ensureTrustedSeals(room).catch(error =>
-            warn('可信封票狀態確認失敗；票據保持鎖定。' + (error && error.message ? '（' + error.message + '）' : '')));
-        }, cooldownMs - (now - lastAt) + 25);
-        sealCheckTimers.set(phaseKey, timer);
-      }
-      return false;
-    }
-    sealCheckLastAt.set(phaseKey, now);
 
     const task = (async () => {
-      if (room.status === 'voting') {
-        const rd = room.rounds && room.rounds[room.currentRoundIdx];
-        if (rd && Number(rd.roundNum) === Number(room.voteSealRound) && await allBeastBallotsReady(room, room.voteSealRound)) {
+      let stage = 'readiness-cache';
+      try {
+        if (room.status === 'voting') {
+          const rd = room.rounds && room.rounds[room.currentRoundIdx];
+          const ids = rd && Net.getRoundCommitmentIds ? Net.getRoundCommitmentIds(room, rd.roundNum) : null;
+          if (!rd || Number(rd.roundNum) !== Number(room.voteSealRound) ||
+              !allBeastBallotsReady(room, room.voteSealRound, ids)) return false;
+          stage = 'create-round-seal';
           await createSeal(room, 'beast', roundKey(room, room.voteSealRound), room.voteSealRound);
           beastSealCache.add(beastSealKey(room, room.voteSealRound));
-        }
-      } else if (room.status === 'person_voting') {
-        if (await allPersonVotesReady(room)) {
+        } else if (room.status === 'person_voting') {
+          const ids = Net.getPersonCommitmentIds ? Net.getPersonCommitmentIds(room) : null;
+          if (!allPersonVotesReady(room, ids)) return false;
+          stage = 'create-person-seal';
           await createSeal(room, 'person', String(room.gameId), String(room.gameId));
           personSealCache.add(personSealKey(room));
+        } else if (room.status === 'gameover') {
+          if (!personSealCache.has(personSealKey(room)) && !gameOverPrereqChecked.has(phaseKey)) {
+            stage = 'verify-person-seal';
+            const snap = await rootRef(room).collection('personVoteSeals').doc(String(room.gameId)).get();
+            gameOverPrereqChecked.add(phaseKey);
+            if (snap.exists) personSealCache.add(personSealKey(room));
+          }
+          if (personSealCache.has(personSealKey(room))) {
+            stage = 'create-gameover-seal';
+            await createSeal(room, 'gameover', String(room.gameId), String(room.gameId));
+            gameOverSealCache.add(phaseKey);
+          }
         }
-      } else if (room.status === 'gameover') {
-        const ref = rootRef(room).collection('personVoteSeals').doc(String(room.gameId));
-        const snap = await ref.get();
-        if (snap.exists) {
-          await createSeal(room, 'gameover', String(room.gameId), String(room.gameId));
-          gameOverSealCache.add(phaseKey);
-        }
+        clearSealRetry(phaseKey);
+        return true;
+      } catch (error) {
+        recordSealFailure(room, phaseKey, error, stage);
+        return false;
       }
-      return true;
     })();
     sealCheckInFlight.set(phaseKey, task);
-    try {
-      return await task;
-    } finally {
-      if (sealCheckInFlight.get(phaseKey) === task) sealCheckInFlight.delete(phaseKey);
-    }
+    try { return await task; }
+    finally { if (sealCheckInFlight.get(phaseKey) === task) sealCheckInFlight.delete(phaseKey); }
   }
 
   async function transferAuthority(oldRoom, newRoom) {
@@ -545,6 +576,12 @@
     isBeastSealed(room, roundNum) { return !!room && beastSealCache.has(beastSealKey(room, roundNum)); },
     isPersonSealed(room) { return !!room && personSealCache.has(personSealKey(room)); },
     ensureTrustedSeals,
+    retryTrustedSeals(room) {
+      const key = sealPhaseKey(room);
+      if (!key) return Promise.resolve(false);
+      clearSealRetry(key);
+      return ensureTrustedSeals(room);
+    },
     hasAuthority(room) {
       const entry = room && authorityCache.get(docId(room.roomId));
       const uid = nowUid();
@@ -697,9 +734,11 @@
       seatCheckInFlight.clear();
       seatCheckLastAt.clear();
       sealCheckInFlight.clear();
-      sealCheckLastAt.clear();
-      sealCheckTimers.forEach(timer => { try { root.clearTimeout(timer); } catch (_) {} });
-      sealCheckTimers.clear();
+      sealFailureState.clear();
+      sealRetryAttempts.clear();
+      sealRetryTimers.forEach(timer => { try { root.clearTimeout(timer); } catch (_) {} });
+      sealRetryTimers.clear();
+      gameOverPrereqChecked.clear();
       boundKeys.clear();
     }
   };
@@ -824,54 +863,62 @@
     if (!before || !latest || Net.mode() !== 'online' || before.roomId !== latest.roomId) return;
     try {
       if (before.hostId !== latest.hostId && latest.hostId) await transferAuthority(before, latest);
-
-      // The trusted Root, not the mutable room.playerAuth array, defines
-      // which human UIDs must submit commitments before a seal is issued.
-      // Reconcile any stale active voter seat after a host-authorized kick,
-      // manual Bot replacement, or an interrupted earlier deactivation request.
-      if (Security.isCoordinator(latest)) {
-        const rootSnapshot = await rootRef(latest).get();
-        if (rootSnapshot.exists) {
-          const trustedRoot = rootSnapshot.data() || {};
-          authorityCache.set(docId(latest.roomId), trustedRoot);
-          const currentHumans = new Set((latest.players || [])
-            .filter(player => player && !player.isBot).map(player => String(player.id)));
+      // Only membership changes need seat reconciliation. Ordinary speech,
+      // progress and turn commits must not reread the authority Root twice.
+      const beforeHumans = (before.humanPlayerIds || []).map(String).sort().join('|');
+      const afterHumans = (latest.players || []).filter(player => player && !player.isBot)
+        .map(player => String(player.id)).sort().join('|');
+      const humanMembershipChanged = beforeHumans !== afterHumans;
+      if (humanMembershipChanged && Security.isCoordinator(latest)) {
+        const roomKey = docId(latest.roomId);
+        let trustedRoot = authorityCache.get(roomKey);
+        if (!trustedRoot) {
+          const rootSnapshot = await rootRef(latest).get();
+          if (rootSnapshot.exists) {
+            trustedRoot = rootSnapshot.data() || {};
+            authorityCache.set(roomKey, trustedRoot);
+          }
+        }
+        if (trustedRoot) {
+          const currentHumans = new Set(afterHumans.split('|').filter(Boolean));
           const activeIds = Array.isArray(trustedRoot.activePlayerIds) ? trustedRoot.activePlayerIds : [];
+          let deactivatedAny = false;
           for (const removedId of activeIds) {
             if (String(removedId) === String(Net.myId) || currentHumans.has(String(removedId))) continue;
             const replacement = (latest.players || []).find(player => player && player.isBot &&
               String(player.replacedHumanId || '') === String(removedId));
             await workerRequest('/v1/seat/deactivate-player', {
-              roomCode: String(latest.roomId),
-              playerId: String(removedId),
+              roomCode: String(latest.roomId), playerId: String(removedId),
               reclaimable: !!(replacement && replacement.reclaimable === true)
             });
+            deactivatedAny = true;
           }
-          const refreshedRoot = await rootRef(latest).get();
-          if (refreshedRoot.exists) authorityCache.set(docId(latest.roomId), refreshedRoot.data() || {});
+          if (deactivatedAny) {
+            const refreshedRoot = await rootRef(latest).get();
+            if (refreshedRoot.exists) authorityCache.set(roomKey, refreshedRoot.data() || {});
+          }
         }
       }
-
       if (before.gameId !== latest.gameId && latest.gameId) {
         const refreshed = await syncTrustedGame(latest);
         if (refreshed) authorityCache.set(docId(latest.roomId), refreshed);
       }
       await ensureTrustedSeals(latest);
     } catch (error) {
-      warn('可信投票授權／封票證明尚未同步；票據不會退回公開房間欄位。' + (error && error.message ? `（${error.message}）` : ''));
+      warn('可信投票授權／封票證明尚未同步；票據不會退回公開房間欄位。' +
+        (error && error.message ? `（${error.message}）` : ''));
     }
   }
-
   // Only transactions initiated by this client may request an authority handoff
   // or issue a seal. Remote room snapshots must never cause this client to accept
   // a forged public hostId / seal marker as an authorized command.
   const originalActOnRoom = Net.actOnRoom.bind(Net);
-  Net.actOnRoom = async (target, fn, targetMode) => {
+  Net.actOnRoom = async (target, fn, targetMode, options) => {
     const before = target ? { roomId: target.roomId, gameId: target.gameId, hostId: target.hostId,
       voteSealRound: Number(target.voteSealRound) || 0,
       personVoteSealGameId: String(target.personVoteSealGameId || ''), status: target.status,
       humanPlayerIds: (target.players || []).filter(player => player && !player.isBot).map(player => String(player.id)) } : null;
-    const ok = await originalActOnRoom(target, fn, targetMode);
+    const ok = await originalActOnRoom(target, fn, targetMode, options);
     if (ok && before) {
       const latest = Net.room() || Net.bgRoom();
       if (latest && latest.roomId === before.roomId) await afterCommitted(before, latest);
