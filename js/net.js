@@ -10,7 +10,6 @@
   let db = null, auth = null, unsub = null;
   let room = null, bgRoom = null, mode = 'solo';
   let chain = Promise.resolve();
-  let beatTimer = null;
   // 離開進行中賽局時先完成座位接管交易；重新加入前等待，避免立即回房時讀到舊快照。
   let pendingSeatTakeover = Promise.resolve();
 
@@ -432,7 +431,6 @@
     const cache = roundVoteCache.get(roundVoteKey(target, rd));
     if (!cache) return;
     if (!rd.votes) rd.votes = {};
-    if (!target.humanActivityAt) target.humanActivityAt = {};
 
     target.players.forEach(player => {
       if (!player || player.isBot) return;
@@ -444,7 +442,6 @@
       const spent = Number(receipt.totalSpent) || 0;
       const available = Engine.availableChips ? Engine.availableChips(target, player.id) : Number(player.voteBank) || 0;
       player.voteBank = Math.max(0, available - spent);
-      target.humanActivityAt[player.id] = Number(receipt.submittedAt) || Date.now();
     });
   }
 
@@ -1082,14 +1079,6 @@
     return { ok: true, duplicate: receiptResult.duplicate && markerResult.duplicate, replacedAbstention: !!receiptResult.replacedAbstention, serverConfirmed: true };
   }
 
-  const HOST_STALE_MS = 300000; // v10.11.12: 25s -> 300s (heartbeat 12s -> 120s) to cut Firestore reads
-  function isHostStale(data, now = Date.now()) {
-    if (!data) return true;
-    const beat = Number(data.hostBeat || 0);
-    const lastSeen = beat || Number(data.updatedAt || 0);
-    return !lastSeen || now - lastSeen > HOST_STALE_MS;
-  }
-
   function persistentPlayerId() {
     try {
       let id = localStorage.getItem('gudong_v9_pid') || sessionStorage.getItem('gudong_v9_pid');
@@ -1112,7 +1101,7 @@
 
   const PUBLIC_KEYS = [
     'roomId', 'gameId', 'status', 'mode', 'closed', 'rev',
-    'updatedAt', 'hostId', 'hostBeat', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'voteSealRound', 'personVoteSealGameId', 'playerIds',
+    'updatedAt', 'hostId', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'voteSealRound', 'personVoteSealGameId', 'playerIds',
     'turnStartTime', 'spectators', 'voteProgress'
   ];
 
@@ -1121,7 +1110,7 @@
     const pub = {
       roomId: r.roomId, gameId: r.gameId, status: r.status, mode: r.mode,
       closed: !!r.closed, rev: r.rev || 0, updatedAt: r.updatedAt || Date.now(),
-      hostId: r.hostId, hostBeat: r.hostBeat || Date.now(),
+      hostId: r.hostId,
       hostAuthUid: ((r.players || []).find(p => p && p.id === r.hostId && !p.isBot) || {}).authUid || '',
       playerAuth: (r.players || []).filter(p => p && !p.isBot && p.authUid).map(p => ({ id: p.id, uid: p.authUid })),
       currentRoundIdx: r.currentRoundIdx || 0,
@@ -1136,6 +1125,10 @@
 
     const secret = { ...r };
     PUBLIC_KEYS.forEach(k => delete secret[k]);
+    // Strip legacy presence fields so old rooms stop carrying them forward.
+    delete secret.hostBeat;
+    delete secret.humanActivityAt;
+    delete secret.afkRescue;
 
     try {
       const jsonStr = JSON.stringify(secret);
@@ -1161,6 +1154,9 @@
       });
       if (!full.players && d.lobbyPlayers) full.players = d.lobbyPlayers;
       if (!full.turnStartTime) full.turnStartTime = d.updatedAt || Date.now();
+      delete full.hostBeat;
+      delete full.humanActivityAt;
+      delete full.afkRescue;
       return full;
     } catch (e) {
       return clone(d);
@@ -1393,7 +1389,6 @@
         const signedInUid = mode === 'online' && auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
         const seatedMe = r.players.find(p => p && p.id === Net.myId && !p.isBot);
         if (seatedMe && signedInUid) seatedMe.authUid = signedInUid;
-        if (r.hostId === Net.myId) r.hostBeat = Date.now();
         r.mode = mode;
         if (fillBots && r.status === 'waiting' && r.players.length < 8) { Engine.fillBots(r); }
         return true;
@@ -1401,7 +1396,6 @@
       if (!ok) { room = null; throw new Error('房間處理失敗，無法加入'); }
 
       if (mode === 'online') subscribe(key);
-      startBeat();
       GD.bus.emit('joined', room);
       return room;
     },
@@ -1421,7 +1415,6 @@
         pendingSeatTakeover = task.then(ok => {
           if (unsub) { unsub(); unsub = null; }
           stopRoundVoteSubscription();
-          clearInterval(beatTimer); beatTimer = null;
           if (bgRoom && bgRoom.roomId === leavingRoom.roomId) bgRoom = null;
           GD.Driver && GD.Driver.reset();
           if (!silent) GD.bus.emit('left');
@@ -1430,8 +1423,7 @@
           console.error('[net] 觀戰者離席清理失敗', error);
           if (unsub) { unsub(); unsub = null; }
           stopRoundVoteSubscription();
-          clearInterval(beatTimer); beatTimer = null;
-          if (bgRoom && bgRoom.roomId === leavingRoom.roomId) bgRoom = null;
+              if (bgRoom && bgRoom.roomId === leavingRoom.roomId) bgRoom = null;
           GD.Driver && GD.Driver.reset();
           if (!silent) GD.bus.emit('left');
           return false;
@@ -1454,7 +1446,6 @@
             Engine.replaceWithBot(r, leavingPlayerId, 'self-leave');
             const nextHost = r.players.find(p => p && !p.isBot && p.id === r.hostId);
             r.hostAuthUid = nextHost && nextHost.authUid ? nextHost.authUid : '';
-            if (wasHost) r.hostBeat = Date.now();
             return true;
           }, leavingMode);
           pendingSeatTakeover = task.then(async ok => {
@@ -1492,7 +1483,6 @@
             const nextHost = r.players.find(p => p && !p.isBot);
             r.hostId = nextHost ? nextHost.id : null;
             r.hostAuthUid = nextHost && nextHost.authUid ? nextHost.authUid : '';
-            r.hostBeat = Date.now();
           }
           if (!r.players.some(p => p && !p.isBot)) r.closed = true;
           return true;
@@ -1546,26 +1536,8 @@
         bgRoom = clone(unpackedData);
         if (mode === 'online') subscribe(docId(bgRoom.roomId));
         syncRoundVoteSubscription(bgRoom);
-        startBeat();
-
-        const localHumanSeat = (bgRoom.players || []).some(p => p && !p.isBot && String(p.id) === String(Net.myId));
-        if (isHostStale(bgRoom) && localHumanSeat) {
-          Net.act(r => {
-            if (!isHostStale(r)) return false;
-            const self = r.players.find(p => p && p.id === Net.myId && !p.isBot);
-            if (!self) return false;
-            r.hostId = Net.myId;
-            r.hostBeat = Date.now();
-            if (auth && auth.currentUser) self.authUid = String(auth.currentUser.uid || '');
-            r.hostAuthUid = self.authUid || '';
-            // Background takeover is restricted to an existing human player seat.
-            return true;
-          }).then(ok => {
-            if (ok && GD.Driver && GD.Driver.schedule) GD.Driver.schedule();
-          });
-        } else if (GD.Driver && GD.Driver.schedule) {
-          GD.Driver.schedule();
-        }
+        // No elapsed-time takeover: a seated human must explicitly claim the coordinator role.
+        if (GD.Driver && GD.Driver.schedule) GD.Driver.schedule();
       }
     },
 
@@ -1588,7 +1560,7 @@
 
         if (!room && data.status !== 'waiting' && data.status !== 'gameover') {
           const sameBackgroundRoom = bgRoom && bgRoom.roomId === data.roomId;
-          if (humans.length === 0 || isHostStale(data, now) || sameBackgroundRoom) {
+          if (humans.length === 0 || sameBackgroundRoom) {
             if (!candidateToAdopt) candidateToAdopt = { data, source };
           }
         }
@@ -1728,11 +1700,6 @@
       if (!snap.exists || !active) return;
       const raw = snap.data();
       
-      // ★ 防禦殭屍主機：嚴格比對版本號。舊主機發送延遲心跳時（rev 未增加），只更新 hostBeat，絕不覆蓋 hostId
-      if (raw && raw.hostBeat && raw.hostBeat > (active.hostBeat || 0)) {
-        active.hostBeat = raw.hostBeat;
-      }
-
       const remote = unpackRoom(raw);
       if (remote.closed) {
         if (room) GD.bus.emit('closed');
@@ -1748,43 +1715,6 @@
       }
     }, err => console.warn('[net] 訂閱中斷', err && err.message));
     syncRoundVoteSubscription(room || bgRoom);
-  }
-
-  function startBeat() {
-    clearInterval(beatTimer);
-    beatTimer = setInterval(() => {
-      const active = room || bgRoom;
-      if (!active || active.status === 'gameover' || isSpectatorSeat(active, Net.myId)) return;
-      const isHost = active.hostId === Net.myId;
-
-      if (isHost) {
-        const now = Date.now();
-        active.hostBeat = now;
-        if (mode === 'online' && db) {
-          db.doc(`${C.ROOM_COLLECTION}/${docId(active.roomId)}`).update({ hostBeat: now, updatedAt: now }).catch(() => {});
-        } else {
-          Net.act(r => { r.hostBeat = Date.now(); return true; });
-        }
-      } else {
-        const hostStale = Date.now() - (active.hostBeat || 0) > HOST_STALE_MS;
-        const firstHuman = (active.players || []).find(p => p && !p.isBot);
-        
-        // ★ 強制事務隔離：非主機玩家若要接管，必須透過 Net.act 發起具備 rev 遞增的交易！
-        if (hostStale && firstHuman && firstHuman.id === Net.myId) {
-          Net.act(r => {
-            if (!isHostStale(r)) return false; 
-            r.hostId = Net.myId;
-            r.hostBeat = Date.now();
-            const self = r.players.find(p => p && p.id === Net.myId && !p.isBot);
-            if (self && auth && auth.currentUser) self.authUid = String(auth.currentUser.uid || '');
-            r.hostAuthUid = self && self.authUid || '';
-            return true;
-          }).then(ok => {
-            if (ok && GD.Driver && GD.Driver.schedule) GD.Driver.schedule();
-          });
-        }
-      }
-    }, 120000); // v10.11.12: was 12000
   }
 
   GD.Net = Net;
