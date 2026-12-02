@@ -39,9 +39,7 @@
 
   function migratePlayerIdInRoom(room, oldId, newId, newName) {
     if (!oldId || !newId || oldId === newId) return;
-    if (!room.seatTakeoverAudit) room.seatTakeoverAudit = [];
-    if (room.afkRescue && room.afkRescue.targetId === oldId) room.afkRescue = null;
-    if (room.humanActivityAt && room.humanActivityAt[oldId] !== undefined) {      delete room.humanActivityAt[oldId];
+    if (!room.seatTakeoverAudit) room.seatTakeoverAudit = [];    if (room.humanActivityAt && room.humanActivityAt[oldId] !== undefined) {      delete room.humanActivityAt[oldId];
     }
     if (room.hostId === oldId) room.hostId = newId;
     if (room.currentTurnPlayerId === oldId) room.currentTurnPlayerId = newId;
@@ -122,11 +120,10 @@
 
   Engine.newRoom = function (code, hostId) {
     const now = Date.now();
-    return {
-      v: 9, roomId: code, hostId: hostId || null, hostBeat: now,
+    return {      v: 9, roomId: code, hostId: hostId || null,
       gameId: null, status: 'waiting', closed: false,
       currentRoundIdx: 0, currentTurnPlayerId: null, currentSpeakerId: null,
-      turnStartTime: now, humanActivityAt: {}, afkRescue: null, deck: [...GD.ZODIAC], players: [], spectators: [], rounds: [], personVotes: {}, voteSealRound: 0, personVoteSealGameId: '',
+      turnStartTime: now, deck: [...GD.ZODIAC], players: [], spectators: [], rounds: [], personVotes: {}, voteSealRound: 0, personVoteSealGameId: '',
       gameOver: null, learning: null, plan: null, rev: 0, createdAt: now, updatedAt: now
     };
   };
@@ -280,7 +277,7 @@
       return true;
     }
     // During an active game, manual seat removal is a host-only room-management action.
-    // Non-host players use the AFK rescue flow; an ordinary participant cannot eject others.
+    // Non-host players cannot eject others; seat management is an explicit host action.
     if (!pid || room.hostId !== pid || targetId === pid) return false;
     if (!target.isBot) {
       return Engine.replaceWithBot(room, targetId, 'manual-kick');
@@ -304,11 +301,7 @@
     if (!room.spectators) room.spectators = [];
     if (!room.spectators.some(s => s.id === oldId)) room.spectators.push({
       id: oldId, name: oldName, seatOwner: true, reclaimable, replaceReason: normalizedReason, replacedAt: now
-    });
-
-    if (room.afkRescue && room.afkRescue.targetId === oldId) room.afkRescue = null;
-    if (room.humanActivityAt) delete room.humanActivityAt[oldId];
-    const newId = U.uid('bot_' + botDef.id);
+    });    const newId = U.uid('bot_' + botDef.id);
 
     p.id = newId; p.name = botDef.name; p.isBot = true; p.botId = botDef.id;
     p.replacedHumanId = oldId;
@@ -434,9 +427,7 @@
     room.personVoteSealGameId = '';
     room.currentTurnPlayerId = room.plan.starterId;
     room.currentSpeakerId = null;
-    room.personVotes = {};
-    room.humanActivityAt = {}; room.afkRescue = null;
-    room.gameOver = null;
+    room.personVotes = {};    room.gameOver = null;
     room.learning = null;
     room.status = 'playing';
     return true;
