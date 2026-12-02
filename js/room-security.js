@@ -29,7 +29,6 @@
   const beastSealCache = new Set();
   const personSealCache = new Set();
   const boundKeys = new Set();
-  let heartbeatTimer = null;
   let lastWarnAt = 0;
   const docId = code => C.ROOM_PREFIX + String(code || '');
   const db = () => typeof firebase !== 'undefined' && firebase.apps.length ? firebase.firestore() : null;
@@ -495,24 +494,6 @@
     }
   }
 
-  async function heartbeat() {
-    const activeRoom = Net.room() || Net.bgRoom();
-    // Only the trusted room coordinator may send the Worker heartbeat.
-    // Regular players still keep their active seats; they simply do not call
-    // this host-only endpoint and therefore do not generate expected 403s.
-    if (
-      !activeRoom ||
-      Net.mode() !== 'online' ||
-      !nowUid() ||
-      !Security.isCoordinator(activeRoom)
-    ) return;
-    try {
-      await workerRequest('/v1/authority/heartbeat', { roomCode: String(activeRoom.roomId) });
-    } catch (error) {
-      console.warn('[room-security] trusted heartbeat failed', error && error.message || error);
-    }
-  }
-
   async function transferAuthority(oldRoom, newRoom) {
     if (!oldRoom || !newRoom || !nowUid() || oldRoom.hostId === newRoom.hostId || !db()) return;
     await workerRequest('/v1/authority/transfer', {
@@ -552,7 +533,6 @@
       const authority = await ensureAuthority(room);
       await registerOwnSeat(room);
       if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
-      if (!heartbeatTimer) heartbeatTimer = root.setInterval(() => { void heartbeat(); }, 120000);
       Net.commit(Net.room() || room); // Re-evaluate vote coordination after the security cache is ready.
       return true;
     },
@@ -586,6 +566,47 @@
         String(entry.gameId || '') === String(room.gameId || '') &&
         String(entry.hostUid) === uid && String(entry.hostPlayerId) === String(Net.myId) &&
         String(room.hostId) === String(Net.myId));
+    },
+    async claimAuthority(room) {
+      if (!room || Net.mode() !== 'online' || !db()) throw new Error('只有線上房間可以接任房主。');
+      const uid = nowUid();
+      const player = (room.players || []).find(item => item && !item.isBot && String(item.id) === String(Net.myId));
+      if (!uid || !player) throw new Error('只有已完成身分驗證的真人座位可以接任房主。');
+
+      // This is an explicit human action, not an elapsed-time election. Publish
+      // the selected host first; the existing Worker transfer endpoint then
+      // validates the caller's UID-bound seat before changing trusted authority.
+      const active = Net.room() || Net.bgRoom() || room;
+      if (String(active.hostId || '') !== String(player.id)) {
+        const committed = await Net.act(draft => {
+          const self = (draft.players || []).find(item => item && !item.isBot && String(item.id) === String(player.id));
+          if (!self) return false;
+          draft.hostId = String(player.id);
+          draft.hostAuthUid = uid;
+          return true;
+        });
+        if (!committed) throw new Error('房主欄位更新失敗，請重新整理後再試。');
+      }
+
+      const latest = Net.room() || Net.bgRoom() || room;
+      if (!this.isCoordinator(latest)) {
+        try {
+          await workerRequest('/v1/authority/transfer', {
+            roomCode: String(room.roomId), newHostPlayerId: String(player.id)
+          });
+        } catch (error) {
+          const message = String(error && error.message || '');
+          if (/逾時後|只有目前房主/.test(message)) {
+            throw new Error('Worker 尚未確認原房主逾時。新版本已停止心跳；請稍候 30 秒後再次按「手動接任房主」。');
+          }
+          throw error;
+        }
+        const snap = await rootRef(room).get();
+        if (!snap.exists) throw new Error('房主移交後找不到可信授權 Root。');
+        authorityCache.set(docId(room.roomId), snap.data() || {});
+        if (!this.isCoordinator(latest)) throw new Error('Worker 已處理移交，但本機尚未取得可信協調權；請重新整理確認。');
+      }
+      return true;
     },
     refresh(room) {
       if (!room || Net.mode() !== 'online') return Promise.resolve(null);
@@ -651,7 +672,6 @@
           }
         }
 
-        if (!heartbeatTimer) heartbeatTimer = root.setInterval(() => { void heartbeat(); }, 120000);
         if (this.isCoordinator(room)) await ensureTrustedSeals(room);
         return data;
       })();
@@ -663,8 +683,6 @@
       return task;
     },
     stop() {
-      if (heartbeatTimer) root.clearInterval(heartbeatTimer);
-      heartbeatTimer = null;
       bindingWatchers.forEach(off => { try { off(); } catch (_) {} });
       bindingWatchers.clear();
       authorityWatchers.forEach(off => { try { off(); } catch (_) {} });
@@ -810,7 +828,7 @@
       // The trusted Root, not the mutable room.playerAuth array, defines
       // which human UIDs must submit commitments before a seal is issued.
       // Reconcile any stale active voter seat after a host-authorized kick,
-      // AFK replacement, or an interrupted earlier deactivation request.
+      // manual Bot replacement, or an interrupted earlier deactivation request.
       if (Security.isCoordinator(latest)) {
         const rootSnapshot = await rootRef(latest).get();
         if (rootSnapshot.exists) {
