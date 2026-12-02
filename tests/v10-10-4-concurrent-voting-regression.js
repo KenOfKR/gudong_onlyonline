@@ -202,8 +202,7 @@ async function main() {
   assert.strictEqual(Number(Net.room().voteSealRound) || 0, 0, 'room must not be sealed with only seven of eight human commitments');
   authSession.currentUser = { uid: 'uid-human_1' };
   Net.commit(Net.room());
-  const voteAfk = Engine.afkContext(Net.room());
-  assert.strictEqual(voteAfk && voteAfk.targetId, 'human_8', 'AFK rescue must skip the seven players whose ballot-free commitment markers are already present');
+  assert.strictEqual(Engine.afkContext, undefined, 'vote coordination no longer performs AFK presence detection');
   // The old rules allow a zero-chip abstention to be replaced before the round
   // is sealed. Keep that behavior while the other players are still submitting.
   Net.myId = 'human_8';
@@ -336,8 +335,7 @@ async function main() {
   assert.strictEqual(String(Net.room().personVoteSealGameId || ''), '', 'person-vote phase must not seal with only seven markers');
   authSession.currentUser = { uid: 'uid-human_1' };
   Net.commit(Net.room());
-  const personAfk = Engine.afkContext(Net.room());
-  assert.strictEqual(personAfk && personAfk.targetId, 'human_8', 'AFK rescue must skip the seven players whose person-vote commitment markers are already present');
+  assert.strictEqual(Engine.afkContext, undefined, 'person-vote coordination no longer performs AFK presence detection');
 
   // Same-vote retry is safe and changing a committed target is rejected.
   Net.myId = 'human_1';
