@@ -601,7 +601,7 @@
     const humans = room.players.filter(p => !p.isBot);
     const specs = room.spectators || [];
     const me = GD.Net.myId;
-    const beatFresh = Date.now() - (room.hostBeat || 0) < 90000;
+    const beatFresh = Date.now() - (room.hostBeat || 0) < 300000;
 
     if (room.hostId === me) return true;
 
