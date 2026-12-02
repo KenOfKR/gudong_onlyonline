@@ -5,7 +5,7 @@ const GD = require('./harness')();
 const { Engine, Net, U, CONFIG } = GD;
 
 // 獨立的 isHostStale 供測試腳本驗證使用
-const HOST_STALE_MS = 25000;
+const HOST_STALE_MS = 300000;
 const isHostStaleLocal = (data, now = Date.now()) => {
   if (!data) return true;
   const beat = Number(data.hostBeat || 0);
@@ -103,8 +103,8 @@ async function testNetConcurrency() {
   Engine.start(room);
   room.rev = 1;
   const baseTime = Date.now();
-  room.hostBeat = baseTime - 30000;
-  room.updatedAt = baseTime - 30000;
+  room.hostBeat = baseTime - 400000;
+  room.updatedAt = baseTime - 400000;
   
   MockDB.data[docPath] = JSON.parse(JSON.stringify(room));
   console.log(`[初始狀態] 遠端 DB 主機: ${MockDB.data[docPath].hostId} (rev: ${MockDB.data[docPath].rev})`);

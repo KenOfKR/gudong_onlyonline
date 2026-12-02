@@ -17,6 +17,14 @@
   const clone = o => JSON.parse(JSON.stringify(o));
   const docId = code => C.ROOM_PREFIX + code;
   const sleep = ms => new Promise(res => setTimeout(res, ms));
+  // v10.11.12: errors that cannot be fixed by sending the same request again.
+  // Retrying them only burns Firestore quota (rules-denied and over-quota
+  // requests can still be counted) and delays the player's real error message.
+  function isFinalFirestoreError(error) {
+    const code = String(error && (error.code || error.message) || '').toLowerCase();
+    return ['permission-denied', 'missing or insufficient permissions', 'resource-exhausted',
+      'quota', 'unauthenticated', 'invalid-argument', 'not-found'].some(token => code.includes(token));
+  }
   const withTimeout = (promise, ms) => {
     let timer = null;
     return Promise.race([
@@ -354,7 +362,7 @@
       } catch (error) {
         lastError = error;
         const code = String(error && (error.code || error.message) || '').toLowerCase();
-        const retryable = ['aborted', 'unavailable', 'deadline-exceeded', 'resource-exhausted', 'internal', 'unknown', 'timeout'].some(token => code.includes(token));
+        const retryable = ['aborted', 'unavailable', 'deadline-exceeded', 'internal', 'unknown', 'timeout'].some(token => code.includes(token));
         if (!retryable || attempt >= 2) break;
         await sleep(250 * (attempt + 1) + Math.floor(Math.random() * 200));
       }
@@ -402,7 +410,7 @@
       } catch (error) {
         lastError = error;
         const code = String(error && (error.code || error.message) || '').toLowerCase();
-        const retryable = ['aborted', 'unavailable', 'deadline-exceeded', 'resource-exhausted', 'internal', 'unknown', 'timeout'].some(token => code.includes(token));
+        const retryable = ['aborted', 'unavailable', 'deadline-exceeded', 'internal', 'unknown', 'timeout'].some(token => code.includes(token));
         if (!retryable || attempt >= 2) break;
         await sleep(250 * (attempt + 1) + Math.floor(Math.random() * 200));
       }
@@ -576,11 +584,19 @@
     });
   }
 
-  function scheduleVoteSubscriptionRetry(target, phase) {
+  function scheduleVoteSubscriptionRetry(target, phase, error) {
     if (!target || !target.roomId || !target.gameId) return;
+    if (error && isFinalFirestoreError(error)) {
+      GD.bus.emit('netwarn', '投票資料讀取被 Firestore 拒絕（權限或額度），已停止自動重試；請稍後重新整理頁面。');
+      return;
+    }
     const key = [target.roomId, target.gameId, phase, Number(target.currentRoundIdx) || 0].join('|');
     if (voteSubscriptionRetryTimers.has(key)) return;
     const attempts = (voteSubscriptionRetryAttempts.get(key) || 0) + 1;
+    if (attempts > 8) {
+      GD.bus.emit('netwarn', '投票資料同步連續失敗，已停止自動重試；請重新整理頁面。');
+      return;
+    }
     voteSubscriptionRetryAttempts.set(key, attempts);
     const delay = Math.min(15000, 500 * Math.pow(2, Math.min(attempts - 1, 5)));
     const timer = setTimeout(() => {
@@ -678,7 +694,7 @@
       }, error => {
         console.warn('[net] round vote subscription failed', error && error.message);
         stopRoundVoteSubscription();
-        scheduleVoteSubscriptionRetry(target, 'beast');
+        scheduleVoteSubscriptionRetry(target, 'beast', error);
         GD.bus.emit('netwarn', '投票票據同步暫時中斷；系統會自動重試，票據會保留。');
       });
     } catch (error) {
@@ -862,7 +878,7 @@
       }, error => {
         console.warn('[net] person-vote subscription failed', error && error.message);
         stopRoundVoteSubscription();
-        scheduleVoteSubscriptionRetry(target, 'person');
+        scheduleVoteSubscriptionRetry(target, 'person', error);
         GD.bus.emit('netwarn', '人物指認票同步暫時中斷；系統會自動重試，票據會保留。');
       });
     } catch (error) {
@@ -1066,7 +1082,7 @@
     return { ok: true, duplicate: receiptResult.duplicate && markerResult.duplicate, replacedAbstention: !!receiptResult.replacedAbstention, serverConfirmed: true };
   }
 
-  const HOST_STALE_MS = 25000;
+  const HOST_STALE_MS = 300000; // v10.11.12: 25s -> 300s (heartbeat 12s -> 120s) to cut Firestore reads
   function isHostStale(data, now = Date.now()) {
     if (!data) return true;
     const beat = Number(data.hostBeat || 0);
@@ -1682,6 +1698,11 @@
           Net.commit(result.clean);
           return true;
         } catch (e) {
+          if (isFinalFirestoreError(e)) {
+            console.warn('[net] 遠端交易被拒絕，不再重試：', e && (e.code || e.message));
+            if (room) GD.bus.emit('netwarn', 'Firestore 拒絕這次操作（權限或額度），已停止重試；請稍後再試。');
+            return false;
+          }
           console.warn(`[net] 遠端交易重試 (${attempt + 1}/3)：`, e && e.message);
           if (attempt < 2) await sleep(300 * (attempt + 1) + Math.random() * 250);
         }
@@ -1763,7 +1784,7 @@
           });
         }
       }
-    }, 12000);
+    }, 120000); // v10.11.12: was 12000
   }
 
   GD.Net = Net;

@@ -1,5 +1,5 @@
 {
-  "name": "gudong_v10.11.11",
+  "name": "gudong_v10.11.12",
   "version": "1.0.0",
   "description": "修正可信房間授權流程的重複 Firestore 讀取；保留私密投票與既有遊戲規則。",
   "main": "sw.js",
