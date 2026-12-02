@@ -437,6 +437,51 @@
     sealRetryAttempts.delete(phaseKey);
   }
 
+  // Read-only, runs once after a permission-denied seal. Mirrors each clause of
+  // the roundSeals create rule and logs which one fails (about 10 reads, once).
+  async function diagnoseRoundSealDenial(room) {
+    try {
+      const rid = docId(room.roomId);
+      const [rootSnap, roomSnap] = await Promise.all([
+        rootRef(room).get(), db().doc(`${C.ROOM_COLLECTION}/${rid}`).get()
+      ]);
+      const r = rootSnap.exists ? rootSnap.data() : null;
+      const d = roomSnap.exists ? roomSnap.data() : null;
+      const checks = [];
+      const add = (name, ok, detail) => checks.push({ name, ok: !!ok, detail });
+      add('root exists, schema 2', r && r.schema === 2, r && r.schema);
+      add('auth uid == root.hostUid', r && r.hostUid === nowUid(), r && `${r.hostUid} vs ${nowUid()}`);
+      add('root.hostPlayerId == room.hostId', r && d && r.hostPlayerId === d.hostId, r && d && `${r.hostPlayerId} vs ${d.hostId}`);
+      add('root.roomId == room.roomId', r && d && r.roomId === d.roomId, r && d && `${r.roomId} vs ${d.roomId}`);
+      add('root.gameId == room.gameId', r && d && r.gameId === d.gameId, r && d && `${r.gameId} vs ${d.gameId}`);
+      add('room.status == voting', d && d.status === 'voting', d && d.status);
+      add('room.voteSealRound == currentRoundIdx+1', d && d.voteSealRound === d.currentRoundIdx + 1, d && `${d.voteSealRound} vs ${d.currentRoundIdx}+1`);
+      const lobby = d && Array.isArray(d.lobbyPlayers) ? d.lobbyPlayers : null;
+      add('lobbyPlayers is list, size 1..8', lobby && lobby.length >= 1 && lobby.length <= 8, lobby && lobby.length);
+      if (r && d && lobby) {
+        const key = roundKey(room, room.voteSealRound);
+        const humans = lobby.filter(p => p && p.isBot !== true);
+        const markers = await Promise.all(humans.map(p => db()
+          .doc(`${C.ROOM_COLLECTION}/${rid}/roundVoteCommitments/${key}/players/${p.id}`).get()));
+        humans.forEach((p, i) => {
+          const m = markers[i].exists ? markers[i].data() : null;
+          const bound = r.activeBindings && r.activeBindings[p.id];
+          add(`human ${p.id}: binding exists`, typeof bound === 'string', bound);
+          add(`human ${p.id}: marker exists`, !!m, null);
+          if (m) add(`human ${p.id}: marker matches binding/game/round`,
+            m.playerId === p.id && m.receiptId === p.id && m.authUid === bound &&
+            m.gameId === d.gameId && m.roundNum === d.currentRoundIdx + 1,
+            `authUid=${m.authUid} bound=${bound} gameId=${m.gameId} roundNum=${m.roundNum}`);
+        });
+        add('distinct docs read by rule (room+root+humans) <= 10', humans.length + 2 <= 10, humans.length + 2);
+      }
+      const bad = checks.filter(c => !c.ok);
+      console.error('[trusted-seal] diagnosis: ' + (bad.length ? bad.length + ' failing clause(s)' : 'all mirrored clauses pass (suspect access-call limit or request.time/field shape)'), { failing: bad, all: checks });
+    } catch (e) {
+      console.error('[trusted-seal] diagnosis itself failed', e && (e.code || e.message));
+    }
+  }
+
   function recordSealFailure(room, phaseKey, error, stage) {
     const info = FirestoreRetry ? FirestoreRetry.classify(error) : {
       code: String(error && (error.code || error.message) || 'unknown'),
@@ -450,6 +495,7 @@
       phase: String(phaseKey.split('|').slice(2).join('|')), attempt
     });
     if (!info.retryable) {
+      if (stage === 'create-round-seal' && !sealFailureState.has(phaseKey)) void diagnoseRoundSealDenial(room);
       sealFailureState.set(phaseKey, { terminal: true, code: info.code, stage });
       const timer = sealRetryTimers.get(phaseKey);
       if (timer) { try { root.clearTimeout(timer); } catch (_) {} }
