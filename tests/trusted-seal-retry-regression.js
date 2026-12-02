@@ -16,6 +16,8 @@ const root = path.join(__dirname, '..');
 const security = fs.readFileSync(path.join(root, 'js/room-security.js'), 'utf8');
 const net = fs.readFileSync(path.join(root, 'js/net.js'), 'utf8');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 function body(source, start, end) {
   const a=source.indexOf(start), b=source.indexOf(end,a+start.length);
   assert(a>=0 && b>a, 'missing source region '+start);
@@ -41,4 +43,8 @@ const after=body(security,'  async function afterCommitted(','  // Only transact
 assert(after.includes('humanMembershipChanged') && after.includes('authorityCache.get(roomKey)'));
 assert(after.includes('if (humanMembershipChanged && Security.isCoordinator(latest))'));
 assert(pkg.scripts.test.includes('node tests/trusted-seal-retry-regression.js'));
+assert(index.includes('js/core/firestore-retry.js?v=10.11.14'));
+assert(index.includes('js/net.js?v=10.11.14') && index.includes('js/room-security.js?v=10.11.14'));
+assert(sw.includes('gudong-v10.11.14-shell') && sw.includes('js/core/firestore-retry.js?v=10.11.14'));
+assert(security.includes('const FirestoreRetry = GD.FirestoreRetry || null;'));
 console.log('trusted seal retry/cache/diagnostic regression PASS');

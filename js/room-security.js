@@ -14,6 +14,7 @@
   if (!Net) throw new Error('room-security.js must load after js/net.js');
 
   const C = GD.CONFIG;
+  const FirestoreRetry = GD.FirestoreRetry || null;
   const authorityCache = new Map();
   const gameSyncInFlight = new Map();
   const refreshInFlight = new Map();

@@ -9,7 +9,7 @@
       'aborted','unavailable','deadline-exceeded','internal','unknown','timeout','network']) {
       if (raw.includes(code)) return code;
     }
-    return raw.split(/[\\s:]/)[0].slice(0, 80) || 'unknown';
+    return raw.split(/[\s:]/)[0].slice(0, 80) || 'unknown';
   }
   function classify(error) {
     const code = errorCode(error);
