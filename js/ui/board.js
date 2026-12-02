@@ -107,67 +107,6 @@
     });
   }
 
-  /* 真人 AFK 救援提示：狀態來自 Firebase 共用房間文件，不在各瀏覽器各自接管。 */
-  function ensureAFKModal() {
-    let ov = document.getElementById('afkOverlay');
-    if (ov) return ov;
-    if (!document.body) return null;
-    ov = document.createElement('div');
-    ov.id = 'afkOverlay';
-    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.86);z-index:9999;display:none;align-items:center;justify-content:center;flex-direction:column;color:white;padding:20px;text-align:center';
-    ov.innerHTML = `
-      <div style="font-size:2rem;margin-bottom:15px;font-weight:bold">你還在嗎？</div>
-      <div id="afkMessage" style="font-size:1.1rem;margin-bottom:25px;color:#d1d5db">其他真人正在確認你是否仍在線</div>
-      <div id="afkCount" style="font-size:6rem;font-weight:900;color:#fbbf24;line-height:1;margin-bottom:30px">10</div>
-      <button type="button" class="btn gold big" id="afkAliveBtn" style="padding:15px 40px;font-size:1.3rem;font-weight:bold">我還在，回到遊戲</button>`;
-    document.body.appendChild(ov);
-    ov.querySelector('#afkAliveBtn').addEventListener('click', e => {
-      e.stopPropagation();
-      const room = Net.room(), rescue = room && room.afkRescue;
-      if (!rescue || rescue.targetId !== Net.myId) return;
-      Net.act(r => Engine.markHumanActive && Engine.markHumanActive(r, Net.myId));
-    });
-    return ov;
-  }
-
-  let afkInterval = null;
-  function checkAFK() {
-    const room = Net.room();
-    const ov = ensureAFKModal();
-    const rescue = room && room.afkRescue;
-    if (!rescue || !room || ['waiting', 'gameover'].includes(room.status)) {
-      if (ov) ov.style.display = 'none';
-      document.querySelectorAll('.afk-rescue-panel').forEach(el => el.remove());
-      return;
-    }
-    const target = U.byId(room, rescue.targetId);
-    const me = UI.me();
-    if (!target || target.isBot) {
-      if (ov) ov.style.display = 'none';
-      return;
-    }
-    const remain = Math.max(0, Math.ceil((Number(rescue.deadlineAt) - Date.now()) / 1000));
-    if (me && me.id === target.id) {
-      if (ov) {
-        ov.style.display = 'flex';
-        const count = ov.querySelector('#afkCount');
-        const message = ov.querySelector('#afkMessage');
-        if (count) count.textContent = String(remain);
-        if (message) message.textContent = rescue.phase === 'confirmed'
-          ? '有人幫你按了「他還在」，你有額外 10 秒回到操作畫面。'
-          : '你可能正在說話或沒看螢幕；其他真人可以幫你確認。';
-      }
-    } else if (ov) ov.style.display = 'none';
-
-    const panel = document.querySelector(`.seat[data-arg="${target.id}"] .afk-rescue-panel`);
-    if (panel) {
-      const count = panel.querySelector('[data-afk-count]');
-      const text = panel.querySelector('[data-afk-state]');
-      if (count) count.textContent = String(remain);
-      if (text) text.textContent = rescue.phase === 'confirmed' ? '已有人確認，等待本人回來' : '他還在嗎？';
-    }
-  }
-
   function strokeOf(ch) {
     if (!ch) return 0;
     const mini = {'彥':9,'凡':3,'大':3,'鈞':12,'哥':10,'皓':12,'柚':9,'子':3,'修':10,'宏':7,'特':10,'朗':10,'普':12,'孫':10,'終':11,'山':3,'習':11,'近':7,'平':5,'馬':10,'陰':10,'久':3,'金':8,'正':5,'恩':10,'甄':14,'雪':11,'浮':10,'藥':18,'不':4,'然':12,'許':11,'願':19,'姬':10,'雲':12,'黃':12,'煙':13,'木':4,'戶':4,'加':5,'奈':8};
@@ -268,6 +207,20 @@
     if (UI.insertDraft) UI.insertDraft(U.tag(p));
   });
 
+  UI.on('claim-host', async () => {
+    const room = Net.room(), me = UI.me();
+    if (!room || Net.mode() !== 'online' || !me || typeof me.seatIndex !== 'number' ||
+        (GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room))) return;
+    if (!confirm('確定由你手動接任房主與電腦玩家協調權？原房主若仍在線，將失去協調權。')) return;
+    try {
+      await GD.RoomSecurity.claimAuthority(room);
+      UI.toast('已接任房主；電腦玩家將由你的連線繼續協調。', 'ok');
+      if (GD.Driver && GD.Driver.schedule) GD.Driver.schedule();
+    } catch (error) {
+      UI.toast('接任房主失敗：' + String(error && error.message || error), 'warn');
+    }
+  });
+
   function handleKickAction(targetId) {
     const room = Net.room();
     if (!room) return;
@@ -316,7 +269,11 @@
     const specHtml = specs.length
       ? `<span class="xs" style="margin-left:8px;color:#e5e7eb;font-weight:700;background:#6b7280;padding:2px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px">👀 觀戰者：${specs.map(s => U.esc(s.name)).join('、')}</span>`
       : '';
-    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${specHtml}`);
+    const canClaimHost = Net.mode() === 'online' && isPlayer && !(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
+    const claimHostHtml = canClaimHost
+      ? ' <button type="button" class="btn gold" data-act="claim-host" style="margin-left:8px;padding:3px 9px;font-size:11px">手動接任房主</button>'
+      : '';
+    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${specHtml}${claimHostHtml}`);
 
     UI.text('bRound', rd ? `第 ${rd.roundNum} 回合` : '大廳準備中');
     UI.text('bPhase', PHASE[room.status] || '');
@@ -480,7 +437,7 @@
       const canShowKick = (room.status === 'waiting') ||
                     (room.status !== 'gameover' && !!me && room.hostId === me.id && !p.isBot && !isMe);
       const kickBtn = canShowKick
-        ? `<button type="button" class="btn red gd-kick-btn" data-kick-id="${p.id}" title="${room.status === 'waiting' ? '踢除此座位玩家' : '將離線玩家轉交電腦接管'}" style="position:absolute;top:-10px;right:-10px;width:22px;height:22px;padding:0;line-height:20px;text-align:center;border-radius:50%;z-index:30;font-size:11px;font-weight:900;box-shadow:0 2px 5px rgba(0,0,0,0.45);cursor:pointer">✕</button>`
+        ? `<button type="button" class="btn red gd-kick-btn" data-kick-id="${p.id}" title="${room.status === 'waiting' ? '踢除此座位玩家' : '經真人確認後交由電腦接管'}" style="position:absolute;top:-10px;right:-10px;width:22px;height:22px;padding:0;line-height:20px;text-align:center;border-radius:50%;z-index:30;font-size:11px;font-weight:900;box-shadow:0 2px 5px rgba(0,0,0,0.45);cursor:pointer">✕</button>`
         : '';
 
       const afkPanel = afkRescue && afkTarget && afkTarget.id === p.id
@@ -496,13 +453,6 @@
     }
     UI.html('oval', `<div class="felt"><div class="st"><span>${U.esc(status)}</span><span class="red">${U.esc(tip)}</span></div>${centerContentHtml}</div>${seats}`);
   }
-
-  UI.on('afk-rescue', targetId => {
-    const room = Net.room(), rescue = room && room.afkRescue;
-    if (!room || !rescue || rescue.targetId !== targetId || rescue.phase !== 'waiting') return;
-    Net.act(r => Engine.confirmAfkRescue && Engine.confirmAfkRescue(r, Net.myId, targetId, rescue.actionKey))
-      .then(ok => { if (ok) UI.toast('已替隊友確認在線，延長 10 秒'); });
-  });
 
   UI.on('inspect', name => {
     const room = Net.room(), me = UI.me();
