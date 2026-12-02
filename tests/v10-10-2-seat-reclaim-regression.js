@@ -37,7 +37,6 @@ function makeRoom() {
       'human-b': { suspects: [{ id: 'human-a', evil: 50 }] }
     } }];
   room.personVotes = { 'human-b': 'human-a' };
-  room.humanActivityAt = { 'human-a': Date.now() };
   room.spectators = [];
   return room;
 }
@@ -102,16 +101,19 @@ try {
   assert.strictEqual(kickAuthorization.players.find(p => p.id === 'human-a').isBot, false);
   assert.strictEqual(Engine.kickPlayer(kickAuthorization, 'human-a', 'human-a'), false,
     'the host cannot use the kick action to eject their own active seat');
-  // The host may intentionally remove another player; this is not silently reclaimable.
+  // A host's explicit manual kick replaces the player with a Bot but preserves the original UID-bound reclaim path.
   assert.strictEqual(Engine.kickPlayer(kickAuthorization, 'human-a', 'human-b'), true);
   const kickedByHost = kickAuthorization.players.find(p => p.replacedHumanId === 'human-b');
-  assert(kickedByHost && kickedByHost.reclaimable === false && kickedByHost.replaceReason === 'manual-kick');
+  assert(kickedByHost && kickedByHost.reclaimable === true && kickedByHost.replaceReason === 'manual-kick');
+  assert.strictEqual(Engine.reclaimBotSeat(kickAuthorization, 'human-b', '真人乙回來了'), true,
+    'the exact original player may reclaim the Bot after a manual kick');
 
   const kicked = makeRoom();
   assert(Engine.replaceWithBot(kicked, 'human-a', 'manual-kick'));
   const kickedBot = kicked.players.find(p => p.seatIndex === 0);
-  assert.strictEqual(kickedBot.reclaimable, false, 'manual kick must not be silently reversed by a rejoin');
-  assert.strictEqual(Engine.reclaimBotSeat(kicked, 'human-a', '真人甲'), false);
+  assert.strictEqual(kickedBot.reclaimable, true, 'manual kick preserves explicit reclaim eligibility');
+  assert.strictEqual(Engine.reclaimBotSeat(kicked, 'human-a', '真人甲'), true,
+    'manual-kicked player can reclaim only their own Bot seat');
 
   const afk = makeRoom();
   assert(Engine.replaceWithBot(afk, 'human-a', 'afk-timeout'));
@@ -134,7 +136,7 @@ try {
   assert.strictEqual(staleBlind.rounds[0].turnLogs['human-a'].blindTiming, 'immediate',
     'historical turn log retains the actual timing for audit');
 
-  console.log('v10.10.2 seat-reclaim regression PASS: exact-ID reclaim, action-state migration, host metadata, immutable speech/ballot history, host-only manual kick, AFK recovery, and per-turn blind-state cleanup.');
+  console.log('v10.11.13 seat-management regression PASS: exact-ID reclaim, action-state migration, host metadata, immutable speech/ballot history, host-only manual kick, and per-turn blind-state cleanup.');
   process.exit(0);
 } catch (error) {
   console.error(error.stack || error);

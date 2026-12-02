@@ -40,11 +40,6 @@
   function migratePlayerIdInRoom(room, oldId, newId, newName) {
     if (!oldId || !newId || oldId === newId) return;
     if (!room.seatTakeoverAudit) room.seatTakeoverAudit = [];
-    if (room.afkRescue && room.afkRescue.targetId === oldId) room.afkRescue = null;
-    if (room.humanActivityAt && room.humanActivityAt[oldId] !== undefined) {
-      room.humanActivityAt[newId] = room.humanActivityAt[oldId];
-      delete room.humanActivityAt[oldId];
-    }
     if (room.hostId === oldId) room.hostId = newId;
     if (room.currentTurnPlayerId === oldId) room.currentTurnPlayerId = newId;
     if (room.currentSpeakerId === oldId) room.currentSpeakerId = newId;
@@ -125,84 +120,12 @@
   Engine.newRoom = function (code, hostId) {
     const now = Date.now();
     return {
-      v: 9, roomId: code, hostId: hostId || null, hostBeat: now,
+      v: 9, roomId: code, hostId: hostId || null,
       gameId: null, status: 'waiting', closed: false,
       currentRoundIdx: 0, currentTurnPlayerId: null, currentSpeakerId: null,
-      turnStartTime: now, humanActivityAt: {}, afkRescue: null, deck: [...GD.ZODIAC], players: [], spectators: [], rounds: [], personVotes: {}, voteSealRound: 0, personVoteSealGameId: '',
+      turnStartTime: now, deck: [...GD.ZODIAC], players: [], spectators: [], rounds: [], personVotes: {}, voteSealRound: 0, personVoteSealGameId: '',
       gameOver: null, learning: null, plan: null, rev: 0, createdAt: now, updatedAt: now
     };
-  };
-
-  const AFK_LIMIT_MS = 120000;
-  const AFK_RESCUE_MS = 10000;
-
-  Engine.afkContext = function (room) {
-    if (!room || ['waiting', 'gameover'].includes(room.status)) return null;
-    let target = null, phaseKey = room.status, rd = U.curRound(room);
-    if (room.status === 'playing') target = U.byId(room, room.currentTurnPlayerId);
-    else if (room.status === 'discussion') target = U.byId(room, room.currentSpeakerId);
-    else if (room.status === 'voting') {
-      if (!rd || rd.voteResults || room.roundVoteCommitmentsLoaded === false) return null;
-      const committed = new Set((room.roundVoteCommittedIds || []).map(String));
-      target = (room.players || []).find(p => !p.isBot && (!rd.votes || rd.votes[p.id] === undefined) && !committed.has(String(p.id))) || null;
-    } else if (room.status === 'person_voting') {
-      if (room.personVoteCommitmentsLoaded === false) return null;
-      const committed = new Set((room.personVoteCommittedIds || []).map(String));
-      target = (room.players || []).find(p => !p.isBot && !(room.personVotes || {})[p.id] && !committed.has(String(p.id))) || null;
-    }
-    if (!target || target.isBot) return null;
-    const log = room.status === 'playing' && rd && rd.turnLogs && rd.turnLogs[target.id];
-    const step = log && log.step || '';
-    const startAt = (room.status === 'voting' || room.status === 'person_voting')
-      ? Number((room.humanActivityAt || {})[target.id] || room.turnStartTime || room.updatedAt || Date.now())
-      : Number(room.turnStartTime || room.updatedAt || Date.now());
-    const actionKey = [room.gameId || room.roomId, room.currentRoundIdx, phaseKey, target.id, step,
-      rd && rd.speechIndex || 0, startAt].join('|');
-    return { targetId: target.id, actionKey, startedAt: startAt, phase: phaseKey };
-  };
-
-  Engine.beginAfkRescue = function (room, targetId, actionKey, now = Date.now()) {
-    const ctx = Engine.afkContext(room);
-    const target = U.byId(room, targetId);
-    if (!ctx || !target || target.isBot || ctx.targetId !== targetId || ctx.actionKey !== actionKey) return false;
-    if (now - ctx.startedAt < AFK_LIMIT_MS) return false;
-    const current = room.afkRescue;
-    if (current && current.actionKey === actionKey) return false;
-    room.afkRescue = { targetId, actionKey, phase: 'waiting', startedAt: now,
-      deadlineAt: now + AFK_RESCUE_MS, confirmedBy: null, confirmedAt: null };
-    return true;
-  };
-
-  Engine.confirmAfkRescue = function (room, helperId, targetId, actionKey, now = Date.now()) {
-    const rescue = room && room.afkRescue;
-    const helper = U.byId(room, helperId), target = U.byId(room, targetId), ctx = Engine.afkContext(room);
-    if (!rescue || rescue.phase !== 'waiting' || rescue.targetId !== targetId || rescue.actionKey !== actionKey ||
-        !ctx || ctx.targetId !== targetId || ctx.actionKey !== actionKey || !target || target.isBot ||
-        !helper || helper.isBot || helper.id === targetId || now > rescue.deadlineAt) return false;
-    rescue.phase = 'confirmed';
-    rescue.confirmedBy = helperId;
-    rescue.confirmedAt = now;
-    rescue.deadlineAt = now + AFK_RESCUE_MS;
-    return true;
-  };
-
-  Engine.markHumanActive = function (room, pid, now = Date.now()) {
-    const player = U.byId(room, pid), ctx = Engine.afkContext(room);
-    if (!player || player.isBot || !ctx || ctx.targetId !== pid) return false;
-    room.afkRescue = null;
-    if (!room.humanActivityAt) room.humanActivityAt = {};
-    room.humanActivityAt[pid] = now;
-    if (room.status !== 'voting' && room.status !== 'person_voting') room.turnStartTime = now;
-    return true;
-  };
-
-  Engine.finishAfkTakeover = function (room, targetId, actionKey, now = Date.now()) {
-    const rescue = room && room.afkRescue, ctx = Engine.afkContext(room);
-    if (!rescue || !ctx || rescue.targetId !== targetId || rescue.actionKey !== actionKey ||
-        ctx.targetId !== targetId || ctx.actionKey !== actionKey || now < Number(rescue.deadlineAt || Infinity)) return false;
-    const changed = Engine.replaceWithBot(room, targetId, 'afk-timeout');
-    if (changed) room.turnStartTime = now;
-    return changed;
   };
 
   const freeColor = room => {
@@ -354,7 +277,7 @@
       return true;
     }
     // During an active game, manual seat removal is a host-only room-management action.
-    // Non-host players use the AFK rescue flow; an ordinary participant cannot eject others.
+    // Non-host players cannot eject others; seat management is an explicit host action.
     if (!pid || room.hostId !== pid || targetId === pid) return false;
     if (!target.isBot) {
       return Engine.replaceWithBot(room, targetId, 'manual-kick');
@@ -373,15 +296,12 @@
     const botDef = pool.length ? U.pick(pool) : GD.Roster.list[0];
     const now = Date.now();
     const normalizedReason = ['self-leave', 'afk-timeout', 'manual-kick'].includes(reason) ? reason : 'manual-kick';
-    const reclaimable = normalizedReason === 'self-leave' || normalizedReason === 'afk-timeout';
+    const reclaimable = normalizedReason === 'self-leave' || normalizedReason === 'afk-timeout' || normalizedReason === 'manual-kick';
 
     if (!room.spectators) room.spectators = [];
     if (!room.spectators.some(s => s.id === oldId)) room.spectators.push({
       id: oldId, name: oldName, seatOwner: true, reclaimable, replaceReason: normalizedReason, replacedAt: now
     });
-
-    if (room.afkRescue && room.afkRescue.targetId === oldId) room.afkRescue = null;
-    if (room.humanActivityAt) delete room.humanActivityAt[oldId];
     const newId = U.uid('bot_' + botDef.id);
 
     p.id = newId; p.name = botDef.name; p.isBot = true; p.botId = botDef.id;
@@ -440,9 +360,6 @@
 
     migratePlayerIdInRoom(room, oldBotId, humanId, cleanName);
     room.spectators = (room.spectators || []).filter(s => String(s.id) !== String(humanId));
-    room.afkRescue = null;
-    if (!room.humanActivityAt) room.humanActivityAt = {};
-    room.humanActivityAt[humanId] = now;
     room.turnStartTime = now;
     if (restoreHost) room.hostId = humanId;
 
@@ -513,7 +430,6 @@
     room.currentTurnPlayerId = room.plan.starterId;
     room.currentSpeakerId = null;
     room.personVotes = {};
-    room.humanActivityAt = {}; room.afkRescue = null;
     room.gameOver = null;
     room.learning = null;
     room.status = 'playing';
@@ -590,7 +506,6 @@
     if (log.inspect.length >= Rules.inspectQuota(p)) return false;
     const res = Rules.inspect(beast, p, rd, room.currentRoundIdx);
     log.inspect.push(res);
-    room.afkRescue = null;
     room.turnStartTime = Date.now();
     if (log.inspect.length >= Rules.inspectQuota(p)) log.step = 'b';
     return res;
@@ -600,7 +515,7 @@
     if (!myTurn(room, pid, 'b')) return false;
     const rd = U.curRound(room), p = U.byId(room, pid), log = Engine.log(room, pid);
     ensureInPassOrder(rd, pid);
-    const done = () => { log.step = 'c'; room.afkRescue = null; room.turnStartTime = Date.now(); return true; };
+    const done = () => { log.step = 'c'; room.turnStartTime = Date.now(); return true; };
     if (!action || action.kind === 'skip') return done();
     if (Rules.isBlind(p)) { log.ability = '技能被偷襲封鎖'; return done(); }
 
@@ -657,7 +572,6 @@
     if (remaining.length > 0) {
       const actualNextId = (remaining.length === 1 && !nextId) ? remaining[0].id : nextId;
       if (!remaining.some(x => x.id === actualNextId)) return false;
-      room.afkRescue = null;
       rd.passOrder.push(actualNextId);
       log.nextPlayerId = actualNextId;
       room.currentTurnPlayerId = actualNextId;
@@ -665,7 +579,6 @@
       activateAmbushForTurn(room, U.byId(room, actualNextId));
       room.turnStartTime = Date.now();
     } else {
-      room.afkRescue = null;
       startDiscussion(room, rd, pid);
     }
     p.isAmbushed = false;
@@ -685,7 +598,6 @@
     room.currentSpeakerId = rd.speechOrder[0];
     room.currentTurnPlayerId = null;
     room.turnStartTime = Date.now();
-    room.afkRescue = null;
     room.status = 'discussion';
   }
 
@@ -721,8 +633,6 @@
     // Keep room document size bounded; AI can reason over the current round's latest captions.
     if (rd.voiceTranscripts.length > 32) rd.voiceTranscripts.splice(0, rd.voiceTranscripts.length - 32);
     // A public caption is activity, but must not reset the active player's turn deadline.
-    if (!room.humanActivityAt) room.humanActivityAt = {};
-    room.humanActivityAt[pid] = now;
     return true;
   };
 
@@ -744,13 +654,8 @@
       p: parsed, createdAt: Date.now(),
       time: ''
     });
-    room.afkRescue = null;
     room.turnStartTime = Date.now();
     rd.speechIndex++;
-    if (p && !p.isBot) {
-      if (!room.humanActivityAt) room.humanActivityAt = {};
-      room.humanActivityAt[pid] = Date.now();
-    }
     if (rd.speechIndex >= rd.speechOrder.length) {
       room.status = 'voting'; room.currentSpeakerId = null;
       const phaseStartedAt = Date.now();
@@ -761,9 +666,7 @@
         missingPlayers: (room.players || []).filter(player => !rd.votes || rd.votes[player.id] === undefined).length,
         botDecisionCount: 0, commitAttempts: 0, errorClass: '', lastError: ''
       };
-      if (!room.humanActivityAt) room.humanActivityAt = {};
       (room.players || []).forEach(player => {
-        if (player && !player.isBot && rd.votes[player.id] === undefined) room.humanActivityAt[player.id] = phaseStartedAt;
       });
       room.turnStartTime = phaseStartedAt;
     } else {
@@ -850,10 +753,6 @@
         updatedAt: Date.now(), submittedPlayers: Object.keys(rd.votes || {}).length,
         missingPlayers: (room.players || []).filter(player => !rd.votes || rd.votes[player.id] === undefined).length };
     }
-    if (!room.humanActivityAt) room.humanActivityAt = {};
-    if (!p.isBot) room.humanActivityAt[pid] = Date.now();
-    if (room.afkRescue && room.afkRescue.targetId === pid) room.afkRescue = null;
-
     if (room.players.length === 8 && room.players.every(x => rd.votes[x.id] !== undefined)) {
       rd.voteResults = Rules.tally(room, rd);
       if (rd.votePhaseAudit) rd.votePhaseAudit = { ...rd.votePhaseAudit, status: 'tallied', stage: 'complete',
@@ -866,13 +765,10 @@
   Engine.advance = function (room) {
     if (room.status !== 'voting' || !U.curRound(room).voteResults) return false;
     const idx = room.currentRoundIdx, rd = U.curRound(room);
-    room.afkRescue = null;
     if (idx >= 2) {
       room.status = 'person_voting';
       const phaseStartedAt = Date.now();
-      if (!room.humanActivityAt) room.humanActivityAt = {};
       (room.players || []).forEach(player => {
-        if (player && !player.isBot && !(room.personVotes || {})[player.id]) room.humanActivityAt[player.id] = phaseStartedAt;
       });
       room.turnStartTime = phaseStartedAt;
       return true;
@@ -900,8 +796,6 @@
       p.pendingAmbushSourceRound = null;
     });
     room.currentRoundIdx = idx + 1;
-    room.humanActivityAt = room.humanActivityAt || {};
-    room.afkRescue = null;
     room.currentTurnPlayerId = tail;
     activateAmbushForTurn(room, U.byId(room, tail));
     room.turnStartTime = Date.now();
@@ -914,9 +808,6 @@
     const p = U.byId(room, pid);
     if (!p || !U.byId(room, targetId) || room.personVotes[pid]) return false;
     room.personVotes[pid] = targetId;
-    if (!room.humanActivityAt) room.humanActivityAt = {};
-    if (!p.isBot) room.humanActivityAt[pid] = Date.now();
-    if (room.afkRescue && room.afkRescue.targetId === pid) room.afkRescue = null;
     if (room.players.length === 8 && room.players.every(x => room.personVotes[x.id])) {
       room.gameOver = Rules.score(room);
       room.status = 'gameover';

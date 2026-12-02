@@ -8,9 +8,9 @@
 - `POST /v1/seat/ensure` — 建立或找回此 Firebase UID 的伺服器簽發座位 ID
 - `POST /v1/seat/activate` — 驗證房間文件已實際包含該玩家後，啟用座位
 - `POST /v1/seat/deactivate` — 玩家自行離開後停用綁定
-- `POST /v1/seat/deactivate-player` — 可信房主停用遭踢除或 AFK 代位的玩家
-- `POST /v1/authority/heartbeat` — 房主心跳
-- `POST /v1/authority/transfer` — 房主移交／逾時接管
+- `POST /v1/seat/deactivate-player` — 可信房主停用遭手動移出或自願離席的玩家
+- `POST /v1/authority/heartbeat` — 舊版相容端點；v10.11.13 前端不再定期呼叫
+- `POST /v1/authority/transfer` — 目前房主移交，或真人明確點選接任後的身分驗證移交（仍受 Worker 25 秒安全門檻約束）
 - `POST /v1/authority/sync-game` — 同步可信 Root 的 gameId
 
 所有 POST 都需要 `Authorization: Bearer <Firebase ID Token>`。

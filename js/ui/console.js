@@ -47,7 +47,7 @@
     const box = UI.byId('console');
     const st = room.status;
 
-    // ★ 若不是房內的 8 位玩家（例如因 AFK 被電腦接管而移至觀戰席）
+    // ★ 若不是房內的 8 位玩家（例如由房主手動移出並交由電腦接管）
     if (!me) {
       const isSpec = (room.spectators || []).some(s => s.id === Net.myId);
       // 若剛好處於「開票結果出爐」階段，讓觀戰者也能看到開票結果並點擊「進入下一回合」！

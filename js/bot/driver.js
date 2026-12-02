@@ -5,7 +5,6 @@
   'use strict';
   const { U, Engine, Mind, Strategy, Speech, Gemini } = GD;
   const D = GD.CONFIG.BOT_DELAY_MS;
-  const AFK_LIMIT_MS = 120000;    // 真人超時 2 分鐘未動開始進入警告
   const MAX_SPEECH_GENERATIONS = Math.max(1, Number(GD.CONFIG.GEMINI_SPEECH_MAX_GENERATIONS) || 3);
   const MAX_SPEECH_HTTP_ATTEMPTS = Math.max(1, Number(GD.CONFIG.GEMINI_SPEECH_MAX_HTTP_ATTEMPTS) || 3);
   const MAX_LOCAL_FAILURE_CYCLES = 3; // Prompt/parser exceptions must not create an unbounded no-HTTP retry loop.
@@ -13,7 +12,7 @@
   let timer = null;
   let pendingTaskKey = null;
   const inflight = new Set();
-  const taskRuntime = new Map(); // 本機任務心跳；不包含提示詞、私密推理或 API 回應。
+  const taskRuntime = new Map(); // 本機任務進度監測；不包含提示詞、私密推理或 API 回應。
   const speakerRepairInflight = new Map();
   const attempts = new Map();
   // AI 發言採 Gemini-only：失敗時保留 currentSpeakerId，退避重試，不送出本地罐頭句。
@@ -596,57 +595,18 @@
     // into the local background view.
     if (GD.Net && typeof GD.Net.isSpectator === 'function' && GD.Net.isSpectator(room)) return false;
     if (GD.Net.mode && GD.Net.mode() === 'solo') return true;
-    if (GD.Net.bgRoom && GD.Net.bgRoom() && GD.Net.bgRoom().roomId === room.roomId) return true;
 
-    const humans = room.players.filter(p => !p.isBot);
-    const specs = room.spectators || [];
-    const me = GD.Net.myId;
-    const beatFresh = Date.now() - (room.hostBeat || 0) < 300000;
-
-    if (room.hostId === me) return true;
-
-    if (humans.length > 0) {
-      const hostInRoom = room.hostId && (humans.some(h => h.id === room.hostId) || specs.some(s => s.id === room.hostId)) && beatFresh;
-      if (hostInRoom) return room.hostId === me;
-      if (!humans.some(h => h.id === me)) return !beatFresh;
-      return [...humans].sort((a, b) => (a.id < b.id ? -1 : 1))[0].id === me;
-    }
-
-    const hostInSpecs = room.hostId && specs.some(s => s.id === room.hostId) && beatFresh;
-    if (hostInSpecs) return room.hostId === me;
-    if (specs.length > 0 && specs.some(s => s.id === me)) return specs[0].id === me;
-
-    return true;
-  }
-
-  /** AFK 狀態存在共用房間文件；只有 Driver 主機負責啟動／完成狀態轉移。 */
-  function findAfkTask(room) {
-    if (!room || !Engine.afkContext) return null;
-    const ctx = Engine.afkContext(room);
-    if (!ctx) return null;
-    const now = Date.now();
-    const rescue = room.afkRescue;
-    if (!rescue || rescue.actionKey !== ctx.actionKey || rescue.targetId !== ctx.targetId) {
-      if (now - ctx.startedAt >= AFK_LIMIT_MS) {
-        return { type: 'afk-start', targetId: ctx.targetId, actionKey: ctx.actionKey,
-          key: [room.gameId, 'afk-start', ctx.actionKey].join('|'), delay: 100 };
-      }
-      return null;
-    }
-    if (now >= Number(rescue.deadlineAt || Infinity)) {
-      return { type: 'afk', targetId: ctx.targetId, actionKey: ctx.actionKey,
-        key: [room.gameId, 'afk-takeover', ctx.actionKey, rescue.deadlineAt].join('|'), delay: 100 };
-    }
-    return null;
+    // Online Bot execution requires the server-verified coordinator lease.
+    // A public hostId change alone is never sufficient, and no heartbeat
+    // timeout silently promotes another browser.
+    return !!(GD.RoomSecurity && typeof GD.RoomSecurity.isCoordinator === 'function' &&
+      GD.RoomSecurity.isCoordinator(room));
   }
 
   /** 找出當前輪到哪個電腦玩家、要做什麼；沒有則回傳 null */
   function nextTask(room) {
     const key = (...a) => [room.gameId, room.currentRoundIdx, room.status, ...a].join('|');
     const bot = id => { const p = U.byId(room, id); return p && p.isBot ? p : null; };
-
-    const afkTask = findAfkTask(room);
-    if (afkTask) return afkTask;
 
     switch (room.status) {
       case 'playing': {
@@ -1772,8 +1732,6 @@
     let ok = false;
     try {
       switch (task.type) {
-        case 'afk-start': ok = await GD.Net.act(r => Engine.beginAfkRescue && Engine.beginAfkRescue(r, task.targetId, task.actionKey)); break;
-        case 'afk':     ok = await GD.Net.act(r => Engine.finishAfkTakeover && Engine.finishAfkTakeover(r, task.targetId, task.actionKey)); break;
         case 'turn':   ok = await doTurn(task.bot.id, task.key); break;
         case 'speech': ok = await doSpeech(task.bot.id, task.key); break;
         case 'vote-ai': ok = await generateVoteDecision(task.bot.id, task.key, 'beast'); break;
