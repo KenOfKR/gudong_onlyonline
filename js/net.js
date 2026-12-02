@@ -99,8 +99,8 @@
       .collection('roundSeals').doc(roundVoteKey(target, rd));
   }
 
-  // Keep commitment membership as non-persisted host-local metadata. It lets AFK
-  // logic ignore players who already submitted while preserving ballot privacy.
+  // Keep commitment membership as non-persisted host-local metadata for vote progress;
+  // it never exposes ballot contents or triggers presence detection.
   function setLocalCommittedIds(target, property, ids) {
     if (!target) return;
     try {
@@ -129,8 +129,7 @@
     }
     const key = `${roundVoteKey(target, rd)}|commitment-markers`;
     setLocalCommittedIds(target, 'roundVoteCommittedIds', roundCommitmentCache.get(key) || []);
-    // On a returning/new host, do not start AFK takeover until the initial marker
-    // snapshot has arrived. An empty-but-loaded snapshot is different from no data.
+    // Distinguish an empty-but-loaded marker snapshot from a snapshot that has not arrived yet.
     setLocalCommitmentLoaded(target, 'roundVoteCommitmentsLoaded', mode !== 'online' || roundCommitmentCache.has(key));
   }
 
@@ -1495,7 +1494,6 @@
           if (bgRoom && bgRoom.roomId === leavingRoom.roomId) {
             if (unsub) { unsub(); unsub = null; }
             stopRoundVoteSubscription();
-            clearInterval(beatTimer); beatTimer = null;
             bgRoom = null;
             GD.Driver && GD.Driver.reset();
           }
@@ -1510,7 +1508,6 @@
 
       if (unsub) { unsub(); unsub = null; }
       stopRoundVoteSubscription();
-      clearInterval(beatTimer); beatTimer = null;
       if (room && mode === 'solo' && room.status === 'gameover') GD.store.remove(C.STORAGE.room + room.roomId);
       room = null;
       bgRoom = null;
