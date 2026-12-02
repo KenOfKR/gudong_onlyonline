@@ -103,8 +103,8 @@ async function testNetConcurrency() {
   Engine.start(room);
   room.rev = 1;
   const baseTime = Date.now();
-  room.hostBeat = baseTime - 30000;
-  room.updatedAt = baseTime - 30000;
+  room.hostBeat = baseTime - 400000;
+  room.updatedAt = baseTime - 400000;
   
   MockDB.data[docPath] = JSON.parse(JSON.stringify(room));
   console.log(`[初始狀態] 遠端 DB 主機: ${MockDB.data[docPath].hostId} (rev: ${MockDB.data[docPath].rev})`);
