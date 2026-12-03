@@ -929,7 +929,13 @@
     let joined = null;
     pendingSeatActivation.add(targetRoomCode);
     try {
-      joined = await originalJoin(normalizedOptions);
+      // Carry the Worker's fresh-lifecycle decision into the room transaction.
+      // Net.join still verifies the Admin-written Root before replacing any public data.
+      const joinOptions = {
+        ...normalizedOptions,
+        _workerFreshReservation: reservation && reservation.isNewRoom === true
+      };
+      joined = await originalJoin(joinOptions);
       try { await Security.activateOwnSeat(joined); }
       catch (activateError) {
         if (activateError && Number(activateError.status) === 403) await diagnoseActivateDenial(targetRoomCode, reservation.playerId);

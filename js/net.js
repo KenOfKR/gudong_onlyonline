@@ -1334,7 +1334,7 @@
       return Net.act(r => Engine.recordVoiceTranscript && Engine.recordVoiceTranscript(r, Net.myId, clean, messageId));
     },
 
-    async join({ code, name, asMode, fillBots = false, spectatorOnly = false }) {
+    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, _workerFreshReservation = false }) {
       // 若剛從進行中的賽局離開，必須先確定 AI 接管已寫入；否則快速重入可能讀到舊的人類座位。
       try { await pendingSeatTakeover; } catch (error) { console.warn('[net] 等待座位接管完成時發生錯誤', error); }
       Net.leave(true, true);
@@ -1357,7 +1357,8 @@
         existing = unpackRoom(GD.store.get(C.STORAGE.room + code, null));
       }
 
-      const startFreshRoom = !existing || isClosedOrStaleRoom(existing);
+      const workerFreshReservation = mode === 'online' && _workerFreshReservation === true;
+      const startFreshRoom = !existing || isClosedOrStaleRoom(existing) || workerFreshReservation;
       if (existing && startFreshRoom) existing = null;
       room = existing || Engine.newRoom(code, Net.myId);
       room.mode = mode;
@@ -1430,7 +1431,10 @@
         r.mode = mode;
         if (fillBots && r.status === 'waiting' && r.players.length < 8) { Engine.fillBots(r); }
         return true;
-      }, { replaceClosedOrStale: mode === 'online' && startFreshRoom });
+      }, {
+        replaceClosedOrStale: mode === 'online' && startFreshRoom,
+        requireFreshRoomReservation: workerFreshReservation
+      });
       if (!ok) { room = null; throw new Error('房間處理失敗，無法加入'); }
 
       if (mode === 'online') subscribe(key);
@@ -1740,7 +1744,36 @@
         try {
           const result = await db.runTransaction(async tx => {
             const snap = await tx.get(ref);
-            const base = getRoomTransactionBase(snap, active, activeMode, options);
+            let verifiedFreshReservation = false;
+            if (options && options.requireFreshRoomReservation === true) {
+              // The Worker may have rotated the trusted Root after deciding the old
+              // public room was closed/stale. A stale tab can refresh updatedAt before
+              // this transaction starts, so the public timestamp alone is not enough
+              // to decide whether this is still the old lifecycle.
+              const rootRef = db.doc(`GudongRoomSecurity/${docId(active.roomId)}`);
+              const rootSnap = await tx.get(rootRef);
+              const rootData = rootSnap && rootSnap.exists ? (rootSnap.data() || {}) : {};
+              const uid = auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
+              verifiedFreshReservation = !!(
+                Number(rootData.schema) === 2 &&
+                String(rootData.roomId || '') === String(active.roomId) &&
+                String(rootData.generation || '') !== '' &&
+                String(rootData.hostPlayerId || '') === String(Net.myId) &&
+                String(rootData.reservationPlayerId || '') === String(Net.myId) &&
+                !!uid &&
+                String(rootData.hostUid || '') === uid &&
+                String(rootData.reservationUid || '') === uid &&
+                Number(rootData.activeSeats || 0) === 0 &&
+                Array.isArray(rootData.activePlayerIds) &&
+                rootData.activePlayerIds.length === 0 &&
+                Number(rootData.pendingSeats || 0) >= 1 &&
+                Number(rootData.reservationExpiresAt || 0) > Date.now()
+              );
+              if (!verifiedFreshReservation) {
+                return { aborted: true, latest: snap && snap.exists ? unpackRoom(snap.data()) : active };
+              }
+            }
+            const base = verifiedFreshReservation ? active : getRoomTransactionBase(snap, active, activeMode, options);
             const draft = clone(base);
             let ok = false;
             try { ok = fn(draft); } catch (e) { console.error('[act]', e); }
