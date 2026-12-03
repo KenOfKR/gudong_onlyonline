@@ -1,11 +1,11 @@
-# Online room regression checklist — v10.11.15 candidate
+# Online room regression checklist — v10.11.16 candidate
 
 This candidate is intentionally on a feature branch. It does not change Firestore Rules or the Cloudflare Worker.
 
 ## Static checks completed
 - `js/net.js` parses successfully with the JavaScript Function parser.
 - `js/room-security.js` parses successfully with the JavaScript Function parser.
-- Only the `net.js` and `room-security.js` cache-busting query strings are changed in `index.html`.
+- `net.js`, `room-security.js`, and `core/engine.js` cache-busting query strings are versioned in `index.html`; the Service Worker cache namespace and asset URLs are also bumped.
 
 ## Manual regression cases
 
@@ -50,3 +50,18 @@ This candidate is intentionally on a feature branch. It does not change Firestor
 - No Cloudflare Worker changes.
 - Do not reuse room 6142 for destructive tests.
 - Test on disposable room IDs first.
+
+### F. Expected Seat listener revocation on leave
+1. Join a fresh online waiting room as Guest.
+2. Leave through the normal Home/Leave action.
+3. Confirm Seat/UID listeners stop before the Room transaction removes the Guest.
+4. Confirm no `玩家座位授權讀取失敗` warning is emitted during expected deactivation.
+5. Confirm the Worker deactivates only the departing Guest's own Seat/UID binding.
+
+### G. Restore a returning Guest's previous waiting-room seat
+1. Join a fresh online waiting room as Guest.
+2. Move to a different physical seat using the seat-shift controls.
+3. Leave while the room remains open with another human player.
+4. Rejoin using the same Firebase anonymous Auth identity.
+5. Confirm the same Player ID is returned and the previous seat is restored if still vacant.
+6. Confirm another player already occupying that seat is never displaced; the returning Guest uses another free seat.
