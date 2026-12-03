@@ -181,12 +181,13 @@ function makeCloudRoom(options) {
   return room;
 }
 
-function createFakeFirestore(initialRoom, concurrentRoom, initialRoot = null) {
+function createFakeFirestore(initialRoom, concurrentRoom, initialRoot = null, options = {}) {
   const roomPath = 'GudongOnlineGame/v9_room_8888';
   const rootPath = 'GudongRoomSecurity/v9_room_8888';
   const documents = new Map([[roomPath, cloneJson(initialRoom)]]);
   if (initialRoot) documents.set(rootPath, cloneJson(initialRoot));
   let injectRace = !!concurrentRoom;
+  let transactionCount = 0;
 
   function snapshot(path) {
     const value = documents.get(path);
@@ -209,6 +210,8 @@ function createFakeFirestore(initialRoom, concurrentRoom, initialRoot = null) {
       };
     },
     async runTransaction(callback) {
+      transactionCount += 1;
+      const currentTransaction = transactionCount;
       for (let attempt = 0; attempt < 3; attempt++) {
         let pendingWrite = null;
         const tx = {
@@ -216,6 +219,9 @@ function createFakeFirestore(initialRoom, concurrentRoom, initialRoot = null) {
           set: (ref, value) => { pendingWrite = { path: ref.path, value: cloneJson(value) }; }
         };
         const result = await callback(tx);
+        if (typeof options.beforeCommit === 'function') {
+          await options.beforeCommit(currentTransaction, attempt);
+        }
         if (injectRace && attempt === 0) {
           // Simulate Firestore retry after another client has committed a live room.
           documents.set(roomPath, cloneJson(concurrentRoom));
@@ -402,7 +408,74 @@ function oldFullRoom(closed, updatedAt) {
   assert.strictEqual(raceResult.stored.spectators.length, 0,
     'the transaction retry must not restore spectators from the retired room');
 
-  console.log('online room listener/lobby/leave-seat/closed-room-replacement regression PASS');
+
+  // A transaction queued against the previous room may finish after a hard
+  // leave. It must not replace the fresh room object merely because roomId is
+  // unchanged. The fresh join drains the old queue and validates a pristine base.
+  let releaseOldTransaction;
+  let signalOldTransaction;
+  const oldTransactionGate = new Promise(resolve => { releaseOldTransaction = resolve; });
+  const oldTransactionReached = new Promise(resolve => { signalOldTransaction = resolve; });
+  const queuedFreshRoot = {
+    roomId: '8888', schema: 2, generation: 'queued-fresh-generation',
+    hostPlayerId: newPlayerId, hostUid: 'uid-regression-current',
+    reservationPlayerId: newPlayerId, reservationUid: 'uid-regression-current',
+    activeSeats: 0, activePlayerIds: [], pendingSeats: 1,
+    reservationExpiresAt: Date.now() + 120000
+  };
+  const queuedFake = createFakeFirestore(oldFullRoom(false, Date.now()), null, queuedFreshRoot, {
+    beforeCommit: async transactionNumber => {
+      if (transactionNumber === 2) {
+        signalOldTransaction();
+        await oldTransactionGate;
+      }
+    }
+  });
+  const queuedGD = require('./harness')();
+  const queuedUser = {
+    uid: 'uid-regression-current',
+    displayName: 'Regression Tester',
+    email: 'regression@example.invalid',
+    isAnonymous: false
+  };
+  const queuedAuth = {
+    currentUser: queuedUser,
+    onAuthStateChanged(callback) { callback(queuedUser); return () => {}; },
+    signInAnonymously: async () => ({ user: queuedUser })
+  };
+  global.firebase = {
+    apps: [{}],
+    firestore: () => queuedFake.db,
+    auth: () => queuedAuth
+  };
+  queuedGD.Net.init();
+  queuedGD.Net.setMyId('p_old_0');
+  await queuedGD.Net.join({ code: '8888', name: '舊玩家', asMode: 'online' });
+  const capturedOldRoom = queuedGD.Net.room();
+  const pendingOldAction = queuedGD.Net.actOnRoom(capturedOldRoom, draft => {
+    draft.updatedAt = Date.now();
+    return true;
+  }, 'online');
+  await oldTransactionReached;
+
+  queuedGD.Net.setMyId(newPlayerId);
+  const queuedFreshJoin = queuedGD.Net.join({
+    code: '8888', name: '新房主', asMode: 'online', _workerFreshReservation: true
+  });
+  // Let join enter its hard-leave/drain path before releasing the old write.
+  await new Promise(resolve => setTimeout(resolve, 0));
+  releaseOldTransaction();
+  const [oldActionResult, queuedFreshRoom] = await Promise.all([pendingOldAction, queuedFreshJoin]);
+  assert.strictEqual(oldActionResult, true, 'the prior queued room transaction should finish');
+  assert.deepStrictEqual(queuedFreshRoom.players.map(player => player.id), [newPlayerId],
+    'a queued old-room commit must not replace the pristine fresh room before its transaction');
+  assert.deepStrictEqual(queuedFake.documents.get(queuedFake.roomPath).playerIds, [newPlayerId],
+    'the Firestore document must contain only the newly reserved host after fresh replacement');
+  assert.strictEqual(queuedFake.documents.get(queuedFake.roomPath).hostId, newPlayerId,
+    'the fresh room host must not revert to the retired host after a queued action');
+  queuedGD.Net.leave(true, true);
+
+  console.log('online room listener/lobby/leave-seat/closed-room-replacement/queued-action regression PASS');
   // The loaded game modules leave timers open; exit explicitly so CI cannot hang after PASS.
   process.exit(0);
 })().catch(error => {
