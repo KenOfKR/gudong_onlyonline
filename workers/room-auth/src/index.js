@@ -358,7 +358,9 @@ function makeRoomRoot(code, playerId, uid, pendingUntil, generation, reinitializ
     reservationExpiresAt: pendingUntil, reservationUid: uid, reservationPlayerId: playerId
   };
   if (generation) root.generation = generation;
-  if (reinitializedFromUpdateTime) root.reinitializedFromUpdateTime = reinitializedFromUpdateTime;
+  // Always write the marker so a previous lifecycle marker cannot survive a
+  // later reservation rotation through Firestore's field-mask patch semantics.
+  root.reinitializedFromUpdateTime = reinitializedFromUpdateTime || '';
   return root;
 }
 function roomUpdatedAtMs(room) {
@@ -370,7 +372,8 @@ function roomUpdatedAtMs(room) {
 }
 function isRoomClosedOrStale(room, now) {
   const updatedAt = roomUpdatedAtMs(room);
-  return !!(room && room.closed === true) || !updatedAt || now - updatedAt > ROOM_STALE_MS;
+  return !!(room && room.closed === true) ||
+    (updatedAt > 0 && now - updatedAt > ROOM_STALE_MS);
 }
 function roomReinitializationKey(roomSnap) {
   if (roomSnap && roomSnap.updateTime) return String(roomSnap.updateTime);
@@ -528,6 +531,11 @@ async function ensureSeat(request, env, uid, body) {
   // A closed/stale public room starts a new lifecycle. The next host gets a
   // fresh authorization generation even if the old Root is missing or its
   // old subcollections remain as orphaned Firestore data.
+  const updatedAtMs = roomUpdatedAtMs(room);
+  if (room.closed !== true && !updatedAtMs) {
+    throw new HttpError(409, '房間更新時間無效，拒絕自動重新建立授權。');
+  }
+
   if (isRoomClosedOrStale(room, now)) {
     const lifecycleKey = roomReinitializationKey(roomSnap);
     const oldRoot = rootSnap && rootSnap.data || {};
