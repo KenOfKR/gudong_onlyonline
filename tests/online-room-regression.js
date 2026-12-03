@@ -92,6 +92,7 @@ assert(subscribe.includes('if (bgRoom && String(bgRoom.roomId) === closedRoomId)
   'a cloud close must clear the background room');
 
 // Both the regular page and the Service Worker must fetch the patched assets.
+assert(index.includes('v10.11.16</span>'));
 assert(index.includes('js/net.js?v=10.11.16') && index.includes('js/room-security.js?v=10.11.16') && index.includes('js/core/engine.js?v=10.11.16'));
 assert(sw.includes("gudong-v10.11.16-shell"));
 assert(sw.includes('js/net.js?v=10.11.16') && sw.includes('js/room-security.js?v=10.11.16') && sw.includes('js/core/engine.js?v=10.11.16'));
