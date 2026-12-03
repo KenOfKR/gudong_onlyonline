@@ -12,11 +12,17 @@ service cloud.firestore {
     function securityPath(roomDocId) {
       return /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId);
     }
+    // Resolve the active immutable binding generation from the Admin-written Root.
+    // Older schema-2 rooms without a generation keep their legacy top-level paths.
     function seatPath(roomDocId, playerId) {
-      return /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/seats/$(playerId);
+      return get(securityPath(roomDocId)).data.get('generation', '') != ''
+        ? /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/generations/$(get(securityPath(roomDocId)).data.generation)/seats/$(playerId)
+        : /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/seats/$(playerId);
     }
     function uidPath(roomDocId, uid) {
-      return /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/uids/$(uid);
+      return get(securityPath(roomDocId)).data.get('generation', '') != ''
+        ? /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/generations/$(get(securityPath(roomDocId)).data.generation)/uids/$(uid)
+        : /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/uids/$(uid);
     }
     function roomData(roomDocId) {
       return get(roomPath(roomDocId)).data;
@@ -35,6 +41,8 @@ service cloud.firestore {
         && get(uidPath(roomDocId, uid)).data.active == true
         && get(seatPath(roomDocId, playerId)).data.schema == 2
         && get(uidPath(roomDocId, uid)).data.schema == 2
+        && get(seatPath(roomDocId, playerId)).data.get('generation', '') == get(securityPath(roomDocId)).data.get('generation', '')
+        && get(uidPath(roomDocId, uid)).data.get('generation', '') == get(securityPath(roomDocId)).data.get('generation', '')
         && exists(securityPath(roomDocId))
         && get(securityPath(roomDocId)).data.activePlayerIds is list
         && get(securityPath(roomDocId)).data.activePlayerIds.hasAny([playerId])
@@ -57,6 +65,8 @@ service cloud.firestore {
         && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.active == true
         && get(uidPath(roomDocId, request.auth.uid)).data.schema == 2
         && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.schema == 2
+        && get(uidPath(roomDocId, request.auth.uid)).data.get('generation', '') == get(securityPath(roomDocId)).data.get('generation', '')
+        && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.get('generation', '') == get(securityPath(roomDocId)).data.get('generation', '')
         && exists(securityPath(roomDocId))
         && get(securityPath(roomDocId)).data.activePlayerIds is list
         && get(securityPath(roomDocId)).data.activePlayerIds.hasAny([get(uidPath(roomDocId, request.auth.uid)).data.playerId])
@@ -292,6 +302,28 @@ service cloud.firestore {
       // Root authority is written only by the trusted room-auth Worker (Admin SDK).
       // Browser clients may read their own authorization state but never mutate it.
       allow update, delete: if false;
+
+      // New room lifecycles isolate immutable seat/UID bindings under the
+      // Admin-written Root generation. Browser clients may read only their own
+      // UID/seat (or coordinator reads), and can never create or mutate bindings.
+      match /generations/{generation} {
+        allow get, list: if false;
+        allow create, update, delete: if false;
+
+        match /seats/{playerId} {
+          allow get: if get(securityPath(roomDocId)).data.get('generation', '') == generation
+            && (isOwnSeat(roomDocId, playerId) || isRoomCoordinator(roomDocId));
+          allow list: if false;
+          allow create, update, delete: if false;
+        }
+
+        match /uids/{uid} {
+          allow get: if get(securityPath(roomDocId)).data.get('generation', '') == generation
+            && ((request.auth != null && uid == request.auth.uid) || isRoomCoordinator(roomDocId));
+          allow list: if false;
+          allow create, update, delete: if false;
+        }
+      }
 
       // Two immutable documents bind one Firebase UID to exactly one human seat.
       // They must be created together in a Firestore transaction (getAfter).
