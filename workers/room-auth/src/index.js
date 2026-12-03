@@ -621,6 +621,18 @@ async function ensureSeat(request, env, uid, body) {
 
   const root = rootSnap.data || {};
   const generation = rootGeneration(root);
+  const freshHostReservationPending =
+    String(root.reservationUid || '') !== '' &&
+    String(root.reservationPlayerId || '') !== '' &&
+    String(root.hostUid || '') === String(root.reservationUid || '') &&
+    String(root.hostPlayerId || '') === String(root.reservationPlayerId || '') &&
+    Number(root.reservationExpiresAt || 0) > now &&
+    Number(root.activeSeats || 0) === 0 &&
+    Array.isArray(root.activePlayerIds) && root.activePlayerIds.length === 0 &&
+    Number(root.pendingSeats || 0) === 1;
+  if (freshHostReservationPending && String(root.reservationUid) !== uid) {
+    throw new HttpError(409, '這個房號正在由另一位玩家重新建立，請稍後再試。');
+  }
   const mapped = await firestoreGet(env, token, uidDocPath(code, uid, generation));
 
   if (mapped) {
