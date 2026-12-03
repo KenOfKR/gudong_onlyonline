@@ -3,8 +3,8 @@
 本版採用**人工座位管理**：不再持續偵測真人在線、不再執行 AFK 倒數或自動接管；房主手動踢人後由 Bot 接手，原玩家以原 Firebase UID 驗證後可重新接管。房主協調權可由真人明確手動接任，Worker 仍保留可信座位驗證。
 
 - 不再定期寫入 `hostBeat` 或呼叫 Worker heartbeat。
-- 保留既有私密投票 Receipt／Commitment／Seal、Firestore Rules 與遊戲規則。
-- 不需要重新部署 Worker 或 Firestore Rules，只需更新前端 Pages。
+- 保留既有私密投票 Receipt／Commitment／Seal 與遊戲規則；修正 Firestore Rules 對 generation-scoped Seat／UID 的唯讀授權。
+- 本版必須將更新後的 `FIRESTORE-RULES-v10.11.5-COMPLETE.rules` 發布至 Firebase `gudong-787878`；Worker 與遊戲規則不變。
 - 詳見 [v10.11.13 變更紀錄](CHANGELOG-v10.11.13.md)、[安裝說明](INSTALL-v10.11.13.md)、[測試報告](TEST-REPORT-v10.11.13.md)。
 
 ---
