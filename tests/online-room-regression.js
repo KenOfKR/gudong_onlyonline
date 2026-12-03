@@ -324,11 +324,14 @@ function oldFullRoom(closed, updatedAt) {
   assert.deepStrictEqual(staleResult.joined.spectators, [],
     'a stale room recreation must not reuse old spectators');
 
+  // Two tabs signed into the same account receive the same idempotent Worker
+  // reservation. The first tab may commit the room while the second transaction
+  // is retrying; the retry must reuse that exact seat, not duplicate it.
   const concurrentHost = {
-    id: 'p_concurrent_host',
-    name: '並發建立的新房主',
+    id: newPlayerId,
+    name: '另一分頁先建立的房主',
     isBot: false,
-    authUid: 'uid-concurrent-host',
+    authUid: 'uid-regression-current',
     seatIndex: 0,
     colorId: 'color-concurrent'
   };
@@ -342,12 +345,12 @@ function oldFullRoom(closed, updatedAt) {
   });
   const raceResult = await joinCloudRoom(oldFullRoom(true, now), concurrentRoom);
   const racePlayerIds = raceResult.stored.playerIds.slice().sort();
-  assert.deepStrictEqual(racePlayerIds, [concurrentHost.id, newPlayerId].sort(),
-    'a transaction retry must join the concurrently committed live room, not overwrite it');
-  assert.strictEqual(raceResult.stored.hostId, concurrentHost.id,
-    'a concurrent live room host must remain the host after transaction retry');
-  assert.strictEqual(raceResult.stored.hostAuthUid, 'uid-concurrent-host',
-    'a concurrent live room host UID must remain paired with its public host ID');
+  assert.deepStrictEqual(racePlayerIds, [newPlayerId],
+    'a transaction retry for the same Worker reservation must reuse one player ID, not duplicate it');
+  assert.strictEqual(raceResult.stored.hostId, newPlayerId,
+    'the same reserved player must remain the public host after transaction retry');
+  assert.strictEqual(raceResult.stored.hostAuthUid, 'uid-regression-current',
+    'the concurrent room host UID must remain paired with the reserved player ID');
   assert.ok(raceResult.stored.playerAuth.some(binding =>
     binding.id === newPlayerId && binding.uid === 'uid-regression-current'),
     'the retry must add the reserved player-to-UID binding to the live room');
