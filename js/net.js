@@ -1735,6 +1735,23 @@
     const active = activeOverride || room || bgRoom;
     const activeMode = modeOverride || mode;
     if (!active) return false;
+    const freshReservationRequired = activeMode === 'online' &&
+      !!(options && options.requireFreshRoomReservation === true);
+    const logFreshRoom = (stage, details = {}) => {
+      if (!freshReservationRequired) return;
+      console.info('[net][fresh-room]', stage, {
+        roomId: String(active.roomId || ''),
+        playerId: String(Net.myId || ''),
+        ...details
+      });
+    };
+    logFreshRoom('transaction-start', {
+      activeRev: Number(active.rev || 0),
+      activeStatus: String(active.status || ''),
+      activePlayerCount: Array.isArray(active.players) ? active.players.length : -1,
+      activeContainsPlayer: Array.isArray(active.players) &&
+        active.players.some(player => String(player && player.id || '') === String(Net.myId))
+    });
     if (activeMode === 'online' && db) {
       const ref = db.doc(`${C.ROOM_COLLECTION}/${docId(active.roomId)}`);
       // Firestore already retries optimistic transaction conflicts internally. Do not wrap
@@ -1754,30 +1771,63 @@
               const rootSnap = await tx.get(rootRef);
               const rootData = rootSnap && rootSnap.exists ? (rootSnap.data() || {}) : {};
               const uid = auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
-              verifiedFreshReservation = !!(
-                Number(rootData.schema) === 2 &&
-                String(rootData.roomId || '') === String(active.roomId) &&
-                String(rootData.generation || '') !== '' &&
-                String(rootData.hostPlayerId || '') === String(Net.myId) &&
-                String(rootData.reservationPlayerId || '') === String(Net.myId) &&
-                !!uid &&
-                String(rootData.hostUid || '') === uid &&
-                String(rootData.reservationUid || '') === uid &&
-                Number(rootData.activeSeats || 0) === 0 &&
-                Array.isArray(rootData.activePlayerIds) &&
-                rootData.activePlayerIds.length === 0 &&
-                Number(rootData.pendingSeats || 0) >= 1 &&
-                Number(rootData.reservationExpiresAt || 0) > Date.now()
-              );
+              const freshChecks = {
+                rootExists: !!(rootSnap && rootSnap.exists),
+                schemaV2: Number(rootData.schema) === 2,
+                roomMatches: String(rootData.roomId || '') === String(active.roomId),
+                generationPresent: String(rootData.generation || '') !== '',
+                hostPlayerMatches: String(rootData.hostPlayerId || '') === String(Net.myId),
+                reservationPlayerMatches: String(rootData.reservationPlayerId || '') === String(Net.myId),
+                signedIn: !!uid,
+                hostUidMatches: !!uid && String(rootData.hostUid || '') === uid,
+                reservationUidMatches: !!uid && String(rootData.reservationUid || '') === uid,
+                noActiveSeats: Number(rootData.activeSeats || 0) === 0,
+                activePlayerIdsEmpty: Array.isArray(rootData.activePlayerIds) &&
+                  rootData.activePlayerIds.length === 0,
+                pendingSeatExists: Number(rootData.pendingSeats || 0) >= 1,
+                reservationNotExpired: Number(rootData.reservationExpiresAt || 0) > Date.now()
+              };
+              verifiedFreshReservation = Object.values(freshChecks).every(Boolean);
+              logFreshRoom('root-verification', {
+                verified: verifiedFreshReservation,
+                checks: freshChecks,
+                rootGenerationPresent: !!String(rootData.generation || ''),
+                rootActiveCount: Number(rootData.activeSeats || 0),
+                rootPendingSeats: Number(rootData.pendingSeats || 0)
+              });
               if (!verifiedFreshReservation) {
+                logFreshRoom('transaction-aborted', { reason: 'root-verification-failed' });
                 return { aborted: true, latest: snap && snap.exists ? unpackRoom(snap.data()) : active };
               }
             }
             const base = verifiedFreshReservation ? active : getRoomTransactionBase(snap, active, activeMode, options);
             const draft = clone(base);
             let ok = false;
-            try { ok = fn(draft); } catch (e) { console.error('[act]', e); }
-            if (!ok) return { aborted: true, latest: base };
+            try { ok = fn(draft); } catch (e) {
+              console.error('[act]', e);
+              logFreshRoom('join-callback-threw', {
+                errorName: String(e && e.name || 'Error'),
+                errorMessage: String(e && e.message || e || '').slice(0, 240)
+              });
+            }
+            if (!ok) {
+              logFreshRoom('transaction-aborted', {
+                reason: 'join-callback-returned-false',
+                baseRev: Number(base.rev || 0),
+                basePlayerCount: Array.isArray(base.players) ? base.players.length : -1,
+                draftPlayerCount: Array.isArray(draft.players) ? draft.players.length : -1,
+                draftContainsPlayer: Array.isArray(draft.players) &&
+                  draft.players.some(player => String(player && player.id || '') === String(Net.myId))
+              });
+              return { aborted: true, latest: base };
+            }
+            logFreshRoom('join-callback-complete', {
+              baseRev: Number(base.rev || 0),
+              draftPlayerCount: Array.isArray(draft.players) ? draft.players.length : -1,
+              draftContainsPlayer: Array.isArray(draft.players) &&
+                draft.players.some(player => String(player && player.id || '') === String(Net.myId)),
+              draftHostMatchesPlayer: String(draft.hostId || '') === String(Net.myId)
+            });
             draft.rev = (base.rev || 0) + 1;
             draft.updatedAt = Date.now();
             const clean = clone(draft);
@@ -1786,14 +1836,32 @@
           }, { maxAttempts: 10 });
 
           if (!result || result.aborted) {
+            logFreshRoom('transaction-result', {
+              committed: false,
+              reason: 'transaction-aborted',
+              latestRev: Number(result && result.latest && result.latest.rev || 0)
+            });
             if (result && result.latest && (result.latest.rev || 0) > (active.rev || 0)) {
               Net.commit(result.latest);
             }
             return false;
           }
+          logFreshRoom('transaction-result', {
+            committed: true,
+            rev: Number(result.clean && result.clean.rev || 0),
+            playerCount: Array.isArray(result.clean && result.clean.players) ? result.clean.players.length : -1,
+            containsPlayer: Array.isArray(result.clean && result.clean.players) &&
+              result.clean.players.some(player => String(player && player.id || '') === String(Net.myId)),
+            hostMatchesPlayer: String(result.clean && result.clean.hostId || '') === String(Net.myId)
+          });
           Net.commit(result.clean);
           return true;
         } catch (e) {
+          logFreshRoom('transaction-error', {
+            code: String(e && e.code || ''),
+            message: String(e && e.message || e || '').slice(0, 240),
+            finalFirestoreError: isFinalFirestoreError(e)
+          });
           if (isFinalFirestoreError(e)) {
             console.warn('[net] 遠端交易被拒絕，不再重試：', e && (e.code || e.message));
             if (room) GD.bus.emit('netwarn', 'Firestore 拒絕這次操作（權限或額度），已停止重試；請稍後再試。');
