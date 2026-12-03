@@ -3,8 +3,8 @@
 本版採用**人工座位管理**：不再持續偵測真人在線、不再執行 AFK 倒數或自動接管；房主手動踢人後由 Bot 接手，原玩家以原 Firebase UID 驗證後可重新接管。房主協調權可由真人明確手動接任，Worker 仍保留可信座位驗證。
 
 - 不再定期寫入 `hostBeat` 或呼叫 Worker heartbeat。
-- 保留既有私密投票 Receipt／Commitment／Seal 與遊戲規則；修正 Firestore Rules 對 generation-scoped Seat／UID 的唯讀授權。
-- 本版必須將更新後的 `FIRESTORE-RULES-v10.11.5-COMPLETE.rules` 發布至 Firebase `gudong-787878`；Worker 與遊戲規則不變。
+- 保留既有私密投票 Receipt／Commitment／Seal 與遊戲規則；以 Admin-only Root 的 activePlayerIds／activeBindings 作為投票授權身分錨點；Seat／UID 仍保留 generation-scoped 供座位接管與本人座位讀取。
+- 本版必須將更新後的 `FIRESTORE-RULES-v10.11.6-COMPLETE.rules` 發布至 Firebase `gudong-787878`；Worker 與遊戲規則不變。
 - 詳見 [v10.11.13 變更紀錄](CHANGELOG-v10.11.13.md)、[安裝說明](INSTALL-v10.11.13.md)、[測試報告](TEST-REPORT-v10.11.13.md)。
 
 ---
@@ -13,7 +13,7 @@
 
 - `Security.refresh()` 使用可信 Root 快取，避免每次房間事件重複讀取 Root。
 - Seat／UID 綁定檢查與封票檢查加入併發去重及冷卻，保留既有授權與封票規則。
-- 不修改 Firestore Rules；沿用 `FIRESTORE-RULES-v10.11.5-COMPLETE.rules`。
+- 沿用 `FIRESTORE-RULES-v10.11.6-COMPLETE.rules`；本次投票授權修正需要發布新版 Rules。
 - 更新後請強制重新整理，確認頁面顯示 v10.11.11；並執行 `npm test`、用測試房驗證兩階段投票及重新整理恢復。
 
 請參閱 [v10.11.11 變更紀錄](CHANGELOG-v10.11.11.md)。
@@ -72,14 +72,14 @@ npm test
 - `workers/room-auth/` 是獨立 Cloudflare Worker；v10.11.10 的投票路徑修正不需要重新部署 Worker。若此前尚未部署 v10.11.7 的座位授權修正，仍需依該版部署說明處理。
 - `workers/room-auth/wrangler.toml` 保留本機來源設定，並同時允許 GitHub Pages 網域。
 - 既有 Cloudflare `FIREBASE_SERVICE_ACCOUNT` Secret 不應放進專案、壓縮檔或聊天；若遠端 Secret 已存在，不需重新輸入。
-- 本版沒有修改 Firestore Rules，無須重新部署 Rules；保留已發布的 `FIRESTORE-RULES-v10.11.5-COMPLETE.rules`。
+- 本次投票授權修正需要將 `FIRESTORE-RULES-v10.11.6-COMPLETE.rules` 完整發布至 Firebase Console；不需重新部署 Worker。
 - 不會自動部署 Worker、發布 GitHub Pages 或合併 PR。
 
 ## 目錄
 
 - `js/`：遊戲核心、網路同步、Bot 推理與發言策略。
 - `workers/room-auth/`：伺服器端房間身分授權 Worker。
-- `FIRESTORE-RULES-v10.11.5-COMPLETE.rules`：目前使用的可信座位與投票安全規則。
+- `FIRESTORE-RULES-v10.11.6-COMPLETE.rules`：目前使用的可信座位與投票安全規則。
 - `tests/`：單元與回歸測試。
 - `CHANGELOG-v10.11.10.md`：本版變更紀錄。
 - `TEST-REPORT-v10.11.10.md`：測試範圍與結果。
