@@ -46,8 +46,8 @@ assert(after.includes('humanMembershipChanged') && after.includes('authorityCach
 assert(after.includes('if (humanMembershipChanged && Security.isCoordinator(latest))'));
 assert(pkg.scripts.test.includes('node tests/trusted-seal-retry-regression.js'));
 assert(index.includes('js/core/firestore-retry.js?v=10.11.14'));
-assert(index.includes('js/net.js?v=10.11.16') && index.includes('js/room-security.js?v=10.11.16'));
-assert(sw.includes('gudong-v10.11.16-shell') && sw.includes('js/core/firestore-retry.js?v=10.11.14'));
-assert(sw.includes('js/net.js?v=10.11.16') && sw.includes('js/room-security.js?v=10.11.16'));
+assert(index.includes('js/net.js?v=10.11.16') && index.includes('js/room-security.js?v=10.11.19'));
+assert(sw.includes('gudong-v10.11.19-shell') && sw.includes('js/core/firestore-retry.js?v=10.11.14'));
+assert(sw.includes('js/net.js?v=10.11.16') && sw.includes('js/room-security.js?v=10.11.19'));
 assert(security.includes('const FirestoreRetry = GD.FirestoreRetry || null;'));
 console.log('trusted seal retry/cache/diagnostic regression PASS');
