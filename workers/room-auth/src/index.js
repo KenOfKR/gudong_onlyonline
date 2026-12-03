@@ -785,8 +785,7 @@ async function activateSeat(env, token, uid, code) {
       String(uidSnap.data.authUid || '') !== uid || String(uidSnap.data.playerId || '') !== playerId ||
       String(uidSnap.data.roomId || '') !== code ||
       Number(seatSnap.data.schema) !== 2 || Number(uidSnap.data.schema) !== 2 ||
-      !Array.isArray(room.playerIds) || !room.playerIds.map(String).includes(playerId) ||
-      !isHumanPlayer(room, playerId)) {
+      !hasRoomPlayerId(room, playerId) || !isHumanPlayer(room, playerId)) {
     throw new HttpError(403, '房間尚未確認此 UID 對應的人類座位，拒絕啟用投票權限。');
   }
   const wasAlreadyActive = seatSnap.data.active === true && uidSnap.data.active === true;
@@ -846,8 +845,7 @@ async function deactivateSeat(env, token, uid, code) {
     throw new HttpError(403, 'Firebase UID 與座位綁定不一致，拒絕停用其他人的座位。');
   }
   if (isHumanPlayer((roomSnap || {}).data || {}, playerId) &&
-      ((roomSnap || {}).data || {}).playerIds &&
-      ((roomSnap || {}).data || {}).playerIds.includes(playerId)) {
+      hasRoomPlayerId((roomSnap || {}).data || {}, playerId)) {
     throw new HttpError(409, '玩家仍在房間人類座位中，不能提前停用授權。');
   }
   const wasActive = seatSnap.data.active === true;
@@ -904,8 +902,7 @@ async function deactivatePlayer(env, token, callerUid, code, targetPlayerId, all
       String(root.hostPlayerId || '') !== String(room.hostId || '')) {
     throw new HttpError(403, '只有目前可信房主可以停用其他玩家的座位。');
   }
-  if (Array.isArray(room.playerIds) && room.playerIds.includes(targetPlayerId) &&
-      isHumanPlayer(room, targetPlayerId)) {
+  if (hasRoomPlayerId(room, targetPlayerId) && isHumanPlayer(room, targetPlayerId)) {
     throw new HttpError(409, '目標玩家仍在房間真人名單中，不能停用。');
   }
   const seatSnap = await firestoreGet(env, token, seatDocPath(code, targetPlayerId, generation));
@@ -1004,8 +1001,7 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
   if (String(room.hostId || '') !== newHostPlayerId) {
     throw new HttpError(409, '公開房主欄位與移交目標不一致。');
   }
-  if (!Array.isArray(room.playerIds) || !room.playerIds.includes(newHostPlayerId) ||
-      !isHumanPlayer(room, newHostPlayerId)) {
+  if (!hasRoomPlayerId(room, newHostPlayerId) || !isHumanPlayer(room, newHostPlayerId)) {
     throw new HttpError(403, '移交目標不是房間內的真人座位。');
   }
   const targetSeat = await firestoreGet(env, token, seatDocPath(code, newHostPlayerId, generation));
