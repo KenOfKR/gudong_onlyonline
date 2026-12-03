@@ -1842,7 +1842,9 @@
                 activeHostMatchesPlayer: String(active.hostId || '') === String(Net.myId || '')
               });
               if (!verifiedFreshReservation) {
-                logFreshRoom('transaction-aborted', { reason: 'root-verification-failed' });
+                logFreshRoom('transaction-aborted', {
+                  reason: activePristine ? 'root-verification-failed' : 'active-room-not-pristine'
+                });
                 return { aborted: true, latest: snap && snap.exists ? unpackRoom(snap.data()) : active };
               }
             }
