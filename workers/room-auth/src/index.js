@@ -394,9 +394,26 @@ function validateRoomCode(value) {
   return code;
 }
 
+function roomPlayerLists(room) {
+  if (!room || typeof room !== 'object') return [];
+  return [room.lobbyPlayers, room.players].filter(Array.isArray);
+}
+
+// Older/partially migrated public room snapshots may expose either
+// lobbyPlayers or players. These are membership hints only; activation still
+// requires the Worker-created UID/Seat pair and its valid reservation.
+function hasRoomPlayerId(room, playerId) {
+  const wanted = String(playerId || '');
+  if (!wanted) return false;
+  const ids = Array.isArray(room && room.playerIds) ? room.playerIds.map(String) : [];
+  const listedIds = roomPlayerLists(room).flat().filter(Boolean).map(p => String(p.id || ''));
+  return ids.includes(wanted) || listedIds.includes(wanted);
+}
+
 function isHumanPlayer(room, playerId) {
-  return Array.isArray(room && room.lobbyPlayers) &&
-    room.lobbyPlayers.some(p => p && !p.isBot && String(p.id) === String(playerId));
+  const wanted = String(playerId || '');
+  return !!wanted && roomPlayerLists(room).some(players =>
+    players.some(p => p && !p.isBot && String(p.id) === wanted));
 }
 
 function hasReclaimableBot(room, playerId) {
