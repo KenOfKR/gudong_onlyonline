@@ -123,7 +123,7 @@ assert.notStrictEqual(movedGuest.seatIndex, 1,
 const transactionRunner = body(net, '  async function run(fn,', '  function subscribe(key) {');
 assert(transactionRunner.includes('getRoomTransactionBase(snap, active, activeMode, options)'),
   'online room transaction must select its base through the guarded replacement helper');
-const joinFlow = body(net, '    async join({ code, name, asMode, fillBots = false, spectatorOnly = false }) {', '    leave(silent, hardStop = false) {');
+const joinFlow = body(net, '    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, _workerFreshReservation = false }) {', '    leave(silent, hardStop = false) {');
 assert(joinFlow.includes('const startFreshRoom = !existing || isClosedOrStaleRoom(existing) || workerFreshReservation;'),
   'join must honor a Worker fresh-lifecycle reservation even if a stale tab refreshed updatedAt');
 assert(joinFlow.includes('requireFreshRoomReservation: workerFreshReservation'),
