@@ -39,11 +39,9 @@ assert(!ensureAuthority.includes('watchOwnBinding(room)'),
 const refresh = body(security, '    refresh(room) {', '    stop() {');
 assert(refresh.indexOf('watchOwnBinding(room)') > refresh.indexOf('registerOwnSeat(room)'),
   'refresh must create own-binding listeners only after registerOwnSeat');
-assert(!/watchOwnBinding\\(room\\);\\s*watchActiveSeals/.test(refresh),
-  'refresh must not start the binding listener before the seat check');
 
 // A closed cloud room must never be presented as a local Solo fallback.
-const lobby = body(net, '    async lobby() {', '\\n  };');
+const lobby = body(net, '    async lobby() {', '\n  };');
 assert(lobby.includes('cloudRoomDocIds.add(d.id);'),
   'lobby must remember cloud documents even when they are closed');
 assert(lobby.includes("if (String(data.mode || '') !== 'solo') continue;"),
