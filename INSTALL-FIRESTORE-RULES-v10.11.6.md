@@ -1,10 +1,10 @@
 # Firestore Rules v10.11.6 安裝說明
 
-本版修正 4372 類型房間在獸首投票階段的授權判斷。
+本版修正 4372 類型房間在線上私密投票階段的授權判斷。
 
 ## 變更內容
 
-- 獸首票據讀取與建立改以 Admin SDK 專用 Root 文件的 `activePlayerIds`、`activeBindings` 作為有效身分錨點。
+- 獸首及人物指認票據讀取與建立改以 Admin SDK 專用 Root 文件的 `activePlayerIds`、`activeBindings` 作為有效身分錨點。
 - 仍要求 Root 為 schema 2、玩家在 Root 的有效名單中、UID 與 Player ID 對應正確，且玩家仍存在公開房間的 playerIds。
 - Seat／UID 文件及 generation-scoped 路徑仍保留，供 Worker 座位生命週期、本人 Seat/UID 讀取與接管流程使用。
 - 不放寬匿名或未綁定使用者權限；不允許客戶端寫入 Root；不改變票據內容、封票流程、投票規則或遊戲計分。
