@@ -1334,7 +1334,7 @@
       return Net.act(r => Engine.recordVoiceTranscript && Engine.recordVoiceTranscript(r, Net.myId, clean, messageId));
     },
 
-    async join({ code, name, asMode, fillBots = false, spectatorOnly = false }) {
+    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, _workerFreshReservation = false }) {
       // 若剛從進行中的賽局離開，必須先確定 AI 接管已寫入；否則快速重入可能讀到舊的人類座位。
       try { await pendingSeatTakeover; } catch (error) { console.warn('[net] 等待座位接管完成時發生錯誤', error); }
       Net.leave(true, true);
@@ -1357,7 +1357,7 @@
         existing = unpackRoom(GD.store.get(C.STORAGE.room + code, null));
       }
 
-      const workerFreshReservation = mode === 'online' && options && options._workerFreshReservation === true;
+      const workerFreshReservation = mode === 'online' && _workerFreshReservation === true;
       const startFreshRoom = !existing || isClosedOrStaleRoom(existing) || workerFreshReservation;
       if (existing && startFreshRoom) existing = null;
       room = existing || Engine.newRoom(code, Net.myId);
