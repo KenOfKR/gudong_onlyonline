@@ -930,7 +930,11 @@
     pendingSeatActivation.add(targetRoomCode);
     try {
       joined = await originalJoin(normalizedOptions);
-      await Security.activateOwnSeat(joined);
+      try { await Security.activateOwnSeat(joined); }
+      catch (activateError) {
+        if (activateError && Number(activateError.status) === 403) await diagnoseActivateDenial(targetRoomCode, reservation.playerId);
+        throw activateError;
+      }
       await reconcileJoinedHostAuthority(joined);
       await Security.afterJoin(joined);
       Net.commit(Net.room() || joined);
@@ -945,6 +949,51 @@
       pendingSeatActivation.delete(targetRoomCode);
     }
   };
+
+  // Read-only, runs once after /v1/seat/activate is refused (the 403 text is shared by
+  // several causes). Logs only non-secret facts; UIDs are masked.
+  async function diagnoseActivateDenial(code, playerId) {
+    try {
+      const mask = v => v ? String(v).slice(0, 4) + '…' : v;
+      const myUid = nowUid();
+      const out = { roomCode: code, playerId, myUid: mask(myUid) };
+      const roomSnap = await db().doc(`${C.ROOM_COLLECTION}/${docId(code)}`).get();
+      out.roomExists = roomSnap.exists;
+      if (roomSnap.exists) {
+        const d = roomSnap.data() || {};
+        const has = list => Array.isArray(list) ? list.some(x => x && String(x.id !== undefined ? x.id : x) === String(playerId)) : 'no-field';
+        const lobbyMe = Array.isArray(d.lobbyPlayers) ? d.lobbyPlayers.find(x => x && String(x.id) === String(playerId)) : null;
+        const authMe = Array.isArray(d.playerAuth) ? d.playerAuth.find(x => x && String(x.id) === String(playerId)) : null;
+        Object.assign(out, {
+          status: d.status, hostId: d.hostId, gameId: d.gameId,
+          inPlayerIds: Array.isArray(d.playerIds) ? d.playerIds.map(String).includes(String(playerId)) : 'no-field',
+          inLobbyPlayers: has(d.lobbyPlayers), lobbyIsBot: lobbyMe ? lobbyMe.isBot === true : null,
+          inPlayerAuth: authMe ? { uidMatchesMe: String(authMe.uid) === String(myUid) } : (Array.isArray(d.playerAuth) ? 'absent' : 'no-field'),
+          lobbySize: Array.isArray(d.lobbyPlayers) ? d.lobbyPlayers.length : 'no-field'
+        });
+      }
+      try {
+        const rs = await rootRef({ roomId: code }).get();
+        const r = rs.exists ? rs.data() : null;
+        out.root = r ? { schema: r.schema, generation: r.generation || '', hostPlayerId: r.hostPlayerId,
+          activeCount: Array.isArray(r.activePlayerIds) ? r.activePlayerIds.length : 'no-field',
+          meInActive: Array.isArray(r.activePlayerIds) ? r.activePlayerIds.includes(playerId) : 'no-field' } : 'missing';
+        const gen = r && r.generation ? `generations/${r.generation}/` : '';
+        for (const [label, path] of [['seat', `${gen}seats/${playerId}`], ['uid', `${gen}uids/${myUid}`]]) {
+          try {
+            const sn = await db().doc(`GudongRoomSecurity/${docId(code)}/${path}`).get();
+            const x = sn.exists ? sn.data() : null;
+            out[label] = x ? { active: x.active, schema: x.schema, generation: x.generation || '',
+              authUidMatchesMe: String(x.authUid) === String(myUid), playerIdMatches: String(x.playerId) === String(playerId),
+              pendingUntil: x.pendingUntil || 0 } : 'missing';
+          } catch (e) { out[label] = 'unreadable:' + (e.code || e.message); }
+        }
+      } catch (e) { out.root = 'unreadable:' + (e.code || e.message); }
+      console.error('[room-security] activate-403 diagnosis', out);
+    } catch (e) {
+      console.error('[room-security] activate-403 diagnosis failed', e && (e.code || e.message));
+    }
+  }
 
   async function afterCommitted(before, latest) {
     if (!before || !latest || Net.mode() !== 'online' || before.roomId !== latest.roomId) return;
