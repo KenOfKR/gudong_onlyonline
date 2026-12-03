@@ -9,9 +9,9 @@
 - `POST /v1/seat/activate` — 驗證房間文件已實際包含該玩家後，啟用座位
 - `POST /v1/seat/deactivate` — 玩家自行離開後停用綁定
 - `POST /v1/seat/deactivate-player` — 可信房主停用遭手動移出或自願離席的玩家
-- `POST /v1/authority/heartbeat` — 舊版相容端點；v10.11.13 前端不再定期呼叫
-- `POST /v1/authority/transfer` — 目前房主移交，或真人明確點選接任後的身分驗證移交（仍受 Worker 25 秒安全門檻約束）
-- `POST /v1/authority/sync-game` — 同步可信 Root 的 gameId
+- `POST /v1/authority/heartbeat` — 舊版相容端點；v10.11.13 前端不再定期呼叫。呼叫者必須是 Root 房主，且自己的 Seat／UID 為 active 並綁定在 Root
+- `POST /v1/authority/transfer` — 目前房主移交；或原房主離開／被移除後，有效座位的真人為自己接任（v10.11.17 起沒有 25 秒時間條件，見下方〈房間成員判定與房主接管〉）
+- `POST /v1/authority/sync-game` — 同步可信 Root 的 gameId；呼叫者必須是 Root 房主，且自己的 Seat／UID 為 active 並綁定在 Root
 
 所有 POST 都需要 `Authorization: Bearer <Firebase ID Token>`。
 
@@ -21,6 +21,25 @@
 - 舊版 schema 2 Root 沒有 `generation` 時，仍使用原本的 `seats`／`uids` 路徑，維持既有進行中房間相容性。
 - 當公開房間明確關閉，或有有效 `updatedAt` 且超過 10 分鐘未更新，Worker 會簽發全新世代及 120 秒房主建立預約。舊世代不會被複製、重新啟用或刪除。
 - 若房間仍新鮮但缺少可信 Root，Worker 仍拒絕自動認領；缺少或無效的 `updatedAt` 也不會被當成重新開房的證據。
+
+## 房間成員判定與房主接管（v10.11.17）
+
+**成員判定（Worker 與 Rules 使用同一個判斷）**
+
+- 玩家是房間成員，若且唯若：公開房間文件的 `playerIds` 含該玩家 ID，**或** `playerAuth` 內有一筆**恰為** `{id, uid}`、且與當前玩家 ID 及 UID 完全相符的紀錄。
+- 只出現在 `lobbyPlayers`／`players` 清單、卻不在 `playerIds` 與 `playerAuth` 的玩家**不算成員**。「是不是真人」仍另外照名單的 `!isBot` 判斷，不受影響。
+- Worker 的 `hasRoomPlayerId(room, playerId, authUid)` 與 Rules 的 `roomHasMember(roomDocId, playerId, uid)` 必須同步修改；改動其中一邊前請先看 `test/room-membership-takeover.test.mjs` 的對照案例。
+- Seat／UID 的 `authUid`、`roomId`、`schema == 2`、`generation`、`active == true`，以及 Root 的 `activePlayerIds`／`activeBindings` 一律保留，沒有放寬。
+
+**房主接管（沒有時間條件）**
+
+- 已移除 25 秒（`HOST_STALE_MS`）逾時接管。`heartbeatAt` 只是參考資料，不再代表房主離線。
+- `heartbeat`、`sync-game`、`transfer` 一律先驗證呼叫者自己的 Seat／UID 為 `active`，且 Root 的 `activePlayerIds` 含該玩家、`activeBindings[玩家] == uid`；不符回 403（`reason: caller-seat-inactive`）。
+- 現任房主（Root `hostUid` 等於呼叫者）可以移交給房內另一位 active 的真人座位。
+- 非現任房主只能「為自己接任」，且只有在現任房主的 Seat 或 UID 已不是 `active`、或已不在 Root 的 `activePlayerIds` 時才允許；現任房主仍有效時回 403（`reason: host-still-active`）。另外，房主座位若正處於尚未到期的預約（`pendingUntil` 在未來）也視為尚未離開。
+- 房主若是閃退而沒有按離開，座位仍是 active，其他人無法接管，需房主自己回來。
+
+錯誤回應 JSON 會多一個 `reason` 欄位（例如 `not-room-member`、`not-human-seat`、`seat-binding-mismatch`、`host-still-active`），訊息文字本身不變。
 
 GitHub Actions 的 `room-auth-worker.yml` 會在 PR 執行 Worker 測試；合併到 `main` 後，只有在 Repository Actions Secrets 同時設定 `CLOUDFLARE_API_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID` 時才會自動部署。Firebase Service Account 仍只保存在 Cloudflare Worker Secret `FIREBASE_SERVICE_ACCOUNT`，不應新增到 GitHub。
 
@@ -53,6 +72,6 @@ npx wrangler deploy
 
 ## Firestore Security Rules 相容性
 
-新世代 Seat／UID 綁定位於 `generations/{generation}` 子集合，因此必須同步使用 Repository 根目錄的 `FIRESTORE-RULES-v10.11.16-COMPLETE.rules`。此規則保留舊版 Root 的 `/seats`、`/uids` 路徑相容性，並只允許依 Root 目前 `generation` 讀取新路徑。
+新世代 Seat／UID 綁定位於 `generations/{generation}` 子集合，因此必須同步使用 Repository 根目錄的 `FIRESTORE-RULES-v10.11.17-COMPLETE.rules`。此規則保留舊版 Root 的 `/seats`、`/uids` 路徑相容性，並只允許依 Root 目前 `generation` 讀取新路徑。
 
-部署 Worker 不會自動發布 Firestore Security Rules。請在 Firebase Console → Firestore Database → Rules，貼上該檔案內容並按 Publish；完成後再讓玩家加入重新建立的房間。不要放寬 Root、Seat 或 UID 的客戶端寫入權限。
+部署 Worker 不會自動發布 Firestore Security Rules。請在 Firebase Console → Firestore Database → Rules，貼上該檔案內容並按 Publish；完成後再讓玩家加入重新建立的房間。**v10.11.17 的部署順序：先發布 Rules，再部署 Worker**（新 Rules 只是多接受 `playerAuth` 精確配對，是舊規則的超集；反過來先部署 Worker 會讓只靠 `playerAuth` 的舊房間落入 Worker 放行、舊 Rules 拒絕的狀態）。不要放寬 Root、Seat 或 UID 的客戶端寫入權限。
