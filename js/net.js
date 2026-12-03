@@ -1446,6 +1446,9 @@
         const leavingRoom = room;
         const leavingMode = mode;
         const leavingPlayerId = Net.myId;
+        if (leavingMode === 'online' && GD.RoomSecurity && GD.RoomSecurity.prepareOwnSeatLeave) {
+          GD.RoomSecurity.prepareOwnSeatLeave(leavingRoom);
+        }
         bgRoom = leavingRoom;
         room = null;
         if (Engine.replaceWithBot) {
@@ -1480,12 +1483,26 @@
         const leavingRoom = room;
         const leavingMode = mode;
         const leavingPlayerId = Net.myId;
+        if (leavingMode === 'online' && GD.RoomSecurity && GD.RoomSecurity.prepareOwnSeatLeave) {
+          GD.RoomSecurity.prepareOwnSeatLeave(leavingRoom);
+        }
         bgRoom = leavingRoom;
         room = null;
         const task = Net.actOnRoom(leavingRoom, r => {
           const index = r.players.findIndex(p => p && p.id === leavingPlayerId && !p.isBot);
           if (index < 0) return false;
+          const leavingPlayer = r.players[index];
           const wasHost = String(r.hostId || '') === String(leavingPlayerId);
+          if (r.status === 'waiting' && Number.isInteger(Number(leavingPlayer.seatIndex)) &&
+              Number(leavingPlayer.seatIndex) >= 0 && Number(leavingPlayer.seatIndex) < 8) {
+            if (!r.seatReservations || typeof r.seatReservations !== 'object' || Array.isArray(r.seatReservations)) {
+              r.seatReservations = {};
+            }
+            r.seatReservations[String(leavingPlayerId)] = {
+              seatIndex: Number(leavingPlayer.seatIndex),
+              updatedAt: Date.now()
+            };
+          }
           r.players.splice(index, 1);
           if (Array.isArray(r.spectators)) {
             r.spectators = r.spectators.filter(s => String(s.id) !== String(leavingPlayerId));
@@ -1495,7 +1512,10 @@
             r.hostId = nextHost ? nextHost.id : null;
             r.hostAuthUid = nextHost && nextHost.authUid ? nextHost.authUid : '';
           }
-          if (!r.players.some(p => p && !p.isBot)) r.closed = true;
+          if (!r.players.some(p => p && !p.isBot)) {
+            r.closed = true;
+            r.seatReservations = {};
+          }
           return true;
         }, leavingMode);
         pendingSeatTakeover = task.then(async ok => {
