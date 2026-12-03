@@ -128,6 +128,19 @@
   const rootRef = room => db().collection('GudongRoomSecurity').doc(docId(room.roomId));
   const nowUid = () => String((auth() || {}).uid || '');
 
+  // Resolve the immutable seat/UID namespace from the trusted Root. New room
+  // lifecycles use generation-scoped collections; legacy schema-2 rooms keep
+  // their original top-level subcollections for backward compatibility.
+  function bindingCollection(room, name, authority) {
+    const generation = String(authority && authority.generation || '');
+    const base = rootRef(room);
+    if (!generation) return base.collection(name);
+    if (!/^[A-Za-z0-9_-]{16,80}$/.test(generation)) {
+      throw new Error('房間授權世代識別資料無效，拒絕讀取座位。');
+    }
+    return base.collection('generations').doc(generation).collection(name);
+  }
+
   // A room may be started by a non-host client because the room document is
   // collaboratively writable. Only the trusted Root host can sync gameId.
   // Every client can observe the room update, so the host repairs the Root
@@ -225,9 +238,11 @@
     // Room events can fire before /v1/seat/activate completes during join.
     if (!boundKeys.has(key) || bindingWatchers.has(key)) return;
 
-    const base = rootRef(room);
-    const seatRef = base.collection('seats').doc(String(player.id));
-    const uidRef = base.collection('uids').doc(uid);
+    const authority = authorityCache.get(docId(room.roomId));
+    if (!authority) return; // registerOwnSeat must verify and cache the Root first.
+    const seatRef = bindingCollection(room, 'seats', authority).doc(String(player.id));
+    const uidRef = bindingCollection(room, 'uids', authority).doc(uid);
+    const generation = String(authority.generation || '');
     let seat = null, uidEntry = null, lastBound = false;
     let offSeat = null, offUid = null, stopped = false;
 
@@ -245,6 +260,7 @@
         String(seat.roomId) === String(room.roomId) && String(uidEntry.roomId) === String(room.roomId) &&
         String(seat.playerId) === String(player.id) && String(uidEntry.playerId) === String(player.id) &&
         String(seat.authUid) === uid && String(uidEntry.authUid) === uid &&
+        String(seat.generation || '') === generation && String(uidEntry.generation || '') === generation &&
         seat.active === true && uidEntry.active === true &&
         Number(seat.schema) === 2 && Number(uidEntry.schema) === 2);
       if (valid) boundKeys.add(key); else boundKeys.delete(key);
@@ -286,16 +302,25 @@
     const player = (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
     if (!player) return false;
     const base = rootRef(room);
-    const seatRef = base.collection('seats').doc(String(player.id));
-    const uidRef = base.collection('uids').doc(uid);
+    let authority = authorityCache.get(docId(room.roomId));
+    if (!authority) {
+      const rootSnapshot = await base.get();
+      if (!rootSnapshot.exists) throw new Error('房間尚未建立新版可信授權。');
+      authority = rootSnapshot.data() || {};
+      authorityCache.set(docId(room.roomId), authority);
+    }
+    const seatRef = bindingCollection(room, 'seats', authority).doc(String(player.id));
+    const uidRef = bindingCollection(room, 'uids', authority).doc(uid);
     const [seatSnap, uidSnap] = await Promise.all([seatRef.get(), uidRef.get()]);
     const seat = seatSnap.exists ? seatSnap.data() || {} : {};
     const uidEntry = uidSnap.exists ? uidSnap.data() || {} : {};
-    const authority = authorityCache.get(docId(room.roomId));
+    const generation = String(authority.generation || '');
     if (!seatSnap.exists || !uidSnap.exists || String(seat.authUid) !== uid ||
         String(seat.playerId) !== String(player.id) || String(uidEntry.playerId) !== String(player.id) ||
         String(uidEntry.authUid) !== uid || String(seat.roomId) !== String(room.roomId) ||
-        String(uidEntry.roomId) !== String(room.roomId) || seat.active !== true || uidEntry.active !== true ||
+        String(uidEntry.roomId) !== String(room.roomId) ||
+        String(seat.generation || '') !== generation || String(uidEntry.generation || '') !== generation ||
+        seat.active !== true || uidEntry.active !== true ||
         Number(seat.schema) !== 2 || Number(uidEntry.schema) !== 2 ||
         !authority || !Array.isArray(authority.activePlayerIds) ||
         !authority.activePlayerIds.includes(String(player.id)) ||
