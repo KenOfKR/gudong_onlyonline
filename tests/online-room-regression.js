@@ -131,7 +131,7 @@ assert(joinFlow.includes('requireFreshRoomReservation: workerFreshReservation'),
 assert(joinFlow.includes("replaceClosedOrStale: mode === 'online' && startFreshRoom"),
   'only fresh online joins may request closed-room replacement');
 const secureJoinFlow = body(security, '  Net.join = async options => {', '  // Read-only, runs once after /v1/seat/activate');
-assert(secureJoinFlow.indexOf('joined = await originalJoin(normalizedOptions)') <
+assert(secureJoinFlow.indexOf('joined = await originalJoin(joinOptions)') <
   secureJoinFlow.indexOf('await Security.activateOwnSeat(joined)'),
   'seat activation must remain after the room write/join completes');
 
