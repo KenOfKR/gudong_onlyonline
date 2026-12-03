@@ -256,6 +256,7 @@
     };
 
     const fail = (message, error) => {
+      if (stopped) return; // Ignore a terminal callback already queued when intentional leave unsubscribed.
       boundKeys.delete(key);
       stop(); // onSnapshot errors are terminal; remove the dead watcher key.
       warn(message + (error && error.message ? '（' + error.message + '）' : ''));
