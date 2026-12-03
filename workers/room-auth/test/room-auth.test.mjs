@@ -119,8 +119,10 @@ test('an exact UID-bound seat still present as a human can recover from stale de
     'only the same existing human seat can recover; this is not a new mid-game join');
   assert.equal(__test.canActivateSeat({ ...seat, playerId: 'p_other' }, false, room, 'p_other'), false,
     'a different player id cannot borrow the existing human seat');
-  assert.equal(__test.canActivateSeat(seat, false, { ...room, playerIds: [] }, 'p_return'), false,
-    'a lobby-only or stale identity cannot recover without the canonical playerIds entry');
+  assert.equal(__test.canActivateSeat(seat, false, {
+    status: 'discussion', playerIds: [], lobbyPlayers: []
+  }, 'p_return'), false,
+    'an identity absent from every public human-membership hint cannot recover');
 });
 
 test('seat activation enforces waiting rejoin vs short-lived bot reclaim reservations', () => {
