@@ -17,6 +17,13 @@ function body(source, start, end) {
   return source.slice(a, b);
 }
 
+// Net.act decorators must preserve transaction options used by fresh-room verification.
+const actWrapper = body(security, '  const originalAct = Net.act.bind(Net);', '\n\n  GD.bus');
+assert(actWrapper.includes('Net.act = async (fn, options = {}) => {'),
+  'room-security Net.act wrapper must accept transaction options');
+assert(actWrapper.includes('originalAct(fn, options)'),
+  'room-security Net.act wrapper must forward transaction options');
+
 // Seat/UID listeners must not be installed before trusted registration.
 const watcher = body(security, '  function watchOwnBinding(room) {', '  async function registerOwnSeat(room)');
 assert(watcher.includes('if (!boundKeys.has(key) || bindingWatchers.has(key)) return;'),

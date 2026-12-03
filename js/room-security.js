@@ -1100,13 +1100,13 @@
     return ok;
   };
   const originalAct = Net.act.bind(Net);
-  Net.act = async fn => {
+  Net.act = async (fn, options = {}) => {
     const active = Net.room() || Net.bgRoom();
     const before = active ? { roomId: active.roomId, gameId: active.gameId, hostId: active.hostId,
       voteSealRound: Number(active.voteSealRound) || 0,
       personVoteSealGameId: String(active.personVoteSealGameId || ''), status: active.status,
       humanPlayerIds: (active.players || []).filter(player => player && !player.isBot).map(player => String(player.id)) } : null;
-    const ok = await originalAct(fn);
+    const ok = await originalAct(fn, options);
     if (ok && before) {
       const latest = Net.room() || Net.bgRoom();
       if (latest && latest.roomId === before.roomId) await afterCommitted(before, latest);
