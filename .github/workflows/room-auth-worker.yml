@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - 'workers/room-auth/**'
+      - 'js/room-security.js'
       - 'FIRESTORE-RULES-*.rules'
       - '.github/workflows/room-auth-worker.yml'
   push:
     branches: [main]
     paths:
       - 'workers/room-auth/**'
+      - 'js/room-security.js'
       - 'FIRESTORE-RULES-*.rules'
       - '.github/workflows/room-auth-worker.yml'
   workflow_dispatch:
