@@ -11,12 +11,26 @@
   let db = null, auth = null, unsub = null;
   let room = null, bgRoom = null, mode = 'solo';
   let chain = Promise.resolve();
+  // Each foreground join starts a new local room lifecycle. Results and queued
+  // snapshots from an older lifecycle must not replace the new room by roomId alone.
+  let roomLifecycleToken = 0;
   // 離開進行中賽局時先完成座位接管交易；重新加入前等待，避免立即回房時讀到舊快照。
   let pendingSeatTakeover = Promise.resolve();
 
   const clone = o => JSON.parse(JSON.stringify(o));
   const docId = code => C.ROOM_PREFIX + code;
   const sleep = ms => new Promise(res => setTimeout(res, ms));
+
+  async function drainPendingRoomActions() {
+    // A hard leave removes listeners and room pointers, but does not cancel
+    // transactions already queued on chain. Drain until completing tasks stop
+    // appending follow-up actions before installing the next room object.
+    while (true) {
+      const pending = chain;
+      try { await pending; } catch (_) {}
+      if (pending === chain) return;
+    }
+  }
   // v10.11.12: errors that cannot be fixed by sending the same request again.
   // Retrying them only burns Firestore quota (rules-denied and over-quota
   // requests can still be counted) and delays the player's real error message.
@@ -1337,7 +1351,13 @@
     async join({ code, name, asMode, fillBots = false, spectatorOnly = false, _workerFreshReservation = false }) {
       // 若剛從進行中的賽局離開，必須先確定 AI 接管已寫入；否則快速重入可能讀到舊的人類座位。
       try { await pendingSeatTakeover; } catch (error) { console.warn('[net] 等待座位接管完成時發生錯誤', error); }
+      roomLifecycleToken += 1;
+      const joinLifecycleToken = roomLifecycleToken;
       Net.leave(true, true);
+      await drainPendingRoomActions();
+      if (joinLifecycleToken !== roomLifecycleToken) {
+        throw new Error('房間加入期間已有更新的加入流程，已取消舊流程。');
+      }
       if (asMode === 'online' && !db) throw new Error('Firebase 連線未初始化，線上模式已停止；請確認網路與 Firebase SDK 載入狀態。');
       mode = asMode === 'online' ? 'online' : 'solo';
       const key = docId(code);
@@ -1436,6 +1456,19 @@
         requireFreshRoomReservation: workerFreshReservation
       });
       if (!ok) { room = null; throw new Error('房間處理失敗，無法加入'); }
+      if (workerFreshReservation &&
+          (!room || String(room.roomId || '') !== String(code) ||
+           !(room.players || []).some(player => player && !player.isBot &&
+             String(player.id || '') === String(Net.myId)))) {
+        console.error('[net][fresh-room] join-postcondition-failed', {
+          roomId: String(code),
+          playerId: String(Net.myId || ''),
+          roomHostId: String(room && room.hostId || ''),
+          roomRev: Number(room && room.rev || 0),
+          playerIds: Array.isArray(room && room.players) ? room.players.map(player => String(player && player.id || '')) : []
+        });
+        throw new Error('新房間交易後未確認預約真人座位，已停止啟用授權。請重新加入。');
+      }
 
       if (mode === 'online') subscribe(key);
       GD.bus.emit('joined', room);
@@ -1732,7 +1765,10 @@
   };
 
   async function run(fn, activeOverride = null, modeOverride = mode, throwFinalError = false, options = {}) {
+    const lifecycleToken = roomLifecycleToken;
     const active = activeOverride || room || bgRoom;
+    const activeWasForeground = !!active && room === active;
+    const activeWasBackground = !!active && bgRoom === active;
     const activeMode = modeOverride || mode;
     if (!active) return false;
     const freshReservationRequired = activeMode === 'online' &&
@@ -1771,7 +1807,13 @@
               const rootSnap = await tx.get(rootRef);
               const rootData = rootSnap && rootSnap.exists ? (rootSnap.data() || {}) : {};
               const uid = auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
+              const activePristine = String(active.hostId || '') === String(Net.myId || '') &&
+                active.status === 'waiting' && active.closed !== true &&
+                Number(active.rev || 0) === 0 &&
+                Array.isArray(active.players) && active.players.length === 0 &&
+                (!Array.isArray(active.spectators) || active.spectators.length === 0);
               const freshChecks = {
+                activePristine,
                 rootExists: !!(rootSnap && rootSnap.exists),
                 schemaV2: Number(rootData.schema) === 2,
                 roomMatches: String(rootData.roomId || '') === String(active.roomId),
@@ -1793,10 +1835,16 @@
                 checks: freshChecks,
                 rootGenerationPresent: !!String(rootData.generation || ''),
                 rootActiveCount: Number(rootData.activeSeats || 0),
-                rootPendingSeats: Number(rootData.pendingSeats || 0)
+                rootPendingSeats: Number(rootData.pendingSeats || 0),
+                activePristine,
+                activeRev: Number(active.rev || 0),
+                activePlayerCount: Array.isArray(active.players) ? active.players.length : -1,
+                activeHostMatchesPlayer: String(active.hostId || '') === String(Net.myId || '')
               });
               if (!verifiedFreshReservation) {
-                logFreshRoom('transaction-aborted', { reason: 'root-verification-failed' });
+                logFreshRoom('transaction-aborted', {
+                  reason: activePristine ? 'root-verification-failed' : 'active-room-not-pristine'
+                });
                 return { aborted: true, latest: snap && snap.exists ? unpackRoom(snap.data()) : active };
               }
             }
@@ -1841,8 +1889,12 @@
               reason: 'transaction-aborted',
               latestRev: Number(result && result.latest && result.latest.rev || 0)
             });
-            if (result && result.latest && (result.latest.rev || 0) > (active.rev || 0)) {
+            if (lifecycleToken === roomLifecycleToken &&
+                ((activeWasForeground && room === active) || (activeWasBackground && bgRoom === active)) &&
+                result && result.latest && (result.latest.rev || 0) > (active.rev || 0)) {
               Net.commit(result.latest);
+            } else if (lifecycleToken !== roomLifecycleToken) {
+              logFreshRoom('local-result-discarded', { reason: 'room-lifecycle-changed' });
             }
             return false;
           }
@@ -1854,7 +1906,21 @@
               result.clean.players.some(player => String(player && player.id || '') === String(Net.myId)),
             hostMatchesPlayer: String(result.clean && result.clean.hostId || '') === String(Net.myId)
           });
-          Net.commit(result.clean);
+          const mayPublishResult = lifecycleToken === roomLifecycleToken &&
+            (freshReservationRequired ||
+              (activeWasForeground && room === active) ||
+              (activeWasBackground && bgRoom === active));
+          if (mayPublishResult) {
+            Net.commit(result.clean);
+          } else {
+            logFreshRoom('local-result-discarded', {
+              reason: lifecycleToken !== roomLifecycleToken
+                ? 'room-lifecycle-changed'
+                : 'active-room-replaced',
+              activeWasForeground,
+              activeWasBackground
+            });
+          }
           return true;
         } catch (e) {
           logFreshRoom('transaction-error', {
@@ -1882,13 +1948,24 @@
     if (!ok) return false;
     draft.rev = (active.rev || 0) + 1;
     draft.updatedAt = Date.now();
-    Net.commit(draft);
+    if (lifecycleToken === roomLifecycleToken &&
+        ((activeWasForeground && room === active) || (activeWasBackground && bgRoom === active))) {
+      Net.commit(draft);
+    } else {
+      logFreshRoom('local-result-discarded', {
+        reason: lifecycleToken !== roomLifecycleToken ? 'room-lifecycle-changed' : 'active-room-replaced',
+        activeWasForeground,
+        activeWasBackground
+      });
+    }
     return true;
   }
 
   function subscribe(key) {
     stopRoundVoteSubscription();
+    const subscriptionLifecycleToken = roomLifecycleToken;
     unsub = db.doc(`${C.ROOM_COLLECTION}/${key}`).onSnapshot(snap => {
+      if (subscriptionLifecycleToken !== roomLifecycleToken) return;
       const active = room || bgRoom;
       if (!snap.exists || !active) return;
       const raw = snap.data();
