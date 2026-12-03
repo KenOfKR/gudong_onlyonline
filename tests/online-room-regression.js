@@ -300,6 +300,15 @@ function oldFullRoom(closed, updatedAt) {
     'a closed room recreation must not carry old spectators into the new lifecycle');
   assert.strictEqual(closedResult.stored.closed, false,
     'the Firestore document must be overwritten with the fresh open room');
+  assert.strictEqual(closedResult.stored.hostId, newPlayerId,
+    'the replacement room must publish the newly authorized host ID');
+  assert.strictEqual(closedResult.stored.hostAuthUid, 'uid-regression-current',
+    'the replacement room host must publish the matching authenticated UID');
+  assert.deepStrictEqual(closedResult.stored.playerAuth, [
+    { id: newPlayerId, uid: 'uid-regression-current' }
+  ], 'the replacement room must publish the new player-to-UID binding');
+  assert.strictEqual(closedResult.joined.players[0].authUid, 'uid-regression-current',
+    'the committed human player must carry the same Firebase UID as the public binding');
   assert.deepStrictEqual(closedResult.stored.playerIds, [newPlayerId],
     'the new host must be present in the public playerIds list');
   assert.deepStrictEqual(closedResult.stored.lobbyPlayers.map(p => p.id), [newPlayerId],
@@ -337,6 +346,11 @@ function oldFullRoom(closed, updatedAt) {
     'a transaction retry must join the concurrently committed live room, not overwrite it');
   assert.strictEqual(raceResult.stored.hostId, concurrentHost.id,
     'a concurrent live room host must remain the host after transaction retry');
+  assert.strictEqual(raceResult.stored.hostAuthUid, 'uid-concurrent-host',
+    'a concurrent live room host UID must remain paired with its public host ID');
+  assert.ok(raceResult.stored.playerAuth.some(binding =>
+    binding.id === newPlayerId && binding.uid === 'uid-regression-current'),
+    'the retry must add the reserved player-to-UID binding to the live room');
   assert.strictEqual(raceResult.stored.closed, false,
     'a concurrent live room must remain open after transaction retry');
   assert.strictEqual(raceResult.stored.spectators.length, 0,
