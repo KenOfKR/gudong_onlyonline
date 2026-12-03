@@ -4,7 +4,6 @@ const PROJECT_ID = 'gudong-787878';
 const ROOM_PREFIX = 'v9_room_';
 const MAX_PLAYERS = 8;
 const RESERVATION_MS = 120000;
-const HOST_STALE_MS = 25000;
 const ROOM_STALE_MS = 10 * 60 * 1000;
 const enc = new TextEncoder();
 
@@ -13,10 +12,13 @@ let cachedTokenUntil = 0;
 let cachedKeyId = '';
 
 class HttpError extends Error {
-  constructor(status, message, retryable) {
+  constructor(status, message, retryable, reason) {
     super(message);
     this.status = status;
     this.retryable = retryable === true;
+    // Short machine-readable cause (returned as `reason` in the JSON error body).
+    // It lets the browser console and tests tell apart 403s that share a message.
+    this.reason = reason ? String(reason) : '';
   }
 }
 
@@ -399,19 +401,35 @@ function roomPlayerLists(room) {
   return [room.lobbyPlayers, room.players].filter(Array.isArray);
 }
 
-// Older/partially migrated public room snapshots may expose either
-// lobbyPlayers or players. These are membership hints only; activation still
-// requires the Worker-created UID/Seat pair and its valid reservation.
-function hasRoomPlayerId(room, playerId) {
+// Legacy public room documents may carry only `playerAuth`. An entry counts
+// only when it is exactly {id, uid} for the caller's own player id and UID.
+// Firestore Rules evaluate `room.playerAuth.hasAny([{'id': playerId, 'uid': uid}])`,
+// a whole-map comparison: an entry with extra keys or non-string values never
+// matches there, so it must not match here either.
+function hasExactPlayerAuth(room, playerId, authUid) {
+  const wantedId = String(playerId || '');
+  const wantedUid = String(authUid || '');
+  if (!wantedId || !wantedUid || !Array.isArray(room && room.playerAuth)) return false;
+  return room.playerAuth.some(binding => {
+    if (!binding || typeof binding !== 'object' || Array.isArray(binding)) return false;
+    const keys = Object.keys(binding);
+    return keys.length === 2 && keys.includes('id') && keys.includes('uid') &&
+      binding.id === wantedId && binding.uid === wantedUid;
+  });
+}
+
+// Room membership. This MUST stay identical to the Firestore Rules predicate
+// `roomHasMember` (FIRESTORE-RULES-v10.11.17-COMPLETE.rules):
+//   room.playerIds contains the player id, OR
+//   room.playerAuth holds exactly {id, uid} for this player id and UID.
+// `lobbyPlayers` / `players` alone are NOT membership: Rules refuse such a seat,
+// so activating it would only create a Worker-allows / Rules-denies state.
+// Whether a member is a human (not a Bot) is a separate question: isHumanPlayer.
+function hasRoomPlayerId(room, playerId, authUid) {
   const wanted = String(playerId || '');
-  if (!wanted) return false;
-  const ids = Array.isArray(room && room.playerIds) ? room.playerIds.map(String) : [];
-  const listedIds = roomPlayerLists(room).flat().filter(Boolean).map(p => String(p.id || ''));
-  const authenticatedIds = Array.isArray(room && room.playerAuth)
-    ? room.playerAuth.filter(binding => binding && binding.id && binding.uid)
-      .map(binding => String(binding.id))
-    : [];
-  return ids.includes(wanted) || listedIds.includes(wanted) || authenticatedIds.includes(wanted);
+  if (!wanted || !room || typeof room !== 'object') return false;
+  const ids = Array.isArray(room.playerIds) ? room.playerIds : [];
+  return ids.includes(wanted) || hasExactPlayerAuth(room, wanted, authUid);
 }
 
 function isHumanPlayer(room, playerId, authUid) {
@@ -443,7 +461,7 @@ function canActivateSeat(seat, wasAlreadyActive, room, playerId) {
   // only that exact, already-bound seat; never use nickname or client-supplied identity.
   const id = String(playerId || seat.playerId || '');
   const remainsHuman = !!(id && String(seat.playerId || '') === id &&
-    hasRoomPlayerId(room, id) && isHumanPlayer(room, id, seat.authUid));
+    hasRoomPlayerId(room, id, seat.authUid) && isHumanPlayer(room, id, seat.authUid));
   if (remainsHuman) return true;
   const pendingUntil = Number(seat.pendingUntil || 0);
   if (pendingUntil <= Date.now()) return false;
@@ -663,7 +681,7 @@ async function ensureSeat(request, env, uid, body) {
       return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
     }
 
-    const isCurrentHuman = hasRoomPlayerId(room, playerId) &&
+    const isCurrentHuman = hasRoomPlayerId(room, playerId, uid) &&
       isHumanPlayer(room, playerId, uid);
     if (!isCurrentHuman && room.status === 'waiting' && seat.data.active !== true &&
         seat.data.rejoinAllowed === true) {
@@ -825,9 +843,17 @@ async function activateSeat(env, token, uid, code) {
       String(seatSnap.data.playerId || '') !== playerId || String(seatSnap.data.roomId || '') !== code ||
       String(uidSnap.data.authUid || '') !== uid || String(uidSnap.data.playerId || '') !== playerId ||
       String(uidSnap.data.roomId || '') !== code ||
-      Number(seatSnap.data.schema) !== 2 || Number(uidSnap.data.schema) !== 2 ||
-      !hasRoomPlayerId(room, playerId) || !isHumanPlayer(room, playerId, uid)) {
-    throw new HttpError(403, '房間尚未確認此 UID 對應的人類座位，拒絕啟用投票權限。');
+      Number(seatSnap.data.schema) !== 2 || Number(uidSnap.data.schema) !== 2) {
+    throw new HttpError(403, '房間尚未確認此 UID 對應的人類座位，拒絕啟用投票權限。',
+      false, 'seat-binding-mismatch');
+  }
+  if (!hasRoomPlayerId(room, playerId, uid)) {
+    throw new HttpError(403, '房間尚未確認此 UID 對應的人類座位，拒絕啟用投票權限。',
+      false, 'not-room-member');
+  }
+  if (!isHumanPlayer(room, playerId, uid)) {
+    throw new HttpError(403, '房間尚未確認此 UID 對應的人類座位，拒絕啟用投票權限。',
+      false, 'not-human-seat');
   }
   const wasAlreadyActive = seatSnap.data.active === true && uidSnap.data.active === true;
   if (!canActivateSeat(seatSnap.data, wasAlreadyActive, room, playerId)) {
@@ -885,7 +911,7 @@ async function deactivateSeat(env, token, uid, code) {
       Number(uidSnap.data.schema) !== 2 || Number(seatSnap.data.schema) !== 2) {
     throw new HttpError(403, 'Firebase UID 與座位綁定不一致，拒絕停用其他人的座位。');
   }
-  if (hasRoomPlayerId((roomSnap || {}).data || {}, playerId) &&
+  if (hasRoomPlayerId((roomSnap || {}).data || {}, playerId, uid) &&
       isHumanPlayer((roomSnap || {}).data || {}, playerId, uid)) {
     throw new HttpError(409, '玩家仍在房間人類座位中，不能提前停用授權。');
   }
@@ -958,7 +984,7 @@ const seatSnap = await firestoreGet(env, token, seatDocPath(code, targetPlayerId
       Number(seatSnap.data.schema) !== 2 || Number(uidSnap.data.schema) !== 2) {
     throw new HttpError(403, '目標座位與 UID 綁定不一致，拒絕停用。');
   }
-  if (hasRoomPlayerId(room, targetPlayerId) && isHumanPlayer(room, targetPlayerId, targetUid)) {
+  if (hasRoomPlayerId(room, targetPlayerId, targetUid) && isHumanPlayer(room, targetPlayerId, targetUid)) {
     throw new HttpError(409, '目標玩家仍在房間真人名單中，不能停用。');
   }
   const lobby = Array.isArray(room.lobbyPlayers) ? room.lobbyPlayers : [];
@@ -993,6 +1019,64 @@ async function deactivatePlayerWithRetry(env, token, callerUid, code, targetPlay
   return withConflictRetry(() => deactivatePlayer(env, token, callerUid, code, targetPlayerId, allowReclaim), 5);
 }
 
+// ---------------------------------------------------------------------------
+// Host authority: heartbeat / transfer / sync-game.
+//
+// There is no time-based election. `heartbeatAt` is informational only and a
+// silent host is never taken over. Authority changes hands only by an explicit
+// handoff from the current host, or when a human who holds a valid seat takes
+// over after the current host's Seat/UID stopped being active or the host left
+// Root.activePlayerIds (the host left or was removed).
+// ---------------------------------------------------------------------------
+
+// "This UID holds this human seat right now." Mirrors the conditions of
+// Firestore Rules `isBoundIdentity`; room membership is checked separately via
+// hasRoomPlayerId (Rules `roomHasMember`). Nothing here is relaxed:
+//   Root schema 2; Seat and UID in the Root's current generation; both agree on
+//   roomId / playerId / authUid; both schema 2 and active === true; and Root
+//   lists the player in activePlayerIds with activeBindings[player] === uid.
+function isSeatActiveBound(code, generation, root, seatSnap, uidSnap, playerId, uid) {
+  if (!root || Number(root.schema) !== 2 || !seatSnap || !uidSnap || !playerId || !uid) return false;
+  const seat = seatSnap.data || {};
+  const bound = uidSnap.data || {};
+  const activeIds = Array.isArray(root.activePlayerIds) ? root.activePlayerIds.map(String) : [];
+  const bindings = root.activeBindings && typeof root.activeBindings === 'object' ? root.activeBindings : {};
+  return generationMatches(seat, generation) && generationMatches(bound, generation) &&
+    String(seat.playerId || '') === playerId && String(seat.authUid || '') === uid &&
+    String(seat.roomId || '') === code && Number(seat.schema) === 2 && seat.active === true &&
+    String(bound.playerId || '') === playerId && String(bound.authUid || '') === uid &&
+    String(bound.roomId || '') === code && Number(bound.schema) === 2 && bound.active === true &&
+    activeIds.includes(playerId) && String(bindings[playerId] || '') === uid;
+}
+
+// The caller's own Seat/UID pair, resolved from the caller's UID document.
+async function loadCallerSeat(env, token, code, generation, uid) {
+  const uidSnap = await firestoreGet(env, token, uidDocPath(code, uid, generation));
+  const playerId = uidSnap && uidSnap.data ? String(uidSnap.data.playerId || '') : '';
+  const seatSnap = playerId
+    ? await firestoreGet(env, token, seatDocPath(code, playerId, generation)) : null;
+  return { uidSnap: uidSnap, seatSnap: seatSnap, playerId: playerId };
+}
+
+// True while the Root's current host has NOT left: its seat is active and
+// Root-bound, or it is waiting on a live reservation and is about to activate.
+// A missing/inactive Seat or UID, or a host absent from Root.activePlayerIds,
+// means the host left or was removed, so a valid-seat human may take over.
+async function currentHostIsActiveOrPending(env, token, code, generation, root, now) {
+  const hostPlayerId = String(root.hostPlayerId || '');
+  const hostUid = String(root.hostUid || '');
+  if (!hostPlayerId || !hostUid) return false;
+  const [hostSeat, hostUidSnap] = await Promise.all([
+    firestoreGet(env, token, seatDocPath(code, hostPlayerId, generation)),
+    firestoreGet(env, token, uidDocPath(code, hostUid, generation))
+  ]);
+  if (isSeatActiveBound(code, generation, root, hostSeat, hostUidSnap, hostPlayerId, hostUid)) return true;
+  const pendingUntil = Math.max(
+    Number(hostSeat && hostSeat.data && hostSeat.data.pendingUntil || 0),
+    Number(hostUidSnap && hostUidSnap.data && hostUidSnap.data.pendingUntil || 0));
+  return pendingUntil > now;
+}
+
 async function heartbeat(env, token, uid, code) {
   const [roomSnap, rootSnap] = await Promise.all([
     firestoreGet(env, token, roomDocPath(code)),
@@ -1018,6 +1102,10 @@ async function heartbeat(env, token, uid, code) {
       String(uidSnap.data.authUid || '') !== uid) {
     throw new HttpError(403, '目前帳號不是有效的可信房間協調者。');
   }
+  if (!isSeatActiveBound(code, generation, root, seatSnap, uidSnap, playerId, uid)) {
+    throw new HttpError(403, '呼叫者的座位或 UID 目前不是有效的 active 綁定，拒絕更新協調資料。',
+      false, 'caller-seat-inactive');
+  }
   await firestoreCommit(env, token, [
     patchWrite(env, rootDocPath(code), {
       heartbeatAt: timestampNow(), reservationExpiresAt: 0,
@@ -1042,16 +1130,25 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
   if (String(room.hostId || '') !== newHostPlayerId) {
     throw new HttpError(409, '公開房主欄位與移交目標不一致。');
   }
-const targetSeat = await firestoreGet(env, token, seatDocPath(code, newHostPlayerId, generation));
+
+  // Whether handing authority over or taking it over, the caller must itself
+  // hold an active, Root-bound seat.
+  const caller = await loadCallerSeat(env, token, code, generation, uid);
+  if (!isSeatActiveBound(code, generation, root, caller.seatSnap, caller.uidSnap, caller.playerId, uid)) {
+    throw new HttpError(403, '呼叫者的座位或 UID 目前不是有效的 active 綁定，不能移交或接任協調權。',
+      false, 'caller-seat-inactive');
+  }
+
+  const targetSeat = await firestoreGet(env, token, seatDocPath(code, newHostPlayerId, generation));
   if (!targetSeat || !generationMatches(targetSeat.data, generation) ||
       targetSeat.data.active !== true ||
       String(targetSeat.data.roomId || '') !== code ||
       String(targetSeat.data.playerId || '') !== newHostPlayerId) {
-    throw new HttpError(403, '新房主沒有有效的人類座位綁定。');
+    throw new HttpError(403, '新房主沒有有效的人類座位綁定。', false, 'target-seat-invalid');
   }
   const targetUid = String(targetSeat.data.authUid || '');
-  if (!hasRoomPlayerId(room, newHostPlayerId) || !isHumanPlayer(room, newHostPlayerId, targetUid)) {
-    throw new HttpError(403, '移交目標不是房間內的真人座位。');
+  if (!hasRoomPlayerId(room, newHostPlayerId, targetUid) || !isHumanPlayer(room, newHostPlayerId, targetUid)) {
+    throw new HttpError(403, '移交目標不是房間內的真人座位。', false, 'target-not-member');
   }
   const targetUidSnap = await firestoreGet(env, token, uidDocPath(code, targetUid, generation));
   if (!targetUidSnap || !generationMatches(targetUidSnap.data, generation) ||
@@ -1059,14 +1156,23 @@ const targetSeat = await firestoreGet(env, token, seatDocPath(code, newHostPlaye
       String(targetUidSnap.data.playerId || '') !== newHostPlayerId ||
       String(targetUidSnap.data.authUid || '') !== targetUid ||
       String(targetUidSnap.data.roomId || '') !== code) {
-    throw new HttpError(403, '新房主 UID 與座位綁定不一致。');
+    throw new HttpError(403, '新房主 UID 與座位綁定不一致。', false, 'target-uid-mismatch');
   }
-  const currentHost = String(root.hostUid || '') === uid;
-  const heartbeatMs = Date.parse(root.heartbeatAt || '') || 0;
-  const isStaleTakeover = !currentHost && heartbeatMs > 0 &&
-    Date.now() - heartbeatMs > HOST_STALE_MS && targetUid === uid;
-  if (!currentHost && !isStaleTakeover) {
-    throw new HttpError(403, '只有目前房主或逾時後的有效座位持有人可以移交協調權。');
+  if (!isSeatActiveBound(code, generation, root, targetSeat, targetUidSnap, newHostPlayerId, targetUid)) {
+    throw new HttpError(403, '新房主沒有有效的 Root active 綁定。', false, 'target-not-bound');
+  }
+
+  if (String(root.hostUid || '') !== uid) {
+    // Takeover by someone who is not the current Root host: only for themselves,
+    // and only once the current host has really left. No timeout is involved.
+    if (targetUid !== uid || newHostPlayerId !== caller.playerId) {
+      throw new HttpError(403, '非現任房主只能為自己接任協調權，不能指定其他座位。',
+        false, 'takeover-must-target-self');
+    }
+    if (await currentHostIsActiveOrPending(env, token, code, generation, root, Date.now())) {
+      throw new HttpError(403, '原房主仍是有效座位，不能接任協調權；原房主離開或被移除後才能接任。',
+        false, 'host-still-active');
+    }
   }
   await firestoreCommit(env, token, [
     patchWrite(env, rootDocPath(code), {
@@ -1104,6 +1210,10 @@ async function syncGame(env, token, uid, code, requestedGameId) {
       String(seatSnap.data.roomId || '') !== code ||
       gameId !== String(requestedGameId || '')) {
     throw new HttpError(403, '目前帳號無權同步此對局的可信授權。');
+  }
+  if (!isSeatActiveBound(code, generation, root, seatSnap, uidSnap, seatId, uid)) {
+    throw new HttpError(403, '呼叫者的座位或 UID 目前不是有效的 active 綁定，拒絕同步此對局。',
+      false, 'caller-seat-inactive');
   }
   await firestoreCommit(env, token, [
     patchWrite(env, rootDocPath(code), {
@@ -1160,7 +1270,9 @@ async function handleRequest(request, env) {
   } catch (error) {
     const status = error instanceof HttpError ? error.status : 500;
     const message = error && error.message ? error.message : 'Unexpected Worker error.';
-    return json({ ok: false, error: message }, status, origin);
+    const body = { ok: false, error: message };
+    if (error && error.reason) body.reason = error.reason;
+    return json(body, status, origin);
   }
 }
 
@@ -1177,6 +1289,8 @@ export const __test = Object.freeze({
   availableSlots,
   isHumanPlayer,
   hasRoomPlayerId,
+  hasExactPlayerAuth,
+  isSeatActiveBound,
   hasReclaimableBot,
   canActivateSeat,
   isFirestoreWriteConflict,
