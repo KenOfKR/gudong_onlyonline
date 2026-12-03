@@ -16,6 +16,7 @@
   const C = GD.CONFIG;
   const FirestoreRetry = GD.FirestoreRetry || null;
   const authorityCache = new Map();
+  const pendingSeatActivation = new Set();
   const gameSyncInFlight = new Map();
   const refreshInFlight = new Map();
   const seatCheckInFlight = new Map();
@@ -595,6 +596,24 @@
     authorityCache.set(docId(newRoom.roomId), snap.data() || {});
   }
 
+  // The public hostId may change inside Net.join before the reservation seat
+  // is active. Defer trusted authority transfer until activation has succeeded.
+  async function reconcileJoinedHostAuthority(room) {
+    if (!room || !room.roomId || !room.hostId || !db()) return false;
+    const snap = await rootRef(room).get();
+    if (!snap.exists) throw new Error('找不到房間可信授權 Root，無法確認房主。');
+    const rootData = snap.data() || {};
+    authorityCache.set(docId(room.roomId), rootData);
+    if (String(rootData.hostPlayerId || '') === String(room.hostId) &&
+        String(rootData.hostUid || '') === nowUid()) return true;
+    const heartbeatAt = Date.parse(String(rootData.heartbeatAt || '')) || 0;
+    const isCurrentUid = String(rootData.hostUid || '') === nowUid();
+    const staleEnough = heartbeatAt > 0 && Date.now() - heartbeatAt > 25000;
+    if (!isCurrentUid && !staleEnough) return false;
+    await transferAuthority({ hostId: String(rootData.hostPlayerId || '') }, room);
+    return true;
+  }
+
   const Security = {
     isNewMidGameJoinRejection,
     async afterJoin(room) {
@@ -908,9 +927,11 @@
     }
     Net.setMyId(reservation.playerId);
     let joined = null;
+    pendingSeatActivation.add(targetRoomCode);
     try {
       joined = await originalJoin(normalizedOptions);
       await Security.activateOwnSeat(joined);
+      await reconcileJoinedHostAuthority(joined);
       await Security.afterJoin(joined);
       Net.commit(Net.room() || joined);
       return joined;
@@ -920,13 +941,18 @@
       try { Net.leave(true, true); } catch (_) {}
       Net.setMyId(Net.localPlayerId());
       throw error;
+    } finally {
+      pendingSeatActivation.delete(targetRoomCode);
     }
   };
 
   async function afterCommitted(before, latest) {
     if (!before || !latest || Net.mode() !== 'online' || before.roomId !== latest.roomId) return;
     try {
-      if (before.hostId !== latest.hostId && latest.hostId) await transferAuthority(before, latest);
+      if (before.hostId !== latest.hostId && latest.hostId &&
+          !pendingSeatActivation.has(String(latest.roomId))) {
+        await transferAuthority(before, latest);
+      }
       // Only membership changes need seat reconciliation. Ordinary speech,
       // progress and turn commits must not reread the authority Root twice.
       const beforeHumans = (before.humanPlayerIds || []).map(String).sort().join('|');
