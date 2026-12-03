@@ -50,3 +50,9 @@ npx wrangler deploy
 - 座位先以短效預約建立，房間文件成功寫入且座位確實存在後才會啟用。
 - 投票 commitment、receipt、seal 與 game-over seal 仍由 Firestore Rules 驗證；封票完整性檢查讀取 Root 的可信 `activePlayerIds`／`activeBindings`，不再以可被客戶端改寫的公開 `playerAuth` 清單計算。此 Worker 不讀取或改寫任何票面資料。
 - 本 Worker 不會呼叫或修改既有 Gemini Proxy。
+
+## Firestore Security Rules 相容性
+
+新世代 Seat／UID 綁定位於 `generations/{generation}` 子集合，因此必須同步使用 Repository 根目錄的 `FIRESTORE-RULES-v10.11.16-COMPLETE.rules`。此規則保留舊版 Root 的 `/seats`、`/uids` 路徑相容性，並只允許依 Root 目前 `generation` 讀取新路徑。
+
+部署 Worker 不會自動發布 Firestore Security Rules。請在 Firebase Console → Firestore Database → Rules，貼上該檔案內容並按 Publish；完成後再讓玩家加入重新建立的房間。不要放寬 Root、Seat 或 UID 的客戶端寫入權限。
