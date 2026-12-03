@@ -6,6 +6,7 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const net = fs.readFileSync(path.join(root, 'js/net.js'), 'utf8');
 const security = fs.readFileSync(path.join(root, 'js/room-security.js'), 'utf8');
+const engine = fs.readFileSync(path.join(root, 'js/core/engine.js'), 'utf8');
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 
@@ -53,6 +54,34 @@ assert(lobby.includes('if (cloudSnap.exists) continue;'),
 assert(lobby.includes('console.warn(\'[net] 無法驗證本機房間來源'),
   'lobby must fail closed if source verification fails');
 
+// Normal human leave must stop binding listeners before Room.playerIds changes.
+const leaveSection = body(net, '    leave(silent, hardStop = false) {', '    adoptInBackground(data, srcMode) {');
+const activeLeaveBranch = leaveSection.slice(leaveSection.indexOf("if (!hardStop && room && room.status !== 'waiting' && room.status !== 'gameover')"));
+assert(activeLeaveBranch.indexOf('prepareOwnSeatLeave(leavingRoom)') >= 0,
+  'active-game leave must stop Seat/UID listeners');
+assert(activeLeaveBranch.indexOf('prepareOwnSeatLeave(leavingRoom)') < activeLeaveBranch.indexOf('Net.actOnRoom(leavingRoom'),
+  'active-game listener cleanup must precede Room transaction');
+
+const waitingLeaveBranch = leaveSection.slice(leaveSection.indexOf("if (!hardStop && room && (room.status === 'waiting' || room.status === 'gameover'))"));
+assert(waitingLeaveBranch.indexOf('prepareOwnSeatLeave(leavingRoom)') >= 0,
+  'waiting-room leave must stop Seat/UID listeners');
+assert(waitingLeaveBranch.indexOf('prepareOwnSeatLeave(leavingRoom)') < waitingLeaveBranch.indexOf('Net.actOnRoom(leavingRoom'),
+  'waiting-room listener cleanup must precede Room transaction');
+
+const newRoom = body(engine, '  Engine.newRoom = function', '  const freeColor =');
+assert(newRoom.includes('seatReservations: {}'), 'new rooms must initialize seat reservations');
+const addPlayer = body(engine, '  Engine.addPlayer = function', '  Engine.fillBots = function');
+assert(addPlayer.includes('room.seatReservations[String(id)]'),
+  'addPlayer must look up the returning player seat reservation');
+assert(addPlayer.includes('const nextSeat = canRestoreSeat ? preferredSeat : freeSeat(room);'),
+  'addPlayer restores the prior seat only when it remains free');
+assert(addPlayer.includes('delete room.seatReservations[String(id)];'),
+  'the seat reservation must be consumed');
+
+const waitingLeaveTx = waitingLeaveBranch.slice(waitingLeaveBranch.indexOf('const task = Net.actOnRoom(leavingRoom, r => {'));
+assert(waitingLeaveTx.includes('r.seatReservations[String(leavingPlayerId)]'),
+  'waiting-room leave must persist the departing player seat');
+
 // A remote close event must invalidate local copies and active listeners.
 const subscribe = body(net, '  function subscribe(key) {', '  GD.Net = Net;');
 assert(subscribe.includes('GD.store.remove(C.STORAGE.room + closedRoomId);'),
@@ -63,8 +92,25 @@ assert(subscribe.includes('if (bgRoom && String(bgRoom.roomId) === closedRoomId)
   'a cloud close must clear the background room');
 
 // Both the regular page and the Service Worker must fetch the patched assets.
-assert(index.includes('js/net.js?v=10.11.15') && index.includes('js/room-security.js?v=10.11.15'));
-assert(sw.includes("gudong-v10.11.15-shell"));
-assert(sw.includes('js/net.js?v=10.11.15') && sw.includes('js/room-security.js?v=10.11.15'));
+assert(index.includes('js/net.js?v=10.11.16') && index.includes('js/room-security.js?v=10.11.16') && index.includes('js/core/engine.js?v=10.11.16'));
+assert(sw.includes("gudong-v10.11.16-shell"));
+assert(sw.includes('js/net.js?v=10.11.16') && sw.includes('js/room-security.js?v=10.11.16') && sw.includes('js/core/engine.js?v=10.11.16'));
 
-console.log('online room listener/lobby ghost regression PASS');
+const GD = require('./harness')();
+const seatRoom = GD.Engine.newRoom('SEATRETURN', 'host-player');
+GD.Engine.addPlayer(seatRoom, { id: 'host-player', name: '房主', isBot: false });
+seatRoom.seatReservations['guest-player'] = { seatIndex: 6, updatedAt: Date.now() };
+const returningGuest = GD.Engine.addPlayer(seatRoom, { id: 'guest-player', name: 'Guest', isBot: false });
+assert.strictEqual(returningGuest.seatIndex, 6, 'returning guest should reclaim their saved physical seat');
+assert.strictEqual(Object.prototype.hasOwnProperty.call(seatRoom.seatReservations, 'guest-player'), false,
+  'seat reservation must be consumed after reclaim');
+
+const occupiedRoom = GD.Engine.newRoom('SEATOCCUPIED', 'host-player');
+GD.Engine.addPlayer(occupiedRoom, { id: 'host-player', name: '房主', isBot: false });
+GD.Engine.addPlayer(occupiedRoom, { id: 'other-player', name: '另一位玩家', isBot: false });
+occupiedRoom.seatReservations['guest-player'] = { seatIndex: 1, updatedAt: Date.now() };
+const movedGuest = GD.Engine.addPlayer(occupiedRoom, { id: 'guest-player', name: 'Guest', isBot: false });
+assert.notStrictEqual(movedGuest.seatIndex, 1,
+  'a returning Guest must not displace a player who already occupies the preferred seat');
+
+console.log('online room listener/lobby/leave-seat regression PASS');
