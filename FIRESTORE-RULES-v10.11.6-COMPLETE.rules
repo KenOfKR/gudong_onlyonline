@@ -67,17 +67,20 @@ service cloud.firestore {
       return rootData.schema == 2
         && rootData.roomId == room.roomId
         && ids is list
+        && ids.size() >= 1
         && ids.size() <= 8
         && rootData.activeBindings is map
         && room.playerIds is list
-        && (ids.size() < 1 || trustedActiveBindingForUser(rootData, room, ids[0], uid))
-        && (ids.size() < 2 || trustedActiveBindingForUser(rootData, room, ids[1], uid))
-        && (ids.size() < 3 || trustedActiveBindingForUser(rootData, room, ids[2], uid))
-        && (ids.size() < 4 || trustedActiveBindingForUser(rootData, room, ids[3], uid))
-        && (ids.size() < 5 || trustedActiveBindingForUser(rootData, room, ids[4], uid))
-        && (ids.size() < 6 || trustedActiveBindingForUser(rootData, room, ids[5], uid))
-        && (ids.size() < 7 || trustedActiveBindingForUser(rootData, room, ids[6], uid))
-        && (ids.size() < 8 || trustedActiveBindingForUser(rootData, room, ids[7], uid));
+        && (
+          (ids.size() > 0 && trustedActiveBindingForUser(rootData, room, ids[0], uid))
+          || (ids.size() > 1 && trustedActiveBindingForUser(rootData, room, ids[1], uid))
+          || (ids.size() > 2 && trustedActiveBindingForUser(rootData, room, ids[2], uid))
+          || (ids.size() > 3 && trustedActiveBindingForUser(rootData, room, ids[3], uid))
+          || (ids.size() > 4 && trustedActiveBindingForUser(rootData, room, ids[4], uid))
+          || (ids.size() > 5 && trustedActiveBindingForUser(rootData, room, ids[5], uid))
+          || (ids.size() > 6 && trustedActiveBindingForUser(rootData, room, ids[6], uid))
+          || (ids.size() > 7 && trustedActiveBindingForUser(rootData, room, ids[7], uid))
+        );
     }
     function isBoundRoomUser(roomDocId) {
       return request.auth != null
