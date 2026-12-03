@@ -124,8 +124,10 @@ const transactionRunner = body(net, '  async function run(fn,', '  function subs
 assert(transactionRunner.includes('getRoomTransactionBase(snap, active, activeMode, options)'),
   'online room transaction must select its base through the guarded replacement helper');
 const joinFlow = body(net, '    async join({ code, name, asMode, fillBots = false, spectatorOnly = false }) {', '    leave(silent, hardStop = false) {');
-assert(joinFlow.includes('const startFreshRoom = !existing || isClosedOrStaleRoom(existing);'),
-  'join must identify when it starts from a clean room');
+assert(joinFlow.includes('const startFreshRoom = !existing || isClosedOrStaleRoom(existing) || workerFreshReservation;'),
+  'join must honor a Worker fresh-lifecycle reservation even if a stale tab refreshed updatedAt');
+assert(joinFlow.includes('requireFreshRoomReservation: workerFreshReservation'),
+  'fresh-lifecycle replacement must require a transaction-time trusted Root check');
 assert(joinFlow.includes("replaceClosedOrStale: mode === 'online' && startFreshRoom"),
   'only fresh online joins may request closed-room replacement');
 const secureJoinFlow = body(security, '  Net.join = async options => {', '  // Read-only, runs once after /v1/seat/activate');
@@ -179,9 +181,11 @@ function makeCloudRoom(options) {
   return room;
 }
 
-function createFakeFirestore(initialRoom, concurrentRoom) {
+function createFakeFirestore(initialRoom, concurrentRoom, initialRoot = null) {
   const roomPath = 'GudongOnlineGame/v9_room_8888';
+  const rootPath = 'GudongRoomSecurity/v9_room_8888';
   const documents = new Map([[roomPath, cloneJson(initialRoom)]]);
+  if (initialRoot) documents.set(rootPath, cloneJson(initialRoot));
   let injectRace = !!concurrentRoom;
 
   function snapshot(path) {
@@ -225,12 +229,12 @@ function createFakeFirestore(initialRoom, concurrentRoom) {
     }
   };
 
-  return { db, documents, roomPath };
+  return { db, documents, roomPath, rootPath };
 }
 
-async function joinCloudRoom(initialRoom, concurrentRoom = null) {
+async function joinCloudRoom(initialRoom, concurrentRoom = null, joinOptions = {}) {
   const testGD = require('./harness')();
-  const fake = createFakeFirestore(initialRoom, concurrentRoom);
+  const fake = createFakeFirestore(initialRoom, concurrentRoom, joinOptions.root || null);
   const user = {
     uid: 'uid-regression-current',
     displayName: 'Regression Tester',
@@ -250,15 +254,23 @@ async function joinCloudRoom(initialRoom, concurrentRoom = null) {
   };
   testGD.Net.init();
   testGD.Net.setMyId('p_regression_new_host');
-  const joined = await testGD.Net.join({
-    code: '8888',
-    name: '新房主',
-    asMode: 'online',
-    fillBots: false
-  });
+  let joined = null;
+  let error = null;
+  try {
+    joined = await testGD.Net.join({
+      code: '8888',
+      name: '新房主',
+      asMode: 'online',
+      fillBots: false,
+      _workerFreshReservation: joinOptions.workerFreshReservation === true
+    });
+  } catch (caught) {
+    error = caught;
+  }
 
   return {
     joined,
+    error,
     stored: fake.documents.get(fake.roomPath),
     hadRace: !!concurrentRoom
   };
@@ -323,6 +335,36 @@ function oldFullRoom(closed, updatedAt) {
     'a stale room recreation must not reuse the old full player list');
   assert.deepStrictEqual(staleResult.joined.spectators, [],
     'a stale room recreation must not reuse old spectators');
+
+  // Worker rotates the trusted generation after deciding the old room is stale.
+  // A stale tab can refresh the public updatedAt before Net.join starts; the
+  // generation-bound reservation must still recreate the room, not add a spectator.
+  const freshRoot = {
+    roomId: '8888', schema: 2, generation: 'fresh-generation',
+    hostPlayerId: newPlayerId, hostUid: 'uid-regression-current',
+    reservationPlayerId: newPlayerId, reservationUid: 'uid-regression-current',
+    activeSeats: 0, activePlayerIds: [], pendingSeats: 1,
+    reservationExpiresAt: Date.now() + 120000
+  };
+  const refreshedOldRoom = await joinCloudRoom(oldFullRoom(false, now), null, {
+    workerFreshReservation: true, root: freshRoot
+  });
+  assert.ifError(refreshedOldRoom.error);
+  assert.deepStrictEqual(refreshedOldRoom.joined.players.map(p => p.id), [newPlayerId],
+    'a Worker-authorized new generation must replace a recently refreshed stale public room');
+  assert.deepStrictEqual(refreshedOldRoom.stored.playerIds, [newPlayerId],
+    'the refreshed stale room must publish only the new generation host');
+  assert.strictEqual(refreshedOldRoom.stored.hostId, newPlayerId,
+    'the generation-bound replacement must not preserve the retired host');
+
+  // A stale/mismatched Root must never authorize overwriting the public room.
+  const mismatchedRoot = { ...freshRoot, hostPlayerId: 'p_someone_else', reservationPlayerId: 'p_someone_else' };
+  const rejectedReplacement = await joinCloudRoom(oldFullRoom(false, now), null, {
+    workerFreshReservation: true, root: mismatchedRoot
+  });
+  assert(rejectedReplacement.error, 'a mismatched trusted Root must abort fresh-room replacement');
+  assert.deepStrictEqual(rejectedReplacement.stored.playerIds, oldFullRoom(false, now).playerIds,
+    'an unverified reservation must leave the public room untouched');
 
   // Two tabs signed into the same account receive the same idempotent Worker
   // reservation. The first tab may commit the room while the second transaction
