@@ -23,6 +23,8 @@ assert(watcher.includes('if (!boundKeys.has(key) || bindingWatchers.has(key)) re
   'watchOwnBinding must require a verified binding before creating listeners');
 assert(watcher.includes('if (bindingWatchers.get(key) === stop) bindingWatchers.delete(key);'),
   'terminal listener failures must remove their watcher key');
+assert(watcher.includes('if (stopped) return; // Ignore a terminal callback'),
+  'a queued listener error after intentional unsubscribe must be ignored');
 assert(watcher.includes('boundKeys.delete(key);\n      stop();'),
   'terminal listener failures must clear local authorization');
 assert(watcher.includes('if (offSeat) offSeat()') && watcher.includes('if (offUid) offUid()'),
