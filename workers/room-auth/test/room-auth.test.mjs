@@ -78,6 +78,17 @@ test('bot identity is never treated as a human seat', () => {
   assert.equal(__test.hasReclaimableBot(room, 'p_unknown'), false);
 });
 
+test('legacy public playerAuth snapshot proves only its matching UID-bound human seat', () => {
+  const room = {
+    playerIds: ['p_legacy'],
+    playerAuth: [{ id: 'p_legacy', uid: 'uid_legacy' }]
+  };
+  assert.equal(__test.hasRoomPlayerId(room, 'p_legacy'), true);
+  assert.equal(__test.isHumanPlayer(room, 'p_legacy', 'uid_legacy'), true);
+  assert.equal(__test.isHumanPlayer(room, 'p_legacy', 'uid_other'), false);
+  assert.equal(__test.isHumanPlayer(room, 'p_missing', 'uid_legacy'), false);
+});
+
 test('Firestore stored-version/base-version preconditions are retriable conflicts even when REST returns 400', () => {
   const message = 'The stored version (1796103092512034) does not match the required base version (1796103091528048).';
   assert.equal(__test.isFirestoreWriteConflict(400, message), true);

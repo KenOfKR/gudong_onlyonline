@@ -407,13 +407,26 @@ function hasRoomPlayerId(room, playerId) {
   if (!wanted) return false;
   const ids = Array.isArray(room && room.playerIds) ? room.playerIds.map(String) : [];
   const listedIds = roomPlayerLists(room).flat().filter(Boolean).map(p => String(p.id || ''));
-  return ids.includes(wanted) || listedIds.includes(wanted);
+  const authenticatedIds = Array.isArray(room && room.playerAuth)
+    ? room.playerAuth.filter(binding => binding && binding.id && binding.uid)
+      .map(binding => String(binding.id))
+    : [];
+  return ids.includes(wanted) || listedIds.includes(wanted) || authenticatedIds.includes(wanted);
 }
 
-function isHumanPlayer(room, playerId) {
+function isHumanPlayer(room, playerId, authUid) {
   const wanted = String(playerId || '');
-  return !!wanted && roomPlayerLists(room).some(players =>
+  if (!wanted) return false;
+  const listedHuman = roomPlayerLists(room).some(players =>
     players.some(p => p && !p.isBot && String(p.id) === wanted));
+  if (listedHuman) return true;
+  // Older public snapshots may omit lobbyPlayers while retaining playerAuth.
+  // This is only a membership hint; activation still requires the Worker-owned
+  // Seat/UID pair to match authUid, roomId, playerId and generation.
+  const uid = String(authUid || '');
+  return !!(uid && Array.isArray(room && room.playerAuth) &&
+    room.playerAuth.some(binding => binding && String(binding.id || '') === wanted &&
+      String(binding.uid || '') === uid));
 }
 
 function hasReclaimableBot(room, playerId) {
@@ -431,7 +444,7 @@ function canActivateSeat(seat, wasAlreadyActive, room, playerId) {
   const id = String(playerId || seat.playerId || '');
   const remainsHuman = !!(id && String(seat.playerId || '') === id &&
     Array.isArray(room.playerIds) && room.playerIds.map(String).includes(id) &&
-    isHumanPlayer(room, id));
+    isHumanPlayer(room, id, seat.authUid));
   if (remainsHuman) return true;
   const pendingUntil = Number(seat.pendingUntil || 0);
   if (pendingUntil <= Date.now()) return false;
@@ -622,8 +635,8 @@ async function ensureSeat(request, env, uid, body) {
         String(mapped.data.authUid || '') !== uid || String(mapped.data.roomId || '') !== code) {
       throw new HttpError(403, 'Firebase UID 與座位綁定不一致，已拒絕使用此座位。');
     }
-    const isCurrentHuman = isHumanPlayer(room, playerId) && Array.isArray(room.playerIds) &&
-      room.playerIds.includes(playerId);
+    const isCurrentHuman = hasRoomPlayerId(room, playerId) &&
+      isHumanPlayer(room, playerId, uid);
     if (!isCurrentHuman && room.status === 'waiting' && seat.data.active !== true &&
         seat.data.rejoinAllowed === true) {
       const pendingUntil = Number(seat.data.pendingUntil || 0);
@@ -785,7 +798,7 @@ async function activateSeat(env, token, uid, code) {
       String(uidSnap.data.authUid || '') !== uid || String(uidSnap.data.playerId || '') !== playerId ||
       String(uidSnap.data.roomId || '') !== code ||
       Number(seatSnap.data.schema) !== 2 || Number(uidSnap.data.schema) !== 2 ||
-      !hasRoomPlayerId(room, playerId) || !isHumanPlayer(room, playerId)) {
+      !hasRoomPlayerId(room, playerId) || !isHumanPlayer(room, playerId, uid)) {
     throw new HttpError(403, '房間尚未確認此 UID 對應的人類座位，拒絕啟用投票權限。');
   }
   const wasAlreadyActive = seatSnap.data.active === true && uidSnap.data.active === true;
@@ -844,8 +857,8 @@ async function deactivateSeat(env, token, uid, code) {
       Number(uidSnap.data.schema) !== 2 || Number(seatSnap.data.schema) !== 2) {
     throw new HttpError(403, 'Firebase UID 與座位綁定不一致，拒絕停用其他人的座位。');
   }
-  if (isHumanPlayer((roomSnap || {}).data || {}, playerId) &&
-      hasRoomPlayerId((roomSnap || {}).data || {}, playerId)) {
+  if (hasRoomPlayerId((roomSnap || {}).data || {}, playerId) &&
+      isHumanPlayer((roomSnap || {}).data || {}, playerId, uid)) {
     throw new HttpError(409, '玩家仍在房間人類座位中，不能提前停用授權。');
   }
   const wasActive = seatSnap.data.active === true;
@@ -902,10 +915,7 @@ async function deactivatePlayer(env, token, callerUid, code, targetPlayerId, all
       String(root.hostPlayerId || '') !== String(room.hostId || '')) {
     throw new HttpError(403, '只有目前可信房主可以停用其他玩家的座位。');
   }
-  if (hasRoomPlayerId(room, targetPlayerId) && isHumanPlayer(room, targetPlayerId)) {
-    throw new HttpError(409, '目標玩家仍在房間真人名單中，不能停用。');
-  }
-  const seatSnap = await firestoreGet(env, token, seatDocPath(code, targetPlayerId, generation));
+const seatSnap = await firestoreGet(env, token, seatDocPath(code, targetPlayerId, generation));
   if (!seatSnap) return { roomCode: code, playerId: targetPlayerId, deactivated: false };
   const targetUid = String(seatSnap.data.authUid || '');
   const uidSnap = targetUid
@@ -919,6 +929,9 @@ async function deactivatePlayer(env, token, callerUid, code, targetPlayerId, all
       String(uidSnap.data.authUid || '') !== targetUid ||
       Number(seatSnap.data.schema) !== 2 || Number(uidSnap.data.schema) !== 2) {
     throw new HttpError(403, '目標座位與 UID 綁定不一致，拒絕停用。');
+  }
+  if (hasRoomPlayerId(room, targetPlayerId) && isHumanPlayer(room, targetPlayerId, targetUid)) {
+    throw new HttpError(409, '目標玩家仍在房間真人名單中，不能停用。');
   }
   const lobby = Array.isArray(room.lobbyPlayers) ? room.lobbyPlayers : [];
   const replacement = lobby.find(player => player && player.isBot === true &&
@@ -1001,10 +1014,7 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
   if (String(room.hostId || '') !== newHostPlayerId) {
     throw new HttpError(409, '公開房主欄位與移交目標不一致。');
   }
-  if (!hasRoomPlayerId(room, newHostPlayerId) || !isHumanPlayer(room, newHostPlayerId)) {
-    throw new HttpError(403, '移交目標不是房間內的真人座位。');
-  }
-  const targetSeat = await firestoreGet(env, token, seatDocPath(code, newHostPlayerId, generation));
+const targetSeat = await firestoreGet(env, token, seatDocPath(code, newHostPlayerId, generation));
   if (!targetSeat || !generationMatches(targetSeat.data, generation) ||
       targetSeat.data.active !== true ||
       String(targetSeat.data.roomId || '') !== code ||
@@ -1012,6 +1022,9 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
     throw new HttpError(403, '新房主沒有有效的人類座位綁定。');
   }
   const targetUid = String(targetSeat.data.authUid || '');
+  if (!hasRoomPlayerId(room, newHostPlayerId) || !isHumanPlayer(room, newHostPlayerId, targetUid)) {
+    throw new HttpError(403, '移交目標不是房間內的真人座位。');
+  }
   const targetUidSnap = await firestoreGet(env, token, uidDocPath(code, targetUid, generation));
   if (!targetUidSnap || !generationMatches(targetUidSnap.data, generation) ||
       targetUidSnap.data.active !== true ||
@@ -1135,6 +1148,7 @@ export const __test = Object.freeze({
   decodeFields,
   availableSlots,
   isHumanPlayer,
+  hasRoomPlayerId,
   hasReclaimableBot,
   canActivateSeat,
   isFirestoreWriteConflict,
