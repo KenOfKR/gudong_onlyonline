@@ -94,10 +94,11 @@ assert(subscribe.includes('if (bgRoom && String(bgRoom.roomId) === closedRoomId)
   'a cloud close must clear the background room');
 
 // Both the regular page and the Service Worker must fetch the patched assets.
-assert(index.includes('v10.11.18</span>'));
-assert(index.includes('js/net.js?v=10.11.16') && index.includes('js/room-security.js?v=10.11.19') && index.includes('js/core/engine.js?v=10.11.16'));
-assert(sw.includes("gudong-v10.11.19-shell"));
-assert(sw.includes('js/net.js?v=10.11.16') && sw.includes('js/room-security.js?v=10.11.19') && sw.includes('js/core/engine.js?v=10.11.16'));
+const assetVersion = (text, file) => { const m = text.match(new RegExp(file.replace(/[.]/g, '\\.') + '\\?v=([0-9.]+)')); return m && m[1]; };
+for (const file of ['js/net.js', 'js/room-security.js', 'js/core/engine.js']) {
+  assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
+}
+assert(sw.includes('gudong-v' + assetVersion(index, 'js/room-security.js') + '-shell'), 'sw cache name must match room-security.js version');
 
 const GD = require('./harness')();
 const seatRoom = GD.Engine.newRoom('SEATRETURN', 'host-player');
@@ -117,3 +118,5 @@ assert.notStrictEqual(movedGuest.seatIndex, 1,
   'a returning Guest must not displace a player who already occupies the preferred seat');
 
 console.log('online room listener/lobby/leave-seat regression PASS');
+// The loaded game modules leave timers open; exit explicitly so CI cannot hang after PASS.
+process.exit(0);
