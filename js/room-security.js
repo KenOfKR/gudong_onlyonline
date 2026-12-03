@@ -920,6 +920,14 @@
     }
     if (!reservation || !reservation.playerId) throw new Error('授權服務沒有簽發玩家座位 ID，已拒絕加入。');
 
+    console.info('[room-security][fresh-room]', 'reservation-received', {
+      roomCode: targetRoomCode,
+      reservationPlayerId: String(reservation.playerId || ''),
+      reservationIsNewRoom: reservation.isNewRoom === true,
+      reservationActive: reservation.active === true,
+      currentPlayerIdBeforeReservation: String(Net.myId || '')
+    });
+
     if (!isRejoiningSameRoom && (Net.room() || Net.bgRoom())) {
       const leaveResult = Net.leave(true);
       if (leaveResult && typeof leaveResult.then === 'function') await leaveResult;
@@ -936,6 +944,19 @@
         _workerFreshReservation: reservation && reservation.isNewRoom === true
       };
       joined = await originalJoin(joinOptions);
+      console.info('[room-security][fresh-room]', 'join-returned', {
+        roomCode: targetRoomCode,
+        reservationPlayerId: String(reservation.playerId || ''),
+        netPlayerId: String(Net.myId || ''),
+        roomHostId: String(joined && joined.hostId || ''),
+        roomRev: Number(joined && joined.rev || 0),
+        roomPlayerCount: Array.isArray(joined && joined.players) ? joined.players.length : -1,
+        joinedContainsReservationPlayer: Array.isArray(joined && joined.players) &&
+          joined.players.some(player => String(player && player.id || '') === String(reservation.playerId)),
+        joinedPlayerIds: Array.isArray(joined && joined.players)
+          ? joined.players.map(player => String(player && player.id || ''))
+          : []
+      });
       try { await Security.activateOwnSeat(joined); }
       catch (activateError) {
         if (activateError && Number(activateError.status) === 403) await diagnoseActivateDenial(targetRoomCode, reservation.playerId);
@@ -946,6 +967,14 @@
       Net.commit(Net.room() || joined);
       return joined;
     } catch (error) {
+      console.error('[room-security][fresh-room]', 'join-or-activation-failed', {
+        roomCode: targetRoomCode,
+        reservationPlayerId: String(reservation && reservation.playerId || ''),
+        netPlayerId: String(Net.myId || ''),
+        errorStatus: Number(error && error.status || 0),
+        errorPath: String(error && error.path || ''),
+        errorMessage: String(error && error.message || error || '').slice(0, 240)
+      });
       // Keep the server-side human seat intact after an activation/sync failure.
       // A second normal leave here would race the same Worker seat writes again.
       try { Net.leave(true, true); } catch (_) {}
