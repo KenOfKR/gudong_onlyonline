@@ -33,6 +33,9 @@ assert.match(rules, /function trustedActiveBinding\(roomDocId, playerId, uid\)/)
 assert.match(rules, /rootData\.activeBindings\[playerId\] == uid/);
 assert.match(rules, /function trustedRoomUserBinding\(roomDocId, uid\)/);
 assert.match(rules, /ids\.size\(\) <= 8/);
+assert.match(rules, /ids\\.size\\(\\) >= 1/);
+assert.match(rules, /ids\\.size\\(\\) > 0 && trustedActiveBindingForUser/);
+assert.match(rules, /\\|\\| \\(ids\\.size\\(\\) > 7 && trustedActiveBindingForUser/);
 assert.match(rules, /trustedActiveBindingForUser\(rootData, room, ids\[7\], uid\)/);
 assert.match(rules, /function isOwnSeat\(roomDocId, playerId\)[\s\S]*?uidPath\(roomDocId, request\.auth\.uid\)/);
 console.log('generation-scoped Firestore rules static regression PASS');
