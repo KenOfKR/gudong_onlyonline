@@ -778,20 +778,25 @@
   GD.RoomSecurity = Security;
 
   Security.activateOwnSeat = async room => workerRequest('/v1/seat/activate', { roomCode: String(room.roomId) });
-  Security.deactivateOwnSeat = async room => {
+
+  // Stop this player's Seat/UID listeners before Room membership is removed.
+  // The ensuing Rules revocation is expected, not a listener failure.
+  Security.prepareOwnSeatLeave = room => {
+    if (!room) return;
     const uid = nowUid();
-    try {
-      return await workerRequest('/v1/seat/deactivate', { roomCode: String(room.roomId) });
-    } finally {
-      const prefix = String(room.roomId) + '|' + uid + '|';
-      for (const key of [...boundKeys]) if (key.startsWith(prefix)) boundKeys.delete(key);
-      for (const [key, off] of bindingWatchers.entries()) {
-        if (key.startsWith(prefix)) {
-          try { off(); } catch (_) {}
-          bindingWatchers.delete(key);
-        }
+    const prefix = String(room.roomId) + '|' + uid + '|';
+    for (const key of [...boundKeys]) if (key.startsWith(prefix)) boundKeys.delete(key);
+    for (const [key, off] of bindingWatchers.entries()) {
+      if (key.startsWith(prefix)) {
+        try { off(); } catch (_) {}
+        bindingWatchers.delete(key);
       }
     }
+  };
+
+  Security.deactivateOwnSeat = async room => {
+    Security.prepareOwnSeatLeave(room);
+    return workerRequest('/v1/seat/deactivate', { roomCode: String(room.roomId) });
   };
 
   const originalJoin = Net.join.bind(Net);
