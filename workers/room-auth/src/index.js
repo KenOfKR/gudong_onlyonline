@@ -443,8 +443,7 @@ function canActivateSeat(seat, wasAlreadyActive, room, playerId) {
   // only that exact, already-bound seat; never use nickname or client-supplied identity.
   const id = String(playerId || seat.playerId || '');
   const remainsHuman = !!(id && String(seat.playerId || '') === id &&
-    Array.isArray(room.playerIds) && room.playerIds.map(String).includes(id) &&
-    isHumanPlayer(room, id, seat.authUid));
+    hasRoomPlayerId(room, id) && isHumanPlayer(room, id, seat.authUid));
   if (remainsHuman) return true;
   const pendingUntil = Number(seat.pendingUntil || 0);
   if (pendingUntil <= Date.now()) return false;

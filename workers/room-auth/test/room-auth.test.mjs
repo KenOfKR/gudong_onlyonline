@@ -99,6 +99,16 @@ test('Firestore stored-version/base-version preconditions are retriable conflict
   assert.ok(__test.retryDelay(1) > __test.retryDelay(0));
 });
 
+test('legacy playerAuth seat can recover only for the same UID without playerIds/lobbyPlayers', () => {
+  const seat = { playerId: 'p_legacy', authUid: 'uid_legacy', active: false, pendingUntil: 0, rejoinAllowed: false };
+  const room = {
+    status: 'discussion',
+    playerAuth: [{ id: 'p_legacy', uid: 'uid_legacy' }]
+  };
+  assert.equal(__test.canActivateSeat(seat, false, room, 'p_legacy'), true);
+  assert.equal(__test.canActivateSeat({ ...seat, authUid: 'uid_other' }, false, room, 'p_legacy'), false);
+});
+
 test('an exact UID-bound seat still present as a human can recover from stale deactivation without a live reservation', () => {
   const seat = { playerId: 'p_return', active: false, pendingUntil: 0, rejoinAllowed: false };
   const room = {
