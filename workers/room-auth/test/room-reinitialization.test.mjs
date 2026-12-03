@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, webcrypto } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import worker, { __test } from '../src/index.js';
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
@@ -230,4 +231,16 @@ test('Worker reinitializes a closed room without Root, keeps old generation data
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('published Firestore rules resolve both legacy and generation-scoped binding paths', async () => {
+  const rules = await readFile(new URL('../../../FIRESTORE-RULES-v10.11.16-COMPLETE.rules', import.meta.url), 'utf8');
+  assert.match(rules, /function roomGeneration\(roomDocId\)/);
+  assert.match(rules, /function seatPath\(roomDocId, playerId\)/);
+  assert.match(rules, /function uidPath\(roomDocId, uid\)/);
+  assert.match(rules, /GudongRoomSecurity\/\$\(roomDocId\)\/generations\/\$\(generation\)\/seats/);
+  assert.match(rules, /GudongRoomSecurity\/\$\(roomDocId\)\/generations\/\$\(generation\)\/uids/);
+  assert.match(rules, /match \/generations\/\{generation\}\/seats\/\{playerId\}/);
+  assert.match(rules, /match \/generations\/\{generation\}\/uids\/\{uid\}/);
+  assert.match(rules, /data\.get\('generation', ''\) == roomGeneration\(roomDocId\)/);
 });
