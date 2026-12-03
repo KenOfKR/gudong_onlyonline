@@ -244,3 +244,16 @@ test('published Firestore rules resolve both legacy and generation-scoped bindin
   assert.match(rules, /match \/generations\/\{generation\}\/uids\/\{uid\}/);
   assert.match(rules, /data\.get\('generation', ''\) == roomGeneration\(roomDocId\)/);
 });
+
+
+test('frontend seat authorization reads generation-scoped bindings and preserves legacy paths', async () => {
+  const source = await readFile(new URL('../../../js/room-security.js', import.meta.url), 'utf8');
+  assert.match(source, /function bindingCollection\\(room, name, authority\\)/);
+  assert.match(source, /base\\.collection\\('generations'\\)\\.doc\\(generation\\)\\.collection\\(name\\)/);
+  assert.match(source, /bindingCollection\\(room, 'seats', authority\\)/);
+  assert.match(source, /bindingCollection\\(room, 'uids', authority\\)/);
+  assert.match(source, /String\\(seat\\.generation \\|\\| ''\\) !== generation/);
+  assert.match(source, /String\\(uidEntry\\.generation \\|\\| ''\\) !== generation/);
+  assert.equal(source.includes("base.collection('seats')"), false);
+  assert.equal(source.includes("base.collection('uids')"), false);
+});
