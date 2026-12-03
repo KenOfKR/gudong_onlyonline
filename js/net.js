@@ -1576,6 +1576,8 @@
       };
 
       const staleOnline = [];
+      // Track every cloud room returned by the lobby query, including closed rooms.
+      const cloudRoomDocIds = new Set();
 
       if (db) {
         try {
@@ -1623,18 +1625,51 @@
           const snap = await withTimeout(db.collection(C.ROOM_COLLECTION).orderBy('updatedAt', 'desc').limit(40).get(), 6000);
           snap.forEach(d => {
             if (!d.id.startsWith(C.ROOM_PREFIX)) return;
+            cloudRoomDocIds.add(d.id);
             const data = d.data();
             if (!data.closed && now - (data.updatedAt || 0) > C.ROOM_STALE_MS) staleOnline.push(d.ref);
             consider(data, 'online');
           });
         } catch (e) { console.warn('[net] 大廳讀取失敗', e && e.message); }
       }
+      const localCandidates = [];
       GD.store.keys(C.STORAGE.room).forEach(k => {
         const data = unpackRoom(GD.store.get(k, null));
         if (!data) return;
-        if (!data.closed && now - (data.updatedAt || 0) > C.ROOM_STALE_MS) { data.closed = true; GD.store.set(k, packRoom(data)); return; }
-        if (!(db && out.some(o => o.code === data.roomId && o.source === 'online'))) consider(data, 'solo');
+        if (!data.closed && now - (data.updatedAt || 0) > C.ROOM_STALE_MS) {
+          data.closed = true;
+          GD.store.set(k, packRoom(data));
+          return;
+        }
+        localCandidates.push(data);
       });
+
+      for (const data of localCandidates) {
+        // Only explicitly local rooms may be listed without a cloud document.
+        // A room previously cached from online mode must never be re-labelled Solo.
+        if (String(data.mode || '') !== 'solo') continue;
+
+        if (db) {
+          const key = docId(data.roomId);
+          if (cloudRoomDocIds.has(key)) continue;
+          try {
+            // The top-40 lobby query is not exhaustive. Check older cached IDs
+            // directly so an existing closed cloud room cannot reappear locally.
+            const cloudSnap = await withTimeout(
+              db.doc(C.ROOM_COLLECTION + '/' + key).get(),
+              4000
+            );
+            if (cloudSnap.exists) continue;
+          } catch (error) {
+            // Fail closed: without verifying the source, do not advertise a cache
+            // as a local room. Users can still start a fresh Solo room explicitly.
+            console.warn('[net] 無法驗證本機房間來源，已略過快取房間：', error && error.message);
+            continue;
+          }
+        }
+
+        consider(data, 'solo');
+      }
       staleOnline.forEach(ref => ref.set({ closed: true }, { merge: true }).catch(() => {}));
 
       if (!room && candidateToAdopt) {
@@ -1712,8 +1747,23 @@
       
       const remote = unpackRoom(raw);
       if (remote.closed) {
-        if (room) GD.bus.emit('closed');
-        bgRoom = null;
+        const closedRoomId = String(remote.roomId || active.roomId);
+        const wasForeground = !!(room && String(room.roomId) === closedRoomId);
+
+        // A cloud-closed room is authoritative: discard its local cache and
+        // both foreground/background runtime copies before notifying the UI.
+        GD.store.remove(C.STORAGE.room + closedRoomId);
+        if (room && String(room.roomId) === closedRoomId) room = null;
+        if (bgRoom && String(bgRoom.roomId) === closedRoomId) bgRoom = null;
+        if (unsub) {
+          const stop = unsub;
+          unsub = null;
+          try { stop(); } catch (_) {}
+        }
+        stopRoundVoteSubscription();
+        if (GD.Driver && GD.Driver.reset) GD.Driver.reset();
+
+        if (wasForeground) GD.bus.emit('closed');
         return;
       }
       const progressChanged = JSON.stringify(remote.voteProgress || null) !== JSON.stringify(active.voteProgress || null);
