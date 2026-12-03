@@ -2,7 +2,7 @@
 
 ## 修正
 
-獸首投票的身分授權不再於每次票據讀寫時重新解析 generation-scoped Seat／UID 路徑，而是直接使用 Worker/Admin SDK 寫入、客戶端不可修改的 Root `activePlayerIds` 與 `activeBindings`。
+線上私密投票的身分授權不再於每次票據讀寫時重新解析 generation-scoped Seat／UID 路徑，而是直接使用 Worker/Admin SDK 寫入、客戶端不可修改的 Root `activePlayerIds` 與 `activeBindings`。
 
 這些 Root 欄位共同確認：
 - Player ID 位於有效玩家名單。
