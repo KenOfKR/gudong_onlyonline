@@ -331,14 +331,16 @@ service cloud.firestore {
       // Generation-scoped bindings used by newly created room lifecycles.
       // Reads are always resolved against the Root's current generation.
       match /generations/{generation}/seats/{playerId} {
-        allow get: if isOwnSeat(roomDocId, playerId) || isRoomCoordinator(roomDocId);
+        allow get: if generation == roomGeneration(roomDocId)
+          && (isOwnSeat(roomDocId, playerId) || isRoomCoordinator(roomDocId));
         allow list: if false;
         allow create: if false;
         allow update, delete: if false;
       }
 
       match /generations/{generation}/uids/{uid} {
-        allow get: if (request.auth != null && uid == request.auth.uid) || isRoomCoordinator(roomDocId);
+        allow get: if generation == roomGeneration(roomDocId)
+          && ((request.auth != null && uid == request.auth.uid) || isRoomCoordinator(roomDocId));
         allow list: if false;
         allow create: if false;
         allow update, delete: if false;
