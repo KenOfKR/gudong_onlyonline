@@ -124,7 +124,7 @@
       gameId: null, status: 'waiting', closed: false,
       currentRoundIdx: 0, currentTurnPlayerId: null, currentSpeakerId: null,
       turnStartTime: now, deck: [...GD.ZODIAC], players: [], spectators: [], rounds: [], personVotes: {}, voteSealRound: 0, personVoteSealGameId: '',
-      gameOver: null, learning: null, plan: null, rev: 0, createdAt: now, updatedAt: now
+      gameOver: null, learning: null, plan: null, seatReservations: {}, rev: 0, createdAt: now, updatedAt: now
     };
   };
 
@@ -217,7 +217,19 @@
       if (isBot || !bot) return null;
       room.players.splice(room.players.indexOf(bot), 1);
     }
-    const nextSeat = freeSeat(room);
+    if (!room.seatReservations || typeof room.seatReservations !== 'object' || Array.isArray(room.seatReservations)) {
+      room.seatReservations = {};
+    }
+    const reservation = room.seatReservations[String(id)];
+    const preferredSeat = Number(reservation && reservation.seatIndex);
+    const reservationAt = Number(reservation && reservation.updatedAt || 0);
+    const reservationFresh = !!(reservation && reservationAt > 0 &&
+      Date.now() - reservationAt <= Number(C.ROOM_STALE_MS || 1800000));
+    const occupiedSeats = new Set(room.players.map(player => Number(player.seatIndex)));
+    const canRestoreSeat = reservationFresh && Number.isInteger(preferredSeat) &&
+      preferredSeat >= 0 && preferredSeat < 8 && !occupiedSeats.has(preferredSeat);
+    const nextSeat = canRestoreSeat ? preferredSeat : freeSeat(room);
+    delete room.seatReservations[String(id)];
     if (nextSeat < 0) return null;
     const p = {
       id, name: cleanName, isBot, botId, colorId: freeColor(room), seatIndex: nextSeat,
