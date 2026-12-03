@@ -218,13 +218,29 @@
     const uid = nowUid();
     const player = (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
     if (!uid || !player) return;
-    const key = `${room.roomId}|${uid}|${player.id}`;
-    if (bindingWatchers.has(key)) return;
+    const key = String(room.roomId) + '|' + uid + '|' + String(player.id);
+
+    // A live listener is created only after registerOwnSeat() has verified the
+    // Worker-provisioned Seat/UID documents and added this key to boundKeys.
+    // Room events can fire before /v1/seat/activate completes during join.
+    if (!boundKeys.has(key) || bindingWatchers.has(key)) return;
+
     const base = rootRef(room);
     const seatRef = base.collection('seats').doc(String(player.id));
     const uidRef = base.collection('uids').doc(uid);
     let seat = null, uidEntry = null, lastBound = false;
+    let offSeat = null, offUid = null, stopped = false;
+
+    const stop = () => {
+      if (stopped) return;
+      stopped = true;
+      try { if (offSeat) offSeat(); } catch (_) {}
+      try { if (offUid) offUid(); } catch (_) {}
+      if (bindingWatchers.get(key) === stop) bindingWatchers.delete(key);
+    };
+
     const evaluate = () => {
+      if (stopped) return;
       const valid = !!(seat && uidEntry &&
         String(seat.roomId) === String(room.roomId) && String(uidEntry.roomId) === String(room.roomId) &&
         String(seat.playerId) === String(player.id) && String(uidEntry.playerId) === String(player.id) &&
@@ -238,13 +254,31 @@
         if (active && active.roomId === room.roomId) Net.commit(active);
       }
     };
-    const offSeat = seatRef.onSnapshot(snapshot => { seat = snapshot.exists ? snapshot.data() || {} : null; evaluate(); },
-      error => warn('玩家座位授權讀取失敗；投票功能保持鎖定。' + (error && error.message ? `（${error.message}）` : '')));
-    const offUid = uidRef.onSnapshot(snapshot => { uidEntry = snapshot.exists ? snapshot.data() || {} : null; evaluate(); },
-      error => warn('Firebase 帳號授權讀取失敗；投票功能保持鎖定。' + (error && error.message ? `（${error.message}）` : '')));
-    bindingWatchers.set(key, () => { try { offSeat(); } catch (_) {} try { offUid(); } catch (_) {} });
-  }
 
+    const fail = (message, error) => {
+      boundKeys.delete(key);
+      stop(); // onSnapshot errors are terminal; remove the dead watcher key.
+      warn(message + (error && error.message ? '（' + error.message + '）' : ''));
+      const active = Net.room() || Net.bgRoom();
+      if (active && active.roomId === room.roomId) Net.commit(active);
+    };
+
+    // Register before subscribing so an error callback can always remove this key.
+    bindingWatchers.set(key, stop);
+    try {
+      offSeat = seatRef.onSnapshot(
+        snapshot => { seat = snapshot.exists ? snapshot.data() || {} : null; evaluate(); },
+        error => fail('玩家座位授權讀取失敗；投票功能保持鎖定。', error)
+      );
+      if (stopped) return;
+      offUid = uidRef.onSnapshot(
+        snapshot => { uidEntry = snapshot.exists ? snapshot.data() || {} : null; evaluate(); },
+        error => fail('Firebase 帳號授權讀取失敗；投票功能保持鎖定。', error)
+      );
+    } catch (error) {
+      fail('玩家座位授權監聽建立失敗；投票功能保持鎖定。', error);
+    }
+  }
   async function registerOwnSeat(room) {
     assertRoom(room);
     const uid = nowUid();
@@ -293,7 +327,6 @@
     }
     authorityCache.set(docId(room.roomId), current);
     watchAuthority(room);
-    watchOwnBinding(room);
     return current;
   }
 
@@ -555,7 +588,6 @@
         if (!key.includes(`|${room.roomId}|`)) { try { off(); } catch (_) {} sealWatchers.delete(key); }
       }
       watchAuthority(room);
-      watchOwnBinding(room);
       watchActiveSeals(room);
       // A host may be rejoining a room whose gameId was published by another
       // client before the trusted Root was synchronized. Repair it before the
@@ -563,6 +595,7 @@
       await syncTrustedGame(room);
       const authority = await ensureAuthority(room);
       await registerOwnSeat(room);
+      watchOwnBinding(room);
       if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
       Net.commit(Net.room() || room); // Re-evaluate vote coordination after the security cache is ready.
       return true;
@@ -685,7 +718,6 @@
 
         authorityCache.set(roomKey, data);
         watchAuthority(room);
-        watchOwnBinding(room);
         watchActiveSeals(room);
 
         const player = (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
@@ -707,6 +739,7 @@
               }
             }
           }
+          if (boundKeys.has(bindingKey)) watchOwnBinding(room);
         }
 
         if (this.isCoordinator(room)) await ensureTrustedSeals(room);
