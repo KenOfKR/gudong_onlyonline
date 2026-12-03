@@ -621,6 +621,18 @@ async function ensureSeat(request, env, uid, body) {
 
   const root = rootSnap.data || {};
   const generation = rootGeneration(root);
+  const freshHostReservationPending =
+    String(root.reservationUid || '') !== '' &&
+    String(root.reservationPlayerId || '') !== '' &&
+    String(root.hostUid || '') === String(root.reservationUid || '') &&
+    String(root.hostPlayerId || '') === String(root.reservationPlayerId || '') &&
+    Number(root.reservationExpiresAt || 0) > now &&
+    Number(root.activeSeats || 0) === 0 &&
+    Array.isArray(root.activePlayerIds) && root.activePlayerIds.length === 0 &&
+    Number(root.pendingSeats || 0) === 1;
+  if (freshHostReservationPending && String(root.reservationUid) !== uid) {
+    throw new HttpError(409, '這個房號正在由另一位玩家重新建立，請稍後再試。');
+  }
   const mapped = await firestoreGet(env, token, uidDocPath(code, uid, generation));
 
   if (mapped) {
@@ -634,6 +646,23 @@ async function ensureSeat(request, env, uid, body) {
         String(mapped.data.authUid || '') !== uid || String(mapped.data.roomId || '') !== code) {
       throw new HttpError(403, 'Firebase UID 與座位綁定不一致，已拒絕使用此座位。');
     }
+    // A fresh-lifecycle reservation must remain fresh across retries even if
+    // an old tab touches the public room and makes its updatedAt look recent.
+    // The Root reservation tuple is Admin-written; require the complete tuple,
+    // an unexpired lease, and the untouched single pending host reservation.
+    const isFreshLifecycleReservation =
+      String(root.reservationUid || '') === uid &&
+      String(root.reservationPlayerId || '') === playerId &&
+      String(root.hostUid || '') === uid &&
+      String(root.hostPlayerId || '') === playerId &&
+      Number(root.reservationExpiresAt || 0) > now &&
+      Number(root.activeSeats || 0) === 0 &&
+      Array.isArray(root.activePlayerIds) && root.activePlayerIds.length === 0 &&
+      Number(root.pendingSeats || 0) === 1;
+    if (isFreshLifecycleReservation) {
+      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
+    }
+
     const isCurrentHuman = hasRoomPlayerId(room, playerId) &&
       isHumanPlayer(room, playerId, uid);
     if (!isCurrentHuman && room.status === 'waiting' && seat.data.active !== true &&

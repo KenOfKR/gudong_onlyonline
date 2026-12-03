@@ -200,6 +200,24 @@ test('Worker reinitializes a closed room without Root, keeps old generation data
       'a retry by the same host during the reservation lease reuses the same seat');
     assert.equal(docs.get(rootPath).data.generation, newGeneration);
 
+    // An old tab can refresh the public document after Worker rotation but
+    // before the creator retries /seat/ensure. That must not downgrade the
+    // Admin reservation to an ordinary live-room seat.
+    const touchedRoom = docs.get(roomPath).data;
+    docs.set(roomPath, firestoreDocument({
+      ...touchedRoom,
+      closed: false,
+      updatedAt: Date.now(),
+      rev: Number(touchedRoom.rev || 0) + 1
+    }, new Date().toISOString()));
+    const retryAfterOldTabTouch = await ensure('host-id-token');
+    assert.equal(retryAfterOldTabTouch.status, 200);
+    const retryAfterOldTabTouchBody = await retryAfterOldTabTouch.json();
+    assert.equal(retryAfterOldTabTouchBody.data.playerId, newPlayerId);
+    assert.equal(retryAfterOldTabTouchBody.data.isNewRoom, true,
+      'the Admin reservation remains a fresh-room reservation after public updatedAt changes');
+    assert.equal(docs.get(rootPath).data.generation, newGeneration);
+
     const otherHost = await ensure('attacker-id-token');
     assert.equal(otherHost.status, 409,
       'a different UID must not steal the fresh reservation for the closed room');
