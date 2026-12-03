@@ -304,6 +304,7 @@ function oldFullRoom(closed, updatedAt) {
   const now = Date.now();
 
   const closedResult = await joinCloudRoom(oldFullRoom(true, now));
+  assert.ifError(closedResult.error);
   assert.strictEqual(closedResult.joined.closed, false,
     'a closed room must be recreated as an open waiting room');
   assert.deepStrictEqual(closedResult.joined.players.map(p => p.id), [newPlayerId],
