@@ -1314,7 +1314,7 @@
     },
 
     act(fn, options = {}) {
-      const p = chain.then(() => run(fn, null, mode, false, options));
+      const p = chain.then(() => run(fn, null, undefined, false, options));
       chain = p.catch(() => {});
       return p;
     },
