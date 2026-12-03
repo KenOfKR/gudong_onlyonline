@@ -650,6 +650,7 @@
     ensureAuthority,
     createSeal,
     hasBeastSeal,
+    diagnoseVoteBinding,
     hasPersonSeal,
     isBeastSealed(room, roundNum) { return !!room && beastSealCache.has(beastSealKey(room, roundNum)); },
     isPersonSealed(room) { return !!room && personSealCache.has(personSealKey(room)); },
@@ -984,6 +985,62 @@
       pendingSeatActivation.delete(targetRoomCode);
     }
   };
+
+  // Read-only, once per room+game+reason. Mirrors Rules isBoundRoomUser / isBoundRoomPlayer /
+  // validRoundSubmission for THIS client's own binding and logs which clause fails. UIDs masked.
+  const voteDiagDone = new Set();
+  async function diagnoseVoteBinding(room, playerId, reason) {
+    try {
+      const code = room && room.roomId;
+      const once = `${code}|${room && room.gameId}|${reason}`;
+      if (!code || voteDiagDone.has(once)) return;
+      voteDiagDone.add(once);
+      const mask = v => v ? String(v).slice(0, 4) + '…' : v;
+      const myUid = nowUid();
+      const rid = docId(code);
+      const checks = [];
+      const add = (name, ok, detail) => checks.push({ name, ok: !!ok, detail: detail === undefined ? null : detail });
+      const [roomSnap, rootSnap] = await Promise.all([
+        db().doc(`${C.ROOM_COLLECTION}/${rid}`).get(), rootRef({ roomId: code }).get()]);
+      const d = roomSnap.exists ? roomSnap.data() : null;
+      const r = rootSnap.exists ? rootSnap.data() : null;
+      add('room doc readable/exists', d, null);
+      add('root exists, schema 2', r && r.schema === 2, r && r.schema);
+      const gen = r && r.generation ? String(r.generation) : '';
+      add('root.gameId == room.gameId', r && d && r.gameId === d.gameId, r && d && `${r.gameId} vs ${d.gameId}`);
+      add('room.status == voting', d && d.status === 'voting', d && d.status);
+      add('room.playerIds contains me', d && Array.isArray(d.playerIds) && d.playerIds.includes(playerId),
+        d && (Array.isArray(d.playerIds) ? d.playerIds.length + ' ids' : 'no-field'));
+      add('root.activePlayerIds contains me', r && Array.isArray(r.activePlayerIds) && r.activePlayerIds.includes(playerId),
+        r && (Array.isArray(r.activePlayerIds) ? r.activePlayerIds.length + ' active' : 'no-field'));
+      add('root.activeBindings[me] == my uid', r && r.activeBindings && r.activeBindings[playerId] === myUid,
+        r && r.activeBindings && { bound: mask(r.activeBindings[playerId]), me: mask(myUid) });
+      add('root.hostPlayerId == room.hostId', r && d && r.hostPlayerId === d.hostId, r && d && `${r.hostPlayerId} vs ${d.hostId}`);
+      add('root.hostUid == my uid (am I host)', r && r.hostUid === myUid, null);
+      const base = `GudongRoomSecurity/${rid}/${gen ? `generations/${gen}/` : ''}`;
+      for (const [label, path, key] of [['seat', `${base}seats/${playerId}`, playerId], ['uid', `${base}uids/${myUid}`, myUid]]) {
+        try {
+          const sn = await db().doc(path).get();
+          const x = sn.exists ? sn.data() : null;
+          add(`${label} doc exists (generation '${gen}')`, x, null);
+          if (x) {
+            add(`${label}.active == true`, x.active === true, x.active);
+            add(`${label}.schema == 2`, Number(x.schema) === 2, x.schema);
+            add(`${label}.generation == root.generation`, String(x.generation || '') === gen, `${x.generation || ''} vs ${gen}`);
+            add(`${label}.authUid == my uid`, String(x.authUid) === myUid, null);
+            add(`${label}.roomId == room.roomId`, d && String(x.roomId) === String(d.roomId), null);
+            add(`${label}.playerId == me`, String(x.playerId) === String(playerId), x.playerId);
+          }
+        } catch (e) { add(`${label} doc readable`, false, e.code || e.message); }
+      }
+      const bad = checks.filter(c => !c.ok);
+      console.error(`[room-security] vote-denied diagnosis (${reason}): ` +
+        (bad.length ? bad.length + ' failing clause(s)' : 'all mirrored clauses pass (suspect deployed Rules differ from repo, or access-call limit)'),
+        { failing: bad, all: checks, playerId, myUid: mask(myUid) });
+    } catch (e) {
+      console.error('[room-security] vote-denied diagnosis failed', e && (e.code || e.message));
+    }
+  }
 
   // Read-only, runs once after /v1/seat/activate is refused (the 403 text is shared by
   // several causes). Logs only non-secret facts; UIDs are masked.

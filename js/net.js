@@ -1007,7 +1007,10 @@
     let trustedRoundSealed = !!(currentRound && Number(active.voteSealRound) === Number(currentRound.roundNum));
     if (mode === 'online' && currentRound && GD.RoomSecurity && typeof GD.RoomSecurity.hasBeastSeal === 'function') {
       try { trustedRoundSealed = await GD.RoomSecurity.hasBeastSeal(active, currentRound.roundNum); }
-      catch (_) { return { ok: false, reason: '目前無法確認可信封票狀態；請檢查連線後重試。你的籌碼配置已保留。' }; }
+      catch (sealReadError) {
+        try { console.error('[vote] hasBeastSeal failed', sealReadError && (sealReadError.code || sealReadError.message)); GD.RoomSecurity.diagnoseVoteBinding && GD.RoomSecurity.diagnoseVoteBinding(active, pid, 'seal-read'); } catch (_) { /* diagnostics only */ }
+        return { ok: false, reason: '目前無法確認可信封票狀態；請檢查連線後重試。你的籌碼配置已保留。' };
+      }
     }
     const alreadyRecorded = currentRound && currentRound.votes && currentRound.votes[pid] !== undefined;
     const knownReceipt = currentRound && mode === 'online'
@@ -1062,6 +1065,7 @@
       const code = String(error && (error.code || error.message) || '').toLowerCase();
       const detail = error && (error.message || error.code);
       if (code.includes('permission-denied') || code.includes('missing or insufficient permissions')) {
+        try { GD.RoomSecurity && GD.RoomSecurity.diagnoseVoteBinding && GD.RoomSecurity.diagnoseVoteBinding(active, pid, 'receipt-write'); } catch (_) { /* diagnostics only */ }
         return { ok: false, reason: 'Firestore 拒絕存取本版私人獸首票據或可信封票文件。請確認已部署 FIRESTORE-RULES-v10.11.5-COMPLETE.rules，並檢查被拒絕的文件路徑；你的籌碼配置已保留。' };
       }
       return { ok: false, reason: `伺服器尚未確認收到投票${detail ? `（${detail}）` : ''}。你的籌碼配置已保留，請檢查連線後再按一次送出。` };
