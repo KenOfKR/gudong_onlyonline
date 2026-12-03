@@ -117,6 +117,252 @@ const movedGuest = GD.Engine.addPlayer(occupiedRoom, { id: 'guest-player', name:
 assert.notStrictEqual(movedGuest.seatIndex, 1,
   'a returning Guest must not displace a player who already occupies the preferred seat');
 
-console.log('online room listener/lobby/leave-seat regression PASS');
-// The loaded game modules leave timers open; exit explicitly so CI cannot hang after PASS.
-process.exit(0);
+
+// The room transaction must use the new empty room after a closed/stale room
+// was rejected by the initial join read. A concurrent live replacement must win.
+const transactionRunner = body(net, '  async function run(fn,', '  function subscribe(key) {');
+assert(transactionRunner.includes('getRoomTransactionBase(snap, active, activeMode, options)'),
+  'online room transaction must select its base through the guarded replacement helper');
+const joinFlow = body(net, '    async join({ code, name, asMode, fillBots = false, spectatorOnly = false }) {', '    leave(silent, hardStop = false) {');
+assert(joinFlow.includes('const startFreshRoom = !existing || isClosedOrStaleRoom(existing);'),
+  'join must identify when it starts from a clean room');
+assert(joinFlow.includes("replaceClosedOrStale: mode === 'online' && startFreshRoom"),
+  'only fresh online joins may request closed-room replacement');
+const secureJoinFlow = body(security, '  Net.join = async options => {', '  // Read-only, runs once after /v1/seat/activate');
+assert(secureJoinFlow.indexOf('joined = await originalJoin(normalizedOptions)') <
+  secureJoinFlow.indexOf('await Security.activateOwnSeat(joined)'),
+  'seat activation must remain after the room write/join completes');
+
+function cloneJson(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function xorRoomSecret(value, key) {
+  let output = '';
+  for (let i = 0; i < value.length; i++) {
+    output += String.fromCharCode(value.charCodeAt(i) ^ key.charCodeAt(i % key.length));
+  }
+  return output;
+}
+
+function makeCloudRoom(options) {
+  const players = cloneJson(options.players || []);
+  const spectators = cloneJson(options.spectators || []);
+  const room = {
+    roomId: '8888',
+    gameId: null,
+    status: 'waiting',
+    mode: 'online',
+    closed: options.closed === true,
+    rev: Number(options.rev || 0),
+    updatedAt: Number(options.updatedAt || Date.now()),
+    hostId: options.hostId || (players[0] && players[0].id) || null,
+    hostAuthUid: (players.find(p => p.id === (options.hostId || (players[0] && players[0].id))) || {}).authUid || '',
+    playerAuth: players.filter(p => p && !p.isBot && p.authUid).map(p => ({ id: p.id, uid: p.authUid })),
+    currentRoundIdx: 0,
+    voteSealRound: 0,
+    personVoteSealGameId: '',
+    playerIds: players.map(p => p.id),
+    turnStartTime: Date.now(),
+    spectators,
+    voteProgress: null,
+    lobbyPlayers: players.map(p => ({
+      id: p.id, name: p.name, isBot: p.isBot === true,
+      replacedHumanId: p.replacedHumanId || '', reclaimable: p.reclaimable === true
+    }))
+  };
+  const secret = { players, seatReservations: {} };
+  const salt = room.roomId + 'v9';
+  room._sealed = btoa(unescape(encodeURIComponent(
+    xorRoomSecret(JSON.stringify(secret), salt)
+  )));
+  return room;
+}
+
+function createFakeFirestore(initialRoom, concurrentRoom) {
+  const roomPath = 'GudongOnlineGame/v9_room_8888';
+  const documents = new Map([[roomPath, cloneJson(initialRoom)]]);
+  let injectRace = !!concurrentRoom;
+
+  function snapshot(path) {
+    const value = documents.get(path);
+    return {
+      exists: value !== undefined,
+      data: () => value === undefined ? undefined : cloneJson(value)
+    };
+  }
+
+  const db = {
+    doc(path) {
+      return {
+        path,
+        get: async () => snapshot(path),
+        onSnapshot: () => () => {},
+        update: async patch => {
+          const previous = documents.get(path) || {};
+          documents.set(path, Object.assign({}, previous, cloneJson(patch)));
+        }
+      };
+    },
+    async runTransaction(callback) {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        let pendingWrite = null;
+        const tx = {
+          get: async ref => snapshot(ref.path),
+          set: (ref, value) => { pendingWrite = { path: ref.path, value: cloneJson(value) }; }
+        };
+        const result = await callback(tx);
+        if (injectRace && attempt === 0) {
+          // Simulate Firestore retry after another client has committed a live room.
+          documents.set(roomPath, cloneJson(concurrentRoom));
+          injectRace = false;
+          continue;
+        }
+        if (pendingWrite) documents.set(pendingWrite.path, pendingWrite.value);
+        return result;
+      }
+      throw new Error('fake Firestore transaction exceeded its retry limit');
+    }
+  };
+
+  return { db, documents, roomPath };
+}
+
+async function joinCloudRoom(initialRoom, concurrentRoom = null) {
+  const testGD = require('./harness')();
+  const fake = createFakeFirestore(initialRoom, concurrentRoom);
+  const user = {
+    uid: 'uid-regression-current',
+    displayName: 'Regression Tester',
+    email: 'regression@example.invalid',
+    isAnonymous: false
+  };
+  const auth = {
+    currentUser: user,
+    onAuthStateChanged(callback) { callback(user); return () => {}; },
+    signInAnonymously: async () => ({ user })
+  };
+
+  global.firebase = {
+    apps: [{}],
+    firestore: () => fake.db,
+    auth: () => auth
+  };
+  testGD.Net.init();
+  testGD.Net.setMyId('p_regression_new_host');
+  const joined = await testGD.Net.join({
+    code: '8888',
+    name: '新房主',
+    asMode: 'online',
+    fillBots: false
+  });
+
+  return {
+    joined,
+    stored: fake.documents.get(fake.roomPath),
+    hadRace: !!concurrentRoom
+  };
+}
+
+function oldFullRoom(closed, updatedAt) {
+  const players = Array.from({ length: 8 }, (_, index) => ({
+    id: 'p_old_' + index,
+    name: '舊玩家' + index,
+    isBot: false,
+    authUid: 'uid-old-' + index,
+    seatIndex: index,
+    colorId: 'color-' + index
+  }));
+  const spectators = Array.from({ length: 20 }, (_, index) => ({
+    id: 'p_old_spectator_' + index,
+    name: '舊觀戰者' + index
+  }));
+  return makeCloudRoom({
+    players,
+    spectators,
+    closed,
+    updatedAt,
+    rev: 72,
+    hostId: players[0].id
+  });
+}
+
+(async function runClosedRoomReplacementRegressions() {
+  const newPlayerId = 'p_regression_new_host';
+  const now = Date.now();
+
+  const closedResult = await joinCloudRoom(oldFullRoom(true, now));
+  assert.strictEqual(closedResult.joined.closed, false,
+    'a closed room must be recreated as an open waiting room');
+  assert.deepStrictEqual(closedResult.joined.players.map(p => p.id), [newPlayerId],
+    'a closed room recreation must not carry old players into the new lifecycle');
+  assert.deepStrictEqual(closedResult.joined.spectators, [],
+    'a closed room recreation must not carry old spectators into the new lifecycle');
+  assert.strictEqual(closedResult.stored.closed, false,
+    'the Firestore document must be overwritten with the fresh open room');
+  assert.strictEqual(closedResult.stored.hostId, newPlayerId,
+    'the replacement room must publish the newly authorized host ID');
+  assert.strictEqual(closedResult.stored.hostAuthUid, 'uid-regression-current',
+    'the replacement room host must publish the matching authenticated UID');
+  assert.deepStrictEqual(closedResult.stored.playerAuth, [
+    { id: newPlayerId, uid: 'uid-regression-current' }
+  ], 'the replacement room must publish the new player-to-UID binding');
+  assert.strictEqual(closedResult.joined.players[0].authUid, 'uid-regression-current',
+    'the committed human player must carry the same Firebase UID as the public binding');
+  assert.deepStrictEqual(closedResult.stored.playerIds, [newPlayerId],
+    'the new host must be present in the public playerIds list');
+  assert.deepStrictEqual(closedResult.stored.lobbyPlayers.map(p => p.id), [newPlayerId],
+    'the new host must be present in the public lobbyPlayers list');
+  assert.deepStrictEqual(closedResult.stored.spectators, [],
+    'old public spectator entries must be removed by the replacement write');
+
+  const staleResult = await joinCloudRoom(oldFullRoom(false, now - 10 * 60 * 1000 - 1000));
+  assert.strictEqual(staleResult.joined.closed, false,
+    'a stale room must also be recreated as an open waiting room');
+  assert.deepStrictEqual(staleResult.joined.players.map(p => p.id), [newPlayerId],
+    'a stale room recreation must not reuse the old full player list');
+  assert.deepStrictEqual(staleResult.joined.spectators, [],
+    'a stale room recreation must not reuse old spectators');
+
+  // Two tabs signed into the same account receive the same idempotent Worker
+  // reservation. The first tab may commit the room while the second transaction
+  // is retrying; the retry must reuse that exact seat, not duplicate it.
+  const concurrentHost = {
+    id: newPlayerId,
+    name: '另一分頁先建立的房主',
+    isBot: false,
+    authUid: 'uid-regression-current',
+    seatIndex: 0,
+    colorId: 'color-concurrent'
+  };
+  const concurrentRoom = makeCloudRoom({
+    players: [concurrentHost],
+    spectators: [],
+    closed: false,
+    updatedAt: Date.now(),
+    rev: 1,
+    hostId: concurrentHost.id
+  });
+  const raceResult = await joinCloudRoom(oldFullRoom(true, now), concurrentRoom);
+  const racePlayerIds = raceResult.stored.playerIds.slice().sort();
+  assert.deepStrictEqual(racePlayerIds, [newPlayerId],
+    'a transaction retry for the same Worker reservation must reuse one player ID, not duplicate it');
+  assert.strictEqual(raceResult.stored.hostId, newPlayerId,
+    'the same reserved player must remain the public host after transaction retry');
+  assert.strictEqual(raceResult.stored.hostAuthUid, 'uid-regression-current',
+    'the concurrent room host UID must remain paired with the reserved player ID');
+  assert.ok(raceResult.stored.playerAuth.some(binding =>
+    binding.id === newPlayerId && binding.uid === 'uid-regression-current'),
+    'the retry must add the reserved player-to-UID binding to the live room');
+  assert.strictEqual(raceResult.stored.closed, false,
+    'a concurrent live room must remain open after transaction retry');
+  assert.strictEqual(raceResult.stored.spectators.length, 0,
+    'the transaction retry must not restore spectators from the retired room');
+
+  console.log('online room listener/lobby/leave-seat/closed-room-replacement regression PASS');
+  // The loaded game modules leave timers open; exit explicitly so CI cannot hang after PASS.
+  process.exit(0);
+})().catch(error => {
+  console.error('online room closed-room-replacement regression FAIL', error);
+  process.exit(1);
+});

@@ -1162,6 +1162,32 @@
     }
   }
 
+  // A join that has already selected a brand-new room may replace a closed or
+  // stale cloud document. Keep this decision inside the transaction: if a
+  // concurrent join writes a live room before a retry, use that newer room
+  // instead of overwriting it with this tab's empty draft.
+  function isClosedOrStaleRoom(target, now = Date.now()) {
+    return !!(target && (target.closed === true ||
+      now - (target.updatedAt || 0) > C.ROOM_STALE_MS));
+  }
+
+  function getRoomTransactionBase(snapshot, active, activeMode, options = {}) {
+    if (!snapshot || !snapshot.exists) return active;
+    const latest = unpackRoom(snapshot.data());
+    const isPristineReplacement = !!(
+      activeMode === 'online' &&
+      options && options.replaceClosedOrStale === true &&
+      active &&
+      String(active.roomId || '') === String(latest && latest.roomId || '') &&
+      active.status === 'waiting' &&
+      active.closed !== true &&
+      Number(active.rev || 0) === 0 &&
+      Array.isArray(active.players) && active.players.length === 0 &&
+      (!Array.isArray(active.spectators) || active.spectators.length === 0)
+    );
+    return isPristineReplacement && isClosedOrStaleRoom(latest) ? active : latest;
+  }
+
   function syncHostAuthUid(target) {
     if (!target) return;
     const host = (target.players || []).find(player => player && !player.isBot && String(player.id) === String(target.hostId));
@@ -1287,8 +1313,8 @@
       }
     },
 
-    act(fn) {
-      const p = chain.then(() => run(fn));
+    act(fn, options = {}) {
+      const p = chain.then(() => run(fn, null, undefined, false, options));
       chain = p.catch(() => {});
       return p;
     },
@@ -1331,7 +1357,8 @@
         existing = unpackRoom(GD.store.get(C.STORAGE.room + code, null));
       }
 
-      if (existing && (existing.closed || Date.now() - (existing.updatedAt || 0) > C.ROOM_STALE_MS)) existing = null;
+      const startFreshRoom = !existing || isClosedOrStaleRoom(existing);
+      if (existing && startFreshRoom) existing = null;
       room = existing || Engine.newRoom(code, Net.myId);
       room.mode = mode;
 
@@ -1403,7 +1430,7 @@
         r.mode = mode;
         if (fillBots && r.status === 'waiting' && r.players.length < 8) { Engine.fillBots(r); }
         return true;
-      });
+      }, { replaceClosedOrStale: mode === 'online' && startFreshRoom });
       if (!ok) { room = null; throw new Error('房間處理失敗，無法加入'); }
 
       if (mode === 'online') subscribe(key);
@@ -1700,7 +1727,7 @@
     }
   };
 
-  async function run(fn, activeOverride = null, modeOverride = mode, throwFinalError = false) {
+  async function run(fn, activeOverride = null, modeOverride = mode, throwFinalError = false, options = {}) {
     const active = activeOverride || room || bgRoom;
     const activeMode = modeOverride || mode;
     if (!active) return false;
@@ -1713,7 +1740,7 @@
         try {
           const result = await db.runTransaction(async tx => {
             const snap = await tx.get(ref);
-            const base = snap.exists ? unpackRoom(snap.data()) : active;
+            const base = getRoomTransactionBase(snap, active, activeMode, options);
             const draft = clone(base);
             let ok = false;
             try { ok = fn(draft); } catch (e) { console.error('[act]', e); }
