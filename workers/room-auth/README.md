@@ -15,6 +15,15 @@
 
 所有 POST 都需要 `Authorization: Bearer <Firebase ID Token>`。
 
+## 房間重新開啟與授權世代
+
+- 每次建立新房間時，Worker 都會建立隨機 `generation`，Seat 與 UID 綁定位於 `GudongRoomSecurity/v9_room_{code}/generations/{generation}/seats` 及 `.../uids`。
+- 舊版 schema 2 Root 沒有 `generation` 時，仍使用原本的 `seats`／`uids` 路徑，維持既有進行中房間相容性。
+- 當公開房間明確關閉，或有有效 `updatedAt` 且超過 10 分鐘未更新，Worker 會簽發全新世代及 120 秒房主建立預約。舊世代不會被複製、重新啟用或刪除。
+- 若房間仍新鮮但缺少可信 Root，Worker 仍拒絕自動認領；缺少或無效的 `updatedAt` 也不會被當成重新開房的證據。
+
+GitHub Actions 的 `room-auth-worker.yml` 會在 PR 執行 Worker 測試；合併到 `main` 後，只有在 Repository Actions Secrets 同時設定 `CLOUDFLARE_API_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID` 時才會自動部署。Firebase Service Account 仍只保存在 Cloudflare Worker Secret `FIREBASE_SERVICE_ACCOUNT`，不應新增到 GitHub。
+
 ## Cloudflare 部署
 
 1. 在 Cloudflare 建立 Worker，名稱使用 `gudong-room-auth`，或用 Wrangler 從此資料夾部署。
