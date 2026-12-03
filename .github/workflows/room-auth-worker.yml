@@ -11,6 +11,7 @@ on:
     branches: [main]
     paths:
       - 'workers/room-auth/**'
+      - 'FIRESTORE-RULES-*.rules'
       - '.github/workflows/room-auth-worker.yml'
   workflow_dispatch:
 
