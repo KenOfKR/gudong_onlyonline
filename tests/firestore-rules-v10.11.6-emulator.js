@@ -8,7 +8,7 @@ const {
   assertSucceeds,
   assertFails
 } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, serverTimestamp } = require('firebase/firestore');
 
 const projectId = 'demo-gudong-vote-rules';
 const rules = fs.readFileSync(
@@ -135,7 +135,7 @@ async function main() {
       hostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
     ), {
       roomId, gameId, roundNum: 1, sealedBy: hostUid,
-      sealedAt: new Date(), schema: 1
+      sealedAt: serverTimestamp(), schema: 1
     }));
 
     await assertFails(getDoc(doc(
