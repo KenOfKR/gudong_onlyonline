@@ -461,8 +461,8 @@
     b.textContent = gem ? 'Gemini 雲端大腦' : 'Gemini 等待模式';
     b.className = 'stamp ' + (gem ? 'blue' : '');
     UI.text('modeHint', Net.onlineAvailable()
-      ? '單人局不連網路（只有電腦發言會呼叫 Gemini 代理）。多人連線使用 Firestore 即時同步。'
-      : '目前無法連線 Firebase：僅提供單人局（電腦玩家仍可透過代理使用 Gemini）。');
+      ? '單人推演請使用「古董局中局小幫手」；多人連線需至少 5 位真人，最多補 3 位電腦。'
+      : '目前無法連線 Firebase，多人連線暫不可用；單人推演請使用「古董局中局小幫手」。');
     UI.byId('btnOnline').disabled = false;
     UI.text('authHint', Net.user ? `已登入：${Net.user.name}` : '');
     UI.text('btnAuth', Net.user ? `${Net.user.name} ✓` : 'Google 登入');
@@ -481,7 +481,6 @@
       if (fillBots) GD.Engine && Net.act(r => { if (r.players.length === 8 && r.status === 'waiting') return GD.Engine.start(r); return false; });
     } catch (e) { UI.toast(e.message, 'warn'); }
   }
-  UI.on('solo', () => enter('solo', true));
   UI.on('online', () => enter('online', false));
   UI.on('join', (c, el) => { UI.byId('inRoom').value = c; enter(el.dataset.mode === 'solo' ? 'solo' : 'online', false); });
 
