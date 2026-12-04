@@ -8,7 +8,7 @@ const {
   assertSucceeds,
   assertFails
 } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, serverTimestamp } = require('firebase/firestore');
 
 const projectId = 'demo-gudong-vote-rules';
 const rules = fs.readFileSync(
@@ -25,6 +25,15 @@ const hostPlayerId = 'p_b8ae97e01d034b10aeae5dc731aa2f89';
 const guestPlayerId = 'p_d3584dd07e984d1cb2d79c017e454cfd';
 const hostUid = 'host-auth-uid-regression';
 const guestUid = 'guest-auth-uid-regression';
+const extraPlayers = Array.from({ length: 6 }, (_, i) => ({
+  playerId: 'p_regression_' + (i + 3),
+  uid: 'auth-regression-' + (i + 3)
+}));
+const allPlayers = [
+  { playerId: hostPlayerId, uid: hostUid },
+  { playerId: guestPlayerId, uid: guestUid },
+  ...extraPlayers
+];
 const attackerUid = 'attacker-auth-uid-regression';
 
 async function main() {
@@ -40,7 +49,7 @@ async function main() {
         roomId,
         gameId,
         hostId: hostPlayerId,
-        playerIds: [hostPlayerId, guestPlayerId],
+        playerIds: allPlayers.map(p => p.playerId),
         currentRoundIdx: 0,
         status: 'voting',
         voteSealRound: 0
@@ -52,11 +61,8 @@ async function main() {
         generation,
         hostPlayerId,
         hostUid,
-        activePlayerIds: [hostPlayerId, guestPlayerId],
-        activeBindings: {
-          [hostPlayerId]: hostUid,
-          [guestPlayerId]: guestUid
-        }
+        activePlayerIds: allPlayers.map(p => p.playerId),
+        activeBindings: Object.fromEntries(allPlayers.map(p => [p.playerId, p.uid]))
       });
     });
 
@@ -93,6 +99,45 @@ async function main() {
     }));
 
     await assertSucceeds(getDoc(hostReceiptRef));
+    // Full eight-player flow: all private receipts and commitment markers
+    // exist before the host creates the trusted round seal.
+    for (const player of allPlayers) {
+      const playerDb = env.authenticatedContext(player.uid).firestore();
+      if (player.playerId !== hostPlayerId) {
+        await assertSucceeds(setDoc(doc(
+          playerDb, 'GudongOnlineGame', roomDocId,
+          'roundVoteReceipts', roundKey, 'players', player.playerId
+        ), {
+          gameId, roomId, roundNum: 1,
+          playerId: player.playerId, receiptId: player.playerId,
+          authUid: player.uid, playerName: 'Player',
+          colorId: 'black', ballot: { 馬: 1 }, totalSpent: 1,
+          submittedAt: 1796306033051, schema: 1
+        }));
+      }
+      await assertSucceeds(setDoc(doc(
+        playerDb, 'GudongOnlineGame', roomDocId,
+        'roundVoteCommitments', roundKey, 'players', player.playerId
+      ), {
+        gameId, roomId, roundNum: 1,
+        playerId: player.playerId, receiptId: player.playerId,
+        authUid: player.uid, submittedAt: 1796306033051, schema: 1
+      }));
+    }
+
+    await env.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'GudongOnlineGame', roomDocId), {
+        voteSealRound: 1
+      });
+    });
+
+    await assertSucceeds(setDoc(doc(
+      hostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
+    ), {
+      roomId, gameId, roundNum: 1, sealedBy: hostUid,
+      sealedAt: serverTimestamp(), schema: 1
+    }));
+
     await assertFails(getDoc(doc(
       guestDb,
       'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey,
