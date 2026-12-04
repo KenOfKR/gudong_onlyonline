@@ -1881,7 +1881,9 @@
             const clean = clone(draft);
             tx.set(ref, packRoom(clean));
             return { aborted: false, clean };
-          }, { maxAttempts: 10 });
+          // Keep SDK-level retries bounded. A 429/resource-exhausted response is not
+          // a useful conflict retry; ten internal attempts can amplify quota pressure.
+          }, { maxAttempts: 3 });
 
           if (!result || result.aborted) {
             logFreshRoom('transaction-result', {
