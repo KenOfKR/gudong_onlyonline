@@ -258,7 +258,7 @@
     // may be added to reach the fixed eight-seat table.
     if (onlineRoom && (humanCount < 5 || botCount > 3)) return false;
 
-    const maxBots = onlineRoom ? 3 : 7;
+    const maxBots = onlineRoom ? 3 : 8;
     const used = new Set(room.players.map(p => p.name));
     const pool = U.shuffle(GD.Roster.list.filter(b => !used.has(b.name)));
     while (room.players.length < 8 && botCount < maxBots && pool.length) {

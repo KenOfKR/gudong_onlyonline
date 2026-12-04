@@ -93,5 +93,12 @@ assert.equal(legacySolo.players.length, 8);
 assert.equal(countBots(legacySolo), 7);
 assert.equal(Engine.start(legacySolo), true);
 
+// Internal offline simulations historically allow eight Bot-only seats.
+const botOnlySolo = makeRoom('BOTONLY', 0, 0, 'solo');
+assert.equal(Engine.fillBots(botOnlySolo), true);
+assert.equal(botOnlySolo.players.length, 8);
+assert.equal(countBots(botOnlySolo), 8);
+assert.equal(Engine.start(botOnlySolo), true);
+
 console.log('online lobby five-human / three-Bot regression PASS');
 process.exit(0);
