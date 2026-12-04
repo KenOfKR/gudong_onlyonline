@@ -152,9 +152,12 @@ service cloud.firestore {
         && rootData.activeBindings.keys().hasAny([playerId]);
     }
 
-    function trustedRoundMarkerMatches(roomDocId, roundKey, playerId, expectedGameId, expectedRoundNum) {
-      let rootData = get(securityPath(roomDocId)).data;
-      return trustedActivePlayer(roomDocId, playerId)
+    function trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, playerId, expectedGameId, expectedRoundNum) {
+      return playerId is string
+        && rootData.activePlayerIds is list
+        && rootData.activePlayerIds.hasAny([playerId])
+        && rootData.activeBindings is map
+        && rootData.activeBindings.keys().hasAny([playerId])
         && roundMarkerMatches(roomDocId, roundKey, playerId, rootData.activeBindings[playerId], expectedGameId, expectedRoundNum);
     }
 
@@ -164,21 +167,45 @@ service cloud.firestore {
         && personMarkerMatches(roomDocId, gameId, playerId, rootData.activeBindings[playerId], expectedGameId);
     }
 
-    function allCurrentRoundMarkersPresent(roomDocId, roundKey) {
-      let room = roomData(roomDocId);
-      let people = get(securityPath(roomDocId)).data.activePlayerIds;
+    function allCurrentRoundMarkersPresent(roomDocId, roundKey, rootData, room) {
+      let people = rootData.activePlayerIds;
       let expectedRoundNum = room.currentRoundIdx + 1;
+      return rootData.schema == 2
+        && rootData.activeBindings is map
+        && people is list && people.size() >= 1 && people.size() <= 8
+        && (people.size() < 1 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[0], room.gameId, expectedRoundNum))
+        && (people.size() < 2 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[1], room.gameId, expectedRoundNum))
+        && (people.size() < 3 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[2], room.gameId, expectedRoundNum))
+        && (people.size() < 4 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[3], room.gameId, expectedRoundNum))
+        && (people.size() < 5 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[4], room.gameId, expectedRoundNum))
+        && (people.size() < 6 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[5], room.gameId, expectedRoundNum))
+        && (people.size() < 7 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[6], room.gameId, expectedRoundNum))
+        && (people.size() < 8 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[7], room.gameId, expectedRoundNum));
+    }
 
-      return exists(securityPath(roomDocId))
-        && people is list && people.size() <= 8
-        && (people.size() < 1 || trustedRoundMarkerMatches(roomDocId, roundKey, people[0], room.gameId, expectedRoundNum))
-        && (people.size() < 2 || trustedRoundMarkerMatches(roomDocId, roundKey, people[1], room.gameId, expectedRoundNum))
-        && (people.size() < 3 || trustedRoundMarkerMatches(roomDocId, roundKey, people[2], room.gameId, expectedRoundNum))
-        && (people.size() < 4 || trustedRoundMarkerMatches(roomDocId, roundKey, people[3], room.gameId, expectedRoundNum))
-        && (people.size() < 5 || trustedRoundMarkerMatches(roomDocId, roundKey, people[4], room.gameId, expectedRoundNum))
-        && (people.size() < 6 || trustedRoundMarkerMatches(roomDocId, roundKey, people[5], room.gameId, expectedRoundNum))
-        && (people.size() < 7 || trustedRoundMarkerMatches(roomDocId, roundKey, people[6], room.gameId, expectedRoundNum))
-        && (people.size() < 8 || trustedRoundMarkerMatches(roomDocId, roundKey, people[7], room.gameId, expectedRoundNum));
+    function validRoundSealCreate(roomDocId, roundKey) {
+      let rootData = get(securityPath(roomDocId)).data;
+      let room = roomData(roomDocId);
+      let data = request.resource.data;
+      return request.auth != null
+        && exists(securityPath(roomDocId))
+        && exists(roomPath(roomDocId))
+        && rootData.schema == 2
+        && rootData.hostUid == request.auth.uid
+        && rootData.hostPlayerId == room.hostId
+        && rootData.roomId == room.roomId
+        && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]$')
+        && data.keys().hasOnly(['roomId', 'gameId', 'roundNum', 'sealedBy', 'sealedAt', 'schema'])
+        && data.roomId == room.roomId
+        && data.gameId == room.gameId
+        && data.roundNum is int
+        && data.roundNum == room.currentRoundIdx + 1
+        && room.voteSealRound == data.roundNum
+        && data.sealedBy == request.auth.uid
+        && data.sealedAt == request.time
+        && room.status == 'voting'
+        && allCurrentRoundMarkersPresent(roomDocId, roundKey, rootData, room)
+        && data.schema == 1;
     }
 
     function allCurrentPersonMarkersPresent(roomDocId, gameId) {
@@ -358,19 +385,7 @@ service cloud.firestore {
       match /roundSeals/{roundKey} {
         allow get: if isRoomCoordinator(roomDocId) || isBoundRoomUser(roomDocId);
         allow list: if false;
-        allow create: if isRoomCoordinator(roomDocId)
-          && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]$')
-          && request.resource.data.keys().hasOnly(['roomId', 'gameId', 'roundNum', 'sealedBy', 'sealedAt', 'schema'])
-          && request.resource.data.roomId == roomData(roomDocId).roomId
-          && request.resource.data.gameId == roomData(roomDocId).gameId
-          && request.resource.data.roundNum is int
-          && request.resource.data.roundNum == roomData(roomDocId).currentRoundIdx + 1
-          && roomData(roomDocId).voteSealRound == request.resource.data.roundNum
-          && request.resource.data.sealedBy == request.auth.uid
-          && request.resource.data.sealedAt == request.time
-          && roomData(roomDocId).status == 'voting'
-          && allCurrentRoundMarkersPresent(roomDocId, roundKey)
-          && request.resource.data.schema == 1;
+        allow create: if validRoundSealCreate(roomDocId, roundKey);
         allow update, delete: if false;
       }
 
