@@ -180,13 +180,28 @@
   UI.on('shift', d => Net.act(r => Engine.shiftSeat(r, Net.myId, +d)));
   UI.on('fill', () => {
     const active = Net.room();
-    if (Net.mode() === 'online' &&
-        (!active || !GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(active))) {
+    if (!active) return;
+    const onlineRoom = Net.mode() === 'online';
+    const activeHumans = (active.players || []).filter(player => player && !player.isBot).length;
+    const activeBots = (active.players || []).filter(player => player && player.isBot).length;
+    if (onlineRoom && activeHumans < 5) {
+      UI.toast(`多人連線至少需要 5 位真人才能開局（目前 ${activeHumans} 位）；電腦最多補 3 位。`, 'warn');
+      return;
+    }
+    if (onlineRoom && activeBots > 3) {
+      UI.toast(`多人連線最多只能有 3 位電腦（目前 ${activeBots} 位），無法開局。`, 'warn');
+      return;
+    }
+    if (onlineRoom && (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(active))) {
       UI.toast('線上房間只能由已完成可信授權的房主開始對局。', 'warn');
       return;
     }
     return Net.act(r => {
-      if (r.players.length < 8) Engine.fillBots(r);
+      const transactionOnline = onlineRoom || String(r.mode || '') === 'online';
+      const humanCount = (r.players || []).filter(player => player && !player.isBot).length;
+      const botCount = (r.players || []).filter(player => player && player.isBot).length;
+      if (transactionOnline && (humanCount < 5 || botCount > 3)) return false;
+      if (r.players.length < 8 && !Engine.fillBots(r)) return false;
       return r.players.length === 8 && Engine.start(r);
     });
   });
@@ -277,11 +292,31 @@
 
     UI.text('bRound', rd ? `第 ${rd.roundNum} 回合` : '大廳準備中');
     UI.text('bPhase', PHASE[room.status] || '');
-    const canStartRoom = Net.mode() !== 'online' ||
+    const onlineLobby = Net.mode() === 'online';
+    const lobbyHumans = (room.players || []).filter(player => player && !player.isBot).length;
+    const lobbyBots = (room.players || []).filter(player => player && player.isBot).length;
+    const canStartRoom = !onlineLobby ||
       !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
+    const fillButton = UI.byId('bFill');
     UI.show('bFill', room.status === 'waiting' && isPlayer && canStartRoom);
+    if (fillButton) {
+      fillButton.disabled = onlineLobby && (lobbyHumans < 5 || lobbyBots > 3);
+      fillButton.title = onlineLobby
+        ? '多人連線開局條件：至少 5 位真人，電腦最多 3 位。'
+        : '';
+    }
     if (room.status === 'waiting') {
-      UI.text('bFill', room.players.length >= 8 ? '🎮 立即開始遊戲' : '🤖 補電腦開局');
+      let fillLabel = room.players.length >= 8 ? '🎮 立即開始遊戲' : '🤖 補電腦開局';
+      if (onlineLobby && lobbyHumans < 5) {
+        fillLabel = `🔒 至少需要 5 位真人（目前 ${lobbyHumans} 位）`;
+      } else if (onlineLobby && lobbyBots > 3) {
+        fillLabel = `🔒 電腦最多 3 位（目前 ${lobbyBots} 位）`;
+      } else if (onlineLobby) {
+        fillLabel = room.players.length >= 8
+          ? `🎮 立即開始（真人 ${lobbyHumans}・電腦 ${lobbyBots}）`
+          : `🤖 補電腦並開局（真人 ${lobbyHumans}・電腦 ${lobbyBots}）`;
+      }
+      UI.text('bFill', fillLabel);
     }
     UI.show('seatShift', room.status === 'waiting' && isPlayer);
     UI.show('colorBar', room.status === 'waiting' && isPlayer);
