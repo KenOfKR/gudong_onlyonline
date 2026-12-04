@@ -154,7 +154,6 @@ service cloud.firestore {
 
     function trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, playerId, expectedGameId, expectedRoundNum) {
       return playerId is string
-        && rootData.schema == 2
         && rootData.activePlayerIds is list
         && rootData.activePlayerIds.hasAny([playerId])
         && rootData.activeBindings is map
@@ -171,7 +170,6 @@ service cloud.firestore {
     function allCurrentRoundMarkersPresent(roomDocId, roundKey, rootData, room) {
       let people = rootData.activePlayerIds;
       let expectedRoundNum = room.currentRoundIdx + 1;
-
       return rootData.schema == 2
         && rootData.activeBindings is map
         && people is list && people.size() >= 1 && people.size() <= 8
@@ -196,21 +194,7 @@ service cloud.firestore {
         && rootData.hostUid == request.auth.uid
         && rootData.hostPlayerId == room.hostId
         && rootData.roomId == room.roomId
-        && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]$')
-        && data.keys().hasOnly(['roomId', 'gameId', 'roundNum', 'sealedBy', 'sealedAt', 'schema'])
-        && data.roomId == room.roomId
-        && data.gameId == room.gameId
-        && data.roundNum is int
-        && data.roundNum == room.currentRoundIdx + 1
-        && room.voteSealRound == data.roundNum
-        && data.sealedBy == request.auth.uid
-        && data.sealedAt == request.time
-        && room.status == 'voting'
-        && allCurrentRoundMarkersPresent(roomDocId, roundKey, rootData, room)
-        && data.schema == 1;
-    }
-
-    function allCurrentPersonMarkersPresent(roomDocId, gameId) {
+        && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]
       let room = roomData(roomDocId);
       let people = get(securityPath(roomDocId)).data.activePlayerIds;
 
@@ -859,7 +843,19 @@ service cloud.firestore {
       match /roundSeals/{roundKey} {
         allow get: if isRoomCoordinator(roomDocId) || isBoundRoomUser(roomDocId);
         allow list: if false;
-        allow create: if validRoundSealCreate(roomDocId, roundKey);
+        allow create: if isRoomCoordinator(roomDocId)
+          && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]$')
+          && request.resource.data.keys().hasOnly(['roomId', 'gameId', 'roundNum', 'sealedBy', 'sealedAt', 'schema'])
+          && request.resource.data.roomId == roomData(roomDocId).roomId
+          && request.resource.data.gameId == roomData(roomDocId).gameId
+          && request.resource.data.roundNum is int
+          && request.resource.data.roundNum == roomData(roomDocId).currentRoundIdx + 1
+          && roomData(roomDocId).voteSealRound == request.resource.data.roundNum
+          && request.resource.data.sealedBy == request.auth.uid
+          && request.resource.data.sealedAt == request.time
+          && roomData(roomDocId).status == 'voting'
+          && allCurrentRoundMarkersPresent(roomDocId, roundKey)
+          && request.resource.data.schema == 1;
         allow update, delete: if false;
       }
 
