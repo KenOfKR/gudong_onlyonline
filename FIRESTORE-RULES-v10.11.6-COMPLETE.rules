@@ -153,12 +153,14 @@ service cloud.firestore {
     }
 
     function trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, playerId, expectedGameId, expectedRoundNum) {
-      return playerId is string
-        && rootData.activePlayerIds is list
-        && rootData.activePlayerIds.hasAny([playerId])
-        && rootData.activeBindings is map
-        && rootData.activeBindings.keys().hasAny([playerId])
-        && roundMarkerMatches(roomDocId, roundKey, playerId, rootData.activeBindings[playerId], expectedGameId, expectedRoundNum);
+      let p = /databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(playerId);
+      let marker = get(p).data;
+      return exists(p)
+        && marker.playerId == playerId
+        && marker.receiptId == playerId
+        && marker.authUid == rootData.activeBindings[playerId]
+        && marker.gameId == expectedGameId
+        && marker.roundNum == expectedRoundNum;
     }
 
     function trustedPersonMarkerMatches(roomDocId, gameId, playerId, expectedGameId) {
@@ -188,8 +190,6 @@ service cloud.firestore {
       let room = roomData(roomDocId);
       let data = request.resource.data;
       return request.auth != null
-        && exists(securityPath(roomDocId))
-        && exists(roomPath(roomDocId))
         && rootData.schema == 2
         && rootData.hostUid == request.auth.uid
         && rootData.hostPlayerId == room.hostId
