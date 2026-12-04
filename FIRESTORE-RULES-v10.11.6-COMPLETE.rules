@@ -196,7 +196,21 @@ service cloud.firestore {
         && rootData.hostUid == request.auth.uid
         && rootData.hostPlayerId == room.hostId
         && rootData.roomId == room.roomId
-        && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]
+        && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]$')
+        && data.keys().hasOnly(['roomId', 'gameId', 'roundNum', 'sealedBy', 'sealedAt', 'schema'])
+        && data.roomId == room.roomId
+        && data.gameId == room.gameId
+        && data.roundNum is int
+        && data.roundNum == room.currentRoundIdx + 1
+        && room.voteSealRound == data.roundNum
+        && data.sealedBy == request.auth.uid
+        && data.sealedAt == request.time
+        && room.status == 'voting'
+        && allCurrentRoundMarkersPresent(roomDocId, roundKey, rootData, room)
+        && data.schema == 1;
+    }
+
+    function allCurrentPersonMarkersPresent(roomDocId, gameId) {
       let room = roomData(roomDocId);
       let people = get(securityPath(roomDocId)).data.activePlayerIds;
 
