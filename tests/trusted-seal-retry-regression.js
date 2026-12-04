@@ -47,11 +47,11 @@ assert(after.includes('if (humanMembershipChanged && Security.isCoordinator(late
 assert(pkg.scripts.test.includes('node tests/trusted-seal-retry-regression.js'));
 assert(index.includes('js/core/firestore-retry.js?v=10.11.14'));
 const assetVersion = (text, file) => { const m = text.match(new RegExp(file.replace(/[.]/g, '\\.') + '\\?v=([0-9.]+)')); return m && m[1]; };
-// The page and the Service Worker shell must request identical asset versions, and the
-// shell cache name must carry the room-security.js version so returning visitors refetch it.
-for (const file of ['js/net.js', 'js/room-security.js', 'js/core/firestore-retry.js']) {
+// The page and the Service Worker shell must request identical asset versions.
+// The shell cache tracks the core engine asset version as the app-shell revision.
+for (const file of ['js/net.js', 'js/room-security.js', 'js/core/firestore-retry.js', 'js/core/engine.js']) {
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
-assert(sw.includes('gudong-v' + assetVersion(index, 'js/room-security.js') + '-shell'), 'sw cache name must match room-security.js version');
+assert(sw.includes('gudong-v' + assetVersion(index, 'js/core/engine.js') + '-shell'), 'sw cache name must match the core engine app-shell version');
 assert(security.includes('const FirestoreRetry = GD.FirestoreRetry || null;'));
 console.log('trusted seal retry/cache/diagnostic regression PASS');
