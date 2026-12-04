@@ -94,3 +94,4 @@ assert.equal(countBots(legacySolo), 7);
 assert.equal(Engine.start(legacySolo), true);
 
 console.log('online lobby five-human / three-Bot regression PASS');
+process.exit(0);
