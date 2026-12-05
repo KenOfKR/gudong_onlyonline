@@ -155,4 +155,96 @@ assert(!manualSettlement.includes('Engine.vote(') && !manualSettlement.includes(
 assert(board.includes("settlementControlHtml(room, 'beast')") && board.includes("settlementControlHtml(room, 'person')"), 'both phases must render host fallback controls');
 assert(board.includes("UI.on('retry-settlement'"), 'fallback button must be wired');
 
-console.log('trusted seal retry/cache/diagnostic regression PASS');
+
+(async function runSettlementSimulation() {
+  const settlementSource = body(net, '  async function retryVoteSettlement(phase) {', '  async function submitPersonVote(');
+  function makeHarness(status, phase) {
+    const calls = { retry: 0, stop: 0, sync: 0 };
+    let releaseRetry;
+    const retryGate = new Promise(resolve => { releaseRetry = resolve; });
+    const target = {
+      roomId: 'SIM-ROOM', gameId: 'SIM-GAME', hostId: 'p1', status,
+      currentRoundIdx: 0,
+      players: Array.from({ length: 8 }, (_, i) => ({ id: 'p' + (i + 1), isBot: false })),
+      rounds: [{ roundNum: 2 }],
+      voteProgress: {
+        gameId: 'SIM-GAME', phase,
+        roundNum: 2, submittedCount: 8, totalCount: 8, pendingCount: 0
+      }
+    };
+    const deps = {
+      room: target, auth: { currentUser: { uid: 'uid-host' } },
+      mode: 'online', db: {},
+      GD: { RoomSecurity: {
+        isCoordinator: () => true,
+        hasAuthority: () => true,
+        retryTrustedSeals: async () => { calls.retry++; await retryGate; }
+      } },
+      manualVoteSettlementInFlight: new Set(),
+      voteSealPermanentFailures: new Set(), voteSealAttempts: new Map(), voteFinalizeAttempts: new Map(),
+      personVoteSealPermanentFailures: new Set(), personVoteSealAttempts: new Map(), personVoteFinalizeAttempts: new Map(),
+      stopRoundVoteSubscription: () => { calls.stop++; },
+      syncRoundVoteSubscription: roomArg => { calls.sync++; assert.strictEqual(roomArg, target); },
+      console: { error() {} }
+    };
+    const factory = new Function('deps', 'with (deps) { return (' + settlementSource + '); }');
+    return { target, calls, deps, retry: factory(deps), releaseRetry };
+  }
+
+  // Both supported phases must execute the real production function body
+  // with eight synthetic seats and a mocked trusted receipt pipeline.
+  for (const scenario of [
+    { status: 'voting', phase: 'beast' },
+    { status: 'person_voting', phase: 'person' }
+  ]) {
+    const h = makeHarness(scenario.status, scenario.phase);
+    const pending = h.retry(scenario.phase);
+    await Promise.resolve();
+    assert.strictEqual(h.calls.retry, 1, scenario.phase + ': trusted seal retry must be invoked');
+    assert.strictEqual(h.calls.stop, 0, scenario.phase + ': do not interrupt before trusted retry completes');
+    h.releaseRetry();
+    const result = await pending;
+    assert.deepStrictEqual(result, { ok: true, queued: true }, scenario.phase + ': eight-seat settlement should queue');
+    assert.strictEqual(h.calls.stop, 1, scenario.phase + ': restart existing subscription');
+    assert.strictEqual(h.calls.sync, 1, scenario.phase + ': re-enter existing receipt finalization pipeline');
+  }
+
+  // Seven confirmed submissions must fail closed without touching the pipeline.
+  {
+    const h = makeHarness('voting', 'beast');
+    h.target.voteProgress.submittedCount = 7;
+    const result = await h.retry('beast');
+    assert.strictEqual(result.ok, false);
+    assert.strictEqual(h.calls.retry, 0);
+    assert.strictEqual(h.calls.sync, 0);
+  }
+
+  // A phase/game mismatch and loss of trusted coordinator authority must fail closed.
+  {
+    const h = makeHarness('person_voting', 'person');
+    h.target.voteProgress.gameId = 'STALE-GAME';
+    assert.strictEqual((await h.retry('person')).ok, false);
+    h.target.voteProgress.gameId = 'SIM-GAME';
+    h.deps.GD.RoomSecurity.hasAuthority = () => false;
+    assert.strictEqual((await h.retry('person')).ok, false);
+    assert.strictEqual(h.calls.retry, 0);
+  }
+
+  // Concurrent repeat-clicks are rejected while the first trusted retry is in flight.
+  {
+    const h = makeHarness('voting', 'beast');
+    const first = h.retry('beast');
+    await Promise.resolve();
+    const second = await h.retry('beast');
+    assert.strictEqual(second.ok, false);
+    assert.match(second.reason, /處理中/);
+    assert.strictEqual(h.calls.retry, 1);
+    h.releaseRetry();
+    assert.strictEqual((await first).ok, true);
+  }
+
+  console.log('trusted seal retry/cache/diagnostic + 8-seat settlement simulation PASS');
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
