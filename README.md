@@ -1,6 +1,6 @@
-# 古董局中局 v10.11.13
+# 古董局中局 v10.11.21
 
-本版採用**人工座位管理**：不再持續偵測真人在線、不再執行 AFK 倒數或自動接管；房主手動踢人後由 Bot 接手，原玩家以原 Firebase UID 驗證後可重新接管。房主協調權可由真人明確手動接任，Worker 仍保留可信座位驗證。
+本版採用**房主授權式座位代操**：真人離開進行中賽局後，Bot 可先佔據原座位並維持遊戲狀態，但必須由可信房主在該座位按下「同意代操」後才能執行發言、查驗或投票；未授權時持續等待，原真人以原 Firebase UID 取回座位時立即恢復真人控制，已完成的動作不回溯。普通 Bot 不受此授權閘門影響。保留人工座位管理，不加入 AFK 自動倒數或自動接管。房主協調權可由真人明確手動接任，Worker 仍保留可信座位驗證。
 
 - 不再定期寫入 `hostBeat` 或呼叫 Worker heartbeat。
 - 保留既有私密投票 Receipt／Commitment／Seal 與遊戲規則；以 Admin-only Root 的 activePlayerIds／activeBindings 作為投票授權身分錨點；Seat／UID 仍保留 generation-scoped 供座位接管與本人座位讀取。
