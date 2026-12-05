@@ -435,6 +435,18 @@ function hasReclaimableBot(room, playerId) {
       String(p.replacedHumanId || '') === String(playerId));
 }
 
+function findReclaimableBot(room, botId) {
+  if (!room || !['playing', 'discussion', 'voting', 'person_voting'].includes(String(room.status || ''))) return null;
+  const wanted = String(botId || '');
+  if (!wanted) return null;
+  const bot = roomPlayerLists(room).flat().filter(Boolean)
+    .find(player => String(player.id || '') === wanted);
+  if (!bot || bot.isBot !== true || bot.reclaimable !== true) return null;
+  const humanId = String(bot.replacedHumanId || '');
+  if (!humanId || hasRoomPlayerId(room, humanId)) return null;
+  return bot;
+}
+
 function canActivateSeat(seat, wasAlreadyActive, room, playerId) {
   if (wasAlreadyActive) return true;
   if (!seat || !room) return false;
@@ -848,6 +860,8 @@ async function activateSeat(env, token, uid, code) {
       pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
       activePlayerIds: activePlayerIds,
       activeBindings: activeBindings
+      botTakeoverApprovals: Object.fromEntries(Object.entries(root.botTakeoverApprovals || {})
+        .filter(([, approval]) => String(approval && approval.humanId || '') !== playerId))
     }, rootSnap.updateTime),
     patchWrite(env, seatDocPath(code, playerId, generation), Object.assign({}, seatSnap.data, {
       active: true, pendingUntil: 0, rejoinAllowed: false,
@@ -1079,6 +1093,80 @@ const targetSeat = await firestoreGet(env, token, seatDocPath(code, newHostPlaye
   return { roomCode: code, hostPlayerId: newHostPlayerId, transferred: true };
 }
 
+async function approveBotTakeover(env, token, uid, code, botId) {
+  if (!/^bot_[A-Za-z0-9_-]{1,140}$/.test(String(botId || ''))) {
+    throw new HttpError(400, '電腦座位 ID 格式錯誤。');
+  }
+  const [roomSnap, rootSnap] = await Promise.all([
+    firestoreGet(env, token, roomDocPath(code)),
+    firestoreGet(env, token, rootDocPath(code))
+  ]);
+  if (!roomSnap || !rootSnap || Number(rootSnap.data.schema) !== 2) {
+    throw new HttpError(404, '找不到新版房間授權。');
+  }
+  const room = roomSnap.data || {};
+  const root = rootSnap.data || {};
+  const generation = rootGeneration(root);
+  const hostPlayerId = String(room.hostId || '');
+  const gameId = String(room.gameId || '');
+  if (!['playing', 'discussion', 'voting', 'person_voting'].includes(String(room.status || '')) ||
+      !gameId || String(root.gameId || '') !== gameId ||
+      String(root.hostUid || '') !== uid ||
+      String(root.hostPlayerId || '') !== hostPlayerId) {
+    throw new HttpError(403, '只有目前本局的可信房主可以授權電腦代操。');
+  }
+
+  const [hostSeatSnap, hostUidSnap] = await Promise.all([
+    firestoreGet(env, token, seatDocPath(code, hostPlayerId, generation)),
+    firestoreGet(env, token, uidDocPath(code, uid, generation))
+  ]);
+  if (!hostSeatSnap || !hostUidSnap ||
+      !generationMatches(hostSeatSnap.data, generation) ||
+      !generationMatches(hostUidSnap.data, generation) ||
+      hostSeatSnap.data.active !== true || hostUidSnap.data.active !== true ||
+      String(hostSeatSnap.data.authUid || '') !== uid ||
+      String(hostSeatSnap.data.playerId || '') !== hostPlayerId ||
+      String(hostUidSnap.data.authUid || '') !== uid ||
+      String(hostUidSnap.data.playerId || '') !== hostPlayerId ||
+      String(hostSeatSnap.data.roomId || '') !== code ||
+      String(hostUidSnap.data.roomId || '') !== code ||
+      !(Array.isArray(root.activePlayerIds) && root.activePlayerIds.map(String).includes(hostPlayerId)) ||
+      !root.activeBindings || String(root.activeBindings[hostPlayerId] || '') !== uid ||
+      !isHumanPlayer(room, hostPlayerId, uid)) {
+    throw new HttpError(403, '目前帳號沒有有效的房主真人座位授權。');
+  }
+
+  const target = findReclaimableBot(room, botId);
+  if (!target) throw new HttpError(409, '這個座位已不需要代操，或真人已經回來。');
+  const humanId = String(target.replacedHumanId || '');
+  const current = root.botTakeoverApprovals && typeof root.botTakeoverApprovals === 'object'
+    ? root.botTakeoverApprovals : {};
+  const existing = current[botId];
+  if (existing && String(existing.gameId || '') === gameId &&
+      String(existing.humanId || '') === humanId &&
+      String(existing.botId || '') === botId) {
+    return { roomCode: code, gameId, botId, humanId, approved: true, alreadyApproved: true };
+  }
+
+  const activeBotIds = new Set(roomPlayerLists(room).flat().filter(player =>
+    player && player.isBot === true && player.reclaimable === true &&
+    String(player.replacedHumanId || '') && !hasRoomPlayerId(room, player.replacedHumanId)
+  ).map(player => String(player.id || '')));
+  const approvals = {};
+  for (const [id, approval] of Object.entries(current)) {
+    if (activeBotIds.has(String(id)) &&
+        String(approval && approval.gameId || '') === gameId &&
+        String(approval && approval.humanId || '')) approvals[id] = approval;
+  }
+  approvals[botId] = {
+    botId, humanId, gameId, approvedBy: uid, approvedAt: timestampNow()
+  };
+  await firestoreCommit(env, token, [
+    patchWrite(env, rootDocPath(code), { botTakeoverApprovals: approvals }, rootSnap.updateTime)
+  ]);
+  return { roomCode: code, gameId, botId, humanId, approved: true, alreadyApproved: false };
+}
+
 async function syncGame(env, token, uid, code, requestedGameId) {
   const [roomSnap, rootSnap] = await Promise.all([
     firestoreGet(env, token, roomDocPath(code)),
@@ -1180,6 +1268,7 @@ export const __test = Object.freeze({
   isHumanPlayer,
   hasRoomPlayerId,
   hasReclaimableBot,
+  findReclaimableBot,
   canActivateSeat,
   isFirestoreWriteConflict,
   retryDelay,
