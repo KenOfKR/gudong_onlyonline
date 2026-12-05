@@ -499,7 +499,8 @@
         GD.RoomSecurity.isBotTakeoverApproved && GD.RoomSecurity.isBotTakeoverApproved(room, p));
       const canApproveTakeover = needsTakeoverApproval && !takeoverApproved && !!me &&
         String(room.hostId || '') === String(me.id || '') &&
-        !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator && GD.RoomSecurity.isCoordinator(room));
+        !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator && GD.RoomSecurity.isCoordinator(room) &&
+          GD.RoomSecurity.isBotTakeoverReady && GD.RoomSecurity.isBotTakeoverReady(room, p));
       const takeoverControl = !needsTakeoverApproval ? '' : takeoverApproved
         ? '<span class="xs" style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#14532d;color:#dcfce7;border-radius:8px;padding:2px 6px;z-index:31;font-weight:800">🤖 代操中</span>'
         : canApproveTakeover
