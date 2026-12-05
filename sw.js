@@ -2,7 +2,7 @@
  * Whisper weights are stored by browser-whisper in OPFS; they are not copied
  * into Cache API. This service worker caches the app and runtime JS/WASM only.
  */
-const CACHE_VERSION = 'gudong-v10.11.35-shell';
+const CACHE_VERSION = 'gudong-v10.11.36-shell';
 const APP_FILES = [
   './', './index.html', './css/style.css?v=10.11.13',
   './js/config.js?v=10.11.13', './js/utils.js?v=10.11.13', './js/roster.js?v=10.11.13',
@@ -10,8 +10,8 @@ const APP_FILES = [
   './js/bot/genes.js?v=10.11.13', './js/bot/mind.js?v=10.11.13', './js/bot/dialogueBank.js?v=10.11.13', './js/bot/tactics.js?v=10.11.13',
   './js/bot/strategy.js?v=10.11.13', './js/bot/speech.js?v=10.11.13', './js/bot/gemini.js?v=10.11.13', './js/bot/driver.js?v=10.11.30',
   './js/bot/learning.js?v=10.11.13', './js/bot/memory.js?v=10.11.35', './js/bot/review.js?v=10.11.13',
-  './js/core/firestore-retry.js?v=10.11.15', './js/net.js?v=10.11.35', './js/room-security.js?v=10.11.35', './js/voice.js?v=10.11.13', './js/offline-voice.js?v=10.11.13', './js/tts.js?v=10.11.13',
-  './js/ui/art.js?v=10.11.13', './js/ui/ui.js?v=10.11.13', './js/ui/home.js?v=10.11.27', './js/ui/board.js?v=10.11.31',
+  './js/core/firestore-retry.js?v=10.11.15', './js/net.js?v=10.11.36', './js/room-security.js?v=10.11.35', './js/voice.js?v=10.11.13', './js/offline-voice.js?v=10.11.13', './js/tts.js?v=10.11.13',
+  './js/ui/art.js?v=10.11.13', './js/ui/ui.js?v=10.11.13', './js/ui/home.js?v=10.11.27', './js/ui/board.js?v=10.11.36',
   './js/ui/console.js?v=10.11.13', './js/ui/speech.js?v=10.11.13', './js/ui/gameover.js?v=10.11.13', './js/main.js?v=10.11.13'
 ];
 const RUNTIME_HOSTS = new Set(['esm.sh', 'cdn.jsdelivr.net']);
