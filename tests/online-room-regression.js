@@ -127,7 +127,7 @@ const assetVersion = (text, file) => { const m = text.match(new RegExp(file.repl
 for (const file of ['js/net.js', 'js/room-security.js', 'js/core/engine.js', 'js/ui/home.js', 'js/ui/board.js']) {
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
-assert(sw.includes('gudong-v' + assetVersion(index, 'js/core/engine.js') + '-shell'), 'sw cache name must match the current app-shell asset version');
+assert(sw.includes('gudong-v' + assetVersion(index, 'js/room-security.js') + '-shell'), 'sw cache name must match the current app-shell asset version');
 
 const GD = require('./harness')();
 const seatRoom = GD.Engine.newRoom('SEATRETURN', 'host-player');
