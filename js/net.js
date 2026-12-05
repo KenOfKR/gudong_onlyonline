@@ -424,14 +424,13 @@
 
     voteProgressPublicationState.set(key, signature);
     target.voteProgress = progress;
-    // Re-render the coordinator immediately; other clients receive the same
-    // count-only field through the normal room snapshot listener.
+    // This count is informational only. Keep it local instead of issuing a
+    // stand-alone update() against the shared room document: vote sealing also
+    // transacts that same document (voteSealRound/personVoteSealGameId), and an
+    // overlapping update can invalidate its transaction with failed-precondition.
+    // Actual ballot receipts and commitment markers remain independently synced.
     Net.persistLocal();
     GD.bus.emit('room', target);
-    db.doc(`${C.ROOM_COLLECTION}/${docId(target.roomId)}`).update({ voteProgress: progress }).catch(error => {
-      if (voteProgressPublicationState.get(key) === signature) voteProgressPublicationState.delete(key);
-      console.warn('[vote-progress] aggregate publication failed', error && (error.code || error.message) || error);
-    });
     return true;
   }
 
