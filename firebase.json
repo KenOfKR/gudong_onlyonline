@@ -1,6 +1,6 @@
 {
   "firestore": {
-    "rules": "FIRESTORE-RULES-v10.11.6-COMPLETE.rules"
+    "rules": "FIRESTORE-RULES-v10.11.7-COMPLETE.rules"
   },
   "emulators": {
     "firestore": {

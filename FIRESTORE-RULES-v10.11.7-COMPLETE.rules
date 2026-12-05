@@ -1,0 +1,692 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------
+    // Shared helpers for trusted room-ticket authorization (v10.11.7 optimized final identity seal authorization).
+    // roomDocId is the actual Firestore document ID, e.g. v9_room_4536.
+    // ------------------------------------------------------------
+    function roomPath(roomDocId) {
+      return /databases/$(database)/documents/GudongOnlineGame/$(roomDocId);
+    }
+    function securityPath(roomDocId) {
+      return /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId);
+    }
+    // Resolve the active immutable binding generation from the Admin-written Root.
+    // Older schema-2 rooms without a generation keep their legacy top-level paths.
+    function seatPath(roomDocId, playerId) {
+      return get(securityPath(roomDocId)).data.get('generation', '') != ''
+        ? /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/generations/$(get(securityPath(roomDocId)).data.generation)/seats/$(playerId)
+        : /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/seats/$(playerId);
+    }
+    function uidPath(roomDocId, uid) {
+      return get(securityPath(roomDocId)).data.get('generation', '') != ''
+        ? /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/generations/$(get(securityPath(roomDocId)).data.generation)/uids/$(uid)
+        : /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/uids/$(uid);
+    }
+    function roomData(roomDocId) {
+      return get(roomPath(roomDocId)).data;
+    }
+    // Vote access uses the Admin-only Root as the canonical active identity map.
+    // Seat/UID documents remain generation-scoped for join/reclaim and own-seat reads,
+    // but vote authorization does not depend on resolving those secondary paths.
+    function trustedActiveBinding(roomDocId, playerId, uid) {
+      let rootData = get(securityPath(roomDocId)).data;
+      let room = roomData(roomDocId);
+      return rootData.schema == 2
+        && rootData.roomId == room.roomId
+        && rootData.activePlayerIds is list
+        && rootData.activePlayerIds.size() <= 8
+        && rootData.activePlayerIds.hasAny([playerId])
+        && rootData.activeBindings is map
+        && rootData.activeBindings.keys().hasAny([playerId])
+        && rootData.activeBindings[playerId] == uid
+        && room.playerIds is list
+        && room.playerIds.hasAny([playerId]);
+    }
+    function isBoundIdentity(roomDocId, playerId, uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && exists(securityPath(roomDocId))
+        && exists(roomPath(roomDocId))
+        && trustedActiveBinding(roomDocId, playerId, uid);
+    }
+    function isBoundRoomPlayer(roomDocId, playerId) {
+      return request.auth != null && isBoundIdentity(roomDocId, playerId, request.auth.uid);
+    }
+    function trustedActiveBindingForUser(rootData, room, playerId, uid) {
+      return playerId is string
+        && rootData.activeBindings.keys().hasAny([playerId])
+        && rootData.activeBindings[playerId] == uid
+        && room.playerIds.hasAny([playerId]);
+    }
+    function trustedRoomUserBinding(roomDocId, uid) {
+      let rootData = get(securityPath(roomDocId)).data;
+      let room = roomData(roomDocId);
+      let ids = rootData.activePlayerIds;
+      return rootData.schema == 2
+        && rootData.roomId == room.roomId
+        && ids is list
+        && ids.size() >= 1
+        && ids.size() <= 8
+        && rootData.activeBindings is map
+        && room.playerIds is list
+        && (
+          (ids.size() > 0 && trustedActiveBindingForUser(rootData, room, ids[0], uid))
+          || (ids.size() > 1 && trustedActiveBindingForUser(rootData, room, ids[1], uid))
+          || (ids.size() > 2 && trustedActiveBindingForUser(rootData, room, ids[2], uid))
+          || (ids.size() > 3 && trustedActiveBindingForUser(rootData, room, ids[3], uid))
+          || (ids.size() > 4 && trustedActiveBindingForUser(rootData, room, ids[4], uid))
+          || (ids.size() > 5 && trustedActiveBindingForUser(rootData, room, ids[5], uid))
+          || (ids.size() > 6 && trustedActiveBindingForUser(rootData, room, ids[6], uid))
+          || (ids.size() > 7 && trustedActiveBindingForUser(rootData, room, ids[7], uid))
+        );
+    }
+    function isBoundRoomUser(roomDocId) {
+      return request.auth != null
+        && exists(securityPath(roomDocId))
+        && exists(roomPath(roomDocId))
+        && trustedRoomUserBinding(roomDocId, request.auth.uid);
+    }
+    function isOwnSeat(roomDocId, playerId) {
+      return request.auth != null
+        && exists(uidPath(roomDocId, request.auth.uid))
+        && get(uidPath(roomDocId, request.auth.uid)).data.playerId == playerId
+        && get(uidPath(roomDocId, request.auth.uid)).data.roomId == roomData(roomDocId).roomId
+        && isBoundRoomPlayer(roomDocId, playerId);
+    }
+    function isRoomCoordinator(roomDocId) {
+      // hostUid and hostPlayerId are anchored in a schema-2 Admin-created root.
+      return request.auth != null
+        && exists(securityPath(roomDocId))
+        && get(securityPath(roomDocId)).data.schema == 2
+        && get(securityPath(roomDocId)).data.hostUid == request.auth.uid
+        && get(securityPath(roomDocId)).data.hostPlayerId == roomData(roomDocId).hostId
+        && get(securityPath(roomDocId)).data.roomId == roomData(roomDocId).roomId;
+    }
+    function roundSealPath(roomDocId, roundKey) {
+      return /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/roundSeals/$(roundKey);
+    }
+    function personSealPath(roomDocId, gameId) {
+      return /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/personVoteSeals/$(gameId);
+    }
+    
+    function roundMarkerDataMatches(marker, playerId, expectedUid, expectedGameId, expectedRoundNum) {
+      return marker.playerId == playerId
+        && marker.receiptId == playerId
+        && marker.authUid == expectedUid
+        && marker.gameId == expectedGameId
+        && marker.roundNum == expectedRoundNum;
+    }
+
+    function roundMarkerMatches(roomDocId, roundKey, playerId, expectedUid, expectedGameId, expectedRoundNum) {
+      let p = /databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(playerId);
+      return exists(p)
+        && roundMarkerDataMatches(
+          get(p).data, playerId, expectedUid, expectedGameId, expectedRoundNum
+        );
+    }
+
+    function personMarkerDataMatches(marker, playerId, expectedUid, expectedGameId) {
+      return marker.playerId == playerId
+        && marker.receiptId == playerId
+        && marker.authUid == expectedUid
+        && marker.gameId == expectedGameId;
+    }
+
+    function personMarkerMatches(roomDocId, gameId, playerId, expectedUid, expectedGameId) {
+      let p = /databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/personVoteCommitments/$(gameId)/players/$(playerId);
+      return exists(p)
+        && personMarkerDataMatches(
+          get(p).data, playerId, expectedUid, expectedGameId
+        );
+    }
+
+    function trustedActivePlayer(roomDocId, playerId) {
+      let rootData = get(securityPath(roomDocId)).data;
+      return exists(securityPath(roomDocId))
+        && rootData.schema == 2
+        && rootData.activePlayerIds is list
+        && rootData.activePlayerIds.hasAny([playerId])
+        && rootData.activeBindings is map
+        && rootData.activeBindings.keys().hasAny([playerId]);
+    }
+
+    function trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, playerId, expectedGameId, expectedRoundNum) {
+      let p = /databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(playerId);
+      let marker = get(p).data;
+      return exists(p)
+        && marker.playerId == playerId
+        && marker.receiptId == playerId
+        && marker.authUid == rootData.activeBindings[playerId]
+        && marker.gameId == expectedGameId
+        && marker.roundNum == expectedRoundNum;
+    }
+
+    function trustedPersonMarkerMatches(roomDocId, gameId, playerId, expectedGameId) {
+      let rootData = get(securityPath(roomDocId)).data;
+      return trustedActivePlayer(roomDocId, playerId)
+        && personMarkerMatches(roomDocId, gameId, playerId, rootData.activeBindings[playerId], expectedGameId);
+    }
+
+    function allCurrentRoundMarkersPresent(roomDocId, roundKey, rootData, room) {
+      let people = rootData.activePlayerIds;
+      let expectedRoundNum = room.currentRoundIdx + 1;
+      return rootData.schema == 2
+        && rootData.activeBindings is map
+        && people is list && people.size() >= 1 && people.size() <= 8
+        && (people.size() < 1 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[0], room.gameId, expectedRoundNum))
+        && (people.size() < 2 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[1], room.gameId, expectedRoundNum))
+        && (people.size() < 3 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[2], room.gameId, expectedRoundNum))
+        && (people.size() < 4 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[3], room.gameId, expectedRoundNum))
+        && (people.size() < 5 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[4], room.gameId, expectedRoundNum))
+        && (people.size() < 6 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[5], room.gameId, expectedRoundNum))
+        && (people.size() < 7 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[6], room.gameId, expectedRoundNum))
+        && (people.size() < 8 || trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, people[7], room.gameId, expectedRoundNum));
+    }
+
+    function validRoundSealCreate(roomDocId, roundKey) {
+      let rootData = get(securityPath(roomDocId)).data;
+      let room = roomData(roomDocId);
+      let data = request.resource.data;
+      return request.auth != null
+        && rootData.schema == 2
+        && rootData.hostUid == request.auth.uid
+        && rootData.hostPlayerId == room.hostId
+        && rootData.roomId == room.roomId
+        && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]$')
+        && data.keys().hasOnly(['roomId', 'gameId', 'roundNum', 'sealedBy', 'sealedAt', 'schema'])
+        && data.roomId == room.roomId
+        && data.gameId == room.gameId
+        && data.roundNum is int
+        && data.roundNum == room.currentRoundIdx + 1
+        && room.voteSealRound == data.roundNum
+        && data.sealedBy == request.auth.uid
+        && data.sealedAt == request.time
+        && room.status == 'voting'
+        && allCurrentRoundMarkersPresent(roomDocId, roundKey, rootData, room)
+        && data.schema == 1;
+    }
+
+    // Resolve every final-vote marker against the one already-loaded trusted Root.
+    // This mirrors the optimized round-seal path and avoids repeated Root reads
+    // while checking the full eight-player commitment set.
+    function trustedPersonMarkerMatchesFromRoot(rootData, roomDocId, gameId, playerId, expectedGameId) {
+      let p = /databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/personVoteCommitments/$(gameId)/players/$(playerId);
+      let marker = get(p).data;
+      return exists(p)
+        && marker.playerId == playerId
+        && marker.receiptId == playerId
+        && marker.authUid == rootData.activeBindings[playerId]
+        && marker.gameId == expectedGameId;
+    }
+
+    function allCurrentPersonMarkersPresent(roomDocId, gameId, rootData, room) {
+      let people = rootData.activePlayerIds;
+      return rootData.schema == 2
+        && rootData.roomId == room.roomId
+        && rootData.activeBindings is map
+        && people is list && people.size() >= 1 && people.size() <= 8
+        && (people.size() < 1 || trustedPersonMarkerMatchesFromRoot(rootData, roomDocId, gameId, people[0], room.gameId))
+        && (people.size() < 2 || trustedPersonMarkerMatchesFromRoot(rootData, roomDocId, gameId, people[1], room.gameId))
+        && (people.size() < 3 || trustedPersonMarkerMatchesFromRoot(rootData, roomDocId, gameId, people[2], room.gameId))
+        && (people.size() < 4 || trustedPersonMarkerMatchesFromRoot(rootData, roomDocId, gameId, people[3], room.gameId))
+        && (people.size() < 5 || trustedPersonMarkerMatchesFromRoot(rootData, roomDocId, gameId, people[4], room.gameId))
+        && (people.size() < 6 || trustedPersonMarkerMatchesFromRoot(rootData, roomDocId, gameId, people[5], room.gameId))
+        && (people.size() < 7 || trustedPersonMarkerMatchesFromRoot(rootData, roomDocId, gameId, people[6], room.gameId))
+        && (people.size() < 8 || trustedPersonMarkerMatchesFromRoot(rootData, roomDocId, gameId, people[7], room.gameId));
+    }
+
+    function validPersonSealCreate(roomDocId, gameId) {
+      let rootData = get(securityPath(roomDocId)).data;
+      let room = roomData(roomDocId);
+      let data = request.resource.data;
+      return request.auth != null
+        && rootData.schema == 2
+        && rootData.hostUid == request.auth.uid
+        && rootData.hostPlayerId == room.hostId
+        && rootData.roomId == room.roomId
+        && gameId == room.gameId
+        && data.keys().hasOnly(['roomId', 'gameId', 'sealedBy', 'sealedAt', 'schema'])
+        && data.roomId == room.roomId
+        && data.gameId == gameId
+        && room.personVoteSealGameId == gameId
+        && data.sealedBy == request.auth.uid
+        && data.sealedAt == request.time
+        && room.status == 'person_voting'
+        && allCurrentPersonMarkersPresent(roomDocId, gameId, rootData, room)
+        && data.schema == 1;
+    }
+
+    function gameOverSealPath(roomDocId, gameId) {
+      return /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/gameOverSeals/$(gameId);
+    }
+
+    // ============================================================
+    // Existing BOT long-term learning profiles (preserved)
+    // ============================================================
+    function validWeight(weights, key) {
+      return !(key in weights)
+        || (weights[key] is number
+            && weights[key] >= 0
+            && weights[key] <= 1);
+    }
+
+    function validWeights(weights) {
+      return weights is map
+        && weights.keys().hasOnly([
+          'aggression', 'skepticism', 'riskTolerance', 'voteIndependence',
+          'deception', 'trustPlayers', 'speechConfidence', 'balancedReasoning', 'anchorReliance'
+        ])
+        && validWeight(weights, 'aggression')
+        && validWeight(weights, 'skepticism')
+        && validWeight(weights, 'riskTolerance')
+        && validWeight(weights, 'voteIndependence')
+        && validWeight(weights, 'deception')
+        && validWeight(weights, 'trustPlayers')
+        && validWeight(weights, 'speechConfidence')
+        && validWeight(weights, 'balancedReasoning')
+        && validWeight(weights, 'anchorReliance');
+    }
+
+    function validLessonAt(lessons, index) {
+      return lessons.size() <= index
+        || (lessons[index] is string && lessons[index].size() <= 180);
+    }
+
+    function validLessons(lessons) {
+      return lessons is list
+        && lessons.size() <= 10
+        && validLessonAt(lessons, 0)
+        && validLessonAt(lessons, 1)
+        && validLessonAt(lessons, 2)
+        && validLessonAt(lessons, 3)
+        && validLessonAt(lessons, 4)
+        && validLessonAt(lessons, 5)
+        && validLessonAt(lessons, 6)
+        && validLessonAt(lessons, 7)
+        && validLessonAt(lessons, 8)
+        && validLessonAt(lessons, 9);
+    }
+
+    function validBotProfileData(botId) {
+      let d = request.resource.data;
+      return d.keys().hasAll([
+          'botProfileId', 'nickname', 'lessons', 'level', 'experience',
+          'weights', 'actionDNA', 'speechDNA', 'updatedAt'
+        ])
+        && d.botProfileId is string
+        && d.botProfileId == botId
+        && d.nickname is string
+        && d.nickname.size() > 0
+        && d.nickname.size() <= 30
+        && validLessons(d.lessons)
+        && d.level is number
+        && d.level >= 1
+        && d.level <= 50
+        && d.experience is number
+        && d.experience >= 0
+        && d.experience <= 10000000
+        && validWeights(d.weights)
+        && d.actionDNA is string
+        && d.actionDNA.size() <= 120
+        && d.speechDNA is string
+        && d.speechDNA.size() <= 120
+        && d.updatedAt is timestamp
+        && d.updatedAt == request.time;
+    }
+
+    match /GudongBotProfiles/{botId} {
+      allow get, list: if request.auth != null;
+      allow create: if request.auth != null
+        && botId.size() > 0
+        && botId.size() <= 40
+        && request.resource.data.keys().hasOnly([
+          'botProfileId', 'nickname', 'lessons', 'level', 'experience',
+          'weights', 'actionDNA', 'speechDNA', 'updatedAt'
+        ])
+        && validBotProfileData(botId);
+      allow update: if request.auth != null
+        && botId.size() > 0
+        && botId.size() <= 40
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'botProfileId', 'nickname', 'lessons', 'level', 'experience',
+          'weights', 'actionDNA', 'speechDNA', 'updatedAt'
+        ])
+        && validBotProfileData(botId);
+      allow delete: if false;
+    }
+
+    // ============================================================
+    // Trusted room authority / seat bindings / seal proofs.
+    // These docs are separate from the client-writable room payload.
+    // ============================================================
+    match /GudongRoomSecurity/{roomDocId} {
+      function myAuthority() { return get(securityPath(roomDocId)).data; }
+      function hostBindingMatches(playerId, uid) {
+        return isBoundIdentity(roomDocId, playerId, uid);
+      }
+      allow get: if request.auth != null;
+      allow list: if false;
+
+      // The room-auth Worker creates schema-2 roots with the Admin SDK.
+      // Browser clients must never bootstrap coordinator or seat authority from
+      // mutable public room fields, even while the room is still in the lobby.
+      allow create: if false;
+
+      // Root authority is written only by the trusted room-auth Worker (Admin SDK).
+      // Browser clients may read their own authorization state but never mutate it.
+      allow update, delete: if false;
+
+      // New room lifecycles isolate immutable seat/UID bindings under the
+      // Admin-written Root generation. Browser clients may read only their own
+      // UID/seat (or coordinator reads), and can never create or mutate bindings.
+      match /generations/{generation} {
+        allow get, list: if false;
+        allow create, update, delete: if false;
+
+        match /seats/{playerId} {
+          allow get: if get(securityPath(roomDocId)).data.get('generation', '') == generation
+            && (isOwnSeat(roomDocId, playerId) || isRoomCoordinator(roomDocId));
+          allow list: if false;
+          allow create, update, delete: if false;
+        }
+
+        match /uids/{uid} {
+          allow get: if get(securityPath(roomDocId)).data.get('generation', '') == generation
+            && ((request.auth != null && uid == request.auth.uid) || isRoomCoordinator(roomDocId));
+          allow list: if false;
+          allow create, update, delete: if false;
+        }
+      }
+
+      // Two immutable documents bind one Firebase UID to exactly one human seat.
+      // They must be created together in a Firestore transaction (getAfter).
+      match /seats/{playerId} {
+        allow get: if isOwnSeat(roomDocId, playerId) || isRoomCoordinator(roomDocId);
+        allow list: if false;
+        allow create: if false;
+        allow update, delete: if false;
+      }
+
+      match /uids/{uid} {
+        allow get: if (request.auth != null && uid == request.auth.uid) || isRoomCoordinator(roomDocId);
+        allow list: if false;
+        allow create: if false;
+        allow update, delete: if false;
+      }
+
+      match /roundSeals/{roundKey} {
+        allow get: if isRoomCoordinator(roomDocId) || isBoundRoomUser(roomDocId);
+        allow list: if false;
+        allow create: if validRoundSealCreate(roomDocId, roundKey);
+        allow update, delete: if false;
+      }
+
+      match /personVoteSeals/{gameId} {
+        allow get: if isRoomCoordinator(roomDocId) || isBoundRoomUser(roomDocId);
+        allow list: if false;
+        allow create: if validPersonSealCreate(roomDocId, gameId);
+        allow update, delete: if false;
+      }
+
+      match /gameOverSeals/{gameId} {
+        allow get: if request.auth != null;
+        allow list: if false;
+        allow create: if isRoomCoordinator(roomDocId)
+          && gameId == roomData(roomDocId).gameId
+          && exists(personSealPath(roomDocId, gameId))
+          && request.resource.data.keys().hasOnly(['roomId', 'gameId', 'sealedBy', 'sealedAt', 'schema'])
+          && request.resource.data.roomId == roomData(roomDocId).roomId
+          && request.resource.data.gameId == gameId
+          && request.resource.data.sealedBy == request.auth.uid
+          && request.resource.data.sealedAt == request.time
+          && roomData(roomDocId).status == 'gameover'
+          && request.resource.data.schema == 1;
+        allow update, delete: if false;
+      }
+    }
+
+    // ============================================================
+    // Online room document and private role records.
+    // NOTE: room payload is still a client-synchronized monolithic document;
+    // see the release notes for the remaining trust boundary around _sealed.
+    // ============================================================
+    match /GudongOnlineGame/{roomId} {
+      // Preserve the current multiplayer state-sync contract in this patch.
+      // Ticket/receipt authorization does NOT trust these mutable public fields.
+      allow read, write: if request.auth != null;
+
+      match /private/{playerId} {
+        allow read: if request.auth != null && (
+          playerId.matches('^mock_p_.*')
+          || isBoundRoomPlayer(roomId, playerId)
+          || roomData(roomId).get('botClaimAuthUid', {}).get(playerId, '') == request.auth.uid
+          || (exists(gameOverSealPath(roomId, roomData(roomId).gameId))
+              && get(gameOverSealPath(roomId, roomData(roomId).gameId)).data.gameId == roomData(roomId).gameId)
+        );
+        allow write: if request.auth != null && (
+          isBoundRoomPlayer(roomId, playerId)
+          || isRoomCoordinator(roomId)
+          || playerId.matches('^mock_p_.*') && isRoomCoordinator(roomId)
+        );
+      }
+
+      // Phase A: ballot-free commitments. Coordinator can count submissions,
+      // but the marker itself contains no ballot direction or chip amount.
+      match /roundVoteCommitments/{roundKey}/players/{playerDocId} {
+        function matchingReceiptPath() {
+          return /databases/$(database)/documents/GudongOnlineGame/$(roomId)/roundVoteReceipts/$(roundKey)/players/$(playerDocId);
+        }
+        function validRoundSubmission() {
+          return isBoundRoomPlayer(roomId, playerDocId)
+            && playerDocId.matches('^p_[A-Za-z0-9_-]{1,100}$')
+            && request.resource.data.receiptId == playerDocId
+            && request.resource.data.playerId == playerDocId
+            && request.resource.data.authUid == request.auth.uid
+            && exists(securityPath(roomId))
+            && get(securityPath(roomId)).data.gameId == roomData(roomId).gameId
+            && request.resource.data.gameId == roomData(roomId).gameId
+            && request.resource.data.roomId == roomData(roomId).roomId
+            && request.resource.data.roundNum is int
+            && request.resource.data.roundNum == roomData(roomId).currentRoundIdx + 1
+            && roomData(roomId).status == 'voting'
+            && !exists(roundSealPath(roomId, roundKey))
+            && request.resource.data.schema == 1;
+        }
+        allow get: if isRoomCoordinator(roomId) || isBoundRoomPlayer(roomId, playerDocId);
+        allow list: if isRoomCoordinator(roomId)
+          && resource.data.gameId == roomData(roomId).gameId
+          && resource.data.roundNum == roomData(roomId).currentRoundIdx + 1;
+        allow create: if validRoundSubmission()
+          && exists(matchingReceiptPath())
+          && get(matchingReceiptPath()).data.gameId == roomData(roomId).gameId
+          && get(matchingReceiptPath()).data.roundNum == roomData(roomId).currentRoundIdx + 1
+          && get(matchingReceiptPath()).data.playerId == playerDocId
+          && get(matchingReceiptPath()).data.authUid == request.auth.uid
+          && request.resource.data.submittedAt is int
+          && request.resource.data.keys().hasOnly([
+            'gameId', 'roomId', 'roundNum', 'playerId', 'receiptId', 'authUid', 'submittedAt', 'schema'
+          ]);
+        allow update, delete: if false;
+      }
+
+      // Phase B: a player's own ballot can be read by that player; the real
+      // coordinator can list ballots only after a trusted roundSeal exists.
+      match /roundVoteReceipts/{roundKey}/players/{playerDocId} {
+        function hasTrustedSeal() {
+          return exists(roundSealPath(roomId, roundKey))
+            && get(roundSealPath(roomId, roundKey)).data.gameId == roomData(roomId).gameId
+            && get(roundSealPath(roomId, roundKey)).data.roundNum == resource.data.roundNum;
+        }
+        function validRoundSubmission() {
+          return isBoundRoomPlayer(roomId, playerDocId)
+            && playerDocId.matches('^p_[A-Za-z0-9_-]{1,100}$')
+            && request.resource.data.receiptId == playerDocId
+            && request.resource.data.playerId == playerDocId
+            && request.resource.data.authUid == request.auth.uid
+            && exists(securityPath(roomId))
+            && get(securityPath(roomId)).data.gameId == roomData(roomId).gameId
+            && request.resource.data.gameId == roomData(roomId).gameId
+            && request.resource.data.roomId == roomData(roomId).roomId
+            && request.resource.data.roundNum is int
+            && request.resource.data.roundNum == roomData(roomId).currentRoundIdx + 1
+            && roomData(roomId).status == 'voting'
+            && !exists(roundSealPath(roomId, roundKey))
+            && request.resource.data.schema == 1;
+        }
+        allow get: if isBoundRoomPlayer(roomId, playerDocId)
+          || (isRoomCoordinator(roomId) && hasTrustedSeal());
+        allow list: if isRoomCoordinator(roomId)
+          && exists(roundSealPath(roomId, roundKey))
+          && get(roundSealPath(roomId, roundKey)).data.gameId == roomData(roomId).gameId
+          && resource.data.gameId == roomData(roomId).gameId
+          && resource.data.roundNum == get(roundSealPath(roomId, roundKey)).data.roundNum;
+        allow create: if validRoundSubmission()
+          && request.resource.data.submittedAt is int
+          && request.resource.data.ballot is map
+          && request.resource.data.totalSpent is int
+          && request.resource.data.totalSpent >= 0
+          && request.resource.data.keys().hasOnly([
+            'gameId', 'roomId', 'roundNum', 'playerId', 'receiptId', 'authUid',
+            'playerName', 'colorId', 'ballot', 'totalSpent', 'submittedAt', 'schema'
+          ]);
+        allow update: if validRoundSubmission()
+          && resource.data.gameId == roomData(roomId).gameId
+          && resource.data.roomId == roomData(roomId).roomId
+          && resource.data.roundNum == roomData(roomId).currentRoundIdx + 1
+          && resource.data.playerId == playerDocId
+          && resource.data.authUid == request.auth.uid
+          && resource.data.totalSpent == 0
+          && request.resource.data.totalSpent is int
+          && request.resource.data.totalSpent >= 0
+          && request.resource.data.ballot is map
+          && request.resource.data.keys().hasOnly([
+            'gameId', 'roomId', 'roundNum', 'playerId', 'receiptId', 'authUid',
+            'playerName', 'colorId', 'ballot', 'totalSpent', 'submittedAt', 'schema'
+          ]);
+        allow delete: if false;
+      }
+
+      // Final identity-vote commitment: the marker is private and ballot-free.
+      match /personVoteCommitments/{gameId}/players/{playerDocId} {
+        function personReceiptPath() {
+          return /databases/$(database)/documents/GudongOnlineGame/$(roomId)/personVoteReceipts/$(gameId)/players/$(playerDocId);
+        }
+        function validPersonSubmission() {
+          return isBoundRoomPlayer(roomId, playerDocId)
+            && playerDocId.matches('^p_[A-Za-z0-9_-]{1,100}$')
+            && request.resource.data.gameId == roomData(roomId).gameId
+            && request.resource.data.gameId == gameId
+            && request.resource.data.roomId == roomData(roomId).roomId
+            && request.resource.data.playerId == playerDocId
+            && request.resource.data.receiptId == playerDocId
+            && request.resource.data.authUid == request.auth.uid
+            && exists(securityPath(roomId))
+            && get(securityPath(roomId)).data.gameId == roomData(roomId).gameId
+            && request.resource.data.schema == 1
+            && request.resource.data.submittedAt is int
+            && roomData(roomId).status == 'person_voting'
+            && !exists(personSealPath(roomId, gameId));
+        }
+        allow get: if isRoomCoordinator(roomId) || isBoundRoomPlayer(roomId, playerDocId);
+        allow list: if isRoomCoordinator(roomId) && resource.data.gameId == roomData(roomId).gameId;
+        allow create: if validPersonSubmission()
+          && exists(personReceiptPath())
+          && get(personReceiptPath()).data.gameId == roomData(roomId).gameId
+          && get(personReceiptPath()).data.roomId == roomData(roomId).roomId
+          && get(personReceiptPath()).data.playerId == playerDocId
+          && get(personReceiptPath()).data.authUid == request.auth.uid
+          && get(personReceiptPath()).data.targetId is string
+          && get(personReceiptPath()).data.targetId != playerDocId
+          && request.resource.data.keys().hasOnly([
+            'gameId', 'roomId', 'playerId', 'receiptId', 'authUid', 'submittedAt', 'schema'
+          ]);
+        allow update, delete: if false;
+      }
+
+      // Final identity-vote receipt. Only the owner or the real coordinator
+      // after a trusted personVoteSeal may read it.
+      match /personVoteReceipts/{gameId}/players/{playerDocId} {
+        allow get: if isBoundRoomPlayer(roomId, playerDocId)
+          || (isRoomCoordinator(roomId)
+              && exists(personSealPath(roomId, gameId))
+              && get(personSealPath(roomId, gameId)).data.gameId == resource.data.gameId);
+        allow list: if isRoomCoordinator(roomId)
+          && exists(personSealPath(roomId, gameId))
+          && get(personSealPath(roomId, gameId)).data.gameId == roomData(roomId).gameId
+          && resource.data.gameId == roomData(roomId).gameId;
+        allow create: if isBoundRoomPlayer(roomId, playerDocId)
+          && playerDocId.matches('^p_[A-Za-z0-9_-]{1,100}$')
+          && exists(securityPath(roomId))
+          && get(securityPath(roomId)).data.gameId == roomData(roomId).gameId
+          && request.resource.data.gameId == roomData(roomId).gameId
+          && request.resource.data.gameId == gameId
+          && request.resource.data.roomId == roomData(roomId).roomId
+          && request.resource.data.playerId == playerDocId
+          && request.resource.data.receiptId == playerDocId
+          && request.resource.data.authUid == request.auth.uid
+          && request.resource.data.targetId is string
+          && request.resource.data.targetId != playerDocId
+          && roomData(roomId).playerIds is list
+          && roomData(roomId).playerIds.hasAny([request.resource.data.targetId])
+          && request.resource.data.submittedAt is int
+          && request.resource.data.schema == 1
+          && roomData(roomId).status == 'person_voting'
+          && !exists(personSealPath(roomId, gameId))
+          && request.resource.data.keys().hasOnly([
+            'gameId', 'roomId', 'playerId', 'receiptId', 'authUid', 'targetId', 'submittedAt', 'schema'
+          ]);
+        allow update, delete: if false;
+      }
+    }
+
+    // ============================================================
+    // Personal strategy memory (owner only, preserved from v10.11.1 patch)
+    // ============================================================
+    match /GudongOnlineMemory/{ownerUid} {
+      match /matches/{matchId} {
+        allow get, list: if request.auth != null
+          && request.auth.uid == ownerUid
+          && resource.data.ownerUid == ownerUid;
+        allow create: if request.auth != null
+          && request.auth.uid == ownerUid
+          && request.resource.data.ownerUid == ownerUid;
+        allow update: if request.auth != null
+          && request.auth.uid == ownerUid
+          && resource.data.ownerUid == ownerUid
+          && request.resource.data.ownerUid == ownerUid;
+        allow delete: if false;
+      }
+      match /cards/{cardId} {
+        allow get, list: if request.auth != null
+          && request.auth.uid == ownerUid
+          && resource.data.ownerUid == ownerUid;
+        allow create: if request.auth != null
+          && request.auth.uid == ownerUid
+          && request.resource.data.ownerUid == ownerUid;
+        allow update: if request.auth != null
+          && request.auth.uid == ownerUid
+          && resource.data.ownerUid == ownerUid
+          && request.resource.data.ownerUid == ownerUid;
+        allow delete: if false;
+      }
+    }
+
+    // ============================================================
+    // Official historical database (existing rules preserved)
+    // ============================================================
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
+    match /GudongDatabase/{docId} {
+      allow read: if request.auth != null;
+      allow create, update, delete: if isAdmin();
+      allow create: if request.auth != null
+        && !docId.matches('__.*')
+        && request.resource.data.isAllHuman == true
+        && request.resource.data.durationMinutes >= 36
+        && request.resource.data.players.size() == 8;
+    }
+  }
+}
