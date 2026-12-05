@@ -4,8 +4,8 @@
 
 - 不再定期寫入 `hostBeat` 或呼叫 Worker heartbeat。
 - 保留既有私密投票 Receipt／Commitment／Seal 與遊戲規則；以 Admin-only Root 的 activePlayerIds／activeBindings 作為投票授權身分錨點；Seat／UID 仍保留 generation-scoped 供座位接管與本人座位讀取。
-- 本版必須將更新後的 `FIRESTORE-RULES-v10.11.7-COMPLETE.rules` 發布至 Firebase `gudong-787878`；GitHub Pages 不會自動發布 Firestore Rules，Worker 與遊戲規則不變。
-- 詳見 [v10.11.13 變更紀錄](CHANGELOG-v10.11.13.md)、[安裝說明](INSTALL-v10.11.13.md)、[測試報告](TEST-REPORT-v10.11.13.md)。
+- 投票封存仍沿用 `FIRESTORE-RULES-v10.11.7-COMPLETE.rules`；若先前尚未發布，仍須手動發布至 Firebase `gudong-787878`（GitHub Pages 不會自動發布 Rules）。v10.11.21 的代操授權不修改 Firestore Rules，但需要更新 `gudong-room-auth` Worker。
+- 詳見 [v10.11.21 變更紀錄](CHANGELOG-v10.11.21.md) 與 [測試範圍](TEST-REPORT-v10.11.21.md)。
 
 ---
 
