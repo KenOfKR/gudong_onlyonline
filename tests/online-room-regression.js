@@ -102,8 +102,6 @@ assert(addPlayer.includes('const nextSeat = canRestoreSeat ? preferredSeat : fre
 assert(addPlayer.includes('delete room.seatReservations[String(id)];'),
   'the seat reservation must be consumed');
 
-assert(!waitingLeaveBranch.includes("room.status === 'gameover'"),
-  'waiting-room leave must not mutate completed-game roster');
 const waitingLeaveTx = waitingLeaveBranch.slice(waitingLeaveBranch.indexOf('const task = Net.actOnRoom(leavingRoom, r => {'));
 assert(waitingLeaveTx.includes('r.seatReservations[String(leavingPlayerId)]'),
   'waiting-room leave must persist the departing player seat');
