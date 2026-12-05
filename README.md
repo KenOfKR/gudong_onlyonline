@@ -1,4 +1,15 @@
-# 古董局中局 v10.11.21
+# 古董局中局 v10.11.22
+
+本版修正獸首投票封存交易的併發衝突：封存交易只對自己的不可變 Seal 文件建立 create-only 寫入，不再將整份即時變動的房間文件、可信 Root 與八份 Commitment 同時鎖定版本。最新房間階段、房主授權與所有目前有效玩家的 Commitment 仍由 Firestore Security Rules 在寫入當下驗證；同一份 Seal 若由另一個分頁先建立，會讀回核對後視為成功，真正的權限拒絕仍維持 fail-closed。
+
+- failed-precondition／create-only 併發衝突會先讀回 Seal 並有限次重試，不再因一次短暫版本碰撞永久鎖住該輪。
+- 不放寬 Firestore Rules，不變更私人 Receipt／Commitment／Seal 的隱私邊界。
+- 不需要玩家離席來觸發重試；不需要重置房間或刪除任何對局資料。
+- 仍沿用 FIRESTORE-RULES-v10.11.7-COMPLETE.rules；若先前尚未發布，仍須手動發布至 Firebase gudong-787878（GitHub Pages 不會自動發布 Rules）。
+
+請參閱 CHANGELOG-v10.11.22.md 與 TEST-REPORT-v10.11.22.md。
+
+## v10.11.21 — 房主授權式座位代操
 
 本版採用**房主授權式座位代操**：真人離開進行中賽局後，Bot 可先佔據原座位並維持遊戲狀態，但必須由可信房主在該座位按下「同意代操」後才能執行發言、查驗或投票；未授權時持續等待，原真人以原 Firebase UID 取回座位時立即恢復真人控制，已完成的動作不回溯。普通 Bot 不受此授權閘門影響。保留人工座位管理，不加入 AFK 自動倒數或自動接管。房主協調權可由真人明確手動接任，Worker 仍保留可信座位驗證。
 
