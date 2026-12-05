@@ -3,7 +3,7 @@
 ## 從 2026-12-05 的 Console 確認的問題
 
 1. 獸首封存建立請求把 `gameId` 寫成字串 `"1"`，而不是房間實際的 `gameId`（例如 `g_mxa519mo_a47l`）。原因是 `createSeal()` 將獸首輪次參數誤當作遊戲 ID；既有 Rules 正確要求 `data.gameId == room.gameId`，因此 Firestore 回覆 `permission-denied`。
-2. 投票進度曾透過獨立的 `update({ voteProgress })` 寫回多人共用的房間主文件。封存流程同時也必須交易更新該文件的 `voteSealRound`／`personVoteSealGameId`，兩個寫入可能互相撞版本，造成 `failed-precondition`。
+2. 投票進度曾透過獨立的 `update({ voteProgress })` 寫回多人共用的房間主文件。封存流程同時也必須交易更新該文件的 `voteSealRound`／`personVoteSealGameId`，兩個寫入可能互相撞版本，造成 `failed-precondition`。本版將進度寫入排進 `Net.actOnRoom()` 的共用交易佇列。
 
 ## 修正
 
