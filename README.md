@@ -1,11 +1,13 @@
-# 古董局中局 v10.11.23
+# 古董局中局 v10.11.24
 
-本版修正獸首投票封存時的兩個實際缺陷：獸首 Seal 的 `gameId` 必須取自房間 `room.gameId`，`roundNum` 只能寫入輪次欄位；以及投票進度改由 `Net.actOnRoom()` 的共用交易佇列寫入，避免獨立 `update()` 與封存交易更新 `voteSealRound` 互相競爭。房間交易遇到 `failed-precondition` 版本衝突時，會重新讀取最新房間並有限次重試；`permission-denied` 仍維持 fail-closed。
+本版修正真人取回 Bot 座位後，公開房主欄位與 Admin 寫入的可信 Root 房主可能不同步，導致雙方都無法通過 `isCoordinator()`、進而無人能授權 Bot 代操的問題。加入房間時若可信 Root 仍指向另一位有效真人房主，會把公開 `hostId` 對齊可信 Root，而不擅自移轉協調權。
 
-- 不修改 Firestore Rules、Worker、私人 Receipt／Commitment 結構或投票規則。
-- 不要求玩家離席，不重置房間，也不刪除任何既有對局資料。
-- 沿用 `FIRESTORE-RULES-v10.11.7-COMPLETE.rules`；本版沒有 Rules 變更，不需因本版重新發布 Rules。
-- 完整驗收與尚待真人多人端到端測試的範圍，請見 [CHANGELOG-v10.11.23.md](CHANGELOG-v10.11.23.md) 與 [TEST-REPORT-v10.11.23.md](TEST-REPORT-v10.11.23.md)。
+- 同意代操按鈕不再被客戶端快取的 `isBotTakeoverReady` 狀態提前隱藏；點擊時重新讀取可信 Root，並由 Worker 驗證房主 Seat/UID、原真人 Seat/UID 的離線及 reclaimable 狀態。
+- Worker 仍是唯一可寫入 `botTakeoverApprovals` 的授權方；不放寬房主權限、不繞過 Seat/UID 檢查。
+- 增加 join 後可信房主診斷資訊，方便區分公開 hostId 與可信 Root 身分。
+- 不改遊戲規則、票單、籌碼、Bot 策略或投票封存；不需改 Firestore Rules，也不重置任何房間。
+
+請參閱 [v10.11.24 變更紀錄](CHANGELOG-v10.11.24.md) 與 [測試報告](TEST-REPORT-v10.11.24.md)。
 ## v10.11.21 — 房主授權式座位代操
 
 本版採用**房主授權式座位代操**：真人離開進行中賽局後，Bot 可先佔據原座位並維持遊戲狀態，但必須由可信房主在該座位按下「同意代操」後才能執行發言、查驗或投票；未授權時持續等待，原真人以原 Firebase UID 取回座位時立即恢復真人控制，已完成的動作不回溯。普通 Bot 不受此授權閘門影響。保留人工座位管理，不加入 AFK 自動倒數或自動接管。房主協調權可由真人明確手動接任，Worker 仍保留可信座位驗證。
