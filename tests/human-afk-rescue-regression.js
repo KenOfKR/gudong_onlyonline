@@ -45,6 +45,11 @@ try {
   takeoverApproved = true;
   assert.strictEqual(Driver.mayBotAct(room, bot), true,
     'the exact reclaimable Bot can act after trusted host approval');
+  assert.strictEqual(Engine.reclaimBotSeat(room, 'human-b', '真人乙回來了'), true,
+    'the original human can reclaim the same physical seat');
+  assert.strictEqual(Driver.mayBotAct(room, bot), false,
+    'the Bot loses the ability to act immediately when the human reclaims the seat');
+  assert.strictEqual(room.players.some(player => player.id === 'human-b' && !player.isBot), true);
   assert.strictEqual(Driver.isDriver(hostRoom), false, 'legacy hostBeat never auto-elects a coordinator');
   hostRoom.hostId = 'human-b'; hostRoom.trusted = true;
   assert.strictEqual(Driver.isDriver(hostRoom), true, 'only the explicitly trusted human coordinator runs online Bots');
