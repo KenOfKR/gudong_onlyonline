@@ -1354,8 +1354,8 @@
       if (!db || !uid) return null;
       const rootRef = db.collection('GudongOnlineMemory').doc(uid);
       return {
-        async readCards(role, limit = 600) {
-          const safeLimit = Math.max(1, Math.min(600, Number(limit) || 600));
+        async readCards(role, limit = 120) {
+          const safeLimit = Math.max(1, Math.min(120, Number(limit) || 120));
           const snap = await rootRef.collection('cards').orderBy('createdAt', 'desc').limit(safeLimit).get();
           return snap.docs.map(doc => ({ ...doc.data(), id: doc.id })).filter(card => !role || card.role === String(role)).slice(0, safeLimit);
         },
