@@ -493,8 +493,9 @@
       const kickBtn = canShowKick
         ? `<button type="button" class="btn red gd-kick-btn" data-kick-id="${p.id}" title="${room.status === 'waiting' ? '踢除此座位玩家' : '經真人確認後交由電腦接管'}" style="position:absolute;top:-10px;right:-10px;width:22px;height:22px;padding:0;line-height:20px;text-align:center;border-radius:50%;z-index:30;font-size:11px;font-weight:900;box-shadow:0 2px 5px rgba(0,0,0,0.45);cursor:pointer">✕</button>`
         : '';
-      const needsTakeoverApproval = Net.mode() === 'online' && p.isBot === true &&
-        p.reclaimable === true && !!String(p.replacedHumanId || '');
+      const needsTakeoverApproval = Net.mode() === 'online' &&
+        !['waiting', 'gameover'].includes(String(room.status || '')) &&
+        p.isBot === true && p.reclaimable === true && !!String(p.replacedHumanId || '');
       const takeoverApproved = needsTakeoverApproval && !!(GD.RoomSecurity &&
         GD.RoomSecurity.isBotTakeoverApproved && GD.RoomSecurity.isBotTakeoverApproved(room, p));
       const canApproveTakeover = needsTakeoverApproval && !takeoverApproved && !!me &&
