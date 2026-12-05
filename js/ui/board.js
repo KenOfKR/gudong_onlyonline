@@ -224,11 +224,14 @@
 
   async function handleApproveBotTakeover(botId) {
     const room = Net.room(), me = UI.me();
-    if (!room || !me || !GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(room)) {
-      UI.toast('只有目前房主可以授權電腦代操。', 'warn');
+    if (!room || !me || !GD.RoomSecurity ||
+        String(room.hostId || '') !== String(me.id || '')) {
+      UI.toast('目前座位不是畫面上的房主，無法發起代操授權。', 'warn');
       return;
     }
     try {
+      // RoomSecurity refreshes the Admin-written Root before checking whether
+      // this account is the trusted coordinator; do not reject on stale UI cache.
       await GD.RoomSecurity.approveBotTakeover(room, String(botId || ''));
       UI.toast('已同意代操；電腦現在可以操作這個座位。', 'ok');
     } catch (error) {
@@ -498,15 +501,16 @@
         p.isBot === true && p.reclaimable === true && !!String(p.replacedHumanId || '');
       const takeoverApproved = needsTakeoverApproval && !!(GD.RoomSecurity &&
         GD.RoomSecurity.isBotTakeoverApproved && GD.RoomSecurity.isBotTakeoverApproved(room, p));
-      const canApproveTakeover = needsTakeoverApproval && !takeoverApproved && !!me &&
-        String(room.hostId || '') === String(me.id || '') &&
-        !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator && GD.RoomSecurity.isCoordinator(room) &&
-          GD.RoomSecurity.isBotTakeoverReady && GD.RoomSecurity.isBotTakeoverReady(room, p));
+      // Show the action to the public room host even while the local trusted
+      // roster cache is catching up. The click handler refreshes Root and the
+      // Worker independently enforces every host/seat/UID/reclaimable condition.
+      const canRequestTakeoverApproval = needsTakeoverApproval && !takeoverApproved && !!me &&
+        String(room.hostId || '') === String(me.id || '');
       const takeoverControl = !needsTakeoverApproval ? '' : takeoverApproved
         ? '<span class="xs" style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#14532d;color:#dcfce7;border-radius:8px;padding:2px 6px;z-index:31;font-weight:800">🤖 代操中</span>'
-        : canApproveTakeover
-          ? `<button type="button" class="btn gd-takeover-btn" data-takeover-id="${U.esc(p.id)}" title="同意電腦暫時代操；真人回來時會自動交還" style="position:absolute;bottom:-16px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 7px;font-size:10px;line-height:1.3;z-index:31;background:#a16207;color:#fff;border:1px solid #facc15">同意代操</button>`
-          : '<span class="xs" style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#374151;color:#f9fafb;border-radius:8px;padding:2px 6px;z-index:31">等待房主同意</span>';
+        : canRequestTakeoverApproval
+          ? `<button type="button" class="btn gd-takeover-btn" data-takeover-id="${U.esc(p.id)}" title="向可信房間授權服務申請同意代操；真人回來時會自動交還" style="position:absolute;bottom:-16px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 7px;font-size:10px;line-height:1.3;z-index:31;background:#a16207;color:#fff;border:1px solid #facc15">同意代操</button>`
+          : '<span class="xs" style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#374151;color:#f9fafb;border-radius:8px;padding:2px 6px;z-index:31">等待可信房主同意</span>';
 
 
 
