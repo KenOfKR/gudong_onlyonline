@@ -17,6 +17,7 @@ assert.strictEqual(retry.retryDelay(9), 30000);
 const root = path.join(__dirname, '..');
 const security = fs.readFileSync(path.join(root, 'js/room-security.js'), 'utf8');
 const net = fs.readFileSync(path.join(root, 'js/net.js'), 'utf8');
+const memory = fs.readFileSync(path.join(root, 'js/bot/memory.js'), 'utf8');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
@@ -36,6 +37,28 @@ assert(!/\.update\s*\(\s*\{\s*voteProgress\s*:/.test(progressPublisher),
   'vote progress must not independently update the shared room document during seal transactions');
 assert(progressPublisher.includes('Net.actOnRoom(target,'),
   'vote progress must be serialized through the same room transaction queue as phase sealing');
+assert(progressPublisher.includes('progress.submittedCount % 2 !== 0'),
+  'vote progress writes must be limited to even milestones with final completion');
+assert(!progressPublisher.includes("GD.bus.emit('room'") && !progressPublisher.includes('Net.persistLocal()'),
+  'vote progress must rely on Net.commit after the shared-room transaction');
+const markerWriter = body(net,'  async function writeImmutableVoteDoc(','  async function writeRoundBallotReceipt(');
+const receiptWriter = body(net,'  async function writeRoundBallotReceipt(','  function sameBallot(');
+assert(markerWriter.includes('attempt < 2') && markerWriter.includes('maxAttempts: 3'),
+  'immutable marker retries must be bounded');
+assert(receiptWriter.includes('attempt < 2') && receiptWriter.includes('maxAttempts: 3'),
+  'ballot receipt retries must be bounded');
+assert(!net.includes('const confirmedSnap = await receiptRef.get()'),
+  'successful own receipt write must not immediately read the same document');
+assert(memory.includes('const MAX_REMOTE_CARDS = 120;') &&
+  memory.includes("api.readCards('', MAX_REMOTE_CARDS)"),
+  'each account must cap its one-time cloud memory-card load at 120 documents');
+assert(net.includes('async readCards(role, limit = 120)') &&
+  net.includes('Math.min(120, Number(limit) || 120)'),
+  'memory API must enforce the remote-card read cap');
+const activeSeals = body(security,'  function watchActiveSeals(room) {','  async function createSeal(');
+assert(activeSeals.includes('Security.isCoordinator(room)') &&
+  activeSeals.includes('watchKey !== desired.watchKey'),
+  'only the coordinator must keep a single current-phase seal listener');
 const beastSeal=body(net,'  function sealRoundVotes(','  function maybeFinalizeRoundVotes(');
 const personSeal=body(net,'  function sealPersonVotes(','  function maybeFinalizePersonVotes(');
 assert(!/ensureTrustedSeals\(target\)/.test(beastSeal), 'beast phase must have one trusted seal trigger');
@@ -48,7 +71,7 @@ const sealCacheSync=body(security,'  function updateSealCacheAndRefreshRoom(',' 
 assert(sealCacheSync.includes('cache.add(key)') && sealCacheSync.includes('Net.commit(latest)'),
   'a newly cached seal must immediately wake the room vote-subscription pipeline');
 const activeSealWatcher=body(security,'  function watchActiveSeals(','  async function createSeal(');
-assert(activeSealWatcher.includes('updateSealCacheAndRefreshRoom(room, cache, key, exists)'),
+assert(activeSealWatcher.includes('updateSealCacheAndRefreshRoom(room, desired.cache, desired.key, exists)'),
   'seal snapshots must use the same cache-transition notifier');
 const trustedSealFlow=body(security,'  async function ensureTrustedSeals(','  async function transferAuthority(');
 assert(trustedSealFlow.includes('updateSealCacheAndRefreshRoom(room, beastSealCache') &&
@@ -103,6 +126,6 @@ const assetVersion = (text, file) => { const m = text.match(new RegExp(file.repl
 for (const file of ['js/net.js', 'js/room-security.js', 'js/core/firestore-retry.js', 'js/core/engine.js']) {
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
-assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.34-shell';"), 'Service Worker app-shell cache must be refreshed for the helper link style');
+assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.35-shell';"), 'Service Worker app-shell cache must be refreshed for current assets');
 assert(security.includes('const FirestoreRetry = GD.FirestoreRetry || null;'));
 console.log('trusted seal retry/cache/diagnostic regression PASS');

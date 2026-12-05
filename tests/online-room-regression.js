@@ -25,31 +25,33 @@ assert(actWrapper.includes('Net.act = async (fn, options = {}) => {'),
 assert(actWrapper.includes('originalAct(fn, options)'),
   'room-security Net.act wrapper must forward transaction options');
 
-// Seat/UID listeners must not be installed before trusted registration.
+// Seat/UID documents are read once at join; the trusted Root is the live binding source.
 const watcher = body(security, '  function watchOwnBinding(room) {', '  async function registerOwnSeat(room)');
-assert(watcher.includes('if (!boundKeys.has(key) || bindingWatchers.has(key)) return;'),
-  'watchOwnBinding must require a verified binding before creating listeners');
-assert(watcher.includes('if (bindingWatchers.get(key) === stop) bindingWatchers.delete(key);'),
-  'terminal listener failures must remove their watcher key');
-assert(watcher.includes('if (stopped) return; // Ignore a terminal callback'),
-  'a queued listener error after intentional unsubscribe must be ignored');
-assert(watcher.includes('boundKeys.delete(key);\n      stop();'),
-  'terminal listener failures must clear local authorization');
-assert(watcher.includes('if (offSeat) offSeat()') && watcher.includes('if (offUid) offUid()'),
-  'terminal listener failures must unsubscribe both listeners');
+assert(watcher.includes('syncOwnBindingFromAuthority(room, authority)'),
+  'local verified binding must be reconciled from the trusted Root');
+assert(!watcher.includes('onSnapshot'),
+  'per-player Seat/UID listeners must not duplicate Root listener updates');
+const rootWatcher = body(security, '  function watchAuthority(room) {', '  function watchOwnBinding(room) {');
+assert(rootWatcher.includes('syncOwnBindingFromAuthority(room, next)') &&
+  rootWatcher.includes('localBindingChanged'),
+  'trusted Root snapshots must update local binding without waking unrelated clients');
 
 const afterJoin = body(security, '    async afterJoin(room) {', '    registerOwnSeat,');
 assert(afterJoin.indexOf('await registerOwnSeat(room)') >= 0,
   'afterJoin must run trusted registration');
 assert(afterJoin.indexOf('watchOwnBinding(room)') > afterJoin.indexOf('await registerOwnSeat(room)'),
-  'afterJoin must create own-binding listeners only after registration');
+  'afterJoin must sync own binding only after initial Seat/UID validation');
+assert(afterJoin.indexOf('watchActiveSeals(room)') > afterJoin.indexOf('await registerOwnSeat(room)'),
+  'seal listener must be attached after trusted seat validation');
 const ensureAuthority = body(security, '  async function ensureAuthority(room) {', '  async function hasBeastSeal(');
 assert(!ensureAuthority.includes('watchOwnBinding(room)'),
   'ensureAuthority must not create a seat listener before registerOwnSeat');
 
 const refresh = body(security, '    refresh(room) {', '    stop() {');
 assert(refresh.indexOf('watchOwnBinding(room)') > refresh.indexOf('registerOwnSeat(room)'),
-  'refresh must create own-binding listeners only after registerOwnSeat');
+  'refresh must sync own binding only after initial registration');
+assert(refresh.indexOf('watchActiveSeals(room)') > refresh.indexOf('watchOwnBinding(room)'),
+  'refresh must attach/prune seal listener after local binding validation');
 
 // A closed cloud room must never be presented as a local Solo fallback.
 const lobby = body(net, '    async lobby() {', '\n  };');
@@ -72,7 +74,19 @@ assert(activeLeaveBranch.indexOf('prepareOwnSeatLeave(leavingRoom)') >= 0,
 assert(activeLeaveBranch.indexOf('prepareOwnSeatLeave(leavingRoom)') < activeLeaveBranch.indexOf('Net.actOnRoom(leavingRoom'),
   'active-game listener cleanup must precede Room transaction');
 
-const waitingLeaveBranch = leaveSection.slice(leaveSection.indexOf("if (!hardStop && room && (room.status === 'waiting' || room.status === 'gameover'))"));
+const gameoverLeaveBranch = leaveSection.slice(
+  leaveSection.indexOf("if (!hardStop && room && room.status === 'gameover')"),
+  leaveSection.indexOf("if (!hardStop && room && room.status !== 'waiting' && room.status !== 'gameover')")
+);
+assert(gameoverLeaveBranch.length > 0, 'gameover must have a dedicated leave branch');
+assert(!gameoverLeaveBranch.includes('players.splice('),
+  'gameover leave must preserve all player records for the final review');
+assert(gameoverLeaveBranch.includes('deactivateOwnSeat'),
+  'online gameover leave must still release the departing trusted seat');
+assert(gameoverLeaveBranch.includes('isTrustedActivePlayer') && gameoverLeaveBranch.includes('draft.hostId'),
+  'a departing gameover host must hand off only to a trusted active successor');
+
+const waitingLeaveBranch = leaveSection.slice(leaveSection.indexOf("if (!hardStop && room && room.status === 'waiting')"));
 assert(waitingLeaveBranch.indexOf('prepareOwnSeatLeave(leavingRoom)') >= 0,
   'waiting-room leave must stop Seat/UID listeners');
 assert(waitingLeaveBranch.indexOf('prepareOwnSeatLeave(leavingRoom)') < waitingLeaveBranch.indexOf('Net.actOnRoom(leavingRoom'),
@@ -122,9 +136,9 @@ assert(subscribe.includes('if (room && String(room.roomId) === closedRoomId) roo
 assert(subscribe.includes('if (bgRoom && String(bgRoom.roomId) === closedRoomId) bgRoom = null;'),
   'a cloud close must clear the background room');
 
-// Both the regular page and the Service Worker must fetch the patched assets.
+// Both the regular page and the Service Worker must fetch every patched asset, including remote-memory read cap.
 const assetVersion = (text, file) => { const m = text.match(new RegExp(file.replace(/[.]/g, '\\.') + '\\?v=([0-9.]+)')); return m && m[1]; };
-for (const file of ['js/net.js', 'js/room-security.js', 'js/core/engine.js', 'js/ui/home.js', 'js/ui/board.js']) {
+for (const file of ['js/net.js', 'js/room-security.js', 'js/bot/memory.js', 'js/core/engine.js', 'js/ui/home.js', 'js/ui/board.js']) {
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
 assert(sw.includes('gudong-v' + assetVersion(index, 'js/room-security.js') + '-shell'), 'sw cache name must match the current app-shell asset version');

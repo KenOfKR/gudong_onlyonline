@@ -28,8 +28,8 @@
   const gameOverPrereqChecked = new Set();
   const gameOverSealCache = new Set();
   const authorityWatchers = new Map();
-  const bindingWatchers = new Map();
   const sealWatchers = new Map();
+  const verifiedBindingGenerations = new Map();
   const beastSealCache = new Set();
   const personSealCache = new Set();
   const boundKeys = new Set();
@@ -156,6 +156,7 @@
       const snapshot = await base.get();
       if (!snapshot.exists) return null;
       const current = snapshot.data() || {};
+      authorityCache.set(key, current);
       const isTrustedHost = Number(current.schema) === 2 &&
         String(current.roomId) === String(room.roomId) &&
         String(current.hostUid || '') === nowUid() &&
@@ -203,6 +204,34 @@
     return { roomId: String(room.roomId), playerId: String(playerId), authUid: String(uid), schema: 1 };
   }
 
+  function syncOwnBindingFromAuthority(room, authority) {
+    if (!room || !authority) return false;
+    const uid = nowUid();
+    const player = (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
+    const key = uid && player ? `${room.roomId}|${uid}|${String(player.id)}` : '';
+    for (const existing of [...boundKeys]) {
+      if (existing.startsWith(`${room.roomId}|`) && existing !== key) boundKeys.delete(existing);
+    }
+    for (const existing of [...verifiedBindingGenerations.keys()]) {
+      if (existing.startsWith(`${room.roomId}|`) && existing !== key) verifiedBindingGenerations.delete(existing);
+    }
+    if (!key) return false;
+    const was = boundKeys.has(key);
+    const verifiedGeneration = verifiedBindingGenerations.get(key);
+    const generation = String(authority.generation || '');
+    const valid = verifiedGeneration !== undefined && verifiedGeneration === generation &&
+      Number(authority.schema) === 2 &&
+      String(authority.roomId || '') === String(room.roomId) &&
+      String(authority.gameId || '') === String(room.gameId || '') &&
+      Array.isArray(authority.activePlayerIds) &&
+      authority.activePlayerIds.map(String).includes(String(player.id)) &&
+      authority.activeBindings &&
+      String(authority.activeBindings[String(player.id)] || '') === uid &&
+      String(player.authUid || '') === uid;
+    if (valid) boundKeys.add(key); else boundKeys.delete(key);
+    return was !== valid;
+  }
+
   function watchAuthority(room) {
     if (!room || !db()) return;
     const key = docId(room.roomId);
@@ -212,23 +241,25 @@
       const previous = authorityCache.get(key) || null;
       if (!snapshot.exists) {
         authorityCache.delete(key);
-        for (const boundKey of [...boundKeys]) if (boundKey.startsWith(`${room.roomId}|`)) boundKeys.delete(boundKey);
+        for (const boundKey of [...boundKeys]) {
+          if (boundKey.startsWith(`${room.roomId}|`)) boundKeys.delete(boundKey);
+        }
         return;
       }
       const next = snapshot.data() || {};
       authorityCache.set(key, next);
       const identityChanged = !previous || String(previous.hostUid) !== String(next.hostUid) ||
-        String(previous.hostPlayerId) !== String(next.hostPlayerId) || String(previous.gameId || '') !== String(next.gameId || '');
+        String(previous.hostPlayerId) !== String(next.hostPlayerId) ||
+        String(previous.gameId || '') !== String(next.gameId || '');
       const bindingsChanged = !previous ||
         JSON.stringify(previous.activePlayerIds || []) !== JSON.stringify(next.activePlayerIds || []) ||
         JSON.stringify(previous.activeBindings || {}) !== JSON.stringify(next.activeBindings || {});
       const takeoverApprovalsChanged = JSON.stringify(previous && previous.botTakeoverApprovals || {}) !==
         JSON.stringify(next.botTakeoverApprovals || {});
+      const localBindingChanged = syncOwnBindingFromAuthority(room, next);
       const active = Net.room() || Net.bgRoom();
-      if ((identityChanged || bindingsChanged || takeoverApprovalsChanged) &&
+      if ((identityChanged || localBindingChanged || takeoverApprovalsChanged) &&
           active && active.roomId === room.roomId) Net.commit(active);
-      // A Worker seat activation/deactivation can repair the Root roster after a
-      // failed seal. Re-evaluate only after a real trusted-Root snapshot change.
       const latest = Net.room() || Net.bgRoom() || active;
       if (bindingsChanged && latest && latest.roomId === room.roomId &&
           latest.status === 'person_voting' && latest.gameId &&
@@ -240,80 +271,18 @@
         if (Net.retryPersonVoteSeal) Net.retryPersonVoteSeal(latest);
         void ensureTrustedSeals(latest);
       }
-    }, error => warn('可信投票授權監聽中斷；票據讀取會保持 fail-closed。' + (error && error.message ? `（${error.message}）` : '')));
+    }, error => warn('可信投票授權監聽中斷；票據讀取會保持 fail-closed。' +
+      (error && error.message ? `（${error.message}）` : '')));
     authorityWatchers.set(key, off);
   }
 
   function watchOwnBinding(room) {
     if (!room || !db()) return;
-    const uid = nowUid();
-    const player = (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
-    if (!uid || !player) return;
-    const key = String(room.roomId) + '|' + uid + '|' + String(player.id);
-
-    // A live listener is created only after registerOwnSeat() has verified the
-    // Worker-provisioned Seat/UID documents and added this key to boundKeys.
-    // Room events can fire before /v1/seat/activate completes during join.
-    if (!boundKeys.has(key) || bindingWatchers.has(key)) return;
-
     const authority = authorityCache.get(docId(room.roomId));
-    if (!authority) return; // registerOwnSeat must verify and cache the Root first.
-    const seatRef = bindingCollection(room, 'seats', authority).doc(String(player.id));
-    const uidRef = bindingCollection(room, 'uids', authority).doc(uid);
-    const generation = String(authority.generation || '');
-    let seat = null, uidEntry = null, lastBound = false;
-    let offSeat = null, offUid = null, stopped = false;
-
-    const stop = () => {
-      if (stopped) return;
-      stopped = true;
-      try { if (offSeat) offSeat(); } catch (_) {}
-      try { if (offUid) offUid(); } catch (_) {}
-      if (bindingWatchers.get(key) === stop) bindingWatchers.delete(key);
-    };
-
-    const evaluate = () => {
-      if (stopped) return;
-      const valid = !!(seat && uidEntry &&
-        String(seat.roomId) === String(room.roomId) && String(uidEntry.roomId) === String(room.roomId) &&
-        String(seat.playerId) === String(player.id) && String(uidEntry.playerId) === String(player.id) &&
-        String(seat.authUid) === uid && String(uidEntry.authUid) === uid &&
-        String(seat.generation || '') === generation && String(uidEntry.generation || '') === generation &&
-        seat.active === true && uidEntry.active === true &&
-        Number(seat.schema) === 2 && Number(uidEntry.schema) === 2);
-      if (valid) boundKeys.add(key); else boundKeys.delete(key);
-      if (valid !== lastBound) {
-        lastBound = valid;
-        const active = Net.room() || Net.bgRoom();
-        if (active && active.roomId === room.roomId) Net.commit(active);
-      }
-    };
-
-    const fail = (message, error) => {
-      if (stopped) return; // Ignore a terminal callback already queued when intentional leave unsubscribed.
-      boundKeys.delete(key);
-      stop(); // onSnapshot errors are terminal; remove the dead watcher key.
-      warn(message + (error && error.message ? '（' + error.message + '）' : ''));
-      const active = Net.room() || Net.bgRoom();
-      if (active && active.roomId === room.roomId) Net.commit(active);
-    };
-
-    // Register before subscribing so an error callback can always remove this key.
-    bindingWatchers.set(key, stop);
-    try {
-      offSeat = seatRef.onSnapshot(
-        snapshot => { seat = snapshot.exists ? snapshot.data() || {} : null; evaluate(); },
-        error => fail('玩家座位授權讀取失敗；投票功能保持鎖定。', error)
-      );
-      if (stopped) return;
-      offUid = uidRef.onSnapshot(
-        snapshot => { uidEntry = snapshot.exists ? snapshot.data() || {} : null; evaluate(); },
-        error => fail('Firebase 帳號授權讀取失敗；投票功能保持鎖定。', error)
-      );
-    } catch (error) {
-      fail('玩家座位授權監聽建立失敗；投票功能保持鎖定。', error);
-    }
+    if (!authority) return;
+    syncOwnBindingFromAuthority(room, authority);
   }
+
   async function registerOwnSeat(room) {
     assertRoom(room);
     const uid = nowUid();
@@ -345,7 +314,9 @@
         !authority.activeBindings || String(authority.activeBindings[String(player.id)] || '') !== uid) {
       throw new Error('這個 Firebase 帳號尚未取得有效的新版座位授權；請重新加入房間，並確認房間授權 Worker 已正常運作。');
     }
-    boundKeys.add(`${room.roomId}|${uid}|${player.id}`);
+    const bindingKey = `${room.roomId}|${uid}|${player.id}`;
+    verifiedBindingGenerations.set(bindingKey, generation);
+    boundKeys.add(bindingKey);
     return true;
   }
 
@@ -360,16 +331,23 @@
 
   async function ensureAuthority(room) {
     assertRoom(room);
-    const base = rootRef(room);
-    const snapshot = await base.get();
-    if (!snapshot.exists) {
-      throw new Error('房間尚未建立新版可信授權。請使用新版房間授權 Worker 建立房間；舊版房間不能依靠公開欄位自動認領。');
+    const key = docId(room.roomId);
+    // afterJoin has just fetched the Root in syncTrustedGame(). Reuse that
+    // verified snapshot instead of issuing a second identical document read.
+    let current = authorityCache.get(key);
+    if (!current || String(current.roomId) !== String(room.roomId) ||
+        String(current.gameId || '') !== String(room.gameId || '') || Number(current.schema) !== 2) {
+      const snapshot = await rootRef(room).get();
+      if (!snapshot.exists) {
+        throw new Error('房間尚未建立新版可信授權。請使用新版房間授權 Worker 建立房間；舊版房間不能依靠公開欄位自動認領。');
+      }
+      current = snapshot.data() || {};
     }
-    const current = snapshot.data() || {};
-    if (String(current.roomId) !== String(room.roomId) || String(current.gameId || '') !== String(room.gameId || '') || Number(current.schema) !== 2) {
+    if (String(current.roomId) !== String(room.roomId) ||
+        String(current.gameId || '') !== String(room.gameId || '') || Number(current.schema) !== 2) {
       throw new Error('房間可信授權資料與目前對局不一致。');
     }
-    authorityCache.set(docId(room.roomId), current);
+    authorityCache.set(key, current);
     watchAuthority(room);
     return current;
   }
@@ -420,28 +398,47 @@
   }
 
   function watchActiveSeals(room) {
-    if (!room || Net.mode() !== 'online' || !db() || !room.gameId) return;
-    const watch = (kind, ref, key, cache, validate) => {
-      const watchKey = `${kind}|${key}`;
-      if (sealWatchers.has(watchKey)) return;
-      const off = ref.onSnapshot(snapshot => {
-        const exists = !!(snapshot.exists && validate(snapshot.data() || {}));
-        updateSealCacheAndRefreshRoom(room, cache, key, exists);
-      }, error => warn('可信封票狀態監聽中斷；投票會保持安全鎖定。' + (error && error.message ? `（${error.message}）` : '')));
-      sealWatchers.set(watchKey, off);
-    };
-    if (room.status === 'voting') {
+    if (!room || Net.mode() !== 'online' || !db()) return;
+    const coordinator = !!room.gameId && Security.isCoordinator(room) && Security.hasAuthority(room);
+    let desired = null;
+    if (coordinator && room.status === 'voting') {
       const rd = room.rounds && room.rounds[room.currentRoundIdx];
       if (rd && Number(rd.roundNum) >= 1) {
         const key = beastSealKey(room, rd.roundNum);
-        watch('beast', rootRef(room).collection('roundSeals').doc(roundKey(room, rd.roundNum)), key, beastSealCache,
-          data => String(data.roomId) === String(room.roomId) && String(data.gameId) === String(room.gameId) && Number(data.roundNum) === Number(rd.roundNum));
+        desired = {
+          watchKey: `beast|${key}`,
+          ref: rootRef(room).collection('roundSeals').doc(roundKey(room, rd.roundNum)),
+          key, cache: beastSealCache,
+          validate: data => String(data.roomId) === String(room.roomId) &&
+            String(data.gameId) === String(room.gameId) &&
+            Number(data.roundNum) === Number(rd.roundNum)
+        };
       }
-    } else if (room.status === 'person_voting') {
+    } else if (coordinator && room.status === 'person_voting') {
       const key = personSealKey(room);
-      watch('person', rootRef(room).collection('personVoteSeals').doc(String(room.gameId)), key, personSealCache,
-        data => String(data.roomId) === String(room.roomId) && String(data.gameId) === String(room.gameId));
+      desired = {
+        watchKey: `person|${key}`,
+        ref: rootRef(room).collection('personVoteSeals').doc(String(room.gameId)),
+        key, cache: personSealCache,
+        validate: data => String(data.roomId) === String(room.roomId) &&
+          String(data.gameId) === String(room.gameId)
+      };
     }
+    // Keep at most one seal listener per room; prune old rounds/games/post-game.
+    for (const [watchKey, off] of [...sealWatchers.entries()]) {
+      if (watchKey.includes(`|${room.roomId}|`) &&
+          (!desired || watchKey !== desired.watchKey)) {
+        try { off(); } catch (_) {}
+        sealWatchers.delete(watchKey);
+      }
+    }
+    if (!desired || sealWatchers.has(desired.watchKey)) return;
+    const off = desired.ref.onSnapshot(snapshot => {
+      const exists = !!(snapshot.exists && desired.validate(snapshot.data() || {}));
+      updateSealCacheAndRefreshRoom(room, desired.cache, desired.key, exists);
+    }, error => warn('可信封票狀態監聽中斷；投票會保持安全鎖定。' +
+      (error && error.message ? `（${error.message}）` : '')));
+    sealWatchers.set(desired.watchKey, off);
   }
 
   async function createSeal(room, kind, key, expectedValue) {
@@ -765,14 +762,16 @@
       for (const [key, off] of authorityWatchers.entries()) {
         if (key !== activeKey) { try { off(); } catch (_) {} authorityWatchers.delete(key); authorityCache.delete(key); }
       }
-      for (const [key, off] of bindingWatchers.entries()) {
-        if (!key.startsWith(`${room.roomId}|`)) { try { off(); } catch (_) {} bindingWatchers.delete(key); boundKeys.delete(key); }
+      for (const key of [...verifiedBindingGenerations.keys()]) {
+        if (!key.startsWith(`${room.roomId}|`)) {
+          verifiedBindingGenerations.delete(key);
+          boundKeys.delete(key);
+        }
       }
       for (const [key, off] of sealWatchers.entries()) {
         if (!key.includes(`|${room.roomId}|`)) { try { off(); } catch (_) {} sealWatchers.delete(key); }
       }
       watchAuthority(room);
-      watchActiveSeals(room);
       // A host may be rejoining a room whose gameId was published by another
       // client before the trusted Root was synchronized. Repair it before the
       // strict ensureAuthority comparison so the existing room remains usable.
@@ -780,6 +779,7 @@
       const authority = await ensureAuthority(room);
       await registerOwnSeat(room);
       watchOwnBinding(room);
+      watchActiveSeals(room);
       if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
       Net.commit(Net.room() || room); // Re-evaluate vote coordination after the security cache is ready.
       return true;
@@ -808,6 +808,18 @@
         Array.isArray(entry.activePlayerIds) && entry.activePlayerIds.includes(String(player.id)) &&
         entry.activeBindings && String(entry.activeBindings[String(player.id)] || '') === uid &&
         boundKeys.has(`${room.roomId}|${uid}|${player.id}`));
+    },
+    isTrustedActivePlayer(room, player) {
+      if (!room || !player || player.isBot) return false;
+      const entry = authorityCache.get(docId(room.roomId));
+      const playerId = String(player.id || '');
+      const uid = String(player.authUid || '');
+      return !!(entry && Number(entry.schema) === 2 &&
+        String(entry.roomId) === String(room.roomId) &&
+        String(entry.gameId || '') === String(room.gameId || '') &&
+        playerId && uid &&
+        Array.isArray(entry.activePlayerIds) && entry.activePlayerIds.map(String).includes(playerId) &&
+        entry.activeBindings && String(entry.activeBindings[playerId] || '') === uid);
     },
     isCoordinator(room) {
       // Coordinator power is intentionally separate from a player's vote seat.
@@ -967,7 +979,6 @@
 
         authorityCache.set(roomKey, data);
         watchAuthority(room);
-        watchActiveSeals(room);
 
         const player = (room.players || []).find(p => p && String(p.id) === String(Net.myId) && !p.isBot);
         if (player && uid) {
@@ -991,7 +1002,8 @@
           if (boundKeys.has(bindingKey)) watchOwnBinding(room);
         }
 
-        if (this.isCoordinator(room)) await ensureTrustedSeals(room);
+        watchActiveSeals(room);
+        if (this.isCoordinator(room) && this.hasAuthority(room)) await ensureTrustedSeals(room);
         return data;
       })();
 
@@ -1002,8 +1014,6 @@
       return task;
     },
     stop() {
-      bindingWatchers.forEach(off => { try { off(); } catch (_) {} });
-      bindingWatchers.clear();
       authorityWatchers.forEach(off => { try { off(); } catch (_) {} });
       authorityWatchers.clear();
       sealWatchers.forEach(off => { try { off(); } catch (_) {} });
@@ -1022,6 +1032,7 @@
       sealRetryTimers.clear();
       gameOverPrereqChecked.clear();
       boundKeys.clear();
+      verifiedBindingGenerations.clear();
     }
   };
   GD.RoomSecurity = Security;
@@ -1035,11 +1046,8 @@
     const uid = nowUid();
     const prefix = String(room.roomId) + '|' + uid + '|';
     for (const key of [...boundKeys]) if (key.startsWith(prefix)) boundKeys.delete(key);
-    for (const [key, off] of bindingWatchers.entries()) {
-      if (key.startsWith(prefix)) {
-        try { off(); } catch (_) {}
-        bindingWatchers.delete(key);
-      }
+    for (const key of [...verifiedBindingGenerations.keys()]) {
+      if (key.startsWith(prefix)) verifiedBindingGenerations.delete(key);
     }
   };
 

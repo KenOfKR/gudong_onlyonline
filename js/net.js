@@ -422,13 +422,12 @@
     // even when this coordinator already published the same count once.
     if (voteProgressPublicationState.get(key) === signature && targetAlreadyMatches) return false;
 
+    // Publish progress at even milestones (2/4/6/8 for an eight-seat table).
+    // Always publish the final all-submitted state.
+    if (progress.submittedCount === 0 ||
+        (progress.submittedCount < progress.totalCount && progress.submittedCount % 2 !== 0)) return false;
     voteProgressPublicationState.set(key, signature);
-    target.voteProgress = progress;
-    // Vote progress must use the same per-tab transaction queue as phase sealing.
-    // A stand-alone update() to the shared room document can race the transaction
-    // that writes voteSealRound/personVoteSealGameId and cause failed-precondition.
-    Net.persistLocal();
-    GD.bus.emit('room', target);
+    // Net.commit after the serialized transaction is the only UI notification.
     const expectedStatus = phase === 'beast' ? 'voting' : 'person_voting';
     Net.actOnRoom(target, draft => {
       if (String(draft.gameId || '') !== progress.gameId || draft.status !== expectedStatus) return false;
@@ -445,7 +444,7 @@
 
   async function writeImmutableVoteDoc(ref, payload, matchesExisting, label) {
     let lastError = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const result = await db.runTransaction(async tx => {
           const snap = await tx.get(ref);
@@ -457,7 +456,7 @@
           }
           tx.set(ref, payload);
           return { ok: true, duplicate: false };
-        }, { maxAttempts: 8 });
+        }, { maxAttempts: 3 });
         if (!result || !result.ok) return { ok: false, reason: result && result.reason || `伺服器沒有接受${label}。` };
         return { ok: true, duplicate: !!result.duplicate };
       } catch (error) {
@@ -475,10 +474,10 @@
   async function writeRoundBallotReceipt(active, rd, receipt, ref) {
     const roomRef = db.doc(`${C.ROOM_COLLECTION}/${docId(active.roomId)}`);
     let lastError = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const result = await db.runTransaction(async tx => {
-          // Read the parent seal in the same transaction as the receipt. If the
+          // Read the parent seal in the same transaction as the receipt; If the
           // coordinator seals concurrently, Firestore retries and this update
           // is rejected after observing the seal.
           const sealRef = roundSealRef(active, rd);
@@ -505,7 +504,7 @@
           }
           tx.set(ref, receipt);
           return { ok: true, duplicate: false };
-        }, { maxAttempts: 8 });
+        }, { maxAttempts: 3 });
         if (!result || !result.ok) return { ok: false, reason: result && result.reason || '伺服器沒有接受投票。' };
         return { ok: true, duplicate: !!result.duplicate, replacedAbstention: !!result.replacedAbstention };
       } catch (error) {
@@ -1187,14 +1186,9 @@
       return { ok: false, reason: `私人票單已保存，但伺服器尚未確認提交標記${detail ? `（${detail}）` : ''}。請檢查連線後重試；不會覆蓋原票。` };
     }
 
-    let confirmedReceipt = receipt;
-    try {
-      const confirmedSnap = await receiptRef.get();
-      if (confirmedSnap && confirmedSnap.exists) confirmedReceipt = confirmedSnap.data() || receipt;
-    } catch (_) { /* the transaction acknowledgement remains authoritative if this own-doc read fails */ }
     ownVoteMarkerRepairState.set(ownVoteRestoreKey(active, 'beast', pid), 'complete');
     ownVoteMarkerRepairAttempts.delete(ownVoteRestoreKey(active, 'beast', pid));
-    receiveRoundVoteReceipt(active, confirmedReceipt);
+    receiveRoundVoteReceipt(active, receipt);
     return { ok: true, duplicate: receiptResult.duplicate && markerResult.duplicate, replacedAbstention: !!receiptResult.replacedAbstention, serverConfirmed: true };
   }
 
@@ -1360,8 +1354,8 @@
       if (!db || !uid) return null;
       const rootRef = db.collection('GudongOnlineMemory').doc(uid);
       return {
-        async readCards(role, limit = 600) {
-          const safeLimit = Math.max(1, Math.min(600, Number(limit) || 600));
+        async readCards(role, limit = 120) {
+          const safeLimit = Math.max(1, Math.min(120, Number(limit) || 120));
           const snap = await rootRef.collection('cards').orderBy('createdAt', 'desc').limit(safeLimit).get();
           return snap.docs.map(doc => ({ ...doc.data(), id: doc.id })).filter(card => !role || card.role === String(role)).slice(0, safeLimit);
         },
@@ -1621,6 +1615,60 @@
         return pendingSeatTakeover;
       }
 
+      if (!hardStop && room && room.status === 'gameover') {
+        const leavingRoom = room;
+        const leavingMode = mode;
+        const leavingPlayerId = String(Net.myId || '');
+        bgRoom = leavingRoom;
+        room = null;
+        const task = (async () => {
+          // Preserve the completed game's roster. A departing host may hand off
+          // only to a player whose active binding is present in the trusted Root.
+          if (leavingMode === 'online' && GD.RoomSecurity &&
+              String(leavingRoom.hostId || '') === leavingPlayerId &&
+              typeof GD.RoomSecurity.isTrustedActivePlayer === 'function') {
+            const successor = (leavingRoom.players || []).find(player =>
+              player && !player.isBot && String(player.id || '') !== leavingPlayerId &&
+              GD.RoomSecurity.isTrustedActivePlayer(leavingRoom, player));
+            if (successor) {
+              const handedOff = await Net.actOnRoom(leavingRoom, draft => {
+                if (draft.status !== 'gameover' ||
+                    String(draft.hostId || '') !== leavingPlayerId) return false;
+                const target = (draft.players || []).find(player =>
+                  player && !player.isBot &&
+                  String(player.id || '') === String(successor.id || '') &&
+                  String(player.authUid || '') === String(successor.authUid || ''));
+                if (!target) return false;
+                draft.hostId = String(target.id);
+                draft.hostAuthUid = String(target.authUid || '');
+                return true;
+              }, leavingMode);
+              if (!handedOff) console.warn('[net] 終局房主移交未完成；保留完整結算名單。');
+            }
+          }
+          if (leavingMode === 'online' && GD.RoomSecurity && GD.RoomSecurity.deactivateOwnSeat) {
+            try { await GD.RoomSecurity.deactivateOwnSeat(leavingRoom); }
+            catch (error) { console.warn('[net] 終局離席授權停用延後處理', error && error.message || error); }
+          }
+          if (unsub) { const stop = unsub; unsub = null; try { stop(); } catch (_) {} }
+          stopRoundVoteSubscription();
+          if (bgRoom && bgRoom.roomId === leavingRoom.roomId) bgRoom = null;
+          GD.Driver && GD.Driver.reset();
+          if (!silent) GD.bus.emit('left');
+          return true;
+        })();
+        pendingSeatTakeover = task.catch(error => {
+          console.error('[net] 終局離席清理失敗；房間結算名單未刪除', error);
+          if (unsub) { const stop = unsub; unsub = null; try { stop(); } catch (_) {} }
+          stopRoundVoteSubscription();
+          if (bgRoom && bgRoom.roomId === leavingRoom.roomId) bgRoom = null;
+          GD.Driver && GD.Driver.reset();
+          if (!silent) GD.bus.emit('left');
+          return false;
+        });
+        return pendingSeatTakeover;
+      }
+
       if (!hardStop && room && room.status !== 'waiting' && room.status !== 'gameover') {
         const leavingRoom = room;
         const leavingMode = mode;
@@ -1658,7 +1706,7 @@
         return pendingSeatTakeover;
       }
 
-      if (!hardStop && room && (room.status === 'waiting' || room.status === 'gameover')) {
+      if (!hardStop && room && room.status === 'waiting') {
         const leavingRoom = room;
         const leavingMode = mode;
         const leavingPlayerId = Net.myId;
