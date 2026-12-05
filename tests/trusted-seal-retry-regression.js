@@ -36,6 +36,22 @@ assert(!/\.update\s*\(\s*\{\s*voteProgress\s*:/.test(progressPublisher),
   'vote progress must not independently update the shared room document during seal transactions');
 assert(progressPublisher.includes('Net.actOnRoom(target,'),
   'vote progress must be serialized through the same room transaction queue as phase sealing');
+assert(progressPublisher.includes('progress.submittedCount % 2 !== 0'),
+  'vote progress writes must be limited to even milestones with final completion');
+assert(!progressPublisher.includes("GD.bus.emit('room'") && !progressPublisher.includes('Net.persistLocal()'),
+  'vote progress must rely on Net.commit after the shared-room transaction');
+const markerWriter = body(net,'  async function writeImmutableVoteDoc(','  async function writeRoundBallotReceipt(');
+const receiptWriter = body(net,'  async function writeRoundBallotReceipt(','  function sameBallot(');
+assert(markerWriter.includes('attempt < 2') && markerWriter.includes('maxAttempts: 3'),
+  'immutable marker retries must be bounded');
+assert(receiptWriter.includes('attempt < 2') && receiptWriter.includes('maxAttempts: 3'),
+  'ballot receipt retries must be bounded');
+assert(!net.includes('const confirmedSnap = await receiptRef.get()'),
+  'successful own receipt write must not immediately read the same document');
+const activeSeals = body(security,'  function watchActiveSeals(room) {','  async function createSeal(');
+assert(activeSeals.includes('Security.isCoordinator(room)') &&
+  activeSeals.includes('watchKey !== desired.watchKey'),
+  'only the coordinator must keep a single current-phase seal listener');
 const beastSeal=body(net,'  function sealRoundVotes(','  function maybeFinalizeRoundVotes(');
 const personSeal=body(net,'  function sealPersonVotes(','  function maybeFinalizePersonVotes(');
 assert(!/ensureTrustedSeals\(target\)/.test(beastSeal), 'beast phase must have one trusted seal trigger');
@@ -103,6 +119,6 @@ const assetVersion = (text, file) => { const m = text.match(new RegExp(file.repl
 for (const file of ['js/net.js', 'js/room-security.js', 'js/core/firestore-retry.js', 'js/core/engine.js']) {
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
-assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.34-shell';"), 'Service Worker app-shell cache must be refreshed for the helper link style');
+assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.35-shell';"), 'Service Worker app-shell cache must be refreshed for current assets');
 assert(security.includes('const FirestoreRetry = GD.FirestoreRetry || null;'));
 console.log('trusted seal retry/cache/diagnostic regression PASS');
