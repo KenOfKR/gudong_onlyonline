@@ -1147,6 +1147,8 @@ async function handleRequest(request, env) {
     } else if (route === '/v1/seat/deactivate-player') {
       result = await deactivatePlayerWithRetry(env, token, uid, code,
         String(body.playerId || ''), body.reclaimable === true);
+    } else if (route === '/v1/seat/approve-bot-takeover') {
+      result = await approveBotTakeover(env, token, uid, code, String(body.botId || ''));
     } else if (route === '/v1/authority/heartbeat') {
       result = await heartbeat(env, token, uid, code);
     } else if (route === '/v1/authority/transfer') {
