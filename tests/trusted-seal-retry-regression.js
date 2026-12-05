@@ -126,7 +126,7 @@ const assetVersion = (text, file) => { const m = text.match(new RegExp(file.repl
 for (const file of ['js/net.js', 'js/room-security.js', 'js/core/firestore-retry.js', 'js/core/engine.js']) {
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
-assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.35-shell';"), 'Service Worker app-shell cache must be refreshed for current assets');
+assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.36-shell';"), 'Service Worker app-shell cache must be refreshed for current assets');
 assert(security.includes('const FirestoreRetry = GD.FirestoreRetry || null;'));const manualSettlement = body(net,'  async function retryVoteSettlement(phase) {','  async function submitPersonVote(');
 assert(manualSettlement.includes('isCoordinator(target)') && manualSettlement.includes('hasAuthority(target)'), 'manual settlement must require trusted coordinator');
 assert(manualSettlement.includes('Number(progress.submittedCount) !== 8') && manualSettlement.includes('Number(progress.totalCount) !== 8') && manualSettlement.includes('Number(progress.pendingCount) !== 0'), 'manual settlement must require all eight confirmed submissions');
