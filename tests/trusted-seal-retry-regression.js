@@ -17,6 +17,7 @@ assert.strictEqual(retry.retryDelay(9), 30000);
 const root = path.join(__dirname, '..');
 const security = fs.readFileSync(path.join(root, 'js/room-security.js'), 'utf8');
 const net = fs.readFileSync(path.join(root, 'js/net.js'), 'utf8');
+const memory = fs.readFileSync(path.join(root, 'js/bot/memory.js'), 'utf8');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
@@ -48,6 +49,12 @@ assert(receiptWriter.includes('attempt < 2') && receiptWriter.includes('maxAttem
   'ballot receipt retries must be bounded');
 assert(!net.includes('const confirmedSnap = await receiptRef.get()'),
   'successful own receipt write must not immediately read the same document');
+assert(memory.includes('const MAX_REMOTE_CARDS = 120;') &&
+  memory.includes("api.readCards('', MAX_REMOTE_CARDS)"),
+  'each account must cap its one-time cloud memory-card load at 120 documents');
+assert(net.includes('async readCards(role, limit = 120)') &&
+  net.includes('Math.min(120, Number(limit) || 120)'),
+  'memory API must enforce the remote-card read cap');
 const activeSeals = body(security,'  function watchActiveSeals(room) {','  async function createSeal(');
 assert(activeSeals.includes('Security.isCoordinator(room)') &&
   activeSeals.includes('watchKey !== desired.watchKey'),
