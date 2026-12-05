@@ -136,7 +136,7 @@ assert(subscribe.includes('if (room && String(room.roomId) === closedRoomId) roo
 assert(subscribe.includes('if (bgRoom && String(bgRoom.roomId) === closedRoomId) bgRoom = null;'),
   'a cloud close must clear the background room');
 
-// Both the regular page and the Service Worker must fetch the patched assets.
+// Both the regular page and the Service Worker must fetch every patched asset, including remote-memory read cap.
 const assetVersion = (text, file) => { const m = text.match(new RegExp(file.replace(/[.]/g, '\\.') + '\\?v=([0-9.]+)')); return m && m[1]; };
 for (const file of ['js/net.js', 'js/room-security.js', 'js/bot/memory.js', 'js/core/engine.js', 'js/ui/home.js', 'js/ui/board.js']) {
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
