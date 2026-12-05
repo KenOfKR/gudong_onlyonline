@@ -21,6 +21,7 @@ const memory = fs.readFileSync(path.join(root, 'js/bot/memory.js'), 'utf8');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+const board = fs.readFileSync(path.join(root, 'js/ui/board.js'), 'utf8');
 function body(source, start, end) {
   const a=source.indexOf(start), b=source.indexOf(end,a+start.length);
   assert(a>=0 && b>a, 'missing source region '+start);
