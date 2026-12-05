@@ -10,6 +10,10 @@
   const KEY_PREFIX = 'gudong_v10_strategy_memory_v1:';
   const MAX_LOCAL_MATCHES = 30;
   const MAX_LOCAL_CARDS = 1800;
+  // Remote retrieval is a candidate pool, not the local archive limit. Prompt
+  // assembly uses at most 2 same-role and 3 cross-role cards, so cap each
+  // account's one-time cloud read to reduce per-client document reads.
+  const MAX_REMOTE_CARDS = 120;
   const MAX_PROMPT_CARDS = 2;
   const MAX_CROSS_ROLE_CARDS = 3;
   const MAX_EXCERPT = 120;
@@ -294,7 +298,7 @@
       remoteLoadPromise = (async () => {
         await syncPending(api);
         if (cacheNamespace !== namespace) return false;
-        const remote = await api.readCards('', 600);
+        const remote = await api.readCards('', MAX_REMOTE_CARDS);
         if (cacheNamespace !== namespace) return false;
         if (Array.isArray(remote) && remote.length) {
           const byId = new Map((targetCache.cards || []).map(card => [card.id, card]));
@@ -406,6 +410,6 @@
     return (cache.archived || []).includes(String(gameId || ''));
   }
 
-  GD.Memory = { promptContext, archive, isArchived, syncPending, _test: { makeArchive, makeCards, readLocal, mergeLocal, ensureCache, currentNamespace, MAX_LOCAL_MATCHES, MAX_LOCAL_CARDS, MAX_CROSS_ROLE_CARDS, makeForensicCards, currentForensicSignals } };
+  GD.Memory = { promptContext, archive, isArchived, syncPending, _test: { makeArchive, makeCards, readLocal, mergeLocal, ensureCache, currentNamespace, MAX_LOCAL_MATCHES, MAX_LOCAL_CARDS, MAX_REMOTE_CARDS, MAX_CROSS_ROLE_CARDS, makeForensicCards, currentForensicSignals } };
   if (typeof module !== 'undefined' && module.exports) module.exports = GD.Memory;
 })(typeof window !== 'undefined' ? window : global);
