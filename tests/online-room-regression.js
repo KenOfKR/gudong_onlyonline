@@ -138,7 +138,7 @@ assert(subscribe.includes('if (bgRoom && String(bgRoom.roomId) === closedRoomId)
 
 // Both the regular page and the Service Worker must fetch the patched assets.
 const assetVersion = (text, file) => { const m = text.match(new RegExp(file.replace(/[.]/g, '\\.') + '\\?v=([0-9.]+)')); return m && m[1]; };
-for (const file of ['js/net.js', 'js/room-security.js', 'js/core/engine.js', 'js/ui/home.js', 'js/ui/board.js']) {
+for (const file of ['js/net.js', 'js/room-security.js', 'js/bot/memory.js', 'js/core/engine.js', 'js/ui/home.js', 'js/ui/board.js']) {
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
 assert(sw.includes('gudong-v' + assetVersion(index, 'js/room-security.js') + '-shell'), 'sw cache name must match the current app-shell asset version');
