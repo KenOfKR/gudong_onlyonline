@@ -421,7 +421,6 @@
 
   function watchActiveSeals(room) {
     if (!room || Net.mode() !== 'online' || !db() || !room.gameId) return;
-    const active = () => Net.room() || Net.bgRoom();
     const watch = (kind, ref, key, cache, validate) => {
       const watchKey = `${kind}|${key}`;
       if (sealWatchers.has(watchKey)) return;
