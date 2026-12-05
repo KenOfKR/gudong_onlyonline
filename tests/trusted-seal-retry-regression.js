@@ -47,7 +47,7 @@ assert(createSeal.includes('matchesExpectedSeal') && createSeal.includes('concur
   'a competing tab that already created the same seal must be treated as idempotent success');
 assert(createSeal.includes("['failed-precondition', 'already-exists', 'aborted']"),
   'create-only optimistic conflicts must be retried locally before becoming a retryable failure');
-assert(createSeal.includes('error.code = \'aborted\''),
+assert(createSeal.includes("retryError.code = 'aborted'"),
   'exhausted seal write conflicts must enter the shared backoff retry path');
 
 const restore=body(net,'  async function restoreOwnVoteReceipt(','  // Publish only aggregate submission counts.');
