@@ -398,8 +398,8 @@
   }
 
   function watchActiveSeals(room) {
-    if (!room || Net.mode() !== 'online' || !db() || !room.gameId) return;
-    const coordinator = Security.isCoordinator(room) && Security.hasAuthority(room);
+    if (!room || Net.mode() !== 'online' || !db()) return;
+    const coordinator = !!room.gameId && Security.isCoordinator(room) && Security.hasAuthority(room);
     let desired = null;
     if (coordinator && room.status === 'voting') {
       const rd = room.rounds && room.rounds[room.currentRoundIdx];
