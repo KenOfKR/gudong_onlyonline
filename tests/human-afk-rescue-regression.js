@@ -45,8 +45,6 @@ try {
     'the exact reclaimable Bot can act after trusted host approval');
   assert.strictEqual(Engine.reclaimBotSeat(room, 'human-b', '真人乙回來了'), true,
     'the original human can reclaim the same physical seat');
-  assert.strictEqual(Engine.reclaimBotSeat(room, 'human-b', '真人乙回來了'), true,
-    'the original human can reclaim the same physical seat');
   assert.strictEqual(Driver.mayBotAct(room, bot), false,
     'the Bot loses the ability to act immediately when the human reclaims the seat');
   assert.strictEqual(room.players.some(player => player.id === 'human-b' && !player.isBot), true);
