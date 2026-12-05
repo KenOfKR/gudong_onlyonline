@@ -1140,6 +1140,28 @@ async function approveBotTakeover(env, token, uid, code, botId) {
   const target = findReclaimableBot(room, botId);
   if (!target) throw new HttpError(409, '這個座位已不需要代操，或真人已經回來。');
   const humanId = String(target.replacedHumanId || '');
+  // Never trust the mutable public room payload alone. The original human must
+  // also have a Worker-created, inactive, reclaimable Seat/UID pair.
+  const targetSeatSnap = await firestoreGet(env, token, seatDocPath(code, humanId, generation));
+  const departedUid = String(targetSeatSnap && targetSeatSnap.data && targetSeatSnap.data.authUid || '');
+  const targetUidSnap = departedUid
+    ? await firestoreGet(env, token, uidDocPath(code, departedUid, generation)) : null;
+  const stillActive = (Array.isArray(root.activePlayerIds) && root.activePlayerIds.map(String).includes(humanId)) ||
+    String(root.activeBindings && root.activeBindings[humanId] || '') !== '';
+  if (!targetSeatSnap || !targetUidSnap ||
+      !generationMatches(targetSeatSnap.data, generation) ||
+      !generationMatches(targetUidSnap.data, generation) ||
+      Number(targetSeatSnap.data.schema) !== 2 || Number(targetUidSnap.data.schema) !== 2 ||
+      targetSeatSnap.data.active !== false || targetUidSnap.data.active !== false ||
+      targetSeatSnap.data.reclaimable !== true ||
+      String(targetSeatSnap.data.roomId || '') !== code ||
+      String(targetSeatSnap.data.playerId || '') !== humanId ||
+      String(targetUidSnap.data.roomId || '') !== code ||
+      String(targetUidSnap.data.playerId || '') !== humanId ||
+      String(targetUidSnap.data.authUid || '') !== departedUid ||
+      stillActive) {
+    throw new HttpError(409, '原真人座位尚未完成可信離線標記，拒絕授權代操。');
+  }
   const current = root.botTakeoverApprovals && typeof root.botTakeoverApprovals === 'object'
     ? root.botTakeoverApprovals : {};
   const existing = current[botId];
