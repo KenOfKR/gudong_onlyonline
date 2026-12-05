@@ -6,7 +6,7 @@ const CACHE_VERSION = 'gudong-v10.11.32-shell';
 const APP_FILES = [
   './', './index.html', './css/style.css?v=10.11.13',
   './js/config.js?v=10.11.13', './js/utils.js?v=10.11.13', './js/roster.js?v=10.11.13',
-  './js/core/rules.js?v=10.11.13', './js/core/claims.js?v=10.11.13', './js/core/conversation.js?v=10.11.13', './js/core/engine.js?v=10.11.31',
+  './js/core/rules.js?v=10.11.13', './js/core/claims.js?v=10.11.13', './js/core/conversation.js?v=10.11.13', './js/core/engine.js?v=10.11.32',
   './js/bot/genes.js?v=10.11.13', './js/bot/mind.js?v=10.11.13', './js/bot/dialogueBank.js?v=10.11.13', './js/bot/tactics.js?v=10.11.13',
   './js/bot/strategy.js?v=10.11.13', './js/bot/speech.js?v=10.11.13', './js/bot/gemini.js?v=10.11.13', './js/bot/driver.js?v=10.11.30',
   './js/bot/learning.js?v=10.11.13', './js/bot/memory.js?v=10.11.13', './js/bot/review.js?v=10.11.13',
