@@ -83,6 +83,7 @@
   const personVoteCache = new Map();
   const personCommitmentCache = new Map();
   const voteProgressPublicationState = new Map();
+  const manualVoteSettlementInFlight = new Set();
   // Each signed-in human restores only their own private receipt after a page
   // reload. Aggregate progress never identifies voters or exposes ballot data.
   const ownVoteRestoreState = new Map();
@@ -998,6 +999,33 @@
     }
   }
 
+  async function retryVoteSettlement(phase) {
+    const target = room;
+    const currentUid = auth && auth.currentUser && auth.currentUser.uid;
+    const normalizedPhase = String(phase || '');
+    if (!target || mode !== 'online' || !db || !currentUid) return { ok: false, reason: '目前沒有可用的線上房間連線。' };
+    if (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target) || !GD.RoomSecurity.hasAuthority(target)) return { ok: false, reason: '只有已取得可信協調權的房主可以執行保底結算。' };
+    if (!Array.isArray(target.players) || target.players.length !== 8) return { ok: false, reason: '房間尚未具備完整八個座位，不能結算。' };
+    const progress = target.voteProgress || {};
+    const round = target.rounds && target.rounds[target.currentRoundIdx];
+    const phaseReady = normalizedPhase === 'beast' ? target.status === 'voting' && !!round && Number(progress.roundNum) === Number(round.roundNum) : normalizedPhase === 'person' && target.status === 'person_voting';
+    if (!phaseReady || !['beast', 'person'].includes(normalizedPhase)) return { ok: false, reason: '目前遊戲階段與保底結算按鈕不符。' };
+    if (String(progress.gameId || '') !== String(target.gameId || '') || progress.phase !== normalizedPhase || Number(progress.submittedCount) !== 8 || Number(progress.totalCount) !== 8 || Number(progress.pendingCount) !== 0) return { ok: false, reason: '尚未收到八位玩家的完整提交確認，不能結算。' };
+    if (normalizedPhase === 'beast' && round.voteResults) return { ok: true, alreadyDone: true };
+    const guardKey = [target.roomId, target.gameId, normalizedPhase, normalizedPhase === 'beast' ? Number(round.roundNum) : 'final'].join('|');
+    if (manualVoteSettlementInFlight.has(guardKey)) return { ok: false, reason: '保底結算已在處理中，請稍候。' };
+    manualVoteSettlementInFlight.add(guardKey);
+    try {
+      if (normalizedPhase === 'beast') { const key = [target.roomId, target.gameId, round.roundNum].join('|'); voteSealPermanentFailures.delete(key); voteSealAttempts.delete(key); voteFinalizeAttempts.delete(key); }
+      else { const key = [target.roomId, target.gameId, 'person'].join('|'); personVoteSealPermanentFailures.delete(key); personVoteSealAttempts.delete(key); personVoteFinalizeAttempts.delete(key); }
+      // Retry the existing trusted seal + immutable receipt pipeline only.
+      if (typeof GD.RoomSecurity.retryTrustedSeals === 'function') await GD.RoomSecurity.retryTrustedSeals(target);
+      stopRoundVoteSubscription();
+      syncRoundVoteSubscription(target);
+      return { ok: true, queued: true };
+    } catch (error) { console.error('[vote-settlement-manual-retry] failed', error); return { ok: false, reason: '保底結算重試失敗：' + String(error && error.message || error) }; }
+    finally { manualVoteSettlementInFlight.delete(guardKey); }
+  }
   async function submitPersonVote(targetId) {
     const active = room;
     const pid = String(Net.myId || '');
@@ -1323,6 +1351,7 @@
     onlineAvailable: () => !!db,
     submitVote(ballot) { return submitVote(ballot); },
     submitPersonVote(targetId) { return submitPersonVote(targetId); },
+    retryVoteSettlement(phase) { return retryVoteSettlement(phase); },
     ownVoteStatus(target, phase) { return ownVoteStatus(target, phase); },
     restoreOwnVoteReceipt(target, phase, force = false) { return restoreOwnVoteReceipt(target, phase, force); },
     buildVoteProgress(target, phase, committedIds) { return buildVoteProgress(target, phase, committedIds); },
