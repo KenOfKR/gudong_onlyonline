@@ -1124,6 +1124,7 @@ async function approveBotTakeover(env, token, uid, code, botId) {
       !generationMatches(hostSeatSnap.data, generation) ||
       !generationMatches(hostUidSnap.data, generation) ||
       hostSeatSnap.data.active !== true || hostUidSnap.data.active !== true ||
+      Number(hostSeatSnap.data.schema) !== 2 || Number(hostUidSnap.data.schema) !== 2 ||
       String(hostSeatSnap.data.authUid || '') !== uid ||
       String(hostSeatSnap.data.playerId || '') !== hostPlayerId ||
       String(hostUidSnap.data.authUid || '') !== uid ||
@@ -1165,6 +1166,10 @@ async function approveBotTakeover(env, token, uid, code, botId) {
     patchWrite(env, rootDocPath(code), { botTakeoverApprovals: approvals }, rootSnap.updateTime)
   ]);
   return { roomCode: code, gameId, botId, humanId, approved: true, alreadyApproved: false };
+}
+
+async function approveBotTakeoverWithRetry(env, token, uid, code, botId) {
+  return withConflictRetry(() => approveBotTakeover(env, token, uid, code, botId), 5);
 }
 
 async function syncGame(env, token, uid, code, requestedGameId) {
@@ -1238,7 +1243,7 @@ async function handleRequest(request, env) {
       result = await deactivatePlayerWithRetry(env, token, uid, code,
         String(body.playerId || ''), body.reclaimable === true);
     } else if (route === '/v1/seat/approve-bot-takeover') {
-      result = await approveBotTakeover(env, token, uid, code, String(body.botId || ''));
+      result = await approveBotTakeoverWithRetry(env, token, uid, code, String(body.botId || ''));
     } else if (route === '/v1/authority/heartbeat') {
       result = await heartbeat(env, token, uid, code);
     } else if (route === '/v1/authority/transfer') {
