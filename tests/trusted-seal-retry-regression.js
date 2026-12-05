@@ -7,6 +7,8 @@ assert.deepStrictEqual(retry.classify({ code: 'permission-denied' }), { code: 'p
 assert.strictEqual(retry.classify(new Error('Missing or insufficient permissions')).retryable, false);
 assert.strictEqual(retry.classify({ code: 'resource-exhausted' }).retryable, false);
 assert.strictEqual(retry.classify({ code: 'unavailable' }).retryable, true);
+assert.strictEqual(retry.classify({ code: 'failed-precondition' }).retryable, true,
+  'room transaction version conflicts must be retried against a fresh snapshot');
 assert.strictEqual(retry.classify({ code: 'deadline-exceeded' }).retryable, true);
 assert.strictEqual(retry.retryDelay(1), 1000);
 assert.strictEqual(retry.retryDelay(2), 2000);
@@ -29,6 +31,9 @@ assert(!/\.get\s*\(/.test(beastReady), 'beast readiness must not re-read Firesto
 assert(!/\.get\s*\(/.test(personReady), 'person readiness must not re-read Firestore');
 assert(net.includes('getRoundCommitmentIds(target, roundNum)'));
 assert(net.includes('getPersonCommitmentIds(target)'));
+const progressPublisher=body(net,'  function publishVoteProgress(','  async function writeImmutableVoteDoc(');
+assert(!/\.update\s*\(\s*\{\s*voteProgress\s*:/.test(progressPublisher),
+  'vote progress must not independently update the shared room document during seal transactions');
 const beastSeal=body(net,'  function sealRoundVotes(','  function maybeFinalizeRoundVotes(');
 const personSeal=body(net,'  function sealPersonVotes(','  function maybeFinalizePersonVotes(');
 assert(!/ensureTrustedSeals\(target\)/.test(beastSeal), 'beast phase must have one trusted seal trigger');
@@ -39,6 +44,10 @@ assert(beastSeal.includes('throwOnFinalError: true') && personSeal.includes('thr
 assert(net.includes('throwFinalError = false') && net.includes('if (throwFinalError) throw e;'));
 const createSeal=body(security,'  async function createSeal(','  function roundKey(');
 assert(createSeal.includes('tx.get(sealRef)'), 'seal transaction must read its own immutable seal document for idempotency');
+assert(createSeal.includes("const sealedGameId = String(room.gameId || '')"),
+  'every seal must use the room gameId; beast roundNum must never be written as gameId');
+assert(createSeal.includes('data.roundNum = roundNum'),
+  'beast round number must be stored separately from gameId');
 assert(!createSeal.includes('tx.get(roomRef)') && !createSeal.includes('tx.get(base)'),
   'seal transaction must not version-lock mutable room or trusted Root documents');
 assert(!createSeal.includes('markerRefs') && !createSeal.includes('tx.get(ref)'),
@@ -74,7 +83,7 @@ const after=body(security,'  async function afterCommitted(','  // Only transact
 assert(after.includes('humanMembershipChanged') && after.includes('authorityCache.get(roomKey)'));
 assert(after.includes('if (humanMembershipChanged && Security.isCoordinator(latest))'));
 assert(pkg.scripts.test.includes('node tests/trusted-seal-retry-regression.js'));
-assert(index.includes('js/core/firestore-retry.js?v=10.11.14'));
+assert(index.includes('js/core/firestore-retry.js?v=10.11.15'));
 const assetVersion = (text, file) => { const m = text.match(new RegExp(file.replace(/[.]/g, '\\.') + '\\?v=([0-9.]+)')); return m && m[1]; };
 // Script URLs stay aligned between the page and the Service Worker manifest.
 // The app-shell cache revision is independent so HTML-only changes can invalidate
@@ -82,6 +91,6 @@ const assetVersion = (text, file) => { const m = text.match(new RegExp(file.repl
 for (const file of ['js/net.js', 'js/room-security.js', 'js/core/firestore-retry.js', 'js/core/engine.js']) {
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
-assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.31-shell';"), 'Service Worker app-shell cache must be refreshed for the helper link style');
+assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.32-shell';"), 'Service Worker app-shell cache must be refreshed for the helper link style');
 assert(security.includes('const FirestoreRetry = GD.FirestoreRetry || null;'));
 console.log('trusted seal retry/cache/diagnostic regression PASS');
