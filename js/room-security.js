@@ -219,9 +219,23 @@
       authorityCache.set(key, next);
       const identityChanged = !previous || String(previous.hostUid) !== String(next.hostUid) ||
         String(previous.hostPlayerId) !== String(next.hostPlayerId) || String(previous.gameId || '') !== String(next.gameId || '');
-      if (identityChanged) {
-        const active = Net.room() || Net.bgRoom();
-        if (active && active.roomId === room.roomId) Net.commit(active);
+      const bindingsChanged = !previous ||
+        JSON.stringify(previous.activePlayerIds || []) !== JSON.stringify(next.activePlayerIds || []) ||
+        JSON.stringify(previous.activeBindings || {}) !== JSON.stringify(next.activeBindings || {});
+      const active = Net.room() || Net.bgRoom();
+      if ((identityChanged || bindingsChanged) && active && active.roomId === room.roomId) Net.commit(active);
+      // A Worker seat activation/deactivation can repair the Root roster after a
+      // failed seal. Re-evaluate only after a real trusted-Root snapshot change.
+      const latest = Net.room() || Net.bgRoom() || active;
+      if (bindingsChanged && latest && latest.roomId === room.roomId &&
+          latest.status === 'person_voting' && latest.gameId &&
+          String(next.hostUid || '') === nowUid() &&
+          String(next.hostPlayerId || '') === String(Net.myId || '') &&
+          String(latest.hostId || '') === String(Net.myId || '')) {
+        const phaseKey = sealPhaseKey(latest);
+        if (phaseKey) clearSealRetry(phaseKey);
+        if (Net.retryPersonVoteSeal) Net.retryPersonVoteSeal(latest);
+        void ensureTrustedSeals(latest);
       }
     }, error => warn('可信投票授權監聽中斷；票據讀取會保持 fail-closed。' + (error && error.message ? `（${error.message}）` : '')));
     authorityWatchers.set(key, off);
@@ -424,16 +438,48 @@
     assertRoom(room, true);
     const uid = nowUid();
     const base = rootRef(room);
+    const roomRef = db().doc(`${C.ROOM_COLLECTION}/${docId(room.roomId)}`);
     const collection = kind === 'beast' ? 'roundSeals' : kind === 'person' ? 'personVoteSeals' : 'gameOverSeals';
     const sealRef = base.collection(collection).doc(String(key));
     await db().runTransaction(async tx => {
-      const [authoritySnap, sealSnap] = await Promise.all([tx.get(base), tx.get(sealRef)]);
+      // Rules read the mutable room and immutable trusted Root. Version-check both.
+      const [roomSnap, authoritySnap, sealSnap] = await Promise.all([
+        tx.get(roomRef), tx.get(base), tx.get(sealRef)
+      ]);
+      if (!roomSnap.exists) throw new Error('房間文件不存在，拒絕建立封票證明。');
+      const serverRoom = roomSnap.data() || {};
+      if (String(serverRoom.roomId || '') !== String(room.roomId) ||
+          String(serverRoom.gameId || '') !== String(room.gameId)) {
+        throw new Error('伺服器房間與目前 gameId 不一致，拒絕封存。');
+      }
+      const expectedStatus = kind === 'beast' ? 'voting' : kind === 'person' ? 'person_voting' : 'gameover';
+      if (String(serverRoom.status || '') !== expectedStatus ||
+          String(serverRoom.hostId || '') !== String(room.hostId || '')) {
+        throw new Error('伺服器房間階段或房主已變更，請同步最新房間狀態後再封存。');
+      }
+      if (kind === 'beast' &&
+          (Number(serverRoom.currentRoundIdx) + 1 !== Number(expectedValue) ||
+           Number(serverRoom.voteSealRound) !== Number(expectedValue))) {
+        throw new Error('伺服器獸首投票輪次尚未完成封存標記，拒絕建立封票證明。');
+      }
+      if (kind === 'person' &&
+          String(serverRoom.personVoteSealGameId || '') !== String(expectedValue || room.gameId)) {
+        throw new Error('伺服器尚未收到終局指認封存標記，拒絕建立封票證明。');
+      }
+      if (kind === 'gameover' &&
+          String(serverRoom.personVoteSealGameId || '') !== String(room.gameId)) {
+        throw new Error('終局狀態缺少本局人物指認封存標記，拒絕建立結算證明。');
+      }
       if (!authoritySnap.exists) throw new Error('缺少可信房主授權文件，拒絕封存票據。');
       const authority = authoritySnap.data() || {};
-      if (Number(authority.schema) !== 2 || String(authority.hostUid) !== uid || String(authority.hostPlayerId) !== String(room.hostId)) {
-        throw new Error('目前帳號不是可信投票協調者，拒絕建立封票證明。');
+      if (Number(authority.schema) !== 2 || String(authority.hostUid) !== uid ||
+          String(authority.hostPlayerId) !== String(serverRoom.hostId) ||
+          String(authority.roomId) !== String(serverRoom.roomId)) {
+        throw new Error('可信 Root 的房主身分與伺服器房間不一致，拒絕建立封票證明。');
       }
-      if (String(authority.gameId) !== String(room.gameId)) throw new Error('可信授權文件尚未同步至目前對局。');
+      if (String(authority.gameId) !== String(serverRoom.gameId)) {
+        throw new Error('可信授權文件尚未同步至目前對局。');
+      }
       if (sealSnap.exists) {
         const previous = sealSnap.data() || {};
         if (String(previous.gameId) !== String(room.gameId) || String(previous.sealedBy) !== uid) {
@@ -441,13 +487,50 @@
         }
         return;
       }
+
+      // Mirror the marker predicates used by FIRESTORE-RULES-v10.11.6.
+      // Only ballot-free marker records are read; private receipt contents stay hidden.
+      if (kind === 'beast' || kind === 'person') {
+        const activeIds = authority.activePlayerIds;
+        if (!Array.isArray(activeIds) || activeIds.length > 8) {
+          throw new Error('可信 Root 的 activePlayerIds 格式無效，拒絕封存。');
+        }
+        const markerCollection = kind === 'beast' ? 'roundVoteCommitments' : 'personVoteCommitments';
+        const markerRefs = activeIds.map(playerId => db().doc(
+          `GudongOnlineGame/${docId(room.roomId)}/${markerCollection}/${String(key)}/players/${String(playerId)}`
+        ));
+        const markerSnaps = await Promise.all(markerRefs.map(ref => tx.get(ref)));
+        for (let index = 0; index < activeIds.length; index++) {
+          const playerId = String(activeIds[index] || '');
+          const expectedUid = String((authority.activeBindings || {})[playerId] || '');
+          const markerSnap = markerSnaps[index];
+          const marker = markerSnap && markerSnap.exists ? markerSnap.data() || {} : null;
+          const valid = !!(marker && expectedUid &&
+            String(marker.playerId || '') === playerId &&
+            String(marker.receiptId || '') === playerId &&
+            String(marker.authUid || '') === expectedUid &&
+            String(marker.gameId || '') === String(room.gameId) &&
+            (kind !== 'beast' || Number(marker.roundNum) === Number(expectedValue)));
+          if (!valid) {
+            const reason = !marker ? '缺少提交標記' : '提交標記的可信身分欄位不一致';
+            throw new Error(`封存前置驗證失敗：第 ${index + 1}/${activeIds.length} 位啟用玩家${reason}；請該玩家重新整理並補登自己的提交確認。`);
+          }
+        }
+      }
+
+      if (kind === 'gameover') {
+        const personSealRef = base.collection('personVoteSeals').doc(String(room.gameId));
+        const personSealSnap = await tx.get(personSealRef);
+        if (!personSealSnap.exists) throw new Error('缺少終局人物指認封存證明，拒絕建立結算證明。');
+      }
+
       const data = {
         roomId: String(room.roomId), gameId: String(room.gameId), sealedBy: uid,
         schema: 1, sealedAt: firebase.firestore.FieldValue.serverTimestamp()
       };
       if (kind === 'beast') data.roundNum = Number(expectedValue);
       if (kind === 'person' || kind === 'gameover') data.gameId = String(expectedValue || room.gameId);
-      tx.set(sealRef, data); // create-only enforced by Rules; transaction read above prevents overwrite.
+      tx.set(sealRef, data); // Create-only in Rules; room, Root and markers are version-checked.
     });
   }
 
@@ -506,6 +589,7 @@
     sealRetryAttempts.set(phaseKey, attempt);
     console.error('[trusted-seal] failed', {
       stage, code: info.code, retryable: info.retryable,
+      message: String(error && (error.message || error.code) || '').slice(0, 240),
       roomId: String(room.roomId), gameId: String(room.gameId),
       phase: String(phaseKey.split('|').slice(2).join('|')), attempt
     });

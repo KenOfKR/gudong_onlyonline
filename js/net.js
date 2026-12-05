@@ -87,6 +87,11 @@
   // reload. Aggregate progress never identifies voters or exposes ballot data.
   const ownVoteRestoreState = new Map();
   const ownVoteRestoreInFlight = new Map();
+  const ownVoteMarkerRepairState = new Map();
+  const ownVoteMarkerRepairAt = new Map();
+  const ownVoteMarkerRepairTimers = new Map();
+  const ownVoteMarkerRepairAttempts = new Map();
+  const personCommitmentSignatures = new Map();
   const voteFinalizeInFlight = new Set();
   const voteFinalizeAttempts = new Map();
   const voteSealInFlight = new Set();
@@ -209,6 +214,72 @@
     return status;
   }
 
+  function scheduleOwnVoteMarkerRepair(target, phase, playerId, error) {
+    const key = ownVoteRestoreKey(target, phase, playerId);
+    const info = FirestoreRetry ? FirestoreRetry.classify(error) : { retryable: false };
+    if (!info.retryable || ownVoteMarkerRepairTimers.has(key)) return;
+    const attempts = (ownVoteMarkerRepairAttempts.get(key) || 0) + 1;
+    if (attempts > 3) return;
+    ownVoteMarkerRepairAttempts.set(key, attempts);
+    const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempts, 800, 5000) : 800 * attempts;
+    const timer = setTimeout(() => {
+      ownVoteMarkerRepairTimers.delete(key);
+      const latest = room || bgRoom;
+      const expectedStatus = phase === 'beast' ? 'voting' : 'person_voting';
+      if (!latest || latest.roomId !== target.roomId || latest.gameId !== target.gameId ||
+          latest.status !== expectedStatus || String(Net.myId || '') !== String(playerId || '')) return;
+      void restoreOwnVoteReceipt(latest, phase, true);
+    }, delay);
+    ownVoteMarkerRepairTimers.set(key, timer);
+  }
+
+  // Recover only the current player's missing second-phase marker. The create-only
+  // Firestore rule still requires the matching immutable private receipt to exist.
+  async function restoreOwnVoteCommitmentMarker(target, phase, receipt, uid) {
+    const playerId = String(receipt && receipt.playerId || '');
+    const key = ownVoteRestoreKey(target, phase, playerId);
+    ownVoteMarkerRepairAt.set(key, Date.now());
+    const marker = {
+      gameId: String(receipt.gameId), roomId: String(receipt.roomId),
+      playerId, receiptId: playerId, authUid: String(uid),
+      submittedAt: Number(receipt.submittedAt) || Date.now(), schema: 1
+    };
+    let ref, matchesExisting;
+    if (phase === 'beast') {
+      marker.roundNum = Number(receipt.roundNum);
+      const rd = target.rounds && target.rounds[target.currentRoundIdx];
+      if (!rd || Number(rd.roundNum) !== marker.roundNum) return false;
+      ref = roundVoteCommitmentCollection(target, rd).doc(playerId);
+      matchesExisting = previous => previous.gameId === marker.gameId &&
+        previous.roomId === marker.roomId && Number(previous.roundNum) === marker.roundNum &&
+        String(previous.playerId) === playerId && String(previous.receiptId) === playerId &&
+        String(previous.authUid || '') === marker.authUid;
+    } else {
+      ref = personVoteCommitmentCollection(target).doc(playerId);
+      matchesExisting = previous => previous.gameId === marker.gameId &&
+        previous.roomId === marker.roomId && String(previous.playerId) === playerId &&
+        String(previous.receiptId) === playerId && String(previous.authUid || '') === marker.authUid;
+    }
+    const result = await writeImmutableVoteDoc(ref, marker, matchesExisting,
+      phase === 'beast' ? '獸首投票提交確認補登' : '人物指認提交確認補登');
+    if (result.ok) {
+      ownVoteMarkerRepairState.set(key, 'complete');
+      ownVoteMarkerRepairAttempts.delete(key);
+      const timer = ownVoteMarkerRepairTimers.get(key);
+      if (timer) clearTimeout(timer);
+      ownVoteMarkerRepairTimers.delete(key);
+      return true;
+    }
+    ownVoteMarkerRepairState.set(key, 'pending');
+    const error = result.error || null;
+    console.warn('[vote-restore] own commitment marker repair failed', {
+      phase, roomId: target.roomId, gameId: target.gameId,
+      code: error && (error.code || error.message) || 'marker-mismatch'
+    });
+    if (error) scheduleOwnVoteMarkerRepair(target, phase, playerId, error);
+    return false;
+  }
+
   // Restore exactly one document: the current authenticated player's own receipt.
   // Firestore Rules permit this owner-only get before sealing; other players'
   // receipts and ballot directions remain unreadable until the trusted seal.
@@ -230,7 +301,11 @@
     const inFlight = ownVoteRestoreInFlight.get(key);
     if (inFlight) return inFlight;
     const previousState = ownVoteRestoreState.get(key);
-    if (!force && ['submitted', 'none', 'error'].includes(previousState)) return previousState;
+    if (!force && ['none', 'error'].includes(previousState)) return previousState;
+    if (!force && previousState === 'submitted' &&
+        ownVoteMarkerRepairState.get(key) === 'complete') return previousState;
+    if (!force && previousState === 'submitted' &&
+        Date.now() - Number(ownVoteMarkerRepairAt.get(key) || 0) < 5000) return previousState;
 
     publishOwnVoteRestoreState(target, phase, 'checking', pid);
     const task = (async () => {
@@ -262,6 +337,7 @@
         if (!latest || latest.roomId !== target.roomId || latest.gameId !== target.gameId || latest.status !== expectedStatus) {
           return publishOwnVoteRestoreState(target, phase, 'submitted', pid);
         }
+        await restoreOwnVoteCommitmentMarker(latest, phase, receipt, uid);
         if (phase === 'beast') {
           const latestRound = latest.rounds && latest.rounds[latest.currentRoundIdx];
           if (!latestRound || Number(latestRound.roundNum) !== Number(receipt.roundNum)) {
@@ -875,12 +951,30 @@
           return;
         }
         const committedIds = new Set();
+        const signatureParts = [];
         snapshot.forEach(doc => {
-          const data = doc.data();
-          if (data && data.playerId && data.gameId === gameId && String(data.receiptId) === String(data.playerId)) {
+          const data = doc.data() || {};
+          signatureParts.push([
+            String(doc.id || ''), String(data.playerId || ''), String(data.receiptId || ''),
+            String(data.authUid || ''), String(data.gameId || '')
+          ].join(':'));
+          if (data.playerId && data.gameId === gameId && String(data.receiptId) === String(data.playerId)) {
             committedIds.add(String(data.playerId));
           }
         });
+        signatureParts.sort();
+        const signature = signatureParts.join('|');
+        const previousSignature = personCommitmentSignatures.get(key);
+        personCommitmentSignatures.set(key, signature);
+        if (previousSignature !== signature) {
+          const sealKey = `${latest.roomId}|${gameId}|person`;
+          personVoteSealPermanentFailures.delete(sealKey);
+          personVoteSealAttempts.delete(sealKey);
+          if (GD.RoomSecurity && typeof GD.RoomSecurity.retryTrustedSeals === 'function') {
+            void GD.RoomSecurity.retryTrustedSeals(latest).catch(error =>
+              console.warn('[person-vote-seal] retry after marker update failed', error && error.message || error));
+          }
+        }
         personCommitmentCache.set(key, committedIds);
         applyCachedPersonCommitments(latest);
         publishVoteProgress(latest, 'person', committedIds);
@@ -975,6 +1069,8 @@
       }
       return { ok: false, reason: `人物指認票單已保存，但提交確認尚未完成${detail ? `（${detail}）` : ''}；請重試，不會重複投票。` };
     }
+    ownVoteMarkerRepairState.set(ownVoteRestoreKey(active, 'person', pid), 'complete');
+    ownVoteMarkerRepairAttempts.delete(ownVoteRestoreKey(active, 'person', pid));
     receivePersonVoteReceipt(active, receipt);
     return { ok: true, duplicate: receiptResult.duplicate && markerResult.duplicate, serverConfirmed: true };
   }
@@ -1088,6 +1184,8 @@
       const confirmedSnap = await receiptRef.get();
       if (confirmedSnap && confirmedSnap.exists) confirmedReceipt = confirmedSnap.data() || receipt;
     } catch (_) { /* the transaction acknowledgement remains authoritative if this own-doc read fails */ }
+    ownVoteMarkerRepairState.set(ownVoteRestoreKey(active, 'beast', pid), 'complete');
+    ownVoteMarkerRepairAttempts.delete(ownVoteRestoreKey(active, 'beast', pid));
     receiveRoundVoteReceipt(active, confirmedReceipt);
     return { ok: true, duplicate: receiptResult.duplicate && markerResult.duplicate, replacedAbstention: !!receiptResult.replacedAbstention, serverConfirmed: true };
   }
@@ -1237,6 +1335,15 @@
       if (!gameId) return null;
       const ids = personCommitmentCache.get(`${gameId}|person|commitment-markers`);
       return ids ? new Set(ids) : null;
+    },
+    retryPersonVoteSeal(target) {
+      if (!target || !target.roomId || !target.gameId) return false;
+      const key = `${target.roomId}|${target.gameId}|person`;
+      personVoteSealPermanentFailures.delete(key);
+      personVoteSealAttempts.delete(key);
+      const ids = personCommitmentCache.get(`${target.gameId}|person|commitment-markers`);
+      if (ids) sealPersonVotes(target, new Set(ids));
+      return true;
     },
     // 個人策略資料庫：每位 Google 使用者只讀寫自己的經驗，避免跨帳號洩漏賽局私有資料。
     memoryAPI() {
