@@ -31,7 +31,20 @@ try {
   assert.strictEqual(room.players.some(player => player.id === 'human-b' && !player.isBot), true);
   const hostRoom = makeRoom(); hostRoom.hostBeat = Date.now() - 86400000;
   Net.setMyId('human-b'); Net.mode = () => 'online';
-  GD.RoomSecurity = { isCoordinator: r => String(r.hostId) === String(Net.myId) && r.trusted === true };
+  let takeoverApproved = false;
+  GD.RoomSecurity = {
+    isCoordinator: r => String(r.hostId) === String(Net.myId) && r.trusted === true,
+    isBotTakeoverApproved: (r, player) => takeoverApproved &&
+      String(player.replacedHumanId || '') === 'human-b' && String(r.gameId) === 'manual-seat-game'
+  };
+  assert.strictEqual(Driver.mayBotAct(room, bot), false,
+    'a Bot replacing a departed human cannot act before host approval');
+  const ordinaryBot = room.players.find(player => player && player.isBot && !player.replacedHumanId);
+  assert(ordinaryBot && Driver.mayBotAct(room, ordinaryBot),
+    'ordinary pre-filled Bots are not affected by host takeover approval');
+  takeoverApproved = true;
+  assert.strictEqual(Driver.mayBotAct(room, bot), true,
+    'the exact reclaimable Bot can act after trusted host approval');
   assert.strictEqual(Driver.isDriver(hostRoom), false, 'legacy hostBeat never auto-elects a coordinator');
   hostRoom.hostId = 'human-b'; hostRoom.trusted = true;
   assert.strictEqual(Driver.isDriver(hostRoom), true, 'only the explicitly trusted human coordinator runs online Bots');
