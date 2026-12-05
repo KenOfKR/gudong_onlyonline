@@ -156,6 +156,7 @@
       const snapshot = await base.get();
       if (!snapshot.exists) return null;
       const current = snapshot.data() || {};
+      authorityCache.set(key, current);
       const isTrustedHost = Number(current.schema) === 2 &&
         String(current.roomId) === String(room.roomId) &&
         String(current.hostUid || '') === nowUid() &&
@@ -210,6 +211,9 @@
     const key = uid && player ? `${room.roomId}|${uid}|${String(player.id)}` : '';
     for (const existing of [...boundKeys]) {
       if (existing.startsWith(`${room.roomId}|`) && existing !== key) boundKeys.delete(existing);
+    }
+    for (const existing of [...verifiedBindingGenerations.keys()]) {
+      if (existing.startsWith(`${room.roomId}|`) && existing !== key) verifiedBindingGenerations.delete(existing);
     }
     if (!key) return false;
     const was = boundKeys.has(key);
@@ -327,16 +331,23 @@
 
   async function ensureAuthority(room) {
     assertRoom(room);
-    const base = rootRef(room);
-    const snapshot = await base.get();
-    if (!snapshot.exists) {
-      throw new Error('房間尚未建立新版可信授權。請使用新版房間授權 Worker 建立房間；舊版房間不能依靠公開欄位自動認領。');
+    const key = docId(room.roomId);
+    // afterJoin has just fetched the Root in syncTrustedGame(). Reuse that
+    // verified snapshot instead of issuing a second identical document read.
+    let current = authorityCache.get(key);
+    if (!current || String(current.roomId) !== String(room.roomId) ||
+        String(current.gameId || '') !== String(room.gameId || '') || Number(current.schema) !== 2) {
+      const snapshot = await rootRef(room).get();
+      if (!snapshot.exists) {
+        throw new Error('房間尚未建立新版可信授權。請使用新版房間授權 Worker 建立房間；舊版房間不能依靠公開欄位自動認領。');
+      }
+      current = snapshot.data() || {};
     }
-    const current = snapshot.data() || {};
-    if (String(current.roomId) !== String(room.roomId) || String(current.gameId || '') !== String(room.gameId || '') || Number(current.schema) !== 2) {
+    if (String(current.roomId) !== String(room.roomId) ||
+        String(current.gameId || '') !== String(room.gameId || '') || Number(current.schema) !== 2) {
       throw new Error('房間可信授權資料與目前對局不一致。');
     }
-    authorityCache.set(docId(room.roomId), current);
+    authorityCache.set(key, current);
     watchAuthority(room);
     return current;
   }
