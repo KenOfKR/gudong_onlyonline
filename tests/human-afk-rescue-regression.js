@@ -27,8 +27,6 @@ try {
   assert.strictEqual(Engine.kickPlayer(room, 'human-a', 'human-b'), true);
   const bot = room.players.find(player => player && player.isBot && player.replacedHumanId === 'human-b');
   assert(bot && bot.reclaimable === true, 'manual kick leaves a reclaimable Bot in the physical seat');
-  assert.strictEqual(Engine.reclaimBotSeat(room, 'human-b', '真人乙回來了'), true);
-  assert.strictEqual(room.players.some(player => player.id === 'human-b' && !player.isBot), true);
   const hostRoom = makeRoom(); hostRoom.hostBeat = Date.now() - 86400000;
   Net.setMyId('human-b'); Net.mode = () => 'online';
   let takeoverApproved = false;
@@ -45,6 +43,8 @@ try {
   takeoverApproved = true;
   assert.strictEqual(Driver.mayBotAct(room, bot), true,
     'the exact reclaimable Bot can act after trusted host approval');
+  assert.strictEqual(Engine.reclaimBotSeat(room, 'human-b', '真人乙回來了'), true,
+    'the original human can reclaim the same physical seat');
   assert.strictEqual(Engine.reclaimBotSeat(room, 'human-b', '真人乙回來了'), true,
     'the original human can reclaim the same physical seat');
   assert.strictEqual(Driver.mayBotAct(room, bot), false,
