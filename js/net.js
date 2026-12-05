@@ -1908,7 +1908,10 @@
       // Firestore already retries optimistic transaction conflicts internally. Do not wrap
       // it in Promise.race: a timeout does not cancel the underlying transaction and can
       // create overlapping retries from the same client.
-      for (let attempt = 0; attempt < 3; attempt++) {
+      // Firestore SDK already retries transaction conflicts internally. Keep only one
+      // outer retry for a transient transport failure; nested 3x3 retries multiply
+      // Commit/GetDocument traffic under the shared-room write contention.
+      for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const result = await db.runTransaction(async tx => {
             const snap = await tx.get(ref);

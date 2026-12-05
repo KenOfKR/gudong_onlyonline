@@ -478,7 +478,9 @@
     // an ordinary room/vote-progress update during the same phase then turns an
     // otherwise valid seal into FAILED_PRECONDITION.
     let lastConflict = null;
-    for (let attempt = 1; attempt <= 4; attempt++) {
+    // The SDK performs its own bounded conflict retries. Two outer attempts are
+    // enough to recover a concurrent create without multiplying failed Commit RPCs.
+    for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         await db().runTransaction(async tx => {
           const sealSnap = await tx.get(sealRef);
@@ -487,7 +489,7 @@
             return; // Another tab/coordinator attempt already created this exact seal.
           }
           tx.set(sealRef, data); // Rules enforce create-only and validate current trusted state.
-        }, { maxAttempts: 5 });
+        }, { maxAttempts: 3 });
         return;
       } catch (error) {
         const code = FirestoreRetry && FirestoreRetry.errorCode
