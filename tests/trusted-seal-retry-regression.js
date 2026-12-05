@@ -38,14 +38,17 @@ assert(beastSeal.includes('FirestoreRetry.retryDelay') && personSeal.includes('F
 assert(beastSeal.includes('throwOnFinalError: true') && personSeal.includes('throwOnFinalError: true'));
 assert(net.includes('throwFinalError = false') && net.includes('if (throwFinalError) throw e;'));
 const createSeal=body(security,'  async function createSeal(','  function roundKey(');
-assert(createSeal.includes('tx.get(roomRef)'), 'trusted seal transaction must read the parent room document');
-assert(createSeal.includes('tx.get(base)'), 'trusted seal transaction must read the immutable authority Root');
-assert(createSeal.includes('activePlayerIds') && createSeal.includes('activeBindings'),
-  'trusted seal transaction must validate the authoritative active-player roster');
-assert(createSeal.includes('personVoteCommitments') && createSeal.includes('marker.authUid'),
-  'person seal preflight must validate marker UID bindings without reading private receipts');
-assert(createSeal.includes('serverRoom.personVoteSealGameId'),
-  'person seal preflight must verify the server-side phase marker');
+assert(createSeal.includes('tx.get(sealRef)'), 'seal transaction must read its own immutable seal document for idempotency');
+assert(!createSeal.includes('tx.get(roomRef)') && !createSeal.includes('tx.get(base)'),
+  'seal transaction must not version-lock mutable room or trusted Root documents');
+assert(!createSeal.includes('markerRefs') && !createSeal.includes('tx.get(ref)'),
+  'seal transaction must not add updateTime preconditions for commitment markers');
+assert(createSeal.includes('matchesExpectedSeal') && createSeal.includes('concurrentSeal'),
+  'a competing tab that already created the same seal must be treated as idempotent success');
+assert(createSeal.includes("['failed-precondition', 'already-exists', 'aborted']"),
+  'create-only optimistic conflicts must be retried locally before becoming a retryable failure');
+assert(createSeal.includes("retryError.code = 'aborted'"),
+  'exhausted seal write conflicts must enter the shared backoff retry path');
 
 const restore=body(net,'  async function restoreOwnVoteReceipt(','  // Publish only aggregate submission counts.');
 assert(restore.includes('restoreOwnVoteCommitmentMarker'),
@@ -79,6 +82,6 @@ const assetVersion = (text, file) => { const m = text.match(new RegExp(file.repl
 for (const file of ['js/net.js', 'js/room-security.js', 'js/core/firestore-retry.js', 'js/core/engine.js']) {
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
-assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.30-shell';"), 'Service Worker app-shell cache must be refreshed for the helper link style');
+assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.31-shell';"), 'Service Worker app-shell cache must be refreshed for the helper link style');
 assert(security.includes('const FirestoreRetry = GD.FirestoreRetry || null;'));
 console.log('trusted seal retry/cache/diagnostic regression PASS');

@@ -440,101 +440,84 @@
   async function createSeal(room, kind, key, expectedValue) {
     assertRoom(room, true);
     const uid = nowUid();
-    const base = rootRef(room);
-    const roomRef = db().doc(`${C.ROOM_COLLECTION}/${docId(room.roomId)}`);
-    const collection = kind === 'beast' ? 'roundSeals' : kind === 'person' ? 'personVoteSeals' : 'gameOverSeals';
-    const sealRef = base.collection(collection).doc(String(key));
-    await db().runTransaction(async tx => {
-      // Rules read the mutable room and immutable trusted Root. Version-check both.
-      const [roomSnap, authoritySnap, sealSnap] = await Promise.all([
-        tx.get(roomRef), tx.get(base), tx.get(sealRef)
-      ]);
-      if (!roomSnap.exists) throw new Error('房間文件不存在，拒絕建立封票證明。');
-      const serverRoom = roomSnap.data() || {};
-      if (String(serverRoom.roomId || '') !== String(room.roomId) ||
-          String(serverRoom.gameId || '') !== String(room.gameId)) {
-        throw new Error('伺服器房間與目前 gameId 不一致，拒絕封存。');
-      }
-      const expectedStatus = kind === 'beast' ? 'voting' : kind === 'person' ? 'person_voting' : 'gameover';
-      if (String(serverRoom.status || '') !== expectedStatus ||
-          String(serverRoom.hostId || '') !== String(room.hostId || '')) {
-        throw new Error('伺服器房間階段或房主已變更，請同步最新房間狀態後再封存。');
-      }
-      if (kind === 'beast' &&
-          (Number(serverRoom.currentRoundIdx) + 1 !== Number(expectedValue) ||
-           Number(serverRoom.voteSealRound) !== Number(expectedValue))) {
-        throw new Error('伺服器獸首投票輪次尚未完成封存標記，拒絕建立封票證明。');
-      }
-      if (kind === 'person' &&
-          String(serverRoom.personVoteSealGameId || '') !== String(expectedValue || room.gameId)) {
-        throw new Error('伺服器尚未收到終局指認封存標記，拒絕建立封票證明。');
-      }
-      if (kind === 'gameover' &&
-          String(serverRoom.personVoteSealGameId || '') !== String(room.gameId)) {
-        throw new Error('終局狀態缺少本局人物指認封存標記，拒絕建立結算證明。');
-      }
-      if (!authoritySnap.exists) throw new Error('缺少可信房主授權文件，拒絕封存票據。');
-      const authority = authoritySnap.data() || {};
-      if (Number(authority.schema) !== 2 || String(authority.hostUid) !== uid ||
-          String(authority.hostPlayerId) !== String(serverRoom.hostId) ||
-          String(authority.roomId) !== String(serverRoom.roomId)) {
-        throw new Error('可信 Root 的房主身分與伺服器房間不一致，拒絕建立封票證明。');
-      }
-      if (String(authority.gameId) !== String(serverRoom.gameId)) {
-        throw new Error('可信授權文件尚未同步至目前對局。');
-      }
-      if (sealSnap.exists) {
-        const previous = sealSnap.data() || {};
-        if (String(previous.gameId) !== String(room.gameId) || String(previous.sealedBy) !== uid) {
-          throw new Error('已存在不一致的封票證明，拒絕覆蓋。');
-        }
-        return;
-      }
+    const sealRef = rootRef(room).collection(
+      kind === 'beast' ? 'roundSeals' : kind === 'person' ? 'personVoteSeals' : 'gameOverSeals'
+    ).doc(String(key));
+    const sealedGameId = String(expectedValue || room.gameId);
+    const data = {
+      roomId: String(room.roomId), gameId: sealedGameId, sealedBy: uid,
+      schema: 1, sealedAt: firebase.firestore.FieldValue.serverTimestamp()
+    };
+    if (kind === 'beast') data.roundNum = Number(expectedValue);
 
-      // Mirror the marker predicates used by FIRESTORE-RULES-v10.11.6.
-      // Only ballot-free marker records are read; private receipt contents stay hidden.
-      if (kind === 'beast' || kind === 'person') {
-        const activeIds = authority.activePlayerIds;
-        if (!Array.isArray(activeIds) || activeIds.length > 8) {
-          throw new Error('可信 Root 的 activePlayerIds 格式無效，拒絕封存。');
-        }
-        const markerCollection = kind === 'beast' ? 'roundVoteCommitments' : 'personVoteCommitments';
-        const markerRefs = activeIds.map(playerId => db().doc(
-          `GudongOnlineGame/${docId(room.roomId)}/${markerCollection}/${String(key)}/players/${String(playerId)}`
-        ));
-        const markerSnaps = await Promise.all(markerRefs.map(ref => tx.get(ref)));
-        for (let index = 0; index < activeIds.length; index++) {
-          const playerId = String(activeIds[index] || '');
-          const expectedUid = String((authority.activeBindings || {})[playerId] || '');
-          const markerSnap = markerSnaps[index];
-          const marker = markerSnap && markerSnap.exists ? markerSnap.data() || {} : null;
-          const valid = !!(marker && expectedUid &&
-            String(marker.playerId || '') === playerId &&
-            String(marker.receiptId || '') === playerId &&
-            String(marker.authUid || '') === expectedUid &&
-            String(marker.gameId || '') === String(room.gameId) &&
-            (kind !== 'beast' || Number(marker.roundNum) === Number(expectedValue)));
-          if (!valid) {
-            const reason = !marker ? '缺少提交標記' : '提交標記的可信身分欄位不一致';
-            throw new Error(`封存前置驗證失敗：第 ${index + 1}/${activeIds.length} 位啟用玩家${reason}；請該玩家重新整理並補登自己的提交確認。`);
+    const matchesExpectedSeal = previous => !!(previous &&
+      String(previous.roomId || '') === String(room.roomId) &&
+      String(previous.gameId || '') === sealedGameId &&
+      String(previous.sealedBy || '') === uid &&
+      Number(previous.schema) === 1 &&
+      (kind !== 'beast' || Number(previous.roundNum) === Number(expectedValue)));
+    const mismatchError = () => {
+      const error = new Error('已存在不一致的封票證明，拒絕覆蓋。');
+      error.code = 'already-exists';
+      return error;
+    };
+
+    // IMPORTANT: only read the seal document inside this transaction.
+    // The Firestore Rules validate the live room, trusted Root and every current
+    // commitment marker atomically when the create is committed. Reading those
+    // mutable documents here would add updateTime preconditions to the transaction;
+    // an ordinary room/vote-progress update during the same phase then turns an
+    // otherwise valid seal into FAILED_PRECONDITION.
+    let lastConflict = null;
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      try {
+        await db().runTransaction(async tx => {
+          const sealSnap = await tx.get(sealRef);
+          if (sealSnap.exists) {
+            if (!matchesExpectedSeal(sealSnap.data() || {})) throw mismatchError();
+            return; // Another tab/coordinator attempt already created this exact seal.
           }
+          tx.set(sealRef, data); // Rules enforce create-only and validate current trusted state.
+        }, { maxAttempts: 5 });
+        return;
+      } catch (error) {
+        const code = FirestoreRetry && FirestoreRetry.errorCode
+          ? FirestoreRetry.errorCode(error)
+          : String(error && (error.code || error.message) || '').toLowerCase();
+        if (!['failed-precondition', 'already-exists', 'aborted'].includes(code)) throw error;
+
+        // A second tab may have won the create-only race. Read back the one
+        // immutable target; if it is the same seal, treat the operation as success.
+        let concurrentSeal = null;
+        try {
+          const latestSeal = await sealRef.get();
+          if (latestSeal.exists) concurrentSeal = latestSeal.data() || {};
+        } catch (_) {
+          // Keep retrying the create conflict; the next attempt re-reads sealRef
+          // in its transaction and still cannot overwrite an existing document.
+        }
+        if (concurrentSeal) {
+          if (matchesExpectedSeal(concurrentSeal)) return;
+          throw mismatchError();
+        }
+
+        lastConflict = error;
+        if (attempt < 4) {
+          const delay = Math.min(800, 100 * Math.pow(2, attempt - 1));
+          await new Promise(resolve => root.setTimeout(resolve, delay));
+          continue;
         }
       }
+    }
 
-      if (kind === 'gameover') {
-        const personSealRef = base.collection('personVoteSeals').doc(String(room.gameId));
-        const personSealSnap = await tx.get(personSealRef);
-        if (!personSealSnap.exists) throw new Error('缺少終局人物指認封存證明，拒絕建立結算證明。');
-      }
-
-      const data = {
-        roomId: String(room.roomId), gameId: String(room.gameId), sealedBy: uid,
-        schema: 1, sealedAt: firebase.firestore.FieldValue.serverTimestamp()
-      };
-      if (kind === 'beast') data.roundNum = Number(expectedValue);
-      if (kind === 'person' || kind === 'gameover') data.gameId = String(expectedValue || room.gameId);
-      tx.set(sealRef, data); // Create-only in Rules; room, Root and markers are version-checked.
-    });
+    // Convert an exhausted optimistic-concurrency conflict into a retryable
+    // signal. recordSealFailure() will back off and re-enter with a fresh read.
+    const retryError = new Error(
+      '封票文件持續遇到併發版本衝突；已重新讀取狀態，系統稍後會自動重試。'
+    );
+    retryError.code = 'aborted';
+    retryError.cause = lastConflict;
+    throw retryError;
   }
 
   function roundKey(room, roundNum) {
