@@ -859,7 +859,7 @@ async function activateSeat(env, token, uid, code) {
       activeSeats: Math.max(0, Number(root.activeSeats || 0)) + (wasAlreadyActive ? 0 : 1),
       pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
       activePlayerIds: activePlayerIds,
-      activeBindings: activeBindings
+      activeBindings: activeBindings,
       botTakeoverApprovals: Object.fromEntries(Object.entries(root.botTakeoverApprovals || {})
         .filter(([, approval]) => String(approval && approval.humanId || '') !== playerId))
     }, rootSnap.updateTime),
@@ -1193,10 +1193,12 @@ async function syncGame(env, token, uid, code, requestedGameId) {
       gameId !== String(requestedGameId || '')) {
     throw new HttpError(403, '目前帳號無權同步此對局的可信授權。');
   }
+  const gameChanged = String(root.gameId || '') !== gameId;
   await firestoreCommit(env, token, [
     patchWrite(env, rootDocPath(code), {
       gameId: gameId,
-      heartbeatAt: timestampNow()
+      heartbeatAt: timestampNow(),
+      ...(gameChanged ? { botTakeoverApprovals: {} } : {})
     }, rootSnap.updateTime)
   ]);
   return { roomCode: code, gameId: gameId, synced: true };
