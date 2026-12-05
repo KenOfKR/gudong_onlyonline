@@ -13,7 +13,10 @@
   }
   function classify(error) {
     const code = errorCode(error);
-    return { code, retryable: ['aborted','unavailable','deadline-exceeded','internal','unknown','timeout','network'].includes(code) };
+    // A transaction can exhaust its optimistic retries when the shared room
+    // document changes during commit. Re-run the room callback against a fresh
+    // snapshot; authorization failures remain permission-denied and fail closed.
+    return { code, retryable: ['failed-precondition','aborted','unavailable','deadline-exceeded','internal','unknown','timeout','network'].includes(code) };
   }
   function retryDelay(attempt, baseMs = 1000, maxMs = 30000) {
     const n = Math.max(1, Math.min(10, Number(attempt) || 1));

@@ -424,13 +424,21 @@
 
     voteProgressPublicationState.set(key, signature);
     target.voteProgress = progress;
-    // Re-render the coordinator immediately; other clients receive the same
-    // count-only field through the normal room snapshot listener.
+    // Vote progress must use the same per-tab transaction queue as phase sealing.
+    // A stand-alone update() to the shared room document can race the transaction
+    // that writes voteSealRound/personVoteSealGameId and cause failed-precondition.
     Net.persistLocal();
     GD.bus.emit('room', target);
-    db.doc(`${C.ROOM_COLLECTION}/${docId(target.roomId)}`).update({ voteProgress: progress }).catch(error => {
+    const expectedStatus = phase === 'beast' ? 'voting' : 'person_voting';
+    Net.actOnRoom(target, draft => {
+      if (String(draft.gameId || '') !== progress.gameId || draft.status !== expectedStatus) return false;
+      draft.voteProgress = progress;
+      return true;
+    }, mode, { throwOnFinalError: true }).then(ok => {
+      if (!ok && voteProgressPublicationState.get(key) === signature) voteProgressPublicationState.delete(key);
+    }).catch(error => {
       if (voteProgressPublicationState.get(key) === signature) voteProgressPublicationState.delete(key);
-      console.warn('[vote-progress] aggregate publication failed', error && (error.code || error.message) || error);
+      console.warn('[vote-progress] queued publication failed', error && (error.code || error.message) || error);
     });
     return true;
   }

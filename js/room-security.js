@@ -443,12 +443,21 @@
     const sealRef = rootRef(room).collection(
       kind === 'beast' ? 'roundSeals' : kind === 'person' ? 'personVoteSeals' : 'gameOverSeals'
     ).doc(String(key));
-    const sealedGameId = String(expectedValue || room.gameId);
+    // expectedValue is the round number for beast seals, not the game ID.
+    // The Rules require every seal's gameId to equal the live room.gameId.
+    const sealedGameId = String(room.gameId || '');
+    if (!sealedGameId) throw new Error('封票缺少有效 gameId，拒絕建立可信證明。');
     const data = {
       roomId: String(room.roomId), gameId: sealedGameId, sealedBy: uid,
       schema: 1, sealedAt: firebase.firestore.FieldValue.serverTimestamp()
     };
-    if (kind === 'beast') data.roundNum = Number(expectedValue);
+    if (kind === 'beast') {
+      const roundNum = Number(expectedValue);
+      if (!Number.isInteger(roundNum) || roundNum < 1 || roundNum > 3) {
+        throw new Error('獸首封票輪次無效，拒絕建立可信證明。');
+      }
+      data.roundNum = roundNum;
+    }
 
     const matchesExpectedSeal = previous => !!(previous &&
       String(previous.roomId || '') === String(room.roomId) &&
