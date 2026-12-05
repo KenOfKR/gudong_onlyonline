@@ -37,6 +37,32 @@ assert(beastSeal.includes('voteSealPermanentFailures') && personSeal.includes('p
 assert(beastSeal.includes('FirestoreRetry.retryDelay') && personSeal.includes('FirestoreRetry.retryDelay'));
 assert(beastSeal.includes('throwOnFinalError: true') && personSeal.includes('throwOnFinalError: true'));
 assert(net.includes('throwFinalError = false') && net.includes('if (throwFinalError) throw e;'));
+const createSeal=body(security,'  async function createSeal(','  function roundKey(');
+assert(createSeal.includes('tx.get(roomRef)'), 'trusted seal transaction must read the parent room document');
+assert(createSeal.includes('tx.get(base)'), 'trusted seal transaction must read the immutable authority Root');
+assert(createSeal.includes('activePlayerIds') && createSeal.includes('activeBindings'),
+  'trusted seal transaction must validate the authoritative active-player roster');
+assert(createSeal.includes('personVoteCommitments') && createSeal.includes('marker.authUid'),
+  'person seal preflight must validate marker UID bindings without reading private receipts');
+assert(createSeal.includes('serverRoom.personVoteSealGameId'),
+  'person seal preflight must verify the server-side phase marker');
+
+const restore=body(net,'  async function restoreOwnVoteReceipt(','  // Publish only aggregate submission counts.');
+assert(restore.includes('restoreOwnVoteCommitmentMarker'),
+  'restoring an existing private receipt must repair its own missing commitment marker');
+assert(net.includes("ownVoteMarkerRepairState.set(ownVoteRestoreKey(active, 'person', pid), 'complete')"),
+  'successful person vote must mark its commitment repair complete');
+
+const personSubscription=body(net,'  function syncPersonVoteSubscription(','  async function submitPersonVote(');
+assert(personSubscription.includes('personCommitmentSignatures'),
+  'person commitment metadata changes must be detected');
+assert(personSubscription.includes('retryTrustedSeals'),
+  'changed person commitment markers must reopen the trusted seal attempt');
+
+const watcher=body(security,'  function watchAuthority(room) {','  function watchOwnBinding(room) {');
+assert(watcher.includes('bindingsChanged') && watcher.includes('ensureTrustedSeals(latest)'),
+  'trusted Root roster changes must re-evaluate a previously blocked person seal');
+
 const trusted=body(security,'  async function ensureTrustedSeals(','  async function transferAuthority(');
 assert(trusted.includes('sealFailureState.get(phaseKey)'));
 assert(trusted.includes('recordSealFailure(room, phaseKey, error, stage)'));
@@ -53,6 +79,6 @@ const assetVersion = (text, file) => { const m = text.match(new RegExp(file.repl
 for (const file of ['js/net.js', 'js/room-security.js', 'js/core/firestore-retry.js', 'js/core/engine.js']) {
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
-assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.28-shell';"), 'Service Worker app-shell cache must be refreshed for the helper link style');
+assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.29-shell';"), 'Service Worker app-shell cache must be refreshed for the helper link style');
 assert(security.includes('const FirestoreRetry = GD.FirestoreRetry || null;'));
 console.log('trusted seal retry/cache/diagnostic regression PASS');
