@@ -34,6 +34,8 @@ assert(net.includes('getPersonCommitmentIds(target)'));
 const progressPublisher=body(net,'  function publishVoteProgress(','  async function writeImmutableVoteDoc(');
 assert(!/\.update\s*\(\s*\{\s*voteProgress\s*:/.test(progressPublisher),
   'vote progress must not independently update the shared room document during seal transactions');
+assert(progressPublisher.includes('Net.actOnRoom(target,'),
+  'vote progress must be serialized through the same room transaction queue as phase sealing');
 const beastSeal=body(net,'  function sealRoundVotes(','  function maybeFinalizeRoundVotes(');
 const personSeal=body(net,'  function sealPersonVotes(','  function maybeFinalizePersonVotes(');
 assert(!/ensureTrustedSeals\(target\)/.test(beastSeal), 'beast phase must have one trusted seal trigger');
