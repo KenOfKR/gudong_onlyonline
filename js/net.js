@@ -966,6 +966,8 @@
         const signature = signatureParts.join('|');
         const previousSignature = personCommitmentSignatures.get(key);
         personCommitmentSignatures.set(key, signature);
+        personCommitmentCache.set(key, committedIds);
+        applyCachedPersonCommitments(latest);
         if (previousSignature !== signature) {
           const sealKey = `${latest.roomId}|${gameId}|person`;
           personVoteSealPermanentFailures.delete(sealKey);
@@ -975,8 +977,6 @@
               console.warn('[person-vote-seal] retry after marker update failed', error && error.message || error));
           }
         }
-        personCommitmentCache.set(key, committedIds);
-        applyCachedPersonCommitments(latest);
         publishVoteProgress(latest, 'person', committedIds);
         sealPersonVotes(latest, committedIds);
       }, error => {
