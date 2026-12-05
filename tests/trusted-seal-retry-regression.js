@@ -64,7 +64,7 @@ const sealCacheSync=body(security,'  function updateSealCacheAndRefreshRoom(',' 
 assert(sealCacheSync.includes('cache.add(key)') && sealCacheSync.includes('Net.commit(latest)'),
   'a newly cached seal must immediately wake the room vote-subscription pipeline');
 const activeSealWatcher=body(security,'  function watchActiveSeals(','  async function createSeal(');
-assert(activeSealWatcher.includes('updateSealCacheAndRefreshRoom(room, cache, key, exists)'),
+assert(activeSealWatcher.includes('updateSealCacheAndRefreshRoom(room, desired.cache, desired.key, exists)'),
   'seal snapshots must use the same cache-transition notifier');
 const trustedSealFlow=body(security,'  async function ensureTrustedSeals(','  async function transferAuthority(');
 assert(trustedSealFlow.includes('updateSealCacheAndRefreshRoom(room, beastSealCache') &&
