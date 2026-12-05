@@ -424,13 +424,20 @@
 
     voteProgressPublicationState.set(key, signature);
     target.voteProgress = progress;
-    // This count is informational only. Keep it local instead of issuing a
-    // stand-alone update() against the shared room document: vote sealing also
-    // transacts that same document (voteSealRound/personVoteSealGameId), and an
-    // overlapping update can invalidate its transaction with failed-precondition.
-    // Actual ballot receipts and commitment markers remain independently synced.
+    // Vote progress must use the same per-tab transaction queue as phase sealing.
+    // A stand-alone update() to the shared room document can race the transaction
+    // that writes voteSealRound/personVoteSealGameId and cause failed-precondition.
     Net.persistLocal();
     GD.bus.emit('room', target);
+    const expectedStatus = phase === 'beast' ? 'voting' : 'person_voting';
+    Net.actOnRoom(target, draft => {
+      if (String(draft.gameId || '') !== progress.gameId || draft.status !== expectedStatus) return false;
+      draft.voteProgress = progress;
+      return true;
+    }, mode, { throwOnFinalError: true }).catch(error => {
+      if (voteProgressPublicationState.get(key) === signature) voteProgressPublicationState.delete(key);
+      console.warn('[vote-progress] queued publication failed', error && (error.code || error.message) || error);
+    });
     return true;
   }
 
