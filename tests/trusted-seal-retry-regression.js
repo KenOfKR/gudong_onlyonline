@@ -128,6 +128,23 @@ for (const file of ['js/net.js', 'js/room-security.js', 'js/core/firestore-retry
 }
 assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.36-shell';"), 'Service Worker app-shell cache must be refreshed for current assets');
 assert(security.includes('const FirestoreRetry = GD.FirestoreRetry || null;'));
+const retryTrustedSeals = body(security,'    retryTrustedSeals(room) {','    hasAuthority(room) {');
+assert(retryTrustedSeals.includes('clearSealRetry(key)') &&
+  retryTrustedSeals.indexOf('clearSealRetry(key)') < retryTrustedSeals.indexOf('ensureTrustedSeals(room)'),
+  'manual trusted-seal retry must clear the terminal failure latch before retrying');
+const clearSealRetry = body(security,'  function clearSealRetry(','  function recordSealFailure(');
+assert(clearSealRetry.includes('sealFailureState.delete(phaseKey)') &&
+  clearSealRetry.includes('sealRetryAttempts.delete(phaseKey)'),
+  'manual trusted-seal retry must reset terminal state and bounded retry attempts');
+assert(personSubscription.includes('syncPersonVoteSubscription') &&
+  personSubscription.includes('sealPersonVotes') &&
+  personSubscription.includes('maybeFinalizePersonVotes'),
+  'person phase retry must re-enter both seal and immutable-receipt finalization paths');
+const beastSubscription = body(net,'  function syncRoundVoteSubscription(','  function applyCachedPersonVotes(');
+assert(beastSubscription.includes('sealRoundVotes') &&
+  beastSubscription.includes('maybeFinalizeRoundVotes'),
+  'beast phase retry must re-enter both seal and immutable-receipt finalization paths');
+
 
 const manualSettlement = body(net,'  async function retryVoteSettlement(phase) {','  async function submitPersonVote(');
 assert(manualSettlement.includes('isCoordinator(target)') && manualSettlement.includes('hasAuthority(target)'), 'manual settlement must require trusted coordinator');
