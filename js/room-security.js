@@ -682,15 +682,66 @@
     const snap = await rootRef(room).get();
     if (!snap.exists) throw new Error('找不到房間可信授權 Root，無法確認房主。');
     const rootData = snap.data() || {};
-    authorityCache.set(docId(room.roomId), rootData);
-    if (String(rootData.hostPlayerId || '') === String(room.hostId) &&
-        String(rootData.hostUid || '') === nowUid()) return true;
+    const roomKey = docId(room.roomId);
+    authorityCache.set(roomKey, rootData);
+
+    const trustedHostId = String(rootData.hostPlayerId || '');
+    const trustedHostUid = String(rootData.hostUid || '');
+    const currentUid = nowUid();
+    if (trustedHostId === String(room.hostId) && trustedHostUid === currentUid) return true;
+
     const heartbeatAt = Date.parse(String(rootData.heartbeatAt || '')) || 0;
-    const isCurrentUid = String(rootData.hostUid || '') === nowUid();
+    const isCurrentUid = trustedHostUid === currentUid;
     const staleEnough = heartbeatAt > 0 && Date.now() - heartbeatAt > 25000;
-    if (!isCurrentUid && !staleEnough) return false;
-    await transferAuthority({ hostId: String(rootData.hostPlayerId || '') }, room);
-    return true;
+    if (isCurrentUid || staleEnough) {
+      await transferAuthority({ hostId: trustedHostId }, room);
+      return true;
+    }
+
+    // A returning player may reclaim their Bot seat while another human still
+    // owns the trusted coordinator lease. Never leave the public room hostId
+    // pointing at the returning player: the old host and the current trusted
+    // host would both fail isCoordinator(), leaving every host-only control
+    // (including Bot takeover approval) disabled.
+    const trustedHostIsActive = !!(trustedHostId && trustedHostUid &&
+      Number(rootData.schema) === 2 &&
+      Array.isArray(rootData.activePlayerIds) &&
+      rootData.activePlayerIds.map(String).includes(trustedHostId) &&
+      rootData.activeBindings &&
+      String(rootData.activeBindings[trustedHostId] || '') === trustedHostUid);
+    const trustedHostPlayer = (room.players || []).find(player =>
+      player && !player.isBot && String(player.id || '') === trustedHostId &&
+      String(player.authUid || '') === trustedHostUid);
+    if (trustedHostIsActive && trustedHostPlayer &&
+        String(room.hostId || '') !== trustedHostId) {
+      const synced = await Net.actOnRoom(room, draft => {
+        const latestTrustedHost = (draft.players || []).find(player =>
+          player && !player.isBot && String(player.id || '') === trustedHostId &&
+          String(player.authUid || '') === trustedHostUid);
+        if (!latestTrustedHost) return false;
+        draft.hostId = trustedHostId;
+        draft.hostAuthUid = trustedHostUid;
+        return true;
+      }, 'online', { throwOnFinalError: true });
+      if (!synced) throw new Error('房間公開房主與可信房主不同步，無法安全修復。');
+      console.warn('[room-security][host-reconcile] public-host-restored-to-trusted-host', {
+        roomId: String(room.roomId),
+        publicHostBefore: String(room.hostId || ''),
+        trustedHostPlayerId: trustedHostId
+      });
+      return false; // The joining player is not the trusted coordinator.
+    }
+
+    console.warn('[room-security][host-reconcile] trusted-host-not-current-client', {
+      roomId: String(room.roomId),
+      publicHostPlayerId: String(room.hostId || ''),
+      trustedHostPlayerId: trustedHostId,
+      trustedHostIsActive,
+      trustedHostPlayerPresent: !!trustedHostPlayer,
+      currentClientIsTrustedHost: isCurrentUid,
+      heartbeatAgeMs: heartbeatAt ? Math.max(0, Date.now() - heartbeatAt) : null
+    });
+    return false;
   }
 
   const Security = {
@@ -783,14 +834,34 @@
     },
     async approveBotTakeover(room, botId) {
       const active = Net.room() || Net.bgRoom() || room;
-      if (!room || !this.isCoordinator(active)) throw new Error('只有目前可信房主可以授權電腦代操。');
+      if (!room || !active) throw new Error('房間已離開，無法授權電腦代操。');
+
+      // Refresh the Admin-written Root immediately before approval. A stale
+      // client cache must not hide a valid approval or claim an obsolete host.
+      const before = await rootRef(active).get();
+      if (!before.exists) throw new Error('找不到房間可信授權 Root，電腦操作維持鎖定。');
+      authorityCache.set(docId(active.roomId), before.data() || {});
+      if (!this.isCoordinator(active)) {
+        throw new Error('目前登入帳號不是可信 Root 指定的房主；請由畫面顯示的可信房主授權。');
+      }
+
       const bot = (active.players || []).find(player => player &&
         String(player.id || '') === String(botId || '') && player.isBot === true &&
         player.reclaimable === true && String(player.replacedHumanId || ''));
       if (!bot) throw new Error('這個座位已不需要代操，或真人已經回來。');
-      if (!this.isBotTakeoverReady(active, bot)) {
-        throw new Error('原真人座位的可信離線狀態仍在同步，請稍後再按。');
-      }
+
+      // Do not block on the browser's possibly stale roster cache here. The
+      // Worker re-reads Root, host Seat/UID, departed Seat/UID and the current
+      // room, and remains the sole authority that can grant the approval.
+      console.info('[room-security][bot-takeover] approval-request', {
+        roomId: String(active.roomId),
+        gameId: String(active.gameId || ''),
+        botId: String(bot.id || ''),
+        replacedHumanId: String(bot.replacedHumanId || ''),
+        trustedHostPlayerId: String((authorityCache.get(docId(active.roomId)) || {}).hostPlayerId || ''),
+        trustedHostIsCurrentClient: this.isCoordinator(active),
+        cachedSeatReady: this.isBotTakeoverReady(active, bot)
+      });
       await workerRequest('/v1/seat/approve-bot-takeover', {
         roomCode: String(active.roomId), botId: String(bot.id)
       });
@@ -1086,10 +1157,21 @@
         if (activateError && Number(activateError.status) === 403) await diagnoseActivateDenial(targetRoomCode, reservation.playerId);
         throw activateError;
       }
-      await reconcileJoinedHostAuthority(joined);
-      await Security.afterJoin(joined);
-      Net.commit(Net.room() || joined);
-      return joined;
+      const hostAuthorityReady = await reconcileJoinedHostAuthority(Net.room() || joined);
+      await Security.afterJoin(Net.room() || joined);
+      const finalRoom = Net.room() || joined;
+      const trusted = authorityCache.get(docId(finalRoom.roomId)) || {};
+      console.info('[room-security][fresh-room]', 'security-ready', {
+        roomCode: String(finalRoom.roomId || ''),
+        netPlayerId: String(Net.myId || ''),
+        roomHostId: String(finalRoom.hostId || ''),
+        trustedHostPlayerId: String(trusted.hostPlayerId || ''),
+        trustedHostIsCurrentClient: Security.isCoordinator(finalRoom),
+        hostAuthorityReady: !!hostAuthorityReady,
+        trustedGameMatchesRoom: String(trusted.gameId || '') === String(finalRoom.gameId || '')
+      });
+      Net.commit(finalRoom);
+      return finalRoom;
     } catch (error) {
       console.error('[room-security][fresh-room]', 'join-or-activation-failed', {
         roomCode: targetRoomCode,

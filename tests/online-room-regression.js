@@ -9,6 +9,7 @@ const security = fs.readFileSync(path.join(root, 'js/room-security.js'), 'utf8')
 const engine = fs.readFileSync(path.join(root, 'js/core/engine.js'), 'utf8');
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+const board = fs.readFileSync(path.join(root, 'js/ui/board.js'), 'utf8');
 
 function body(source, start, end) {
   const a = source.indexOf(start);
@@ -90,6 +91,27 @@ assert(addPlayer.includes('delete room.seatReservations[String(id)];'),
 const waitingLeaveTx = waitingLeaveBranch.slice(waitingLeaveBranch.indexOf('const task = Net.actOnRoom(leavingRoom, r => {'));
 assert(waitingLeaveTx.includes('r.seatReservations[String(leavingPlayerId)]'),
   'waiting-room leave must persist the departing player seat');
+
+// Host approval must remain aligned with the Admin-written trusted Root.
+const reconcileHost = body(security, '  async function reconcileJoinedHostAuthority(room) {', '  const Security = {');
+assert(reconcileHost.includes('trustedHostIsActive') &&
+  reconcileHost.includes('Net.actOnRoom(room, draft =>') &&
+  reconcileHost.includes('public-host-restored-to-trusted-host'),
+  'a returning player must not leave room.hostId pointing away from the active trusted coordinator');
+
+const approveBot = body(security, '    async approveBotTakeover(room, botId) {', '    async claimAuthority(room) {');
+assert(approveBot.indexOf('rootRef(active).get()') >= 0 &&
+  approveBot.indexOf('rootRef(active).get()') < approveBot.indexOf('this.isCoordinator(active)'),
+  'Bot approval must refresh the trusted Root before testing coordinator identity');
+assert(!approveBot.includes('if (!this.isBotTakeoverReady(active, bot))'),
+  'a stale local roster cache must not hide/block approval before the Worker checks Seat/UID state');
+
+const takeoverRender = body(board, '      const needsTakeoverApproval =', '      seats +=');
+assert(takeoverRender.includes('canRequestTakeoverApproval') &&
+  !takeoverRender.includes('isBotTakeoverReady'),
+  'the public host must be able to request approval while the authoritative Worker validates readiness');
+assert(board.includes('RoomSecurity.approveBotTakeover(room, String(botId || \'\'))'),
+  'the approval click must reach the trusted Root refresh and Worker authorization path');
 
 // A remote close event must invalidate local copies and active listeners.
 const subscribe = body(net, '  function subscribe(key) {', '  GD.Net = Net;');
