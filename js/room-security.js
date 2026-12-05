@@ -378,24 +378,24 @@
     assertRoom(room, true);
     const key = roundKey(room, roundNum);
     const snap = await rootRef(room).collection('roundSeals').doc(key).get();
-    if (!snap.exists) { beastSealCache.delete(beastSealKey(room, roundNum)); return false; }
+    if (!snap.exists) { updateSealCacheAndRefreshRoom(room, beastSealCache, beastSealKey(room, roundNum), false); return false; }
     const data = snap.data() || {};
     if (String(data.roomId) !== String(room.roomId) || String(data.gameId) !== String(room.gameId) || Number(data.roundNum) !== Number(roundNum)) {
       throw new Error('獸首封票證明與目前對局不一致；已拒絕提交。');
     }
-    beastSealCache.add(beastSealKey(room, roundNum));
+    updateSealCacheAndRefreshRoom(room, beastSealCache, beastSealKey(room, roundNum), true);
     return true;
   }
 
   async function hasPersonSeal(room) {
     assertRoom(room, true);
     const snap = await rootRef(room).collection('personVoteSeals').doc(String(room.gameId)).get();
-    if (!snap.exists) { personSealCache.delete(personSealKey(room)); return false; }
+    if (!snap.exists) { updateSealCacheAndRefreshRoom(room, personSealCache, personSealKey(room), false); return false; }
     const data = snap.data() || {};
     if (String(data.roomId) !== String(room.roomId) || String(data.gameId) !== String(room.gameId)) {
       throw new Error('人物指認封票證明與目前對局不一致；已拒絕提交。');
     }
-    personSealCache.add(personSealKey(room));
+    updateSealCacheAndRefreshRoom(room, personSealCache, personSealKey(room), true);
     return true;
   }
 
@@ -404,22 +404,29 @@
   }
   function personSealKey(room) { return `${room.roomId}|${room.gameId}`; }
 
+  // The coordinator may populate its local seal cache immediately after createSeal().
+  // Its onSnapshot callback then sees the cache already populated and emits no room
+  // update. Reconcile Net's vote subscription at the moment the cache actually changes.
+  function updateSealCacheAndRefreshRoom(room, cache, key, exists) {
+    const was = cache.has(key);
+    if (exists) cache.add(key); else cache.delete(key);
+    if (was === cache.has(key)) return false;
+    const latest = Net.room() || Net.bgRoom();
+    if (latest && latest.roomId === room.roomId && latest.gameId === room.gameId &&
+        typeof Net.commit === 'function') {
+      Net.commit(latest);
+    }
+    return true;
+  }
+
   function watchActiveSeals(room) {
     if (!room || Net.mode() !== 'online' || !db() || !room.gameId) return;
-    const active = () => Net.room() || Net.bgRoom();
     const watch = (kind, ref, key, cache, validate) => {
       const watchKey = `${kind}|${key}`;
       if (sealWatchers.has(watchKey)) return;
       const off = ref.onSnapshot(snapshot => {
-        const was = cache.has(key);
-        if (snapshot.exists) {
-          const data = snapshot.data() || {};
-          if (validate(data)) cache.add(key); else cache.delete(key);
-        } else cache.delete(key);
-        if (was !== cache.has(key)) {
-          const latest = active();
-          if (latest && latest.roomId === room.roomId && latest.gameId === room.gameId) Net.commit(latest);
-        }
+        const exists = !!(snapshot.exists && validate(snapshot.data() || {}));
+        updateSealCacheAndRefreshRoom(room, cache, key, exists);
       }, error => warn('可信封票狀態監聽中斷；投票會保持安全鎖定。' + (error && error.message ? `（${error.message}）` : '')));
       sealWatchers.set(watchKey, off);
     };
@@ -634,13 +641,13 @@
               !allBeastBallotsReady(room, room.voteSealRound, ids)) return false;
           stage = 'create-round-seal';
           await createSeal(room, 'beast', roundKey(room, room.voteSealRound), room.voteSealRound);
-          beastSealCache.add(beastSealKey(room, room.voteSealRound));
+          updateSealCacheAndRefreshRoom(room, beastSealCache, beastSealKey(room, room.voteSealRound), true);
         } else if (room.status === 'person_voting') {
           const ids = Net.getPersonCommitmentIds ? Net.getPersonCommitmentIds(room) : null;
           if (!allPersonVotesReady(room, ids)) return false;
           stage = 'create-person-seal';
           await createSeal(room, 'person', String(room.gameId), String(room.gameId));
-          personSealCache.add(personSealKey(room));
+          updateSealCacheAndRefreshRoom(room, personSealCache, personSealKey(room), true);
         } else if (room.status === 'gameover') {
           if (!personSealCache.has(personSealKey(room)) && !gameOverPrereqChecked.has(phaseKey)) {
             stage = 'verify-person-seal';
