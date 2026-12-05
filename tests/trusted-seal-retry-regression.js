@@ -79,6 +79,6 @@ const assetVersion = (text, file) => { const m = text.match(new RegExp(file.repl
 for (const file of ['js/net.js', 'js/room-security.js', 'js/core/firestore-retry.js', 'js/core/engine.js']) {
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
-assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.29-shell';"), 'Service Worker app-shell cache must be refreshed for the helper link style');
+assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.30-shell';"), 'Service Worker app-shell cache must be refreshed for the helper link style');
 assert(security.includes('const FirestoreRetry = GD.FirestoreRetry || null;'));
 console.log('trusted seal retry/cache/diagnostic regression PASS');
