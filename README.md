@@ -1,6 +1,6 @@
 # 古董局中局 v10.11.23
 
-本版修正獸首投票封存時的兩個實際缺陷：獸首 Seal 的 `gameId` 必須取自房間 `room.gameId`，`roundNum` 只能寫入輪次欄位；以及投票進度不再另外對共用房間主文件發出獨立 `update()`，避免與封存交易更新 `voteSealRound` 互相競爭。房間交易遇到 `failed-precondition` 版本衝突時，會重新讀取最新房間並有限次重試；`permission-denied` 仍維持 fail-closed。
+本版修正獸首投票封存時的兩個實際缺陷：獸首 Seal 的 `gameId` 必須取自房間 `room.gameId`，`roundNum` 只能寫入輪次欄位；以及投票進度改由 `Net.actOnRoom()` 的共用交易佇列寫入，避免獨立 `update()` 與封存交易更新 `voteSealRound` 互相競爭。房間交易遇到 `failed-precondition` 版本衝突時，會重新讀取最新房間並有限次重試；`permission-denied` 仍維持 fail-closed。
 
 - 不修改 Firestore Rules、Worker、私人 Receipt／Commitment 結構或投票規則。
 - 不要求玩家離席，不重置房間，也不刪除任何既有對局資料。
