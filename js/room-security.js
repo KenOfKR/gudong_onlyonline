@@ -222,8 +222,11 @@
       const bindingsChanged = !previous ||
         JSON.stringify(previous.activePlayerIds || []) !== JSON.stringify(next.activePlayerIds || []) ||
         JSON.stringify(previous.activeBindings || {}) !== JSON.stringify(next.activeBindings || {});
+      const takeoverApprovalsChanged = JSON.stringify(previous && previous.botTakeoverApprovals || {}) !==
+        JSON.stringify(next.botTakeoverApprovals || {});
       const active = Net.room() || Net.bgRoom();
-      if ((identityChanged || bindingsChanged) && active && active.roomId === room.roomId) Net.commit(active);
+      if ((identityChanged || bindingsChanged || takeoverApprovalsChanged) &&
+          active && active.roomId === room.roomId) Net.commit(active);
       // A Worker seat activation/deactivation can repair the Root roster after a
       // failed seal. Re-evaluate only after a real trusted-Root snapshot change.
       const latest = Net.room() || Net.bgRoom() || active;
@@ -765,6 +768,51 @@
         String(entry.gameId || '') === String(room.gameId || '') &&
         String(entry.hostUid) === uid && String(entry.hostPlayerId) === String(Net.myId) &&
         String(room.hostId) === String(Net.myId));
+    },
+    isBotTakeoverApproved(room, bot) {
+      if (!room || !bot || !bot.isBot || bot.reclaimable !== true || !bot.replacedHumanId) return false;
+      const entry = authorityCache.get(docId(room.roomId));
+      const approval = entry && entry.botTakeoverApprovals &&
+        entry.botTakeoverApprovals[String(bot.id || '')];
+      return !!(approval &&
+        String(approval.botId || '') === String(bot.id || '') &&
+        String(approval.humanId || '') === String(bot.replacedHumanId || '') &&
+        String(approval.gameId || '') === String(room.gameId || '') &&
+        String(entry.gameId || '') === String(room.gameId || ''));
+    },
+    isBotTakeoverReady(room, bot) {
+      if (!room || !bot || !bot.isBot || bot.reclaimable !== true || !bot.replacedHumanId) return false;
+      const entry = authorityCache.get(docId(room.roomId));
+      const humanId = String(bot.replacedHumanId || '');
+      return !!(entry && Number(entry.schema) === 2 &&
+        String(entry.gameId || '') === String(room.gameId || '') &&
+        !(Array.isArray(entry.activePlayerIds) && entry.activePlayerIds.map(String).includes(humanId)) &&
+        !(entry.activeBindings && String(entry.activeBindings[humanId] || '')));
+    },
+    async approveBotTakeover(room, botId) {
+      const active = Net.room() || Net.bgRoom() || room;
+      if (!room || !this.isCoordinator(active)) throw new Error('只有目前可信房主可以授權電腦代操。');
+      const bot = (active.players || []).find(player => player &&
+        String(player.id || '') === String(botId || '') && player.isBot === true &&
+        player.reclaimable === true && String(player.replacedHumanId || ''));
+      if (!bot) throw new Error('這個座位已不需要代操，或真人已經回來。');
+      if (!this.isBotTakeoverReady(active, bot)) {
+        throw new Error('原真人座位的可信離線狀態仍在同步，請稍後再按。');
+      }
+      await workerRequest('/v1/seat/approve-bot-takeover', {
+        roomCode: String(active.roomId), botId: String(bot.id)
+      });
+      const snap = await rootRef(active).get();
+      if (!snap.exists) throw new Error('授權後找不到可信房間資料，電腦操作維持鎖定。');
+      const latestRoot = snap.data() || {};
+      authorityCache.set(docId(active.roomId), latestRoot);
+      if (!this.isBotTakeoverApproved(active, bot)) {
+        throw new Error('伺服器尚未確認此座位的代操授權，電腦仍維持等待。');
+      }
+      const current = Net.room() || Net.bgRoom();
+      if (current && current.roomId === active.roomId && Net.commit) Net.commit(current);
+      if (GD.Driver && GD.Driver.schedule) GD.Driver.schedule();
+      return true;
     },
     async claimAuthority(room) {
       if (!room || Net.mode() !== 'online' || !db()) throw new Error('只有線上房間可以接任房主。');

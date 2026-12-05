@@ -603,10 +603,20 @@
       GD.RoomSecurity.isCoordinator(room));
   }
 
+  function mayBotAct(room, player) {
+    if (!room || !player || player.isBot !== true) return false;
+    // Ordinary pre-filled Bots keep their existing behavior. A Bot that occupies
+    // a departed human's reclaimable seat must wait for the trusted host grant.
+    if (player.reclaimable !== true || !String(player.replacedHumanId || '')) return true;
+    if (GD.Net && typeof GD.Net.mode === 'function' && GD.Net.mode() === 'solo') return true;
+    return !!(GD.RoomSecurity && typeof GD.RoomSecurity.isBotTakeoverApproved === 'function' &&
+      GD.RoomSecurity.isBotTakeoverApproved(room, player));
+  }
+
   /** 找出當前輪到哪個電腦玩家、要做什麼；沒有則回傳 null */
   function nextTask(room) {
     const key = (...a) => [room.gameId, room.currentRoundIdx, room.status, ...a].join('|');
-    const bot = id => { const p = U.byId(room, id); return p && p.isBot ? p : null; };
+    const bot = id => { const p = U.byId(room, id); return p && p.isBot && mayBotAct(room, p) ? p : null; };
 
     switch (room.status) {
       case 'playing': {
@@ -634,7 +644,7 @@
         if (!missing.length) return null;
         const phaseKey = [room.gameId, room.currentRoundIdx, 'beast-vote'].join('|');
         const cache = getDecisionMap(voteDecisionCache, phaseKey);
-        const bot = firstSchedulableVoteBot(missing, cache, player => {
+        const bot = firstSchedulableVoteBot(missing.filter(player => mayBotAct(room, player)), cache, player => {
           const taskKey = key('vote-ai', player.id);
           const retry = getRetry(voteRetries, 'vote', taskKey);
           // After a code update, re-parse the locally retained Gemini output before
@@ -663,8 +673,13 @@
         if (!missing.length) return null;
         const phaseKey = [room.gameId, 'person-vote'].join('|');
         const cache = getDecisionMap(personVoteDecisionCache, phaseKey);
-        const bot = missing.find(player => !cache[player.id]);
-        if (!bot) return { type: 'person-vote-commit', key: key('person-vote-commit'), delay: D.vote };
+        const bot = missing.filter(player => mayBotAct(room, player)).find(player => !cache[player.id]);
+        if (!bot) {
+          // An unapproved reclaimable Bot is still a missing voter. Never commit
+          // a partial final-vote set while its host decision is pending.
+          if (missing.some(player => !cache[player.id])) return null;
+          return { type: 'person-vote-commit', key: key('person-vote-commit'), delay: D.vote };
+        }
         const taskKey = key('person-vote-ai', bot.id);
         const retry = getRetry(personVoteRetries, 'person-vote', taskKey);
         if (retry && retry.exhausted && !retry.pending) return null;
@@ -1319,7 +1334,8 @@
     const phaseKey = [room.gameId, room.currentRoundIdx, 'beast-vote'].join('|');
     const decisions = getDecisionMap(voteDecisionCache, phaseKey);
     const exhaustedBot = (room.players || []).find(player => {
-      if (!player || !player.isBot || (rd.votes && rd.votes[player.id] !== undefined) || decisions[player.id]) return false;
+      if (!player || !player.isBot || !mayBotAct(room, player) ||
+          (rd.votes && rd.votes[player.id] !== undefined) || decisions[player.id]) return false;
       const taskKey = [room.gameId, room.currentRoundIdx, room.status, 'vote-ai', player.id].join('|');
       const retry = getRetry(voteRetries, 'vote', taskKey);
       return !!(retry && retry.exhausted && !retry.pending);
@@ -1720,6 +1736,10 @@
   async function run(task) {
     const room = activeRoom();
     if (!room || inflight.has(task.key)) return;
+    if (task && task.bot && ['turn', 'speech', 'vote-ai', 'person-vote-ai'].includes(task.type)) {
+      const currentBot = U.byId(room, task.bot.id);
+      if (!currentBot || !mayBotAct(room, currentBot)) return;
+    }
     inflight.add(task.key);
     setTaskStage(task.key, task.type, task.bot && task.bot.id || task.targetId || '', 'started', true);
     if (task.type === 'vote-ai' || task.type === 'person-vote-ai') {
@@ -1815,6 +1835,7 @@
   Driver.schedule = schedule;
   Driver.reconcileDiscussionSpeaker = reconcileDiscussionSpeaker;
   Driver.isDriver = isDriver;
+  Driver.mayBotAct = mayBotAct;
   Driver.retryCurrentGemini = function () {
     const room = activeRoom();
     if (!room || !isDriver(room)) return false;

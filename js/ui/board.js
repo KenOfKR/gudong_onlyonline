@@ -222,6 +222,20 @@
     if (UI.insertDraft) UI.insertDraft(U.tag(p));
   });
 
+  async function handleApproveBotTakeover(botId) {
+    const room = Net.room(), me = UI.me();
+    if (!room || !me || !GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(room)) {
+      UI.toast('只有目前房主可以授權電腦代操。', 'warn');
+      return;
+    }
+    try {
+      await GD.RoomSecurity.approveBotTakeover(room, String(botId || ''));
+      UI.toast('已同意代操；電腦現在可以操作這個座位。', 'ok');
+    } catch (error) {
+      UI.toast('授權失敗：' + String(error && error.message || error), 'warn');
+    }
+  }
+
   UI.on('claim-host', async () => {
     const room = Net.room(), me = UI.me();
     if (!room || Net.mode() !== 'online' || !me || typeof me.seatIndex !== 'number' ||
@@ -267,6 +281,16 @@
     e.stopImmediatePropagation();
     const targetId = kBtn.getAttribute('data-kick-id');
     if (targetId) handleKickAction(targetId);
+  }, true);
+
+  document.addEventListener('click', e => {
+    const approveBtn = e.target && e.target.closest && e.target.closest('.gd-takeover-btn');
+    if (!approveBtn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    const botId = approveBtn.getAttribute('data-takeover-id');
+    if (botId) handleApproveBotTakeover(botId);
   }, true);
 
   UI.render = function () {
@@ -469,10 +493,26 @@
       const kickBtn = canShowKick
         ? `<button type="button" class="btn red gd-kick-btn" data-kick-id="${p.id}" title="${room.status === 'waiting' ? '踢除此座位玩家' : '經真人確認後交由電腦接管'}" style="position:absolute;top:-10px;right:-10px;width:22px;height:22px;padding:0;line-height:20px;text-align:center;border-radius:50%;z-index:30;font-size:11px;font-weight:900;box-shadow:0 2px 5px rgba(0,0,0,0.45);cursor:pointer">✕</button>`
         : '';
+      const needsTakeoverApproval = Net.mode() === 'online' &&
+        !['waiting', 'gameover'].includes(String(room.status || '')) &&
+        p.isBot === true && p.reclaimable === true && !!String(p.replacedHumanId || '');
+      const takeoverApproved = needsTakeoverApproval && !!(GD.RoomSecurity &&
+        GD.RoomSecurity.isBotTakeoverApproved && GD.RoomSecurity.isBotTakeoverApproved(room, p));
+      const canApproveTakeover = needsTakeoverApproval && !takeoverApproved && !!me &&
+        String(room.hostId || '') === String(me.id || '') &&
+        !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator && GD.RoomSecurity.isCoordinator(room) &&
+          GD.RoomSecurity.isBotTakeoverReady && GD.RoomSecurity.isBotTakeoverReady(room, p));
+      const takeoverControl = !needsTakeoverApproval ? '' : takeoverApproved
+        ? '<span class="xs" style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#14532d;color:#dcfce7;border-radius:8px;padding:2px 6px;z-index:31;font-weight:800">🤖 代操中</span>'
+        : canApproveTakeover
+          ? `<button type="button" class="btn gd-takeover-btn" data-takeover-id="${U.esc(p.id)}" title="同意電腦暫時代操；真人回來時會自動交還" style="position:absolute;bottom:-16px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 7px;font-size:10px;line-height:1.3;z-index:31;background:#a16207;color:#fff;border:1px solid #facc15">同意代操</button>`
+          : '<span class="xs" style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#374151;color:#f9fafb;border-radius:8px;padding:2px 6px;z-index:31">等待房主同意</span>';
+
 
 
       seats += `<div class="seat ${acting ? 'act' : ''}" style="left:${left}%;top:${top}%;z-index:2;${winnerSeatHalo}" data-act="seat" data-arg="${p.id}" title="點擊插入：${U.esc(U.tag(p))}">
         ${kickBtn}
+        ${takeoverControl}
         ${tail ? '<span class="mark tail">尾家</span>' : first ? '<span class="mark">⭐首家</span>' : ''}
         <div class="chip" style="background:${c.hex};color:${c.text};${winnerChipGlow}"><small>${c.short}${isMe ? '（我）' : ''}${p.isBot ? '' : ' 👤'}</small><span>${U.esc(p.name)}</span>${done ? '<div class="done">✓</div>' : ''}</div>
         ${showRole ? `<span class="role" style="${winnerRoleStyle}">${p.role}</span>` : ''}</div>`;

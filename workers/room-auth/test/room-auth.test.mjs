@@ -67,6 +67,30 @@ test('available slots support one through eight human players and bot replacemen
   assert.equal(__test.availableSlots({ lobbyPlayers: Array.from({ length: 8 }, (_, i) => ({ id: 'p_' + i, isBot: false })) }), 0);
 });
 
+test('only a live reclaimable Bot without its original human can be approved for takeover', () => {
+  const room = {
+    status: 'discussion',
+    playerIds: ['p_host', 'bot_takeover_1'],
+    lobbyPlayers: [
+      { id: 'p_host', isBot: false },
+      { id: 'bot_takeover_1', isBot: true, replacedHumanId: 'p_departed', reclaimable: true },
+      { id: 'bot_regular', isBot: true }
+    ]
+  };
+  assert.equal(__test.findReclaimableBot(room, 'bot_takeover_1').replacedHumanId, 'p_departed');
+  assert.equal(__test.findReclaimableBot(room, 'bot_regular'), null,
+    'ordinary pre-filled Bots are not eligible for this approval flow');
+  assert.equal(__test.findReclaimableBot(room, 'missing_bot'), null);
+  assert.equal(__test.findReclaimableBot({ ...room, status: 'waiting' }, 'bot_takeover_1'), null,
+    'takeover approval is limited to an active game');
+  const returned = {
+    ...room,
+    playerIds: [...room.playerIds, 'p_departed']
+  };
+  assert.equal(__test.findReclaimableBot(returned, 'bot_takeover_1'), null,
+    'the original human returning invalidates the approval target');
+});
+
 test('bot identity is never treated as a human seat', () => {
   const room = { lobbyPlayers: [
     { id: 'p_owner', name: 'A', isBot: false },
