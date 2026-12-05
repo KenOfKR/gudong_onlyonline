@@ -434,7 +434,9 @@
       if (String(draft.gameId || '') !== progress.gameId || draft.status !== expectedStatus) return false;
       draft.voteProgress = progress;
       return true;
-    }, mode, { throwOnFinalError: true }).catch(error => {
+    }, mode, { throwOnFinalError: true }).then(ok => {
+      if (!ok && voteProgressPublicationState.get(key) === signature) voteProgressPublicationState.delete(key);
+    }).catch(error => {
       if (voteProgressPublicationState.get(key) === signature) voteProgressPublicationState.delete(key);
       console.warn('[vote-progress] queued publication failed', error && (error.code || error.message) || error);
     });
