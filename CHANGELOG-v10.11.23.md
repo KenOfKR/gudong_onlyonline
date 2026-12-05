@@ -8,7 +8,7 @@
 ## 修正
 
 - Seal 的 `gameId` 一律取自 `room.gameId`；獸首 `roundNum` 獨立存入 `roundNum` 欄位，並檢查輪次範圍。
-- `voteProgress` 僅保留為本機協調者的提示資料，不再單獨寫入共用房間主文件。投票 Receipt 與 Commitment 仍照原有私人子集合流程同步。
+- `voteProgress` 改由 `Net.actOnRoom()` 共用交易佇列寫入，不再直接呼叫獨立 `update()`；同一分頁會依序完成進度同步與封存交易，其他分頁的版本碰撞則走有限次重試。投票 Receipt 與 Commitment 仍照原有私人子集合流程同步。
 - 把 Firestore `failed-precondition` 納入有限次交易重試分類，讓房間交易在版本衝突後重新讀取最新快照再執行；真正的 `permission-denied` 不重試、不放行。
 - 更新前端資產版本及 Service Worker cache，避免瀏覽器繼續載入舊版封存參數邏輯。
 
