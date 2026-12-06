@@ -952,7 +952,7 @@
         } catch (error) {
           if (Number(error && error.status) === 403) {
             try {
-              await waitForTrustedHost(room, player.id, uid, 3);
+              await waitForTrustedHost(room, player.id, uid);
             } catch (_) {
               const message = String(error && error.message || '');
               if (/逾時後|只有目前房主/.test(message)) {
@@ -1301,8 +1301,12 @@
             authorityCache.set(docId(latest.roomId), trustedRoot);
           }
         }
-        const alreadyTrustedHost = trustedRoot &&
-          String(trustedRoot.hostPlayerId || '') === String(latest.hostId || '');
+        const targetHost = (latest.players || []).find(player =>
+          player && !player.isBot && String(player.id || '') === String(latest.hostId || ''));
+        const expectedHostUid = String(targetHost && targetHost.authUid || latest.hostAuthUid || '');
+        const alreadyTrustedHost = trustedRoot && expectedHostUid &&
+          String(trustedRoot.hostPlayerId || '') === String(latest.hostId || '') &&
+          String(trustedRoot.hostUid || '') === expectedHostUid;
         if (!alreadyTrustedHost) await transferAuthority(before, latest);
       }
       // Only membership changes need seat reconciliation. Ordinary speech,
