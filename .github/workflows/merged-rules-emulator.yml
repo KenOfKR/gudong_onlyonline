@@ -1,0 +1,40 @@
+name: merged v1+v2 Firestore rules (candidate)
+
+# Runs only when the candidate rules or their tests change. It never deploys anything.
+on:
+  push:
+    branches:
+      - chore/merged-rules-emulator-tests
+  pull_request:
+    branches: [main]
+    paths:
+      - 'candidate-rules/**'
+      - 'tests/firestore-rules-merged-v1-emulator.js'
+      - 'tests/run-merged-rules-suite.js'
+      - 'firebase.merged-rules.json'
+      - '.github/workflows/merged-rules-emulator.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Setup Java (Firestore emulator)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        run: npm ci
+      - name: Run merged-rules emulator suite
+        run: npm run test:merged-rules

@@ -1,0 +1,12 @@
+{
+  "firestore": {
+    "rules": "candidate-rules/firestore.merged-v1-v2.rules"
+  },
+  "emulators": {
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8081,
+      "singleProjectMode": true
+    }
+  }
+}

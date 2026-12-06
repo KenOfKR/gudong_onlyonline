@@ -1,0 +1,40 @@
+合併 Firestore 規則：說明
+
+檔案：firestore.rules（貼進 Firebase Console → Firestore → 規則，或放進 repo 部署）。 以 v2 的 v10.11.7 為基底，v1 房間（active_room、room_NNNN）與 v2 房間（v9_room_NNNN）依文件 ID 分流。
+
+規則現在做到的
+問題	做法
+v1 任何登入者能改寫別人的 private/{id} 角色（舊規則只要把 authUid 填成自己就過）	私有角色文件只能在「開局交易」（waiting→roles、寫入者成為 hostAuthUid、且在名單內）寫入；之外只允許座位擁有者只改 authUid，且名單該列已是自己的 uid
+進行中的房間被外人改寫 / 被標 closed	進行中只有座位成員能寫（v1 比對名單 authUid，v2 用 Worker 綁定 isBoundRoomUser）；v2 觀戰者只能改 spectators；閒置超過 6 小時才允許外人關房
+v2 大廳清理把進行中的房間標 closed，之後有人進房觸發新世代、全員投不了票	上一條擋掉（需配合下方 Worker 修改，因為 Worker 用 Admin SDK 不受規則限制）
+v1 中途被改 sealedRolesToken / startTimestamp	進行中鎖定
+外人開局	v1 開局（waiting→roles）限名單內玩家
+未登入寫入（舊規則 hasAll(['status']) 漏洞）	一律要求登入
+換裝置	v1：原座位 lastSeenAt 超過 360 秒（與用戶端 ONLINE_STALE_MS 相同）後，新 uid 可只改該列的 authUid/deviceToken/lastSeenAt 接手；一次只能接一個座位、不能順便改別的欄位、電腦玩家不能接
+規則做不到，需要改程式
+Worker（v2）：isRoomClosedOrStale 對進行中的賽局不要套 10 分鐘門檻：
+js
+const STARTED_ROOM_STALE_MS = 6 * 60 * 60 * 1000;
+function isRoomClosedOrStale(room, now) {
+  if (room && room.closed === true) return true;
+  const started = room && room.status && !['waiting','gameover'].includes(room.status);
+  const updatedAt = roomUpdatedAtMs(room);
+  const limit = started ? STARTED_ROOM_STALE_MS : ROOM_STALE_MS;
+  return updatedAt > 0 && now - updatedAt > limit;
+}
+Google 登入：兩台裝置要在進房「之前」用同一個 Google 帳號登入，uid 才會相同；同 uid 時 v1 名單與 v2 Worker 綁定都會直接認得，不需要接手。v1 目前沒有 Google 登入，要由用戶端加（匿名帳號用 linkWithPopup 升級可保留原 uid）。
+v1「同暱稱閒置接手」：規則只負責放行；用戶端 findRecoverableOnlinePlayer 要在「同暱稱且該列 lastSeenAt 超過 360 秒」時也回傳該座位，目前只認 deviceToken／authUid，所以換裝置仍會變觀戰。
+v2 沒有閒置接手：v10.11.13 移除了心跳，規則看不到閒置時間，v2 只能靠 Google 登入同 uid。
+還沒驗證的（請先在 Emulator 或測試房跑一遍）
+我沒有 Firebase 模擬器也沒有網路。test_rules.py 用自寫的規則解譯器（rules_sim.py，不是 Google 的引擎）跑 52 個情境全數通過，並確認同一組攻擊在你原本部署的 v1 規則下會成功。語法細節與讀取次數上限（單次請求最多 10 次文件存取）仍要以真正的 Emulator 為準。
+這些是我從程式碼推測的假設，錯了會讓進行中的寫入被拒：
+v2 觀戰者寫入只動 spectators、updatedAt、rev、lastActivityTime（不是的話，觀戰者登記會失敗，但仍可觀看）。
+v1 的 sealedRolesToken、startTimestamp 開局後不會被正常流程改動。
+v1 接手時只改該列的 authUid、deviceToken、lastSeenAt，房間只改 players、lastActivityTime。
+v1 還原座位時，先寫房間名單、再更新私有文件的 authUid；順序相反會被拒（用戶端有 .catch(()=>{})，不會報錯，但接手者讀不到角色）。
+進行中仍可能被意外擋住的人：不在 Worker 綁定名單內的 v2 房主接手、v1 名單裡沒有 authUid 的舊房間。
+緊急退回：把 lockdownOn() 改成 return false 重新發布，房間文件會回到舊的「登入即可寫」行為（私有角色與開局限制仍在）。
+我替你做的取捨（可改）
+GudongDatabase 的修改與刪除只允許管理員（採 v2 做法）。v1 舊規則允許任何登入者修改、刪除戰績；若 v1 用戶端有編輯或刪除戰績的功能，會被擋。
+v1 在遊戲結束後可讀取所有角色（v1 用戶端說明文字寫規則允許，但舊規則其實沒有）。
+房間文件禁止刪除；新建房間必須是 waiting。

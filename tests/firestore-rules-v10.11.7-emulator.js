@@ -11,8 +11,12 @@ const {
 const { doc, getDoc, setDoc, updateDoc, serverTimestamp } = require('firebase/firestore');
 
 const projectId = 'demo-gudong-vote-rules';
+// GD_RULES_FILE lets CI replay this same v2 vote suite against a candidate rules file
+// (see npm run test:merged-rules). Default behaviour is unchanged.
 const rules = fs.readFileSync(
-  path.join(__dirname, '..', 'FIRESTORE-RULES-v10.11.7-COMPLETE.rules'),
+  process.env.GD_RULES_FILE
+    ? path.resolve(process.env.GD_RULES_FILE)
+    : path.join(__dirname, '..', 'FIRESTORE-RULES-v10.11.7-COMPLETE.rules'),
   'utf8'
 );
 
