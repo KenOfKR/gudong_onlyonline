@@ -915,64 +915,73 @@
       if (GD.Driver && GD.Driver.schedule) GD.Driver.schedule();
       return true;
     },
-    async claimAuthority(room) {
-      if (!room || Net.mode() !== 'online' || !db()) throw new Error('只有線上房間可以接任房主。');
-      const uid = nowUid();
-      const player = (room.players || []).find(item => item && !item.isBot && String(item.id) === String(Net.myId));
-      if (!uid || !player) throw new Error('只有已完成身分驗證的真人座位可以接任房主。');
+    
+async claimAuthority(room) {
+  if (!room || Net.mode() !== 'online' || !db()) {
+    throw new Error('只有線上房間可以接任房主。');
+  }
 
-      // This is an explicit human action, not an elapsed-time election. Publish
-      // the selected host first; the existing Worker transfer endpoint then
-      // validates the caller's UID-bound seat before changing trusted authority.
-      const active = Net.room() || Net.bgRoom() || room;
-      if (String(active.hostId || '') !== String(player.id)) {
-        const handoffKey = docId(room.roomId);
-        explicitAuthorityHandoffs.add(handoffKey);
-        let committed = false;
-        try {
-          committed = await Net.act(draft => {
-            const self = (draft.players || []).find(item => item && !item.isBot && String(item.id) === String(player.id));
-            if (!self) return false;
-            draft.hostId = String(player.id);
-            draft.hostAuthUid = uid;
-            return true;
-          });
-        } finally {
-          explicitAuthorityHandoffs.delete(handoffKey);
-        }
-        if (!committed) throw new Error('房主欄位更新失敗，請重新整理後再試。');
-      }
+  const uid = nowUid();
+  const player = (room.players || []).find(item =>
+    item && !item.isBot && String(item.id) === String(Net.myId)
+  );
 
-      const latest = Net.room() || Net.bgRoom() || room;
-      if (!this.isCoordinator(latest)) {
-        try {
-          await workerRequest('/v1/authority/transfer', {
-            roomCode: String(room.roomId), newHostPlayerId: String(player.id)
-          });
-        } catch (error) {
-          if (Number(error && error.status) === 403) {
-            try {
-              await waitForTrustedHost(room, player.id, uid);
-            } catch (_) {
-              const message = String(error && error.message || '');
-              if (/逾時後|只有目前房主/.test(message)) {
-                throw new Error('房主權限尚未完成交接，請稍後再試。');
-              }
-              throw error;
-            }
-          } else {
-            throw error;
-          }
-        }
-        await waitForTrustedHost(room, player.id, uid);
-        const currentRoom = Net.room() || Net.bgRoom() || room;
-        if (!this.isCoordinator(currentRoom)) {
-          throw new Error('可信房主資料已更新，但前端房主狀態仍在同步，請稍後再試。');
-        }
-        if (Net.commit) Net.commit(currentRoom);
-      }
-      return true;
-    },
+  if (!uid || !player) {
+    throw new Error('只有已完成身分驗證的真人座位可以接任房主。');
+  }
+
+  const playerId = String(player.id);
+  const roomCode = String(room.roomId);
+
+  // 1. 先向 Worker 申請移交可信任的房主權限。
+  // 此時不得先修改公開 room.hostId。
+  try {
+    await workerRequest('/v1/authority/transfer', {
+      roomCode,
+      newHostPlayerId: playerId
+    });
+  } catch (error) {
+    throw new Error('房主權限移交尚未完成，請稍後再試。');
+  }
+
+  // 2. Worker 成功後，確認可信任 Root 已經更新。
+  try {
+    await waitForTrustedHost(room, playerId, uid);
+  } catch (error) {
+    throw new Error('房主權限尚未完成同步，請稍後再試。');
+  }
+
+  // 3. 確認目前登入者已取得可信任房主權限。
+  const currentRoom = Net.room() || Net.bgRoom() || room;
+
+  if (!this.isCoordinator(currentRoom)) {
+    throw new Error('房主權限尚未完成同步，請稍後再試。');
+  }
+
+  // 4. 最後才更新公開房間資料。
+  const committed = await Net.act(draft => {
+    const self = (draft.players || []).find(item =>
+      item && !item.isBot && String(item.id) === playerId
+    );
+
+    if (!self) return false;
+
+    draft.hostId = playerId;
+    draft.hostAuthUid = uid;
+    return true;
+  });
+
+  if (!committed) {
+    throw new Error('公開房主資料更新失敗，請稍後再試。');
+  }
+
+  const latest = Net.room() || Net.bgRoom() || room;
+
+  if (Net.commit) Net.commit(latest);
+
+  return true;
+},
+
     refresh(room) {
       if (!room || Net.mode() !== 'online') return Promise.resolve(null);
       if (Net.isSpectator && Net.isSpectator(room)) {
