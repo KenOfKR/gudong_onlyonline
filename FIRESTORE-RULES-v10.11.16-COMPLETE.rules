@@ -410,21 +410,25 @@ service cloud.firestore {
       allow read, write: if request.auth != null;
 
       match /private/{playerId} {
+        // _roleHistory contains cross-game role allocations. It is never covered
+        // by the ordinary player's own-seat or post-game private-role read paths.
         allow read: if request.auth != null && (
-          playerId.matches('^mock_p_.*')
-          || isBoundRoomPlayer(roomId, playerId)
-          // Cross-game role history is restricted to the trusted coordinator during the lobby.
-          || (playerId == '_roleHistory'
-              && isRoomCoordinator(roomId)
-              && roomData(roomId).status == 'waiting')
-          || roomData(roomId).get('botClaimAuthUid', {}).get(playerId, '') == request.auth.uid
-          || (exists(gameOverSealPath(roomId, roomData(roomId).gameId))
-              && get(gameOverSealPath(roomId, roomData(roomId).gameId)).data.gameId == roomData(roomId).gameId)
+          (playerId == '_roleHistory'
+            && isRoomCoordinator(roomId)
+            && roomData(roomId).status == 'waiting')
+          || (playerId != '_roleHistory' && (
+            playerId.matches('^mock_p_.*')
+            || isBoundRoomPlayer(roomId, playerId)
+            || roomData(roomId).get('botClaimAuthUid', {}).get(playerId, '') == request.auth.uid
+            || (exists(gameOverSealPath(roomId, roomData(roomId).gameId))
+                && get(gameOverSealPath(roomId, roomData(roomId).gameId)).data.gameId == roomData(roomId).gameId)
+          ))
         );
+        // A bound player may write only their own private role. The cross-game
+        // history is coordinator-only, including when the room is waiting.
         allow write: if request.auth != null && (
-          isBoundRoomPlayer(roomId, playerId)
+          (playerId != '_roleHistory' && isBoundRoomPlayer(roomId, playerId))
           || isRoomCoordinator(roomId)
-          || playerId.matches('^mock_p_.*') && isRoomCoordinator(roomId)
         );
       }
 
