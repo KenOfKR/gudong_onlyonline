@@ -1,0 +1,19 @@
+name: Firestore Rules v10.11.16 regression
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [migration/legacy-game-v10.11.16]
+jobs:
+  firestore-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx firebase emulators:exec --only firestore --project demo-gudong-vote-rules "node tests/firestore-rules-v10.11.16-emulator.js"
+      - run: node tests/generation-rules-regression.js
+      - run: node --check workers/room-auth/src/index.js
