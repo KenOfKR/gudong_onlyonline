@@ -46,70 +46,67 @@ service cloud.firestore {
         ? /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/uids/$(uid)
         : /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/generations/$(generation)/uids/$(uid);
     }
-    function boundIdentityRecordsMatch(root, room, playerId, uid, seat, uidRecord) {
-      let generation = root.get('generation', '');
-      return seat.playerId == playerId
-        && seat.authUid == uid
-        && uidRecord.playerId == playerId
-        && uidRecord.authUid == uid
-        && seat.roomId == room.roomId
-        && uidRecord.roomId == room.roomId
-        && seat.active == true
-        && uidRecord.active == true
-        && seat.schema == 2
-        && uidRecord.schema == 2
-        && seat.get('generation', '') == generation
-        && uidRecord.get('generation', '') == generation
-        && root.activePlayerIds is list
-        && root.activePlayerIds.hasAny([playerId])
-        && root.activeBindings is map
-        && root.activeBindings.get(playerId, '') == uid
+    // Gameplay authorization follows the v10.11.7 optimized identity seal:
+    // the Admin-written Root is the canonical active UID/player binding.
+    // Generation-scoped seat/UID documents remain for own-seat reads and
+    // lifecycle inspection, but are not redundantly re-read on every game write.
+    function trustedActiveBinding(roomDocId, playerId, uid) {
+      let rootData = get(securityPath(roomDocId)).data;
+      let room = roomData(roomDocId);
+      return rootData.schema == 2
+        && rootData.roomId == room.roomId
+        && rootData.activePlayerIds is list
+        && rootData.activePlayerIds.size() <= 8
+        && rootData.activePlayerIds.hasAny([playerId])
+        && rootData.activeBindings is map
+        && rootData.activeBindings.keys().hasAny([playerId])
+        && rootData.activeBindings[playerId] == uid
         && room.playerIds is list
         && room.playerIds.hasAny([playerId]);
-    }
-    function boundIdentityWithRoot(roomDocId, playerId, uid, root, room) {
-      let generation = root.get('generation', '');
-      let sPath = seatPathForGeneration(roomDocId, playerId, generation);
-      let uPath = uidPathForGeneration(roomDocId, uid, generation);
-      return exists(sPath) && exists(uPath)
-        && boundIdentityRecordsMatch(root, room, playerId, uid, get(sPath).data, get(uPath).data);
     }
     function isBoundIdentity(roomDocId, playerId, uid) {
       return request.auth != null
         && request.auth.uid == uid
         && exists(securityPath(roomDocId))
         && exists(roomPath(roomDocId))
-        && boundIdentityWithRoot(
-          roomDocId, playerId, uid,
-          get(securityPath(roomDocId)).data,
-          get(roomPath(roomDocId)).data
-        );
+        && trustedActiveBinding(roomDocId, playerId, uid);
     }
     function isBoundRoomPlayer(roomDocId, playerId) {
       return request.auth != null && isBoundIdentity(roomDocId, playerId, request.auth.uid);
     }
-    function boundRoomUserSeatMatches(roomDocId, uid, root, room, uidRecord) {
-      let playerId = uidRecord.playerId;
-      let generation = root.get('generation', '');
-      let sPath = seatPathForGeneration(roomDocId, playerId, generation);
-      return exists(sPath)
-        && boundIdentityRecordsMatch(root, room, playerId, uid, get(sPath).data, uidRecord);
+    function trustedActiveBindingForUser(rootData, room, playerId, uid) {
+      return playerId is string
+        && rootData.activeBindings.keys().hasAny([playerId])
+        && rootData.activeBindings[playerId] == uid
+        && room.playerIds.hasAny([playerId]);
     }
-    function boundRoomUserMatches(roomDocId, uid, root, room) {
-      let generation = root.get('generation', '');
-      let uPath = uidPathForGeneration(roomDocId, uid, generation);
-      return exists(uPath)
-        && boundRoomUserSeatMatches(roomDocId, uid, root, room, get(uPath).data);
+    function trustedRoomUserBinding(roomDocId, uid) {
+      let rootData = get(securityPath(roomDocId)).data;
+      let room = roomData(roomDocId);
+      let ids = rootData.activePlayerIds;
+      return rootData.schema == 2
+        && rootData.roomId == room.roomId
+        && ids is list
+        && ids.size() >= 1
+        && ids.size() <= 8
+        && rootData.activeBindings is map
+        && room.playerIds is list
+        && (
+          (ids.size() > 0 && trustedActiveBindingForUser(rootData, room, ids[0], uid))
+          || (ids.size() > 1 && trustedActiveBindingForUser(rootData, room, ids[1], uid))
+          || (ids.size() > 2 && trustedActiveBindingForUser(rootData, room, ids[2], uid))
+          || (ids.size() > 3 && trustedActiveBindingForUser(rootData, room, ids[3], uid))
+          || (ids.size() > 4 && trustedActiveBindingForUser(rootData, room, ids[4], uid))
+          || (ids.size() > 5 && trustedActiveBindingForUser(rootData, room, ids[5], uid))
+          || (ids.size() > 6 && trustedActiveBindingForUser(rootData, room, ids[6], uid))
+          || (ids.size() > 7 && trustedActiveBindingForUser(rootData, room, ids[7], uid))
+        );
     }
     function isBoundRoomUser(roomDocId) {
       return request.auth != null
         && exists(securityPath(roomDocId))
         && exists(roomPath(roomDocId))
-        && boundRoomUserMatches(
-          roomDocId, request.auth.uid,
-          get(securityPath(roomDocId)).data,
-          get(roomPath(roomDocId)).data
-        );
+        && trustedRoomUserBinding(roomDocId, request.auth.uid);
     }
     function isOwnSeat(roomDocId, playerId) {
       return request.auth != null
