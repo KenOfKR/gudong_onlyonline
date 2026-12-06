@@ -51,7 +51,7 @@ async function main() {
         hostId: hostPlayerId,
         playerIds: allPlayers.map(p => p.playerId),
         currentRoundIdx: 0,
-        status: 'voting',
+        status: 'waiting',
         voteSealRound: 0
       });
       await setDoc(doc(db, 'GudongRoomSecurity', roomDocId), {
@@ -69,6 +69,33 @@ async function main() {
     const guestDb = env.authenticatedContext(guestUid).firestore();
     const hostDb = env.authenticatedContext(hostUid).firestore();
     const attackerDb = env.authenticatedContext(attackerUid).firestore();
+
+    const roleHistoryRef = doc(
+      hostDb, 'GudongOnlineGame', roomDocId, 'private', '_roleHistory'
+    );
+    await env.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(
+        context.firestore(), 'GudongOnlineGame', roomDocId, 'private', '_roleHistory'
+      ), { history: { previous: ['老朝奉'] }, sessionIndex: 2 });
+    });
+    await assertSucceeds(getDoc(roleHistoryRef));
+    await assertFails(getDoc(doc(
+      guestDb, 'GudongOnlineGame', roomDocId, 'private', '_roleHistory'
+    )));
+    await assertSucceeds(updateDoc(roleHistoryRef, {
+      history: { previous: ['老朝奉', '藥不然'] }
+    }));
+    await assertFails(setDoc(doc(
+      guestDb, 'GudongOnlineGame', roomDocId, 'private', '_roleHistory'
+    ), { history: { tampered: true } }));
+
+    // Once the game starts, even the coordinator must not read the cross-game history.
+    await env.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'GudongOnlineGame', roomDocId), {
+        status: 'voting'
+      });
+    });
+    await assertFails(getDoc(roleHistoryRef));
 
     const sealRef = doc(
       guestDb,
@@ -223,13 +250,13 @@ async function main() {
       'personVoteReceipts', gameId, 'players', hostPlayerId
     )));
 
-    console.log('Firestore Rules v10.11.7 emulator regression PASS');
+    console.log('Firestore Rules v10.11.16 emulator regression PASS');
   } finally {
     await env.cleanup();
   }
 }
 
 main().catch(error => {
-  console.error('Firestore Rules v10.11.7 emulator regression FAIL', error);
+  console.error('Firestore Rules v10.11.16 emulator regression FAIL', error);
   process.exitCode = 1;
 });
