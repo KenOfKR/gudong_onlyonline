@@ -17,6 +17,7 @@
   const FirestoreRetry = GD.FirestoreRetry || null;
   const authorityCache = new Map();
   const pendingSeatActivation = new Set();
+  const explicitAuthorityHandoffs = new Set();
   const gameSyncInFlight = new Map();
   const refreshInFlight = new Map();
   const seatCheckInFlight = new Map();
@@ -670,15 +671,31 @@
     finally { if (sealCheckInFlight.get(phaseKey) === task) sealCheckInFlight.delete(phaseKey); }
   }
 
+  async function waitForTrustedHost(room, expectedPlayerId, expectedUid, attempts = 6) {
+    const delays = [0, 120, 240, 480, 800, 1200];
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      if (delays[attempt]) await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+      const snap = await rootRef(room).get();
+      if (!snap.exists) continue;
+      const current = snap.data() || {};
+      authorityCache.set(docId(room.roomId), current);
+      if (Number(current.schema) === 2 &&
+          String(current.roomId || '') === String(room.roomId || '') &&
+          String(current.hostPlayerId || '') === String(expectedPlayerId || '') &&
+          String(current.hostUid || '') === String(expectedUid || '')) return current;
+    }
+    throw new Error('房主權限已送出，可信授權資料仍在同步；請稍後再試。');
+  }
+
   async function transferAuthority(oldRoom, newRoom) {
     if (!oldRoom || !newRoom || !nowUid() || oldRoom.hostId === newRoom.hostId || !db()) return;
     await workerRequest('/v1/authority/transfer', {
       roomCode: String(newRoom.roomId),
       newHostPlayerId: String(newRoom.hostId || '')
     });
-    const snap = await rootRef(newRoom).get();
-    if (!snap.exists) throw new Error('房主移交後找不到可信授權 Root。');
-    authorityCache.set(docId(newRoom.roomId), snap.data() || {});
+    const target = (newRoom.players || []).find(player =>
+      player && !player.isBot && String(player.id || '') === String(newRoom.hostId || ''));
+    await waitForTrustedHost(newRoom, newRoom.hostId, target && target.authUid || newRoom.hostAuthUid || '');
   }
 
   // The public hostId may change inside Net.join before the reservation seat
@@ -909,13 +926,20 @@
       // validates the caller's UID-bound seat before changing trusted authority.
       const active = Net.room() || Net.bgRoom() || room;
       if (String(active.hostId || '') !== String(player.id)) {
-        const committed = await Net.act(draft => {
-          const self = (draft.players || []).find(item => item && !item.isBot && String(item.id) === String(player.id));
-          if (!self) return false;
-          draft.hostId = String(player.id);
-          draft.hostAuthUid = uid;
-          return true;
-        });
+        const handoffKey = docId(room.roomId);
+        explicitAuthorityHandoffs.add(handoffKey);
+        let committed = false;
+        try {
+          committed = await Net.act(draft => {
+            const self = (draft.players || []).find(item => item && !item.isBot && String(item.id) === String(player.id));
+            if (!self) return false;
+            draft.hostId = String(player.id);
+            draft.hostAuthUid = uid;
+            return true;
+          });
+        } finally {
+          explicitAuthorityHandoffs.delete(handoffKey);
+        }
         if (!committed) throw new Error('房主欄位更新失敗，請重新整理後再試。');
       }
 
@@ -926,16 +950,26 @@
             roomCode: String(room.roomId), newHostPlayerId: String(player.id)
           });
         } catch (error) {
-          const message = String(error && error.message || '');
-          if (/逾時後|只有目前房主/.test(message)) {
-            throw new Error('Worker 尚未確認原房主逾時。新版本已停止心跳；請稍候 30 秒後再次按「手動接任房主」。');
+          if (Number(error && error.status) === 403) {
+            try {
+              await waitForTrustedHost(room, player.id, uid, 3);
+            } catch (_) {
+              const message = String(error && error.message || '');
+              if (/逾時後|只有目前房主/.test(message)) {
+                throw new Error('房主權限尚未完成交接，請稍後再試。');
+              }
+              throw error;
+            }
+          } else {
+            throw error;
           }
-          throw error;
         }
-        const snap = await rootRef(room).get();
-        if (!snap.exists) throw new Error('房主移交後找不到可信授權 Root。');
-        authorityCache.set(docId(room.roomId), snap.data() || {});
-        if (!this.isCoordinator(latest)) throw new Error('Worker 已處理移交，但本機尚未取得可信協調權；請重新整理確認。');
+        await waitForTrustedHost(room, player.id, uid);
+        const currentRoom = Net.room() || Net.bgRoom() || room;
+        if (!this.isCoordinator(currentRoom)) {
+          throw new Error('可信房主資料已更新，但前端房主狀態仍在同步，請稍後再試。');
+        }
+        if (Net.commit) Net.commit(currentRoom);
       }
       return true;
     },
@@ -1257,8 +1291,19 @@
     if (!before || !latest || Net.mode() !== 'online' || before.roomId !== latest.roomId) return;
     try {
       if (before.hostId !== latest.hostId && latest.hostId &&
-          !pendingSeatActivation.has(String(latest.roomId))) {
-        await transferAuthority(before, latest);
+          !pendingSeatActivation.has(String(latest.roomId)) &&
+          !explicitAuthorityHandoffs.has(docId(latest.roomId))) {
+        let trustedRoot = authorityCache.get(docId(latest.roomId));
+        if (!trustedRoot) {
+          const rootSnapshot = await rootRef(latest).get();
+          if (rootSnapshot.exists) {
+            trustedRoot = rootSnapshot.data() || {};
+            authorityCache.set(docId(latest.roomId), trustedRoot);
+          }
+        }
+        const alreadyTrustedHost = trustedRoot &&
+          String(trustedRoot.hostPlayerId || '') === String(latest.hostId || '');
+        if (!alreadyTrustedHost) await transferAuthority(before, latest);
       }
       // Only membership changes need seat reconciliation. Ordinary speech,
       // progress and turn commits must not reread the authority Root twice.
