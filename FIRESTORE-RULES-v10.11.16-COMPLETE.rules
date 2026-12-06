@@ -164,13 +164,12 @@ service cloud.firestore {
 
     function trustedRoundMarkerMatchesFromRoot(rootData, roomDocId, roundKey, playerId, expectedGameId, expectedRoundNum) {
       let p = /databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(playerId);
-      let marker = get(p).data;
       return exists(p)
-        && marker.playerId == playerId
-        && marker.receiptId == playerId
-        && marker.authUid == rootData.activeBindings[playerId]
-        && marker.gameId == expectedGameId
-        && marker.roundNum == expectedRoundNum;
+        && get(p).data.playerId == playerId
+        && get(p).data.receiptId == playerId
+        && get(p).data.authUid == rootData.activeBindings[playerId]
+        && get(p).data.gameId == expectedGameId
+        && get(p).data.roundNum == expectedRoundNum;
     }
 
     function allCurrentRoundMarkersPresent(roomDocId, roundKey, rootData, room) {
@@ -191,12 +190,11 @@ service cloud.firestore {
 
     function trustedPersonMarkerMatchesFromRoot(rootData, roomDocId, gameId, playerId, expectedGameId) {
       let p = /databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/personVoteCommitments/$(gameId)/players/$(playerId);
-      let marker = get(p).data;
       return exists(p)
-        && marker.playerId == playerId
-        && marker.receiptId == playerId
-        && marker.authUid == rootData.activeBindings[playerId]
-        && marker.gameId == expectedGameId;
+        && get(p).data.playerId == playerId
+        && get(p).data.receiptId == playerId
+        && get(p).data.authUid == rootData.activeBindings[playerId]
+        && get(p).data.gameId == expectedGameId;
     }
 
     function allCurrentPersonMarkersPresent(roomDocId, gameId, rootData, room) {
