@@ -13,6 +13,8 @@ const root = path.join(__dirname, '..');
 const rulesFile = path.join(root, 'candidate-rules', 'firestore.merged-v1-v2.rules');
 const env = Object.assign({}, process.env, { GD_RULES_FILE: rulesFile });
 
+let failures = 0;
+
 function run(label, project, script) {
   console.log('\n=== ' + label + ' ===');
   const result = spawnSync('npx', [
@@ -21,10 +23,15 @@ function run(label, project, script) {
   ], { cwd: root, env, stdio: 'inherit', shell: process.platform === 'win32' });
   if (result.status !== 0) {
     console.error('FAILED: ' + label);
-    process.exit(result.status || 1);
+    failures += 1;
   }
 }
 
 run('v1 merged rules (new)', 'demo-gudong-merged-v1-rules', 'tests/firestore-rules-merged-v1-emulator.js');
 run('v2 vote rules replayed on merged file', 'demo-gudong-vote-rules', 'tests/firestore-rules-v10.11.7-emulator.js');
+// Both suites always run so one failure never hides the other's result.
+if (failures) {
+  console.error('\nmerged-rules suite: ' + failures + ' step(s) failed');
+  process.exit(1);
+}
 console.log('\nmerged-rules suite: all steps passed');
