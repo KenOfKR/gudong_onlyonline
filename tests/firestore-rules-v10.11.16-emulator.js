@@ -167,6 +167,18 @@ async function main() {
       }));
     }
 
+    // Verify the complete marker set exists before exercising the privileged seal rule.
+    await env.withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      for (const player of allPlayers) {
+        const marker = await getDoc(doc(
+          db, 'GudongOnlineGame', roomDocId,
+          'roundVoteCommitments', roundKey, 'players', player.playerId
+        ));
+        assert.ok(marker.exists(), 'missing round marker for ' + player.playerId);
+      }
+    });
+
     await env.withSecurityRulesDisabled(async context => {
       await updateDoc(doc(context.firestore(), 'GudongOnlineGame', roomDocId), {
         voteSealRound: 1
