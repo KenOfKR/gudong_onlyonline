@@ -413,6 +413,10 @@ service cloud.firestore {
         allow read: if request.auth != null && (
           playerId.matches('^mock_p_.*')
           || isBoundRoomPlayer(roomId, playerId)
+          // Cross-game role history is restricted to the trusted coordinator during the lobby.
+          || (playerId == '_roleHistory'
+              && isRoomCoordinator(roomId)
+              && roomData(roomId).status == 'waiting')
           || roomData(roomId).get('botClaimAuthUid', {}).get(playerId, '') == request.auth.uid
           || (exists(gameOverSealPath(roomId, roomData(roomId).gameId))
               && get(gameOverSealPath(roomId, roomData(roomId).gameId)).data.gameId == roomData(roomId).gameId)
