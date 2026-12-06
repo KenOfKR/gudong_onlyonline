@@ -313,10 +313,18 @@
     if (S.lastGame !== room.gameId) { S.lastGame = room.gameId; S.voteRound = S.speechRound = room.currentRoundIdx; S.ballot = {}; }
     if (S.lastRound !== room.currentRoundIdx) { S.lastRound = room.currentRoundIdx; S.voteRound = S.speechRound = room.currentRoundIdx; S.ballot = {}; }
 
-    const specs = room.spectators || [];
-    const specHtml = specs.length
-      ? `<span class="xs" style="margin-left:8px;color:#e5e7eb;font-weight:700;background:#6b7280;padding:2px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px">👀 觀戰者：${specs.map(s => U.esc(s.name)).join('、')}</span>`
+    const specs = Array.isArray(room.spectators) ? room.spectators : [];
+    // 被電腦暫代的原座位玩家只是暫時回到大廳，不是真正的觀戰者。
+    // 真正加入觀戰的玩家沒有 seatOwner 標記，兩種狀態分開顯示。
+    const lobbyWanderers = specs.filter(s => s && s.seatOwner === true);
+    const actualSpectators = specs.filter(s => s && s.seatOwner !== true);
+    const renderPeopleTag = (icon, label, people) => people.length
+      ? `<span class="xs" style="margin-left:8px;color:#e5e7eb;font-weight:700;background:#6b7280;padding:2px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px">${icon} ${label}：${people.map(s => U.esc(s.name)).join('、')}</span>`
       : '';
+    const specHtml = [
+      renderPeopleTag('👀', '觀戰者', actualSpectators),
+      renderPeopleTag('🏃', '大廳遊蕩中', lobbyWanderers)
+    ].join('');
     const canClaimHost = Net.mode() === 'online' && isPlayer && !(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
     const claimHostHtml = canClaimHost
       ? ' <button type="button" class="btn gold" data-act="claim-host" style="margin-left:8px;padding:3px 9px;font-size:11px">手動接任房主</button>'
@@ -528,7 +536,7 @@
         ? '<span class="xs" style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#14532d;color:#dcfce7;border-radius:8px;padding:2px 6px;z-index:31;font-weight:800">🤖 代操中</span>'
         : canRequestTakeoverApproval
           ? `<button type="button" class="btn gd-takeover-btn" data-takeover-id="${U.esc(p.id)}" title="向可信房間授權服務申請同意代操；真人回來時會自動交還" style="position:absolute;bottom:-16px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 7px;font-size:10px;line-height:1.3;z-index:31;background:#a16207;color:#fff;border:1px solid #facc15">同意代操</button>`
-          : '<span class="xs" style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#374151;color:#f9fafb;border-radius:8px;padding:2px 6px;z-index:31">等待可信房主同意</span>';
+          : '<span class="xs" style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#374151;color:#f9fafb;border-radius:8px;padding:2px 6px;z-index:31">等待房主同意電腦暫代</span>';
 
 
 
