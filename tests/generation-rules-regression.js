@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const rulesPath = path.join(__dirname, '..', 'FIRESTORE-RULES-v10.11.6-COMPLETE.rules');
+const rulesPath = path.join(__dirname, '..', 'FIRESTORE-RULES-v10.11.16-COMPLETE.rules');
 const rules = fs.readFileSync(rulesPath, 'utf8');
 
 assert.match(rules, /function seatPath\(roomDocId, playerId\)[\s\S]*?generations\/\$\(get\(securityPath\(roomDocId\)\)\.data\.generation\)\/seats/);
