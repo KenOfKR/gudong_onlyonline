@@ -225,8 +225,8 @@
   async function handleApproveBotTakeover(botId) {
     const room = Net.room(), me = UI.me();
     if (!room || !me || !GD.RoomSecurity ||
-        String(room.hostId || '') !== String(me.id || '')) {
-      UI.toast('目前座位不是畫面上的房主，無法發起代操授權。', 'warn');
+        !GD.RoomSecurity.isCoordinator(room)) {
+      UI.toast('房主權限正在同步，管理功能暫時無法使用，請稍後再試。', 'warn');
       return;
     }
     try {
@@ -262,6 +262,11 @@
   function handleKickAction(targetId) {
     const room = Net.room();
     if (!room) return;
+    if (Net.mode() === 'online' &&
+        (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(room))) {
+      UI.toast('房主權限正在同步，管理功能暫時無法使用，請稍後再試。', 'warn');
+      return;
+    }
     const target = U.byId(room, targetId);
     if (!target) return;
     const msg = (room.status === 'waiting' || room.status === 'gameover')
@@ -517,8 +522,13 @@
         }
       }
 
-      const canShowKick = (room.status === 'waiting') ||
-                    (room.status !== 'gameover' && !!me && room.hostId === me.id && !p.isBot && !isMe);
+      const onlineCoordinator = Net.mode() === 'online' &&
+        !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
+      const canShowKick = Net.mode() === 'online'
+        ? (onlineCoordinator && room.status !== 'gameover' && !!me &&
+          room.hostId === me.id && !p.isBot && !isMe)
+        : ((room.status === 'waiting') ||
+          (room.status !== 'gameover' && !!me && room.hostId === me.id && !p.isBot && !isMe));
       const kickBtn = canShowKick
         ? `<button type="button" class="btn red gd-kick-btn" data-kick-id="${p.id}" title="${room.status === 'waiting' ? '踢除此座位玩家' : '經真人確認後交由電腦接管'}" style="position:absolute;top:-10px;right:-10px;width:22px;height:22px;padding:0;line-height:20px;text-align:center;border-radius:50%;z-index:30;font-size:11px;font-weight:900;box-shadow:0 2px 5px rgba(0,0,0,0.45);cursor:pointer">✕</button>`
         : '';
@@ -527,11 +537,10 @@
         p.isBot === true && p.reclaimable === true && !!String(p.replacedHumanId || '');
       const takeoverApproved = needsTakeoverApproval && !!(GD.RoomSecurity &&
         GD.RoomSecurity.isBotTakeoverApproved && GD.RoomSecurity.isBotTakeoverApproved(room, p));
-      // Show the action to the public room host even while the local trusted
-      // roster cache is catching up. The click handler refreshes Root and the
-      // Worker independently enforces every host/seat/UID/reclaimable condition.
-      const canRequestTakeoverApproval = needsTakeoverApproval && !takeoverApproved && !!me &&
-        String(room.hostId || '') === String(me.id || '');
+      // Only expose takeover approval after the trusted Root and public host
+      // identity agree. A public hostId update alone is not coordinator authority.
+      const canRequestTakeoverApproval = needsTakeoverApproval && !takeoverApproved &&
+        !!me && onlineCoordinator && String(room.hostId || '') === String(me.id || '');
       const takeoverControl = !needsTakeoverApproval ? '' : takeoverApproved
         ? '<span class="xs" style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#14532d;color:#dcfce7;border-radius:8px;padding:2px 6px;z-index:31;font-weight:800">🤖 代操中</span>'
         : canRequestTakeoverApproval
