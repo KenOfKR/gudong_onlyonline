@@ -64,6 +64,21 @@ async function main() {
         activePlayerIds: allPlayers.map(p => p.playerId),
         activeBindings: Object.fromEntries(allPlayers.map(p => [p.playerId, p.uid]))
       });
+
+      for (const player of allPlayers) {
+        const binding = {
+          roomId, playerId: player.playerId, authUid: player.uid,
+          active: true, schema: 2, generation
+        };
+        await setDoc(doc(
+          db, 'GudongRoomSecurity', roomDocId,
+          'generations', generation, 'seats', player.playerId
+        ), binding);
+        await setDoc(doc(
+          db, 'GudongRoomSecurity', roomDocId,
+          'generations', generation, 'uids', player.uid
+        ), binding);
+      }
     });
 
     const guestDb = env.authenticatedContext(guestUid).firestore();
