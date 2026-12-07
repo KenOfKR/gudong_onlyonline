@@ -532,6 +532,7 @@
     const gameUsage = Object.entries(gu.byGame || {}).slice(-5).reverse().map(([gameId, usage]) =>
       `<div class="xs mono">${U.esc(gameId)}：${Number(usage.requests||0)} 次成功／${Number(usage.httpAttempts||0)} 次 HTTP（未計價 ${Number(usage.unpricedSuccessfulResponses||0)}）・${Number(usage.totalTokens||0).toLocaleString()} tokens・約 NT$${(Number(usage.estimatedCostUSD||0)*Number(C.GEMINI_ESTIMATED_USD_TWD||32.5)).toFixed(3)}</div>`).join('');
     const ts = GD.TTS ? GD.TTS.settings() : { provider: 'cosyvoice', baseUrl: 'http://127.0.0.1:8000', fallback: false, emotion: true, cache: true, syncPlayback: false, volume: 1 };
+    const tn = GD.TurnNotify ? GD.TurnNotify.settings() : { soundEnabled: true, soundType: 'chime', tabMarquee: true, volume: 0.9 };
     const voiceOptions = (GD.Roster.list || []).map(bot => `<option value="${U.esc(bot.id)}">${U.esc(bot.name)}</option>`).join('');
     UI.modal(`<div class="panel-h"><span class="lg">⚙️ 設定</span><button class="btn red" data-act="close">✕</button></div>
       <div class="col sm">
@@ -551,7 +552,24 @@
           ${gameUsage ? `<div class="xs mute">最近對局用量</div>${gameUsage}` : '<div class="xs mute">尚無成功的 Gemini 用量回報。</div>'}
         </section>
         <section class="panel col">
-          <div class="row between"><b class="red">🎭 AI 角色神經語音</b><span class="xs mute">v10.11.4</span></div>
+          <section class="panel col" id="turnNotifySettings">
+          <b class="red">🔔 回合提醒</b>
+          <label class="row sm"><input type="checkbox" id="cfgTurnSound" ${tn.soundEnabled ? 'checked' : ''}> 輪到我時播放提示音（預設開啟）</label>
+          <label class="sm b">提示音種類
+            <select class="input" id="cfgTurnSoundType">
+              <option value="chime" ${tn.soundType === 'chime' ? 'selected' : ''}>音效 1｜清脆鈴聲</option>
+              <option value="bell" ${tn.soundType === 'bell' ? 'selected' : ''}>音效 2｜雙音鐘聲</option>
+              <option value="alert" ${tn.soundType === 'alert' ? 'selected' : ''}>音效 3｜明顯提醒</option>
+            </select>
+          </label>
+          <label class="sm b">提示音音量 <span id="cfgTurnVolumeLabel">${Math.round(tn.volume * 100)}%</span>
+            <input class="input" id="cfgTurnVolume" type="range" min="0.2" max="1" step="0.05" value="${tn.volume}">
+          </label>
+          <button class="btn gold" type="button" data-act="turnNotifyTest">🔊 試聽目前提示音</button>
+          <label class="row sm"><input type="checkbox" id="cfgTurnMarquee" ${tn.tabMarquee ? 'checked' : ''}> 輪到我時，瀏覽器分頁標題顯示「🔔 輪到你了！」</label>
+          <div class="xs mute">提示音與分頁提醒分開控制；設定會保存在這台裝置的瀏覽器。</div>
+        </section>
+        <div class="row between"><b class="red">🎭 AI 角色神經語音</b><span class="xs mute">v10.11.4</span></div>
           <label class="sm b">語音引擎
             <select class="input" id="cfgTtsProvider">
               <option value="cosyvoice" ${ts.provider === 'cosyvoice' ? 'selected' : ''}>CosyVoice 3（本機優先）</option>
@@ -582,6 +600,29 @@
         <button class="btn block" data-act="resetGenes">重置所有電腦基因為出廠值</button>
       </div>`);
     UI.byId('cfgGem').addEventListener('change', e => { GD.Gemini.setEnabled(e.target.checked); renderHints(); });
+    const saveTurnNotifySettings = () => {
+      if (!GD.TurnNotify) return;
+      GD.TurnNotify.saveSettings({
+        soundEnabled: !!UI.byId('cfgTurnSound')?.checked,
+        soundType: UI.byId('cfgTurnSoundType')?.value || 'chime',
+        volume: Number(UI.byId('cfgTurnVolume')?.value || 0.9),
+        tabMarquee: !!UI.byId('cfgTurnMarquee')?.checked
+      });
+      const label = UI.byId('cfgTurnVolumeLabel');
+      if (label) label.textContent = Math.round(Number(UI.byId('cfgTurnVolume')?.value || 0.9) * 100) + '%';
+    };
+    ['cfgTurnSound','cfgTurnSoundType','cfgTurnVolume','cfgTurnMarquee'].forEach(id => {
+      const node = UI.byId(id);
+      if (node) node.addEventListener('change', saveTurnNotifySettings);
+    });
+    const volumeNode = UI.byId('cfgTurnVolume');
+    if (volumeNode) volumeNode.addEventListener('input', saveTurnNotifySettings);
+  });
+
+  UI.on('turnNotifyTest', () => {
+    if (!GD.TurnNotify) return UI.toast('回合提醒模組尚未載入。', 'warn');
+    GD.TurnNotify.unlockAudio();
+    GD.TurnNotify.preview();
   });
 
   UI.on('ttsSave', () => {
