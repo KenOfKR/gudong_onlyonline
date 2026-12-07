@@ -6,8 +6,11 @@
 :root {
   --paper-hi: #f4ead8; --paper: #e6d6b8; --paper-lo: #cbb389; --edge: #8c6d46;
   --ink: #1e1610; --ink-2: #3d2b1f; --ink-3: #6b5340;
-  --mute: var(--ink-3); --ms: 2500ms; --tap: 44px;
   --red: #b91c1c; --jade: #15803d; --gold: #b58328; --gold-hi: #f5d08a; --night: #231810;
+  /* v10.11.38 新增（舊的 12 個色票名稱與數值一律不動，維持原樣當別名使用） */
+  --mute: var(--ink-3);   /* 次要文字色；與 .mute 同色（先前 --mute 沒人定義，語音字幕時間戳因此一直吃到繼承色） */
+  --ms: 2500ms;           /* 發言「延遲送出」進度條時間；須等於 js/ui/speech.js startDelayedSend 的 setTimeout（2500） */
+  --tap: 44px;            /* 最小點擊區 */
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
@@ -485,7 +488,7 @@ html.gd-bg .bh *,html.gd-bg .beast .bh-wrap{animation-play-state:paused!importan
 @media (max-width:520px){#gameover .g2{grid-template-columns:minmax(0,1fr)}#gameover .step{grid-template-columns:72px minmax(0,1fr)}}
 
 /* ===== v10.11.37 座位標籤超出廳的修正（≤520px） =====
-   根因：`.seat .mark`／`.seat .role` 的 `font: 900 9px/1.5 inherit` 是無效宣告（v10.11.38 已刪除）（font 簡寫的字體位置不能放未加引號的 inherit），
+   根因：`.seat .mark`／`.seat .role` 的 `font:900 9px/1.5 inherit` 是無效宣告（font 簡寫的字體位置不能放未加引號的 inherit），
    整行被瀏覽器丟掉，標籤一直以繼承來的 14px／500 顯示（「⭐首家」寬 57.5px、4 字職業約 68px，座位只有 52px 寬）。
    座位落在廳的左右緣（2、6 號）時標籤超出廳：375 約 1px、360 約 2.2px；終局顯示職業時 375 最多 7px，被 .hall{overflow:hidden} 裁掉。
    v10.11.35 的「超出 0」是單次抽樣：首家／尾家與職業每局隨機，剛好沒抽到 2、6 號座位；強制每個座位輪流當首家，v10.11.35 與 v10.11.36 的數字相同，不是 v10.11.36 才出現的退步。
@@ -498,5 +501,9 @@ html.gd-bg .bh *,html.gd-bg .beast .bh-wrap{animation-play-state:paused!importan
   #oval.hall-wrap .seat.win .role{bottom:-9px}
 }
 
-/* v10.11.38 桌機頂欄控制項最小點擊區 44px */
-header.top .btn, header.top .logo { min-width: var(--tap); min-height: var(--tap); box-sizing: border-box; }
+/* ===== v10.11.38 桌機頂欄點擊區 ≥44px =====
+   桌機滑鼠版面（>820px 且非觸控）的頂欄按鈕原本是 28.4px 高、logo 38px；≤820px／觸控早在 v10.11.35 就是 44px。
+   這裡把頂欄的可點目標（Google 登入、設定、語音播報、回大廳、logo）在所有寬度都補到 44×44 以上。
+   頂欄總高：≥1024px 由標題＋副標決定（64.94px，不變）；821–1023px 由 58px 變 64px（與 ≤820px 相同，不再有 820↔821 的跳動）。
+   只動頂欄；其他區域的小按鈕（.btn.sq 28px、◀▶ 34px、角色頁籤等）這一版不動。 */
+header.top .btn,header.top .logo{min-width:var(--tap);min-height:var(--tap);box-sizing:border-box}
