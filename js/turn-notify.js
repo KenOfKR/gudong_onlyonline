@@ -9,7 +9,7 @@
   const C = GD.CONFIG;
   const DEFAULTS = Object.freeze({ soundEnabled: true, soundType: 'chime', tabMarquee: true, volume: 0.9 });
   const TYPES = new Set(['chime', 'bell', 'alert']);
-  let audioContext = null, lastTurnKey = '', titleTimer = null, titleFlip = false;
+  let audioContext = null, lastTurnKey = '', pendingSoundKey = '', titleTimer = null, titleFlip = false;
   let baseTitle = document.title, lastObservedRoom = null;
 
   function settings() {
@@ -36,7 +36,9 @@
     if (!AudioContextClass) return false;
     try {
       if (!audioContext) audioContext = new AudioContextClass();
-      if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
+      if (audioContext.state === 'suspended') {
+        audioContext.resume().then(flushPendingSound).catch(() => {});
+      } else flushPendingSound();
       return true;
     } catch (_) { return false; }
   }
@@ -65,8 +67,17 @@
     }
     return true;
   }
+  function flushPendingSound() {
+    if (!pendingSoundKey || pendingSoundKey !== lastTurnKey) return;
+    const s = settings();
+    if (!s.soundEnabled || !audioContext || audioContext.state !== 'running' ||
+        !lastObservedRoom || !isMyTurn(lastObservedRoom)) return;
+    pendingSoundKey = '';
+    play(s.soundType, s.volume);
+  }
   function preview() {
     const s = settings();
+    pendingSoundKey = '';
     if (!unlockAudio()) return false;
     if (audioContext.state === 'suspended') {
       audioContext.resume().then(() => play(s.soundType, s.volume)).catch(() => {});
@@ -119,11 +130,14 @@
     }
     const turn = currentTurn(room);
     updateTitleState(room);
-    if (!turn) { lastTurnKey = ''; return; }
+    if (!turn) { lastTurnKey = ''; pendingSoundKey = ''; return; }
     if (turn.key === lastTurnKey) return;
     lastTurnKey = turn.key;
     const s = settings();
-    if (s.soundEnabled && audioContext && audioContext.state === 'running') play(s.soundType, s.volume);
+    if (s.soundEnabled) {
+      if (audioContext && audioContext.state === 'running') play(s.soundType, s.volume);
+      else pendingSoundKey = turn.key;
+    } else pendingSoundKey = '';
   }
   document.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
   if (GD.bus && typeof GD.bus.on === 'function') GD.bus.on('room', handleRoom);
