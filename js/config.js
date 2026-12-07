@@ -54,7 +54,8 @@
     STORAGE: {
       name: 'gudong_v9_name', room: 'gudong_v9_room_',
       genes: 'gudong_v9_bot_genes', useGemini: 'gudong_v9_use_gemini',
-      tts: 'gudong_v9_tts', ttsSettings: 'gudong_v10_tts_settings'
+      tts: 'gudong_v9_tts', ttsSettings: 'gudong_v10_tts_settings',
+      turnNotify: 'gudong_v10_turn_notify'
     }
   };
 
