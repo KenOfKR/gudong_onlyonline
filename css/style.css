@@ -6,6 +6,7 @@
 :root {
   --paper-hi: #f4ead8; --paper: #e6d6b8; --paper-lo: #cbb389; --edge: #8c6d46;
   --ink: #1e1610; --ink-2: #3d2b1f; --ink-3: #6b5340;
+  --mute: var(--ink-3); --ms: 2500ms; --tap: 44px;
   --red: #b91c1c; --jade: #15803d; --gold: #b58328; --gold-hi: #f5d08a; --night: #231810;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -77,7 +78,7 @@ button { font: inherit; color: inherit; }
 .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--night); color: var(--gold-hi); font-weight: 800; font-size: 11px; }
 .note { padding: 6px 9px; border-radius: 6px; background: rgba(203,179,137,.55); border: 1px solid var(--edge); font-size: 12px; }
 .note.evil { background: rgba(185,28,28,.12); border-color: var(--red); color: var(--red); font-weight: 800; }
-.input { width: 100%; padding: 9px 11px; background: #fdf8ee; border: 2px solid var(--ink); border-radius: 8px; font: 800 15px inherit; color: var(--ink); outline: none; }
+.input { width: 100%; padding: 9px 11px; background: #fdf8ee; border: 2px solid var(--ink); border-radius: 8px; color: var(--ink); outline: none; }
 .input:focus { box-shadow: 0 0 0 3px rgba(185,28,28,.35); }
 textarea.input { font-size: 13px; resize: none; }
 .modal { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 14px; background: rgba(0,0,0,.78); backdrop-filter: blur(2px); }
@@ -94,7 +95,7 @@ textarea.input { font-size: 13px; resize: none; }
 /* ---------- 頂欄 ---------- */
 header.top { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 8px 14px; background: var(--night); color: #f2e7d3; border-bottom: 4px solid #0e0906; box-shadow: 0 6px 16px rgba(0,0,0,.35); }
-.logo { width: 38px; height: 38px; display: grid; place-items: center; background: var(--red); border: 2px solid #f2e7d3; border-radius: 8px; font: 900 20px inherit; cursor: pointer; }
+.logo { width: 38px; height: 38px; display: grid; place-items: center; background: var(--red); border: 2px solid #f2e7d3; border-radius: 8px; cursor: pointer; }
 header.top h1 { margin: 0; font-size: 18px; letter-spacing: 3px; color: var(--gold-hi); }
 header.top .sub { font-size: 11px; color: var(--paper-lo); }
 header.top .btn { padding: 5px 10px; box-shadow: 1px 2px 0 #000; border-color: #0e0906; }
@@ -121,7 +122,7 @@ header.top .btn { padding: 5px 10px; box-shadow: 1px 2px 0 #000; border-color: #
 .beasts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; width: 100%; }
 .beast { display: flex; flex-direction: column; align-items: center; padding: 6px 2px; cursor: default;
   background: linear-gradient(#3a2a1d, #1e150e); color: var(--gold-hi); border: 2px solid var(--gold); border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.2); }
-.beast b { font-size: 20px; line-height: 1; } .beast i { margin-top: 3px; font: 700 9px/1.2 inherit; color: #fde68a; font-style: normal; }
+.beast b { font-size: 20px; line-height: 1; } .beast i { margin-top: 3px; color: #fde68a; font-style: normal; }
 .beast.pick { cursor: pointer; border-color: #fde047; box-shadow: 0 0 0 3px #f59e0b, 0 4px 8px rgba(0,0,0,.45); }
 .beast.real i { color: #86efac; } .beast.fake i { color: #fca5a5; }
 .seat { position: absolute; z-index: 2; transform: translate(-50%,-50%); display: flex; flex-direction: column; align-items: center; cursor: pointer; }
@@ -130,18 +131,18 @@ header.top .btn { padding: 5px 10px; box-shadow: 1px 2px 0 #000; border-color: #
 .seat .chip span { display: block; font-size: 12px; font-weight: 900; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seat .done { position: absolute; right: -5px; bottom: -5px; width: 16px; height: 16px; display: grid; place-items: center; border-radius: 50%; background: var(--jade); color: #fff; border: 1px solid #000; font-size: 9px; }
 .seat.act .chip { border-color: #fde047; box-shadow: 0 0 0 4px var(--red), 2px 3px 0 var(--ink); }
-.seat .role { margin-top: 2px; padding: 0 6px; border-radius: 4px; background: var(--night); color: var(--gold-hi); font: 900 9px/1.5 inherit; }
-.seat .mark { margin-bottom: 2px; padding: 0 5px; border: 1px solid #000; border-radius: 4px; background: #fbbf24; font: 900 9px/1.5 inherit; }
+.seat .role { margin-top: 2px; padding: 0 6px; border-radius: 4px; background: var(--night); color: var(--gold-hi); }
+.seat .mark { margin-bottom: 2px; padding: 0 5px; border: 1px solid #000; border-radius: 4px; background: #fbbf24; }
 .seat .mark.tail { background: var(--red); color: #fff; }
 .seat.empty .chip { background: rgba(229,213,183,.8); border: 2px dashed var(--ink-3); color: var(--ink-3); min-width: 50px; }
 .colors { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
-.colors button { padding: 6px 0; border: 2px solid var(--ink); border-radius: 8px; font: 900 11px inherit; cursor: pointer; }
+.colors button { padding: 6px 0; border: 2px solid var(--ink); border-radius: 8px; cursor: pointer; }
 .colors button.mine { outline: 3px solid var(--red); } .colors button:disabled { opacity: .3; cursor: not-allowed; }
 
 /* 傳遞鏈 / 票型 / 發言 */
 .chain { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px 2px; }
 .chain .node { display: flex; flex-direction: column; align-items: center; }
-.chain .node em { font: 900 9px/1.4 inherit; font-style: normal; padding: 0 4px; margin-bottom: 1px; background: var(--red); color: #fef08a; border: 1px solid #000; border-radius: 4px; white-space: nowrap; }
+.chain .node em { font-style: normal; padding: 0 4px; margin-bottom: 1px; background: var(--red); color: #fef08a; border: 1px solid #000; border-radius: 4px; white-space: nowrap; }
 .chain .tag { cursor: pointer; } .chain .tag.cur { outline: 2px solid var(--red); }
 .vote-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 9px; background: #fdf8ee; border: 1px solid var(--edge); border-radius: 6px; cursor: pointer; }
 .vote-row:hover { background: #fff; }
@@ -149,10 +150,10 @@ header.top .btn { padding: 5px 10px; box-shadow: 1px 2px 0 #000; border-color: #
 .say { padding: 8px 10px; background: #fdf8ee; border: 2px solid var(--ink); border-radius: 8px; }
 .say .sum { margin: 4px 0; padding: 3px 7px; border-left: 4px solid var(--red); background: rgba(185,28,28,.07); font-size: 12px; font-weight: 800; color: #7f1d1d; }
 .say.human .sum { border-left-color: var(--jade); background: rgba(21,128,61,.09); color: #14532d; }
-.say.gem::after { content: 'Gemini'; float: right; font: 800 9px/1.6 inherit; color: #1d4ed8; }
+.say.gem::after { content: 'Gemini'; float: right; color: #1d4ed8; }
 
 /* 按住說話 */
-.mic { width: 100%; padding: 16px 10px; font: 900 18px inherit; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: none;
+.mic { width: 100%; padding: 16px 10px; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: none;
   color: #fdf6e9; background: linear-gradient(#c82324, #8f191a); border: 3px solid var(--ink); border-radius: 14px; box-shadow: 3px 4px 0 var(--ink); }
 .mic:disabled { opacity: .4; cursor: not-allowed; }
 .mic.live { background: linear-gradient(#22c55e, #15803d); animation: pulse 1s infinite; }
@@ -160,7 +161,7 @@ header.top .btn { padding: 5px 10px; box-shadow: 1px 2px 0 #000; border-color: #
 .live-text { min-height: 38px; padding: 6px 9px; background: var(--night); color: var(--gold-hi); border-radius: 8px; font-size: 12px; font-weight: 700; }
 .sendbar { display: flex; align-items: center; gap: 8px; padding: 6px 9px; background: #fef3c7; border: 2px solid var(--gold); border-radius: 8px; }
 .sendbar i { flex: 1; height: 4px; border-radius: 2px; background: rgba(0,0,0,.12); overflow: hidden; position: relative; }
-.sendbar i::after { content: ''; position: absolute; inset: 0; background: var(--red); transform-origin: left; animation: fill var(--ms, 1800ms) linear forwards; }
+.sendbar i::after { content: ''; position: absolute; inset: 0; background: var(--red); transform-origin: left; animation: fill var(--ms, 2500ms) linear forwards; }
 @keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
 /* ---------- v10.8.21 語音字幕／指令 ---------- */
@@ -205,13 +206,13 @@ header.top .btn { padding: 5px 10px; box-shadow: 1px 2px 0 #000; border-color: #
 
 /* 本機專用的傳遞時序標記，不進入共享房間資料 */
 .chain-marker-tools { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin:0 0 7px; padding:6px; border:1px dashed var(--edge); border-radius:8px; background:rgba(255,255,255,.55); }
-.chain-marker-tool, .chain-marker-cancel { min-width:28px; min-height:28px; padding:2px 5px; border:1px solid var(--ink-3); border-radius:7px; background:#fffdf7; color:var(--ink); font:900 14px/1.2 inherit; cursor:grab; touch-action:manipulation; }
+.chain-marker-tool, .chain-marker-cancel { min-width:28px; min-height:28px; padding:2px 5px; border:1px solid var(--ink-3); border-radius:7px; background:#fffdf7; color:var(--ink); cursor:grab; touch-action:manipulation; }
 .chain-marker-tool.selected { outline:2px solid var(--red); background:#fef3c7; box-shadow:0 0 0 2px rgba(220,38,38,.12); }
 .chain-marker-cancel { min-width:auto; font-size:10px; cursor:pointer; }
 .chain-marker-count { margin-left:4px; padding:3px 6px; border-radius:6px; background:rgba(120,53,15,.10); white-space:nowrap; }
 .chain-marker-notice { width:100%; color:#991b1b; font-weight:800; }
 .chain-marker-hint { margin-left:auto; }
-.chain-personal-mark { min-width:21px; min-height:21px; padding:0 3px; border:1px solid rgba(30,22,16,.55); border-radius:6px; background:#fff7d6; color:#1f2937; font:900 12px/1.2 inherit; cursor:pointer; box-shadow:0 1px 2px rgba(0,0,0,.2); touch-action:manipulation; }
+.chain-personal-mark { min-width:21px; min-height:21px; padding:0 3px; border:1px solid rgba(30,22,16,.55); border-radius:6px; background:#fff7d6; color:#1f2937; cursor:pointer; box-shadow:0 1px 2px rgba(0,0,0,.2); touch-action:manipulation; }
 .chain-personal-mark:hover { background:#fde68a; }
 @media (max-width:520px) {
   .chain-marker-tools { gap:3px; }
@@ -484,7 +485,7 @@ html.gd-bg .bh *,html.gd-bg .beast .bh-wrap{animation-play-state:paused!importan
 @media (max-width:520px){#gameover .g2{grid-template-columns:minmax(0,1fr)}#gameover .step{grid-template-columns:72px minmax(0,1fr)}}
 
 /* ===== v10.11.37 座位標籤超出廳的修正（≤520px） =====
-   根因：`.seat .mark`／`.seat .role` 的 `font:900 9px/1.5 inherit` 是無效宣告（font 簡寫的字體位置不能放未加引號的 inherit），
+   根因：`.seat .mark`／`.seat .role` 的 `font: 900 9px/1.5 inherit` 是無效宣告（v10.11.38 已刪除）（font 簡寫的字體位置不能放未加引號的 inherit），
    整行被瀏覽器丟掉，標籤一直以繼承來的 14px／500 顯示（「⭐首家」寬 57.5px、4 字職業約 68px，座位只有 52px 寬）。
    座位落在廳的左右緣（2、6 號）時標籤超出廳：375 約 1px、360 約 2.2px；終局顯示職業時 375 最多 7px，被 .hall{overflow:hidden} 裁掉。
    v10.11.35 的「超出 0」是單次抽樣：首家／尾家與職業每局隨機，剛好沒抽到 2、6 號座位；強制每個座位輪流當首家，v10.11.35 與 v10.11.36 的數字相同，不是 v10.11.36 才出現的退步。
@@ -496,3 +497,6 @@ html.gd-bg .bh *,html.gd-bg .beast .bh-wrap{animation-play-state:paused!importan
   #oval.hall-wrap .seat.win .mark{top:-7px}
   #oval.hall-wrap .seat.win .role{bottom:-9px}
 }
+
+/* v10.11.38 桌機頂欄控制項最小點擊區 44px */
+header.top .btn, header.top .logo { min-width: var(--tap); min-height: var(--tap); box-sizing: border-box; }

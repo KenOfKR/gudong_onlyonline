@@ -25,6 +25,21 @@ ok(!/(fetch\(|XMLHttpRequest|setInterval|onSnapshot|firestore|https?:\/\/|@impor
 ok((board.match(/\$\{isWinner \? ' win' : ''\}/g) || []).length === 1, 'board.js：贏家座位多一個 .win class（行內樣式與邏輯不動）');
 ok((board.match(/padding:6px;border-radius:16px;/g) || []).length >= 2, 'board.js：贏家光暈仍是 padding:6px（.seat.win 的 6px 補償以此為前提）');
 ok(rd('VERSION.txt').trim() === JSON.parse(rd('package.json')).version, 'VERSION.txt 與 package.json 版號一致');
+// v10.11.38 第 2 階段（由 Claude 依 Opus CHANGELOG 重做的靜態回歸）
+const cssNoCmt = css.replace(/\/\*[\s\S]*?\*\//g, '');
+ok(!INVALID_FONT.test(cssNoCmt), 'style.css 全檔沒有無效的 font 簡寫');
+const rootBlk = (cssNoCmt.match(/:root\s*\{[^}]*\}/) || [''])[0];
+['--paper-hi','--paper','--paper-lo','--edge','--ink','--ink-2','--ink-3','--red','--jade','--gold','--gold-hi','--night'].forEach(v => ok(new RegExp(v + '\\s*:').test(rootBlk), '舊色票別名不動：' + v));
+ok(/--mute\s*:\s*var\(--ink-3\)/.test(rootBlk), '--mute 已定義且等於 --ink-3（與 .mute 同色）');
+const ms = (rootBlk.match(/--ms\s*:\s*(\d+)ms/) || [])[1];
+const speechSrc = rd('js/ui/speech.js');
+ok(ms && new RegExp('\\},\\s*' + ms + '\\)').test(speechSrc), '--ms 等於 speech.js 延遲送出計時器（' + ms + 'ms）');
+ok(/animation:\s*fill var\(--ms,\s*2500ms\)/.test(cssNoCmt), '.sendbar 進度條備援值與計時器一致');
+const used = new Set([...cssNoCmt.matchAll(/var\((--[\w-]+)(,[^)]*)?\)/g)].filter(m => !m[2]).map(m => m[1]));
+const defined = new Set([...cssNoCmt.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]));
+const undef = [...used].filter(v => !defined.has(v));
+ok(undef.length === 0, '沒有「使用卻無人定義也沒有備援值」的 var()' + (undef.length ? '：' + undef.join(',') : ''));
+ok(/header\.top \.btn,\s*header\.top \.logo\s*\{[^}]*min-width:\s*var\(--tap\)[^}]*min-height:\s*var\(--tap\)/.test(cssNoCmt) && /--tap\s*:\s*44px/.test(rootBlk), '頂欄按鈕與 logo 最小 44×44');
 const outside = (css.slice(0, Math.max(from, 0)) + (next < 0 ? '' : css.slice(next))).replace(/\/\*[\s\S]*?\*\//g, '');
 console.log('  · （記錄，不計入通過數）新區塊以外仍有 ' + (outside.match(INVALID_FONT) || []).length + ' 處無效的 font 簡寫，留待基礎元件重寫');
 
