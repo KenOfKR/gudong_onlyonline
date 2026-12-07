@@ -7,7 +7,7 @@
   const GD = root.GD || (root.GD = {});
 
   GD.CONFIG = {
-    VERSION: '10.11.13',
+    VERSION: '10.11.37',
     // Set to the deployed gudong-room-auth Worker URL before enabling online rooms.
     ROOM_AUTH_URL: 'https://gudong-room-auth.gjack61112.workers.dev',
     PROXY_URL: 'https://gudong-proxy.gjack61112.workers.dev',
@@ -54,7 +54,8 @@
     STORAGE: {
       name: 'gudong_v9_name', room: 'gudong_v9_room_',
       genes: 'gudong_v9_bot_genes', useGemini: 'gudong_v9_use_gemini',
-      tts: 'gudong_v9_tts', ttsSettings: 'gudong_v10_tts_settings'
+      tts: 'gudong_v9_tts', ttsSettings: 'gudong_v10_tts_settings',
+      turnNotify: 'gudong_v10_turn_notify'
     }
   };
 
