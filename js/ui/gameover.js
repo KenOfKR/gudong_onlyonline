@@ -6,7 +6,7 @@
   const { U, UI, Net } = GD;
   const L = GD.Roster.GENE_LABELS;
 
-  const head = (t, extra = '') => `<div class="b" style="border-bottom:2px solid var(--ink);padding-bottom:3px;margin-bottom:8px">${t}${extra}</div>`;
+  const head = (t, extra = '') => `<div class="panel-h">${t}${extra}</div>`;
 
   function geneBars(res) {
     return GD.Genes.KEYS.map(k => {
@@ -228,7 +228,7 @@
     }).join('');
 
     UI.html(box, `${banner}
-      <div style="display:grid;grid-template-columns:minmax(0,1.52fr) minmax(360px,0.5fr);gap:12px;align-items:start">
+      <div class="go-grid">
         <section class="panel col">
           <div>${head('📱 三回合傳遞順序、獸首查驗與技能')}<div class="col" style="gap:6px">${chains}</div></div>
           <div class="mt">${head('🪑 全員真實身分')}<div class="grid g2" style="gap:6px">${identities}</div></div>

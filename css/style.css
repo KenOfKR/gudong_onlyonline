@@ -219,3 +219,280 @@ header.top .btn { padding: 5px 10px; box-shadow: 1px 2px 0 #000; border-color: #
   .chain-marker-hint { width:100%; margin-left:0; }
   .chain-marker-count { margin-left:0; }
 }
+
+/* ===== v10.11.30 座位人物（純展示；動畫只用 transform / opacity） ===== */
+.fg-wrap{width:44px;height:47px;margin-bottom:-2px;pointer-events:none}
+.fg{width:100%;height:100%;display:block;overflow:visible}
+.fg *{transform-box:fill-box;transform-origin:50% 50%}
+.fg path,.fg circle,.fg ellipse,.fg rect{stroke:rgba(43,36,32,.38);stroke-width:1}
+.fg .fg-eye,.fg .fg-mouth{fill:#2B2420;stroke:none}
+.fg .fg-hl{fill:#fff;stroke:none}
+.fg .fg-spot{fill:#DB6A41;stroke:none;opacity:0}
+.fg .fg-think,.fg .fg-bub,.fg .fg-stamp,.fg .fg-bot{opacity:0}
+.fg .fg-think circle{fill:#6B5E53;stroke:none}
+.fg .fg-bub rect,.fg .fg-bub path{fill:#fff}
+.fg .fg-bd{fill:#DB6A41;stroke:none}
+.fg .fg-stamp circle{fill:#3E7A5B}
+.fg .fg-ck{fill:none;stroke:#fff;stroke-width:1.8}
+.fg .fg-bot rect{fill:#6B5E53}
+.fg-body{transform-origin:50% 100%;animation:fgBreath 4s ease-in-out infinite}
+.fg-head{transform-origin:50% 90%}
+.fg-arm{transform-origin:50% 0;transition:transform .4s}
+.fg-eye{animation:fgBlink 5s infinite}
+.fg.is-turn .fg-spot{opacity:.55;animation:fgPulse 1.4s ease-in-out infinite}
+.fg.is-turn .fg-fig{animation:fgLean 1.4s ease-in-out infinite}
+.fg.is-speak .fg-head{animation:fgNod .7s ease-in-out infinite}
+.fg.is-speak .fg-mouth{animation:fgTalk .35s ease-in-out infinite alternate}
+.fg.is-speak .fg-bub{opacity:1;animation:fgFade .9s ease-in-out infinite alternate}
+.fg.is-think .fg-think{opacity:1}
+.fg.is-think .fg-think circle{animation:fgDot 1.2s infinite}
+.fg.is-think .fg-think circle:nth-child(2){animation-delay:.2s}
+.fg.is-think .fg-think circle:nth-child(3){animation-delay:.4s}
+.fg.is-done .fg-stamp{opacity:1;animation:fgStamp .35s ease-out both}
+.fg.is-done .fg-arm{transform:translateY(1px)}
+.fg.is-called .fg-fig{animation:fgCalled .9s ease-out 1}
+.fg.is-pass .fg-arm.r{transform:rotate(-35deg)}
+.fg.is-bot .fg-bot{opacity:1}
+.fg.is-away{opacity:.45}
+.fg.is-empty{opacity:.6}
+.fg.is-empty *{fill:none;stroke:#A89A86;stroke-dasharray:3 3}
+.seat.me .chip{outline:2px solid var(--accent,#DB6A41);outline-offset:1px}
+@keyframes fgBreath{50%{transform:scale(1.02)}}
+@keyframes fgBlink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+@keyframes fgPulse{50%{opacity:.25}}
+@keyframes fgLean{50%{transform:translateY(-2px) rotate(-2deg)}}
+@keyframes fgNod{50%{transform:translateY(1.6px) rotate(2deg)}}
+@keyframes fgTalk{to{transform:scaleY(2.2)}}
+@keyframes fgFade{from{opacity:.4}to{opacity:1}}
+@keyframes fgDot{0%,100%{opacity:.25}50%{opacity:1}}
+@keyframes fgStamp{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes fgCalled{40%{transform:scale(1.05) translateY(-2px)}}
+html.gd-bg .fg *{animation-play-state:paused!important}
+@media (max-width:480px){.fg-wrap{width:34px;height:36px}}
+@media (prefers-reduced-motion:reduce){.fg *{animation:none!important;transition:none!important}}
+/* ===== v10.11.31 人物升級（全景 lite／特寫 full；桌緣遮住下半身） ===== */
+.fg-wrap{width:64px;height:75px}
+.fg .fg-root{transform-box:view-box;transform-origin:0 0}
+.fg .fg-rim{stroke:#EBCFA6;stroke-width:1.5}
+.seat .chip{margin-top:-12px}
+.fg.full.is-speak .fg-arm.r{animation:fgGest 1.2s ease-in-out infinite}
+@keyframes fgGest{50%{transform:rotate(-26deg)}}
+body{font-family:"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+@media (max-width:480px){.fg-wrap{width:44px;height:51px}}
+/* ===== 自 index.html 搬入的行內樣式（原本在 <style>，順序不變） ===== */
+    /* 桌面版：讓陳詞紀錄橫跨「第一人稱牌桌 (#colC)」與「掌眼陳詞 (#colR)」兩欄總寬度 */
+    @media (min-width: 961px) {
+      #board .cols {
+        display: grid;
+        grid-template-columns: 1fr 1.15fr 1fr;
+        align-items: start;
+        gap: 14px;
+      }
+      #colL { grid-column: 1; grid-row: 1 / span 2; }
+      #colC { grid-column: 2; grid-row: 1; }
+      #colR { grid-column: 3; grid-row: 1; }
+      #speechLogPanel { grid-column: 2 / span 2; grid-row: 2; }
+    }
+    @media (max-width: 960px) {
+      #board:not([data-tab="speech"]) #speechLogPanel { display: none !important; }
+    }
+    /* 2.5秒倒數進度條動畫 */
+    @keyframes sendCountdown {
+      from { width: 100%; }
+      to { width: 0%; }
+    }
+    #sendBar i {
+      display: inline-block;
+      height: 6px;
+      background: var(--red);
+      border-radius: 3px;
+      vertical-align: middle;
+      width: 100%;
+    }
+    #sendBar.counting i {
+      animation: sendCountdown 2.5s linear forwards;
+    }
+  
+/* ===== v10.11.32 獸首鎏金（純外觀；十二尊同一套金色與閃光，與真偽無關） ===== */
+.bh .bh-glow{opacity:0}
+.bh .bh-sheen{animation:bhSweep var(--bh-t,6s) linear infinite;animation-delay:var(--bh-d,0s)}
+.bh .bh-spark{opacity:0;transform-box:fill-box;transform-origin:50% 50%;animation:bhSpark calc(var(--bh-t,6s) * .9) ease-in-out infinite;animation-delay:var(--bh-d,0s)}
+@keyframes bhSweep{0%{transform:translateX(0);opacity:0}2%{opacity:.9}16%{transform:translateX(160px);opacity:.9}17%,100%{transform:translateX(160px);opacity:0}}
+@keyframes bhSpark{0%,84%,100%{opacity:0;transform:scale(.2)}90%{opacity:1;transform:scale(1.15)}96%{opacity:.7;transform:scale(.7)}}
+@keyframes bhPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+.beast.pick .bh-wrap{animation:bhPulse 1.6s ease-in-out infinite}
+html.gd-bg .bh *,html.gd-bg .beast .bh-wrap{animation-play-state:paused!important}
+@media (prefers-reduced-motion:reduce){.bh .bh-sheen{animation:none;transform:translateX(50px);opacity:.28}.bh .bh-spark{animation:none;opacity:.9;transform:none}.beast.pick .bh-wrap{animation:none}}
+.beasts{gap:6px}
+.beast{background:linear-gradient(180deg,#5A2A1E,#2C1510);border:1.5px solid #E0A92E;border-radius:14px;padding:4px 2px 5px;box-shadow:0 1px 2px rgba(43,36,32,.2),0 8px 18px rgba(43,36,32,.25),inset 0 1px 0 rgba(255,224,138,.35)}
+.beast .bh-wrap{display:block;width:100%;max-width:84px;aspect-ratio:100/108}
+.beast svg.bh{display:block;width:100%;height:100%;overflow:visible}
+.beast b{color:#FFE08A;font-size:14px;margin-top:2px}
+.beast i{color:#FFE9B0}
+.beast.pick{border-color:#FFE08A;box-shadow:0 0 0 2px rgba(255,224,138,.9),0 0 16px rgba(255,200,80,.5),0 8px 18px rgba(43,36,32,.3)}
+@media (max-width:480px){.beasts{gap:3px}.beast{padding:2px 1px 3px}.beast b{font-size:12px}.beast .bh-wrap{max-width:64px}}
+
+/* ===== v10.11.33 古董鑑寶廳（微縮剖面）：場景、圓桌斜視角、八座位、四獸首鑑定台 ===== */
+#oval.hall-wrap{position:relative;width:100%;max-width:560px;aspect-ratio:100/98;margin:0 auto;
+  --hs-wall-1:#F6E6CB;--hs-wall-2:#E9D0AA;--hs-floor-1:#C99A63;--hs-floor-2:#A9733F;--hs-carpet-1:#B5442C;--hs-carpet-2:#7E2A1B;
+  --hs-win-1:#FFF6D6;--hs-win-2:#FFE2A3;--hs-shelf-in:#EAD3AA;--hs-moon:0;--hs-shaft:.34;--hs-dim:0;--hs-lamp:0;--cloth-1:#F4EBD6;--cloth-2:#E3D3AF}
+#oval.hall-wrap.night{--hs-wall-1:#5A4668;--hs-wall-2:#3E2F4F;--hs-floor-1:#6E4A32;--hs-floor-2:#4B2F20;--hs-carpet-1:#7C2B22;--hs-carpet-2:#4A1812;
+  --hs-win-1:#27306E;--hs-win-2:#4B3A86;--hs-shelf-in:#4A3A44;--hs-moon:.95;--hs-shaft:0;--hs-dim:.28;--hs-lamp:1;--cloth-1:#D9CBA8;--cloth-2:#B7A47A}
+.hall,.hall-bg,.stage,.dyn{position:absolute;inset:0}
+.hall-bg{pointer-events:none}
+.hall-bg .hs{display:block;width:100%;height:100%}
+.hs [style*="--hs-"]{transition:opacity .5s ease}
+.stage{transform-origin:50% 54%}
+.dyn{pointer-events:none}
+.dyn>*{pointer-events:auto}
+.tbl{position:absolute;left:50%;top:54%;width:78%;height:47%;transform:translate(-50%,-50%);pointer-events:none}
+.tbl i{position:absolute;left:0;right:0;border-radius:50%}
+.tbl .t-skirt{top:8%;bottom:-8%;background:linear-gradient(#6B3F22,#3E2412);box-shadow:0 12px 20px rgba(30,18,10,.35)}
+.tbl .t-rim{top:3%;bottom:-3%;background:linear-gradient(#C08A50,#7A4A25)}
+.tbl .t-top{top:0;bottom:0;background:radial-gradient(ellipse at 50% 38%,var(--cloth-1),var(--cloth-2));box-shadow:inset 0 0 0 3px rgba(224,169,46,.85),inset 0 -14px 24px rgba(60,40,20,.14)}
+#oval.hall-wrap .felt{left:50%;top:54%;width:64%;height:auto;gap:3px;padding:5px 6px 6px;border:1px solid rgba(224,169,46,.95);border-radius:24px;
+  background:linear-gradient(180deg,rgba(255,252,243,.96),rgba(242,232,213,.96));box-shadow:0 1px 2px rgba(43,36,32,.14),0 10px 22px rgba(43,36,32,.22)}
+#oval.hall-wrap .felt .st{font-size:11px;line-height:1.3}
+#oval.hall-wrap .seat{z-index:2}
+#oval.hall-wrap .seat .fg-wrap{width:56px;height:66px}
+#oval.hall-wrap .seat .chip{min-width:52px;max-width:72px}
+#oval.hall-wrap .seat .mark{position:absolute;top:-13px;left:50%;transform:translateX(-50%);margin:0;white-space:nowrap;z-index:3}
+#oval.hall-wrap .seat .role{position:absolute;bottom:-15px;left:50%;transform:translateX(-50%);margin:0;white-space:nowrap;z-index:3}
+.hall-tools{position:absolute;left:6px;top:6px;z-index:6;display:flex;gap:6px}
+.hall-btn{width:44px;height:44px;padding:0;border-radius:50%;border:1px solid rgba(224,169,46,.85);background:rgba(251,246,236,.94);font-size:20px;line-height:1;cursor:pointer;box-shadow:0 1px 2px rgba(43,36,32,.16),0 6px 14px rgba(43,36,32,.16)}
+.hall-btn:focus-visible{outline:3px solid var(--accent,#DB6A41);outline-offset:2px}
+.hall-btn .hb-n,.hall-wrap.night .hall-btn .hb-d{display:none}
+.hall-wrap.night .hall-btn .hb-n{display:inline}
+@media (max-width:520px){
+  #oval.hall-wrap .seat .fg-wrap{width:42px;height:49px}
+  #oval.hall-wrap .seat .chip{min-width:44px;max-width:56px}
+  #oval.hall-wrap .seat .chip span{font-size:10.5px}
+  #oval.hall-wrap .felt{width:66%;padding:4px 4px 5px;border-radius:20px}
+  #oval.hall-wrap .felt .st{font-size:10px}
+}
+@media (prefers-reduced-motion:reduce){.hs [style*="--hs-"]{transition:none}}
+/* 鑑寶廳為視覺主角：中欄加寬；鑑定台小字不換行 */
+@media (min-width:961px){#board .cols{grid-template-columns:1fr 1.45fr 1fr}}
+#oval.hall-wrap{max-width:640px}
+#oval.hall-wrap .beast i{white-space:nowrap;font-size:10px;letter-spacing:0}
+#oval.hall-wrap .beast b{margin-top:1px}
+#oval.hall-wrap .seat .chip{padding:2px 5px}
+#oval.hall-wrap{--hs-rx:41.5%;--hs-ry:29%}
+@media (max-width:520px){#oval.hall-wrap{--hs-rx:42%;--hs-ry:31%}#oval.hall-wrap .seat .chip{max-width:52px}}
+@media (max-width:520px){#oval.hall-wrap .felt .st{display:none}}
+
+/* ===== v10.11.34 發言運鏡：鏡頭推近、暗角聚光、字幕木牌＋特寫窗、運鏡開關、手動視角 ===== */
+.hall{overflow:hidden}
+.stage,.hall-bg{transition-property:transform;transition-timing-function:cubic-bezier(.2,.8,.2,1);transition-duration:0ms}
+.cam-spot{position:absolute;inset:0;z-index:4;pointer-events:none;opacity:0;transition:opacity .4s ease;
+  background:radial-gradient(ellipse 48% 42% at var(--cam-fx,50%) var(--cam-fy,40%),rgba(24,12,6,0) 0,rgba(24,12,6,0) 56%,rgba(24,12,6,.52) 100%)}
+.cam-hl .cam-spot{opacity:1}
+.cam-cap{position:absolute;left:8px;right:8px;bottom:8px;z-index:5;display:flex;align-items:flex-end;gap:8px;pointer-events:none;
+  opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity .22s ease,transform .22s ease,visibility 0s linear .22s}
+.cam-cap-on .cam-cap{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+.cam-pip{display:none;flex:none;height:var(--ph,96px);width:calc(var(--ph,96px)*.853);filter:drop-shadow(0 6px 10px rgba(30,18,10,.45))}
+.cam-pip-on .cam-pip{display:block}
+.cam-pip .fg{width:100%;height:100%;display:block;overflow:visible}
+.cam-plaque{position:relative;flex:1;min-width:0;border:2px solid #7A4A25;border-radius:10px;background:linear-gradient(180deg,#F8EBCB,#EAD3A4);
+  box-shadow:0 2px 0 #5A3418,0 8px 18px rgba(30,18,10,.35);color:#2B2420;overflow:hidden}
+.cam-plaque::before,.cam-plaque::after{content:"";position:absolute;left:6px;right:6px;height:3px;border-radius:2px;background:linear-gradient(90deg,#9C6B2E,#D9A55A,#9C6B2E);opacity:.8}
+.cam-plaque::before{top:2px}
+.cam-plaque::after{bottom:2px}
+.cam-name{margin:7px 8px 0;padding:2px 10px;border-radius:999px;display:inline-block;max-width:calc(100% - 16px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:800;line-height:1.5;box-shadow:inset 0 0 0 1px rgba(43,36,32,.35)}
+.cam-body{padding:4px 12px 10px;font-size:14px;line-height:1.55;font-weight:600;max-height:calc(var(--ph,96px) - 36px);overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;word-break:break-word}
+.cam-cap.wait .cam-body{opacity:.7}
+.cam-cap.scroll .cam-body{pointer-events:auto}
+.cam-body:focus-visible{outline:3px solid var(--accent,#DB6A41);outline-offset:-3px}
+.hall-btn[data-hall="cam"][aria-pressed="false"]{opacity:.55}
+.hall-btn.pill{width:auto;padding:0 14px;border-radius:22px;font-size:14px;font-weight:800;color:#2B2420}
+.hall-btn[hidden]{display:none}
+@media (max-width:520px){.cam-cap{left:6px;right:6px;bottom:6px;gap:6px}.cam-body{font-size:13px;padding:3px 10px 9px}.cam-name{font-size:12px}}
+@media (prefers-reduced-motion:reduce){.stage,.hall-bg,.cam-spot,.cam-cap{transition:none!important}.cam-cap{transform:none}}
+
+/* ===== v10.11.35 手機可用性：點擊區 ≥44px、獸首 ≥56px、字幕座（不蓋住牌桌） ===== */
+/* 1) 觸控／窄螢幕：所有可點擊元素的點擊區至少 44×44（座位是大型拖放目標，不在此列；桌機滑鼠版面維持原樣） */
+@media (max-width:820px),(pointer:coarse){
+  button,.btn,summary,[role="tab"],[data-act]:not(.seat){min-width:44px;min-height:44px;box-sizing:border-box}
+  a.btn,a[data-act],.logo[data-act]{display:inline-flex;align-items:center;justify-content:center}
+  summary{padding-top:12px;padding-bottom:12px}
+  input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),select,textarea{min-height:44px;box-sizing:border-box}
+  input[type="range"]{height:44px!important;margin-top:0;margin-bottom:0}  /* home.js 以行內樣式寫死 height:5px，需 !important 才能蓋過 */
+  .chain-marker-tool,.chain-marker-cancel{min-width:44px;min-height:44px}   /* 原規則是 class 選擇器（28–32px），要用同等級的選擇器才蓋得過 */
+  .seat .done{min-width:0;min-height:0}
+}
+/* 2) 窄螢幕：牌桌更寬（縮小外圍留白）；鑑定台寬度由「座位環內緣」決定，讓四獸首以 ≥56px 高呈現且不壓到左右座位 */
+@media (max-width:420px){
+  #board{padding-left:6px;padding-right:6px}
+  #board .panel{padding:10px 6px;border-width:2px}
+}
+@media (max-width:520px){
+  #oval.hall-wrap{--hs-ry:34.5%}
+  /* 正下方座位（sin=1）往上提，讓座位下的職業標籤不被廳邊裁掉；其他座位維持橢圓座位環 */
+  #oval.hall-wrap .seat[style*="calc(54% + 1.0000"]{top:calc(100% - 54px)!important}
+  #oval.hall-wrap .felt{width:calc(84% - 52px);padding:4px 2px 5px}
+  .beasts{gap:1px}
+  .beast{padding:2px 0 3px;border-width:1px;border-radius:12px}
+  .beast .bh-wrap{max-width:64px}
+}
+/* 2b) 頂欄：按鈕放大到 44px 後一列放不下 → 窄螢幕改兩列（標題列＋按鈕列），並取消黏頂以免佔掉一整條螢幕高度 */
+@media (max-width:520px){
+  header.top{position:static;flex-wrap:wrap;row-gap:6px;padding:8px 10px}
+  header.top>.row:last-child{width:100%;justify-content:flex-end;flex-wrap:wrap}
+  header.top h1{font-size:16px;letter-spacing:1px}
+}
+/* 2c) 觸控手勢：鑑寶廳內「橫向拖曳」與「雙指縮放」交給運鏡；垂直滑動仍可捲頁（不把整個廳變成捲動陷阱） */
+#hall,#hall .stage{touch-action:pan-y}
+/* 3) 字幕座：≤520px 時字幕放在牌桌正下方（討論階段顯示），不蓋住座位與獸首 */
+.cam-dock{display:none;margin:8px 0 0;min-height:128px}
+@media (max-width:520px){
+  .cam-dock:not([hidden]){display:block}
+  .cam-dock::before{content:"發言字幕：輪到有人發言時，會顯示在這裡";display:flex;align-items:center;justify-content:center;min-height:128px;box-sizing:border-box;padding:0 16px;text-align:center;
+    border:2px dashed #C9A56B;border-radius:12px;background:rgba(248,235,203,.55);color:#7A5A38;font-size:13px;font-weight:700}
+  .cam-dock.cam-cap-on::before{display:none}
+  .cam-dock:not(.cam-cap-on) .cam-cap{display:none}
+  .cam-dock .cam-cap{position:static;left:auto;right:auto;bottom:auto;transform:none;pointer-events:auto;z-index:auto}
+}
+
+/* ===== v10.11.36 面板化：統一面板元件（標頭帶／內容／空狀態／項目卡），套用於首頁大廳、發言、票型、陳詞紀錄、終局 ===== */
+/* 1) 面板標頭帶：面板第一個子元素的 .panel-h 滿版貼邊；巢狀的 .panel-h（例如終局的小節）維持行內標頭＋左側色條 */
+.panel{--pn-px:14px;--pn-py:14px}
+.panel-h{border-bottom:2px solid var(--ink);border-left:4px solid var(--red);padding:2px 0 6px 8px;margin-bottom:10px;font-size:13px;line-height:1.35}
+.panel-h > :first-child{min-width:0}
+.panel:not(.sm) > .panel-h:first-child{margin:calc(var(--pn-py) * -1) calc(var(--pn-px) * -1) 10px;padding:9px max(var(--pn-px),10px) 8px;
+  border-left:0;border-radius:7px 7px 0 0;background:linear-gradient(180deg,rgba(203,179,137,.72),rgba(203,179,137,.28))}
+.panel.col > .panel-h:first-child{margin-bottom:0}
+@media (max-width:420px){#board .panel,#board .panel.col{--pn-px:6px;--pn-py:10px}}
+/* 2) 面板內容與空狀態 */
+.panel-b{display:flex;flex-direction:column;gap:10px}
+.panel-empty{padding:14px 10px;text-align:center;border:2px dashed var(--edge);border-radius:8px;background:rgba(253,248,238,.55);color:var(--ink-3);font-size:12px;font-weight:700;line-height:1.5}
+/* 3) 項目卡：大廳房間、票型列、陳詞、語音字幕共用同一套邊框／底色／陰影 */
+.lobby-item,.vote-row,.say,.voice-transcript-row{background:#fdf8ee;border:1.5px solid var(--edge);border-radius:8px;box-shadow:1px 2px 0 rgba(30,22,16,.28)}
+.lobby-item{min-height:52px}
+.vote-row{padding:8px 10px}
+.say{padding:9px 11px}
+#lobbyList,#voteBody{display:flex;flex-direction:column;gap:6px}
+#speechBody,#voiceTranscriptLog{scrollbar-gutter:stable}
+/* 4) 首頁：左右欄間距一致 */
+#home > .col{gap:16px}
+#home .panel.col{gap:10px}
+/* 5) 終局：兩欄改成可收合的版面（舊版右欄寫死 minmax(360px,…)，375px 時左欄被擠成 0 寬） */
+.go-grid{display:grid;grid-template-columns:minmax(0,1.52fr) minmax(360px,.5fr);gap:12px;align-items:start}
+#gameover{gap:12px}
+#gameover .g3{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+#gameover .panel.sm{box-shadow:1px 2px 0 rgba(30,22,16,.35)}
+@media (max-width:820px){.go-grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:520px){#gameover .g2{grid-template-columns:minmax(0,1fr)}#gameover .step{grid-template-columns:72px minmax(0,1fr)}}
+
+/* ===== v10.11.37 座位標籤超出廳的修正（≤520px） =====
+   根因：`.seat .mark`／`.seat .role` 的 `font:900 9px/1.5 inherit` 是無效宣告（font 簡寫的字體位置不能放未加引號的 inherit），
+   整行被瀏覽器丟掉，標籤一直以繼承來的 14px／500 顯示（「⭐首家」寬 57.5px、4 字職業約 68px，座位只有 52px 寬）。
+   座位落在廳的左右緣（2、6 號）時標籤超出廳：375 約 1px、360 約 2.2px；終局顯示職業時 375 最多 7px，被 .hall{overflow:hidden} 裁掉。
+   v10.11.35 的「超出 0」是單次抽樣：首家／尾家與職業每局隨機，剛好沒抽到 2、6 號座位；強制每個座位輪流當首家，v10.11.35 與 v10.11.36 的數字相同，不是 v10.11.36 才出現的退步。
+   本版只動 ≤520px：標籤改用有效的 longhand；✓ 徽章往內縮 3px；贏家光暈（行內 padding:6px）會把掛在座位外的標籤再推出 6px，
+   所以用 .seat.win 把標籤位置補回來（board.js 只多一個 class）。>520px 不動；其餘同類無效宣告留待基礎元件重寫。 */
+@media (max-width:520px){
+  #oval.hall-wrap .seat .mark,#oval.hall-wrap .seat .role{font-size:11px;font-weight:900;line-height:1.4;padding:0 3px}
+  #oval.hall-wrap .seat .done{right:-2px;bottom:-4px}
+  #oval.hall-wrap .seat.win .mark{top:-7px}
+  #oval.hall-wrap .seat.win .role{bottom:-9px}
+}

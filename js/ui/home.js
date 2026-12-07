@@ -487,14 +487,14 @@
   /* ---------------- 進行中房間列表（30 分鐘自動清理）---------------- */
   const PH = { waiting: '等待入座', playing: '查驗中', discussion: '發言中', voting: '投票中', person_voting: '鑑人中', gameover: '已結束' };
   async function renderLobby() {
-    UI.html('lobbyList', '<div class="xs mute">載入中…</div>');
+    UI.html('lobbyList', '<div class="panel-empty">載入中…</div>');
     const list = await Net.lobby();
     UI.html('lobbyList', list.length ? list.map(r => `
       <div class="lobby-item">
         <div><span class="code">${r.code}</span> <span class="tag" style="background:#fdf8ee">${r.source === 'online' ? '🌐 連線' : '💻 本機'}</span>
           <div class="xs mute">${PH[r.status] || r.status}・第 ${r.round} 回合・${r.total}/8 人・${U.esc(r.humans.join('、') || '全電腦')}・${U.ago(Date.now() - r.updatedAt)}</div></div>
         <button class="btn ${r.status === 'waiting' ? 'jade' : ''}" data-act="join" data-arg="${r.code}" data-mode="${r.source}">${r.status === 'waiting' ? '加入' : '回到牌桌'}</button>
-      </div>`).join('') : '<div class="xs mute">目前沒有進行中的房間。</div>');
+      </div>`).join('') : '<div class="panel-empty">目前沒有進行中的房間。</div>');
   }
   UI.on('lobby', renderLobby);
   setInterval(() => { if (!UI.byId('home').hidden) renderLobby(); }, C.LOBBY_REFRESH_MS);

@@ -375,6 +375,7 @@
 
     renderIntel(room, me);
     renderOval(room, me, rd);
+    if (GD.Camera && GD.Camera.update) { try { GD.Camera.update(room, me); } catch (e) { /* 純外觀：失敗即略過 */ } }   // v10.11.34 發言運鏡（只吃公開事件）
     renderColors(room, me);
     renderChains(room, me);
     renderVotes(room);
@@ -467,7 +468,8 @@
       const mine = isPlayer && room.status === 'playing' && room.currentTurnPlayerId === me.id && log.step === 'a';
       const quota = isPlayer ? Rules.inspectQuota(me) : 0;
 
-      const beastsHtml = rd.beasts.map(b => {
+      const bhead = (n, p, i) => { try { return GD.BeastHead ? `<span class="bh-wrap">${GD.BeastHead.render(n, { pick: p, idx: i })}</span>` : ''; } catch (err) { return ''; } };
+      const beastsHtml = rd.beasts.map((b, bi) => {
         const seen = isPlayer ? (log.inspect || []).find(i => i.beastName === b.name) : null;
         const canPick = mine && !seen && log.inspect.length < quota;
         let cls = '', sub = '未查驗';
@@ -489,7 +491,7 @@
         } else if (canPick) {
           sub = '🔍點此查驗';
         }
-        return `<button class="beast ${cls} ${canPick ? 'pick' : ''}" data-act="inspect" data-arg="${b.name}" title="點擊查驗或於發言框輸入「${b.name}】」" style="cursor:pointer"><b>${b.name}</b><i>${sub}</i></button>`;
+        return `<button class="beast ${cls} ${canPick ? 'pick' : ''}" data-act="inspect" data-arg="${b.name}" title="點擊查驗或於發言框輸入「${b.name}】」" style="cursor:pointer">${bhead(b.name, canPick, bi)}<b>${b.name}</b><i>${sub}</i></button>`;
       }).join('');
       centerContentHtml = `<div class="beasts">${beastsHtml}</div>${room.status === 'voting' ? settlementControlHtml(room, 'beast') : ''}`;
     } else {
@@ -497,10 +499,12 @@
     }
 
     let seats = '';
+    const fig = o => { try { return GD.SeatFigure ? `<div class="fg-wrap">${GD.SeatFigure.render(o)}</div>` : ''; } catch (err) { return ''; } };
     for (let i = 0; i < 8; i++) {
       const p = players[i], rel = (i - mySeat + 8) % 8, ang = (90 + rel * 45) * Math.PI / 180;
-      const left = 50 + 45 * Math.cos(ang), top = 50 + 43 * Math.sin(ang);
-      if (!p) { seats += `<div class="seat empty" style="left:${left}%;top:${top}%"><div class="chip"><span>空席</span></div></div>`; continue; }
+      const cs = Math.cos(ang).toFixed(4), sn = Math.sin(ang).toFixed(4); // v10.11.33：鑑寶廳圓桌（斜視角橢圓；半徑由 CSS 變數 --hs-rx／--hs-ry 決定）
+      const left = `calc(50% + ${cs} * var(--hs-rx,41.5%))`, top = `calc(54% + ${sn} * var(--hs-ry,29%))`;
+      if (!p) { seats += `<div class="seat empty" style="left:${left};top:${top}">${fig({ seat: i, empty: true })}<div class="chip"><span>空席</span></div></div>`; continue; }
       const c = U.colorOf(p), isMe = isPlayer && p.id === me.id;
       const acting = (room.status === 'playing' && room.currentTurnPlayerId === p.id) || (room.status === 'discussion' && room.currentSpeakerId === p.id);
       const done = rd && rd.passOrder.includes(p.id) && room.status === 'playing';
@@ -522,6 +526,7 @@
         }
       }
 
+      const figHtml = fig({ seat: i, color: c.hex, name: p.name, me: isMe, turn: room.status === 'playing' && room.currentTurnPlayerId === p.id, speak: room.status === 'discussion' && room.currentSpeakerId === p.id, done: !!done, bot: !!p.isBot });
       const onlineCoordinator = Net.mode() === 'online' &&
         !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
       const canShowKick = Net.mode() === 'online'
@@ -549,14 +554,18 @@
 
 
 
-      seats += `<div class="seat ${acting ? 'act' : ''}" style="left:${left}%;top:${top}%;z-index:2;${winnerSeatHalo}" data-act="seat" data-arg="${p.id}" title="點擊插入：${U.esc(U.tag(p))}">
+      seats += `<div class="seat ${acting ? 'act' : ''}${isMe ? ' me' : ''}${isWinner ? ' win' : ''}" style="left:${left};top:${top};z-index:2;${winnerSeatHalo}" data-act="seat" data-arg="${p.id}" title="點擊插入：${U.esc(U.tag(p))}">
         ${kickBtn}
         ${takeoverControl}
         ${tail ? '<span class="mark tail">尾家</span>' : first ? '<span class="mark">⭐首家</span>' : ''}
-        <div class="chip" style="background:${c.hex};color:${c.text};${winnerChipGlow}"><small>${c.short}${isMe ? '（我）' : ''}${p.isBot ? '' : ' 👤'}</small><span>${U.esc(p.name)}</span>${done ? '<div class="done">✓</div>' : ''}</div>
+        ${figHtml}<div class="chip" style="background:${c.hex};color:${c.text};${winnerChipGlow}"><small>${c.short}${isMe ? '（我）' : ''}${p.isBot ? '' : ' 👤'}</small><span>${U.esc(p.name)}</span>${done ? '<div class="done">✓</div>' : ''}</div>
         ${showRole ? `<span class="role" style="${winnerRoleStyle}">${p.role}</span>` : ''}</div>`;
     }
-    UI.html('oval', `<div class="felt"><div class="st"><span>${U.esc(status)}</span><span class="red">${U.esc(tip)}</span></div>${centerContentHtml}</div>${seats}`);
+    const ovalHtml = `<div class="felt"><div class="st"><span>${U.esc(status)}</span><span class="red">${U.esc(tip)}</span></div>${centerContentHtml}</div>${seats}`;
+    const ovEl = UI.byId('oval');
+    // 鑑寶廳外殼只掛載一次；動態內容（獸首台＋座位）寫進 #ovalDyn。元件缺席時退回原本的整塊寫法（降級）。
+    if (GD.HallScene && ovEl && (ovEl.__hallMounted || GD.HallScene.mount(ovEl))) UI.html('ovalDyn', ovalHtml);
+    else UI.html('oval', ovalHtml);
   }
 
   UI.on('inspect', name => {
@@ -699,7 +708,7 @@
   }
 
   function renderVotes(room) {
-    if (!room || !room.rounds.length) { UI.html('votePager', ''); return UI.html('voteBody', '<div class="xs mute">開局後才會抽出當回合四尊獸首</div>'); }
+    if (!room || !room.rounds.length) { UI.html('votePager', ''); return UI.html('voteBody', '<div class="panel-empty">開局後才會抽出當回合四尊獸首</div>'); }
     S.voteRound = clampRound(S.voteRound, room);
     const rd = room.rounds[S.voteRound], vr = rd.voteResults, over = room.status === 'gameover';
     UI.html('votePager', UI.pager('vround', S.voteRound, room.rounds.length));
@@ -723,7 +732,7 @@
   });
 
   function renderSpeeches(room) {
-    if (!room || !room.rounds.length) { UI.html('speechPager', ''); return UI.html('speechBody', '<div class="xs mute">開局後，全場發言與系統摘要會即時記錄在這裡。</div>'); }
+    if (!room || !room.rounds.length) { UI.html('speechPager', ''); return UI.html('speechBody', '<div class="panel-empty">開局後，全場發言與系統摘要會即時記錄在這裡。</div>'); }
     S.speechRound = clampRound(S.speechRound, room);
     const rd = room.rounds[S.speechRound];
     UI.html('speechPager', UI.pager('sround', S.speechRound, room.rounds.length));
@@ -739,7 +748,7 @@
       return `<div class="say ${isHuman ? 'human' : ''} ${historicalSource === 'gemini' ? 'gem' : ''}">
         <div class="row between">${sealPlayer ? UI.seal(sealPlayer, `data-act="seat" data-arg="${p.id}" style="cursor:pointer"`) : `<span class="pill">${U.esc(actorName)}</span>`}<span class="xs mono mute">R${rd.roundNum} ${U.esc(sp.time || '')}</span></div>
         <div class="sum">📌 ${U.esc(fixedSummary)}</div><div class="sm">${U.esc(sp.text)}</div></div>`;
-    }).join('') : `<div class="xs mute center" style="padding:20px 0">第 ${rd.roundNum} 回合尚無發言</div>`);
+    }).join('') : `<div class="panel-empty">第 ${rd.roundNum} 回合尚無發言</div>`);
   }
 
   GD.ChainMarkers = { count: countChainMarks, save: saveChainMark, max: MAX_CHAIN_PERSONAL_MARKS };

@@ -3,46 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>古董局中局 v10.11.36｜Gemini 自主玩家系統</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=10.11.13">
+  <title>古董局中局 v10.11.37｜Gemini 自主玩家系統</title>
+  <link rel="stylesheet" href="css/style.css?v=10.11.37">
   <link rel="icon" href="favicon.ico" type="image/x-icon">
-  <style>
-    /* 桌面版：讓陳詞紀錄橫跨「第一人稱牌桌 (#colC)」與「掌眼陳詞 (#colR)」兩欄總寬度 */
-    @media (min-width: 961px) {
-      #board .cols {
-        display: grid;
-        grid-template-columns: 1fr 1.15fr 1fr;
-        align-items: start;
-        gap: 14px;
-      }
-      #colL { grid-column: 1; grid-row: 1 / span 2; }
-      #colC { grid-column: 2; grid-row: 1; }
-      #colR { grid-column: 3; grid-row: 1; }
-      #speechLogPanel { grid-column: 2 / span 2; grid-row: 2; }
-    }
-    @media (max-width: 960px) {
-      #board:not([data-tab="speech"]) #speechLogPanel { display: none !important; }
-    }
-    /* 2.5秒倒數進度條動畫 */
-    @keyframes sendCountdown {
-      from { width: 100%; }
-      to { width: 0%; }
-    }
-    #sendBar i {
-      display: inline-block;
-      height: 6px;
-      background: var(--red);
-      border-radius: 3px;
-      vertical-align: middle;
-      width: 100%;
-    }
-    #sendBar.counting i {
-      animation: sendCountdown 2.5s linear forwards;
-    }
-  </style>
 </head>
 <body>
   <div id="toasts" aria-live="polite"></div>
@@ -51,7 +14,7 @@
     <div class="row">
       <div class="logo" data-act="home" title="返回大廳">古</div>
       <div>
-        <h1>古董局中局 <span class="pill">v10.11.36</span></h1>
+        <h1>古董局中局 <span class="pill">v10.11.37</span></h1>
         <div class="sub">全智能語音博弈・自我進化版</div>
       </div>
     </div>
@@ -66,7 +29,7 @@
   <!-- ========== 首頁：角色圖鑑 + 入口 + 進行中房間 ========== -->
   <main id="home">
     <section class="panel col">
-      <div class="row between"><span class="stamp" id="gCamp"></span><span class="xs b mono" id="gCount"></span></div>
+      <div class="panel-h"><span>📖 角色圖鑑</span><span class="row" style="gap:6px"><span class="stamp" id="gCamp"></span><span class="xs b mono" id="gCount"></span></span></div>
       <div class="portrait" id="gPortrait">
         <button class="btn nav prev" data-act="gal" data-arg="-1" aria-label="上一位角色">◀</button>
         <button class="btn nav next" data-act="gal" data-arg="1" aria-label="下一位角色">▶</button>
@@ -197,7 +160,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js" onerror="void 0"></script>
 
   <!-- 載入順序：設定 → 工具 → 規則 → 引擎 → 電腦大腦 → 網路/語音 → UI → 啟動 -->
-  <script src="js/config.js?v=10.11.13"></script>
+  <script src="js/config.js?v=10.11.37"></script>
   <script src="js/utils.js?v=10.11.13"></script>
   <script src="js/roster.js?v=10.11.13"></script>
   <script src="js/core/rules.js?v=10.11.13"></script>
@@ -217,17 +180,21 @@
   <script src="js/bot/review.js?v=10.11.13"></script>
   <script src="js/core/firestore-retry.js?v=10.11.15"></script>
   <script src="js/net.js?v=10.11.36"></script>
-  <script src="js/room-security.js?v=10.11.36"></script>
+  <script src="js/room-security.js?v=10.11.37"></script>
   <script src="js/voice.js?v=10.11.13"></script>
   <script src="js/offline-voice.js?v=10.11.13"></script>
   <script src="js/tts.js?v=10.11.13"></script>
   <script src="js/ui/art.js?v=10.11.13"></script>
+  <script src="js/ui/seat-figure.js?v=10.11.31"></script>
+  <script src="js/ui/beast-head.js?v=10.11.32"></script>
+  <script src="js/ui/hall-scene.js?v=10.11.33"></script>
+  <script src="js/ui/camera.js?v=10.11.37"></script>
   <script src="js/ui/ui.js?v=10.11.13"></script>
-  <script src="js/ui/home.js?v=10.11.27"></script>
-  <script src="js/ui/board.js?v=10.11.36"></script>
+  <script src="js/ui/home.js?v=10.11.37"></script>
+  <script src="js/ui/board.js?v=10.11.37"></script>
   <script src="js/ui/console.js?v=10.11.13"></script>
   <script src="js/ui/speech.js?v=10.11.13"></script>
-  <script src="js/ui/gameover.js?v=10.11.13"></script>
+  <script src="js/ui/gameover.js?v=10.11.37"></script>
   <script src="js/main.js?v=10.11.13"></script>
 </body>
 </html>
