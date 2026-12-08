@@ -829,7 +829,7 @@
         totalApiAttempts: Number(prior.lifetimeApiAttempts) || 0,
         reason: failure || 'Gemini 尚未回傳合法行動決策。', retryAt: exhausted ? 0 : nextAt,
         exhausted, failureCode: requestTooLarge ? 'REQUEST_TOO_LARGE' : '',
-        retryAvailable: exhausted && !budgetBlocked && prior.manualRetryCount < MAX_MANUAL_RESTARTS && prior.lifetimeApiAttempts < MAX_LIFETIME_ATTEMPTS_PER_TASK
+        retryAvailable: exhausted && !requestTooLarge && !budgetBlocked && prior.manualRetryCount < MAX_MANUAL_RESTARTS && prior.lifetimeApiAttempts < MAX_LIFETIME_ATTEMPTS_PER_TASK
       };
       emitThinking(Driver.thinking);
       return false;
@@ -1220,7 +1220,7 @@
           retryAt: exhausted ? 0 : (scheduledRepair ? prior.nextAt : nextAt),
           exhausted,
           failureCode: requestTooLarge ? 'REQUEST_TOO_LARGE' : '',
-          retryAvailable: exhausted && !budgetBlocked && prior.manualRetryCount < MAX_MANUAL_RESTARTS && prior.lifetimeApiAttempts < MAX_LIFETIME_ATTEMPTS_PER_TASK
+          retryAvailable: exhausted && !requestTooLarge && !budgetBlocked && prior.manualRetryCount < MAX_MANUAL_RESTARTS && prior.lifetimeApiAttempts < MAX_LIFETIME_ATTEMPTS_PER_TASK
         };
         emitThinking(Driver.thinking);
         return false;
@@ -1562,7 +1562,7 @@
         attempt: Number(prior.generationCycles) || 0, totalApiAttempts: Number(prior.lifetimeApiAttempts) || 0,
         reason: failure || 'Gemini 尚未產生合法投票決策。', retryAt: exhausted ? 0 : nextAt,
         exhausted, failureCode: requestTooLarge ? 'REQUEST_TOO_LARGE' : '',
-        retryAvailable: exhausted && !budgetBlocked && prior.manualRetryCount < MAX_MANUAL_RESTARTS && prior.lifetimeApiAttempts < MAX_LIFETIME_ATTEMPTS_PER_TASK };
+        retryAvailable: exhausted && !requestTooLarge && !budgetBlocked && prior.manualRetryCount < MAX_MANUAL_RESTARTS && prior.lifetimeApiAttempts < MAX_LIFETIME_ATTEMPTS_PER_TASK };
       emitThinking(Driver.thinking);
       return false;
     }
