@@ -754,8 +754,10 @@
           const configuredModels = Array.isArray(GD.CONFIG.GEMINI_MODELS) ? GD.CONFIG.GEMINI_MODELS.filter(Boolean) : [];
           const selectedModel = prior.retryModel || configuredModels[Math.min(Number(prior.modelCursor) || 0, Math.max(0, configuredModels.length - 1))];
           if (!selectedModel) throw new Error('沒有可用的 Gemini 行動模型');
-          let prompt = Speech.buildTurnAutonomyPrompt(bot, snap, plan, A);
-          if (prior.lastFailure) prompt += `\n\n【上一份行動決策未通過驗收】\n${prior.lastFailure}\n請保留策略自主性，修正 JSON 的查驗數量、技能合法性或傳牌對象。`;
+          let prompt = Speech.buildTurnAutonomyPrompt(bot, snap, plan, A, { compact: !!prior.compactPrompt });
+          if (prior.lastFailure && !isRequestTooLarge(prior.lastFailure)) {
+            prompt += `\n\n【上一份行動決策未通過驗收】\n${String(prior.lastFailure).slice(0, 700)}\n請保留策略自主性，修正 JSON 的查驗數量、技能合法性或傳牌對象。`;
+          }
           Gemini.setUsageContext && Gemini.setUsageContext({ gameId: snap.gameId, purpose: 'turn-decision', botId });
           generatedRaw = await Gemini.generate(prompt, {
             temperature: Number(GD.CONFIG.GEMINI_DECISION_TEMPERATURE) || 1.0, thinkingLevel: chooseThinkingLevel('turn', snap), maxTokens: Number(GD.CONFIG.GEMINI_TURN_MAX_OUTPUT_TOKENS) || 1800, responseMimeType: 'application/json',
@@ -812,7 +814,10 @@
       const nextAt = cooldown > now ? cooldown : now + Math.min(30000, 1200 * Math.pow(2, Math.min(5, prior.generationCycles || 0)));
       const budgetBlocked = isBudgetBlocked(snap.gameId);
       const requestTooLarge = isRequestTooLarge(failure);
-      const exhausted = requestTooLarge || budgetBlocked || prior.totalApiAttempts >= MAX_SPEECH_HTTP_ATTEMPTS || prior.generationCycles >= MAX_SPEECH_GENERATIONS || prior.lifetimeApiAttempts >= MAX_LIFETIME_ATTEMPTS_PER_TASK || prior.localFailureCycles >= MAX_LOCAL_FAILURE_CYCLES;
+      const wasCompactPrompt = !!prior.compactPrompt;
+      // One 413 triggers one compact turn-prompt retry. A second 413 stops safely.
+      if (requestTooLarge && !wasCompactPrompt) prior.compactPrompt = true;
+      const exhausted = (requestTooLarge && wasCompactPrompt) || budgetBlocked || prior.totalApiAttempts >= MAX_SPEECH_HTTP_ATTEMPTS || prior.generationCycles >= MAX_SPEECH_GENERATIONS || prior.lifetimeApiAttempts >= MAX_LIFETIME_ATTEMPTS_PER_TASK || prior.localFailureCycles >= MAX_LOCAL_FAILURE_CYCLES;
       recordAttempt(prior, { taskType: 'turn', generation: prior.generationCycles, httpAttempts: metrics.attempts,
         model: metrics.usedModel, reason: failure, rawResponse: generatedRaw, usage: metrics.usage });
       setRetry(turnRetries, 'turn', taskKey, { ...prior, plan, A, mind, lastFailure: failure || 'Gemini 尚未回傳合法行動決策。', nextAt: exhausted ? 0 : nextAt, exhausted, budgetBlocked, pending: null });
@@ -829,7 +834,7 @@
         totalApiAttempts: Number(prior.lifetimeApiAttempts) || 0,
         reason: failure || 'Gemini 尚未回傳合法行動決策。', retryAt: exhausted ? 0 : nextAt,
         exhausted, failureCode: requestTooLarge ? 'REQUEST_TOO_LARGE' : '',
-        retryAvailable: exhausted && !requestTooLarge && !budgetBlocked && prior.manualRetryCount < MAX_MANUAL_RESTARTS && prior.lifetimeApiAttempts < MAX_LIFETIME_ATTEMPTS_PER_TASK
+        retryAvailable: exhausted && !budgetBlocked && prior.manualRetryCount < MAX_MANUAL_RESTARTS && prior.lifetimeApiAttempts < MAX_LIFETIME_ATTEMPTS_PER_TASK
       };
       emitThinking(Driver.thinking);
       return false;

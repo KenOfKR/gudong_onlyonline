@@ -1350,11 +1350,24 @@
     ].join('\n\n');
   }
 
-  function buildTurnAutonomyPrompt(bot, room, plan, A) {
+  function boundTurnPromptSection(value, maxChars, headRatio = 0.68) {
+    const source = String(value || '');
+    if (source.length <= maxChars) return source;
+    const marker = '\n\n【為避免代理封包過大，已省略部分較早的背景摘要；保留本輪行動契約與最新上下文】\n\n';
+    const available = Math.max(0, maxChars - marker.length);
+    const head = Math.floor(available * headRatio);
+    const tail = available - head;
+    return source.slice(0, head) + marker + (tail ? source.slice(-tail) : '');
+  }
+
+  function buildTurnAutonomyPrompt(bot, room, plan, A, options = {}) {
     // Action decisions are not speech commitments. Do not feed Strategy.plan draft claims
     // into Gemini's turn-action context as if they had already been publicly approved.
+    // Compact mode changes context size only; action rules and output contract remain intact.
+    const compact = !!(options && options.compact);
     const actionPlan = { ...(plan || {}), claims: [], withheldClaims: [] };
-    const base = buildPrompt(bot, room, actionPlan, A, { autonomous: true, action: true });
+    const fullBase = buildPrompt(bot, room, actionPlan, A, { autonomous: true, action: true });
+    const base = boundTurnPromptSection(fullBase, compact ? 10500 : 17500, compact ? 0.72 : 0.68);
     const rd = U.curRound(room) || {};
     const log = (rd.turnLogs || {})[bot.id] || {};
     const remaining = GD.Engine && GD.Engine.remainingToAct ? GD.Engine.remainingToAct(room) : [];
@@ -1392,9 +1405,13 @@
       knownTeammates: knownYaoPartner ? [{id:String(knownYaoPartner.id),role:String(knownYaoPartner.role),name:String(knownYaoPartner.name || '')}] : [],
       remainingPassCandidates: remaining.map(player=>({id:player.id,name:player.name,color:player.colorId})),
       publicPlayers: room.players.filter(player=>player.id!==bot.id).map(player=>({id:player.id,name:player.name,color:player.colorId})),
-      accessibleEvidence: collectAccessibleEvidence(room, bot),
-      ownPreviousHypotheses: ((rd.mind||{})[bot.id]||{}).geminiCognition?.opponentModels || [],
-      ownPrivateHistory: collectOwnPrivateHistory(room, bot)
+      accessibleEvidence: collectAccessibleEvidence(room, bot)
+        .slice(-(compact ? 24 : 48))
+        .map(item => ({ ...item, summary: String(item.summary || '').slice(0, compact ? 120 : 180) })),
+      ownPreviousHypotheses: (((rd.mind||{})[bot.id]||{}).geminiCognition?.opponentModels || [])
+        .slice(-(compact ? 4 : 8))
+        .map(item => ({ ...item, evidence: Array.isArray(item.evidence) ? item.evidence.slice(0, 2).map(value => String(value).slice(0, 120)) : [] })),
+      ownPrivateHistory: collectOwnPrivateHistory(room, bot).slice(-(compact ? 2 : 3))
     };
     // The output schema must match the acting role's actual quota and ability.
     // A generic one-beast/skip example is invalid for Fang (0 beast checks + camp check)
@@ -1430,7 +1447,8 @@
       '【自主推理要求】只提出本次有新證據或判斷變化的對手模型，欄位 opponentModels 可為空陣列、最多 3 位；其餘沿用最新紀錄。每項必須引用 accessibleEvidence 中該玩家的 evidenceRefs，不得引用其他玩家私有資料。沒有可引用證據者必須保留 unknown。',
       '【輸出格式】只輸出可解析 JSON，不要 Markdown 圍欄或額外文字。以下範例依你的真實角色、查驗配額與技能格式產生；所有尖括號內都是佔位說明，必須替換成可用清單中的真實值，不可原樣輸出：',
       JSON.stringify(turnOutputExample),
-      '【最後檢查】inspectBeasts 數量必須剛好等於 inspectQuotaRemaining；skillAction 必須符合 currentRole 與 allowedSkillAction；候選清單非空時 nextPlayerId 必須是其中一個 ID；每個非空 evidenceRefs 都必須是 accessibleEvidence 中對應玩家的 ref；無證據時不猜角色或陣營。'
+      '【最後檢查】inspectBeasts 數量必須剛好等於 inspectQuotaRemaining；skillAction 必須符合 currentRole 與 allowedSkillAction；候選清單非空時 nextPlayerId 必須是其中一個 ID；每個非空 evidenceRefs 都必須是 accessibleEvidence 中對應玩家的 ref；無證據時不猜角色或陣營。',
+      compact ? '【精簡重試】背景摘要已縮短；仍須完整輸出合法查驗、技能與 nextPlayerId，不得省略必要欄位。' : ''
     ].filter(Boolean).join('\n\n');
   }
 
