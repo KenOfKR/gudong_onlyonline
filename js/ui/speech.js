@@ -100,10 +100,15 @@
     const phase = ({ turn: '傳牌／技能／查驗行動', speech: '公開發言', vote: '獸首投票', person_vote: '最終人物指認' })[t.taskType] || '自主決策';
     if (t.waiting) {
       if (t.exhausted) {
-        const message = `⏳ 電腦玩家這一步暫時未完成。`;
+        const requestTooLarge = t.failureCode === 'REQUEST_TOO_LARGE';
+        const message = requestTooLarge
+          ? '⚠️ Gemini 請求內容過大（HTTP 413），已停止對同一份內容反覆重送。'
+          : '⏳ 電腦玩家這一步暫時未完成。';
         const button = t.retryAvailable
           ? '<button class="btn xs jade" data-act="retryGeminiSpeech" style="margin-left:6px">重新嘗試</button>'
-          : '<span class="xs mute">此 Bot 已耗盡安全重試額度，系統保留本局且不會代替它編票。</span>';
+          : requestTooLarge
+            ? '<span class="xs mute">請求仍超過代理限制；請先縮短公開發言內容或提示上下文，再重新嘗試。</span>'
+            : '<span class="xs mute">此 Bot 已耗盡安全重試額度，系統保留本局且不會代替它編票。</span>';
         UI.html('thinking', `<span>${message}</span> ${button}`);
       } else {
         const progress = t.progress && t.progress.total > 0 ? `（AI 決策 ${Math.min(t.progress.completed, t.progress.total)}/${t.progress.total}）` : '';

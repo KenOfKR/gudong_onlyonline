@@ -36,7 +36,7 @@
       restoredUsage.byGame[key].byBot[botId] = normalizeUsageRow(restoredUsage.byGame[key].byBot[botId]);
     });
   });
-  const state = { mode: null, cooldownUntil: 0, circuitUntil: 0, timeoutStreak: 0, lastError: '', calls: 0, httpAttempts: 0, ok: 0, lastModel: '', fallbackCount: 0, lastCallMs: 0, lastAttempts: 0, lastAttemptModels: [], totalCallMs: 0, lastUsage: null, usageContext: null, usageTotals: restoredUsage };
+  const state = { mode: null, cooldownUntil: 0, circuitUntil: 0, timeoutStreak: 0, lastError: '', calls: 0, httpAttempts: 0, ok: 0, lastModel: '', fallbackCount: 0, lastCallMs: 0, lastAttempts: 0, lastAttemptModels: [], totalCallMs: 0, lastUsage: null, usageContext: null, lastRequestBytes: 0, usageTotals: restoredUsage };
 
   const enabled = () => GD.store.get(C.STORAGE.useGemini, true) !== false;
 
@@ -73,21 +73,28 @@
 
   async function post(url, payload, timeoutMs = C.GEMINI_TIMEOUT_MS) {
     const ctl = new AbortController();
+    const requestBody = JSON.stringify(payload);
+    const requestBytes = typeof TextEncoder !== 'undefined'
+      ? new TextEncoder().encode(requestBody).byteLength
+      : unescape(encodeURIComponent(requestBody)).length;
     const timer = setTimeout(() => ctl.abort(), Math.max(1, timeoutMs));
     try {
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: requestBody,
         signal: ctl.signal
       });
       // Keep the abort timer alive until the response body is parsed. Fetch may
       // resolve when headers arrive while response.json() is still stalled.
       let data = null;
-      if (response.status === 429 || response.ok) {
+      let errorText = '';
+      if (response.status === 413) {
+        try { errorText = String(await response.text() || '').replace(/\s+/g, ' ').slice(0, 320); } catch (_) {}
+      } else if (response.status === 429 || response.ok) {
         try { data = await response.json(); } catch (error) { throw error; }
       }
-      return { status: response.status, ok: response.ok, headers: response.headers, data };
+      return { status: response.status, ok: response.ok, headers: response.headers, data, errorText, requestBytes };
     } finally { clearTimeout(timer); }
   }
 
@@ -315,6 +322,14 @@
       const payload = bodyFor(prompt, opts);
       try {
         const resp = await post(url, payload, timeoutMs);
+        state.lastRequestBytes = Number(resp.requestBytes) || 0;
+        if (resp.status === 413) {
+          recordHttpFailure(413);
+          const detail = String(resp.errorText || '').trim();
+          lastFailure = `HTTP 413：Gemini 代理拒絕過大的請求（JSON 約 ${state.lastRequestBytes} bytes）${detail ? `；代理回應：${detail}` : ''}`;
+          state.lastError = lastFailure;
+          break; // Request size is model-independent; do not retry the same oversized body against another model.
+        }
         if (resp.status === 429) {
           recordHttpFailure(429);
           const details = resp.data && typeof resp.data === 'object' ? resp.data : {};
