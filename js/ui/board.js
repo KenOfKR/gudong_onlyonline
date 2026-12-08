@@ -249,13 +249,30 @@
     const room = Net.room(), me = UI.me();
     if (!room || Net.mode() !== 'online' || !me || typeof me.seatIndex !== 'number' ||
         (GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room))) return;
-    if (!confirm('確定由你手動接任房主與電腦玩家協調權？原房主若仍在線，將失去協調權。')) return;
+    if (!confirm('送出接任房主申請？目前可信任房主在線時，必須由原房主確認；原房主逾時離線時，才會依 Worker 的逾時規則嘗試接管。')) return;
     try {
       await GD.RoomSecurity.claimAuthority(room);
-      UI.toast('已接任房主；電腦玩家將由你的連線繼續協調。', 'ok');
-      if (GD.Driver && GD.Driver.schedule) GD.Driver.schedule();
+      UI.toast('已送出接任申請，等待目前可信任房主確認。', 'ok');
     } catch (error) {
-      UI.toast('接任房主失敗：' + String(error && error.message || error), 'warn');
+      UI.toast('接任申請失敗：' + String(error && error.message || error), 'warn');
+    }
+  });
+
+  UI.on('accept-host-transfer', async () => {
+    const room = Net.room();
+    const request = room && room.hostTransferRequest;
+    const target = request && (room.players || []).find(player =>
+      player && !player.isBot && String(player.id || '') === String(request.playerId || '') &&
+      String(player.authUid || '') === String(request.authUid || '')
+    );
+    if (!room || !target || !GD.RoomSecurity ||
+        !GD.RoomSecurity.isCoordinator(room)) return;
+    if (!confirm('確定將可信任房主與電腦玩家協調權移交給「' + String(target.name || '玩家') + '」？')) return;
+    try {
+      await GD.RoomSecurity.acceptAuthorityTransfer(room);
+      UI.toast('房主權限已完成移交。', 'ok');
+    } catch (error) {
+      UI.toast('房主移交失敗：' + String(error && error.message || error), 'warn');
     }
   });
 
@@ -330,11 +347,33 @@
       renderPeopleTag('👀', '觀戰者', actualSpectators),
       renderPeopleTag('🏃', '大廳遊蕩中', lobbyWanderers)
     ].join('');
-    const canClaimHost = Net.mode() === 'online' && isPlayer && !(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
+    const isTrustedCoordinator = Net.mode() === 'online' &&
+      !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
+    const canClaimHost = Net.mode() === 'online' && isPlayer && !isTrustedCoordinator;
+    const transferRequest = room.hostTransferRequest && typeof room.hostTransferRequest === 'object'
+      ? room.hostTransferRequest : null;
+    const transferRequestedAt = Number(transferRequest && transferRequest.requestedAt) || 0;
+    const transferRequestFresh = !!(transferRequest && transferRequest.requestId &&
+      transferRequest.playerId && transferRequest.authUid && transferRequestedAt > 0 &&
+      Date.now() - transferRequestedAt <= 120000 && transferRequestedAt <= Date.now() + 30000);
+    const transferTarget = transferRequestFresh ? (room.players || []).find(player =>
+      player && !player.isBot && String(player.id || '') === String(transferRequest.playerId) &&
+      String(player.authUid || '') === String(transferRequest.authUid)
+    ) : null;
+    const ownTransferRequest = !!(transferTarget && me &&
+      String(transferTarget.id) === String(me.id));
     const claimHostHtml = canClaimHost
-      ? ' <button type="button" class="btn gold" data-act="claim-host" style="margin-left:8px;padding:3px 9px;font-size:11px">手動接任房主</button>'
+      ? (transferRequestFresh
+        ? ' <span class="xs" style="margin-left:8px;color:#92400e">已有接任申請等待房主處理</span>'
+        : ' <button type="button" class="btn gold" data-act="claim-host" style="margin-left:8px;padding:3px 9px;font-size:11px">申請接任房主</button>')
       : '';
-    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${specHtml}${claimHostHtml}`);
+    const acceptHostTransferHtml = isTrustedCoordinator && transferTarget
+      ? ' <button type="button" class="btn gold" data-act="accept-host-transfer" style="margin-left:8px;padding:3px 9px;font-size:11px">同意 ' + U.esc(transferTarget.name || '玩家') + ' 接任</button>'
+      : '';
+    const ownRequestHtml = ownTransferRequest && !isTrustedCoordinator
+      ? ' <span class="xs" style="margin-left:8px;color:#92400e">接任申請已送出，等待房主確認</span>'
+      : '';
+    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${specHtml}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}`);
 
     UI.text('bRound', rd ? `第 ${rd.roundNum} 回合` : '大廳準備中');
     UI.text('bPhase', PHASE[room.status] || '');

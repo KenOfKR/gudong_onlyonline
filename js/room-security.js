@@ -767,6 +767,198 @@
     return false;
   }
 
+  const HOST_TRANSFER_REQUEST_TTL_MS = 120000;
+
+  function freshHostTransferRequest(room) {
+    const request = room && room.hostTransferRequest;
+    const requestedAt = Number(request && request.requestedAt) || 0;
+    if (!request || !request.requestId || !request.playerId || !request.authUid ||
+        !requestedAt || Date.now() - requestedAt > HOST_TRANSFER_REQUEST_TTL_MS ||
+        requestedAt > Date.now() + 30000) return null;
+    return request;
+  }
+
+  async function restorePublicHostAfterFailedHandoff(room, trustedHostId, trustedHostUid, attemptedHostId) {
+    try {
+      const snapshot = await rootRef(room).get();
+      if (!snapshot.exists) return false;
+      const rootData = snapshot.data() || {};
+      const latest = Net.room() || Net.bgRoom() || room;
+      if (String(rootData.hostPlayerId || '') !== String(trustedHostId) ||
+          String(rootData.hostUid || '') !== String(trustedHostUid) ||
+          String(latest.hostId || '') !== String(attemptedHostId)) return false;
+      const key = docId(room.roomId);
+      explicitAuthorityHandoffs.add(key);
+      try {
+        return await Net.act(draft => {
+          if (String(draft.hostId || '') !== String(attemptedHostId) ||
+              String(draft.roomId || '') !== String(room.roomId)) return false;
+          draft.hostId = String(trustedHostId);
+          draft.hostAuthUid = String(trustedHostUid);
+          delete draft.hostTransferRequest;
+          return true;
+        });
+      } finally {
+        explicitAuthorityHandoffs.delete(key);
+      }
+    } catch (error) {
+      console.warn('[room-security][host-handoff] public-host rollback failed', error && error.message || error);
+      return false;
+    }
+  }
+
+  async function submitAuthorityTransferRequest(room) {
+    const active = Net.room() || Net.bgRoom() || room;
+    if (!active || Net.mode() !== 'online' || !db()) {
+      throw new Error('只有線上房間可以申請接任房主。');
+    }
+    const uid = nowUid();
+    const player = (active.players || []).find(item =>
+      item && !item.isBot && String(item.id) === String(Net.myId)
+    );
+    if (!uid || !player || String(player.authUid || '') !== uid) {
+      throw new Error('只有已完成身分驗證且綁定有效座位的真人可以申請接任。');
+    }
+
+    const authority = await ensureAuthority(active);
+    await registerOwnSeat(active);
+    if (Security.isCoordinator(active)) return true;
+
+    const trustedHostId = String(authority.hostPlayerId || '');
+    const trustedHostUid = String(authority.hostUid || '');
+    const heartbeatAt = Date.parse(String(authority.heartbeatAt || '')) || 0;
+    const staleEnough = heartbeatAt > 0 && Date.now() - heartbeatAt > 25000;
+
+    // The same authenticated account may repair its own public host marker.
+    // A different account may self-take over only after the heartbeat is stale;
+    // the Worker remains the final authority and enforces its own stale window.
+    if (trustedHostUid === uid || staleEnough) {
+      const committed = await Net.act(draft => {
+        const self = (draft.players || []).find(item =>
+          item && !item.isBot && String(item.id || '') === String(player.id) &&
+          String(item.authUid || '') === uid
+        );
+        if (!self || String(draft.roomId || '') !== String(active.roomId)) return false;
+        draft.hostId = String(player.id);
+        draft.hostAuthUid = uid;
+        delete draft.hostTransferRequest;
+        return true;
+      });
+      if (!committed) throw new Error('無法更新公開房主欄位，請重新整理房間後再試。');
+      try {
+        await waitForTrustedHost(active, player.id, uid, 10);
+        return true;
+      } catch (error) {
+        await restorePublicHostAfterFailedHandoff(active, trustedHostId, trustedHostUid, player.id);
+        throw new Error('可信房主尚未授權接任；公開房主欄位已嘗試回復，請稍後再試。');
+      }
+    }
+
+    const trustedHostPlayer = (active.players || []).find(item =>
+      item && !item.isBot && String(item.id || '') === trustedHostId &&
+      String(item.authUid || '') === trustedHostUid
+    );
+    const trustedHostIsActive = !!(trustedHostId && trustedHostUid &&
+      Number(authority.schema) === 2 &&
+      Array.isArray(authority.activePlayerIds) &&
+      authority.activePlayerIds.map(String).includes(trustedHostId) &&
+      authority.activeBindings &&
+      String(authority.activeBindings[trustedHostId] || '') === trustedHostUid &&
+      trustedHostPlayer);
+    if (!trustedHostIsActive) {
+      throw new Error('目前可信房主尚未完成離線逾時，且找不到有效的原房主座位；為避免權限分裂，暫時不能接任。');
+    }
+
+    const existing = freshHostTransferRequest(active);
+    if (existing && String(existing.playerId) !== String(player.id)) {
+      throw new Error('目前已有另一位玩家提出接任申請，請等待房主處理。');
+    }
+    if (existing && String(existing.playerId) === String(player.id) &&
+        String(existing.authUid) === uid) return true;
+
+    const request = {
+      requestId: GD.U && GD.U.uid ? GD.U.uid('handoff') : 'handoff_' + Date.now().toString(36),
+      playerId: String(player.id),
+      authUid: uid,
+      playerName: String(player.name || ''),
+      requestedAt: Date.now()
+    };
+    const committed = await Net.act(draft => {
+      const self = (draft.players || []).find(item =>
+        item && !item.isBot && String(item.id || '') === String(player.id) &&
+        String(item.authUid || '') === uid
+      );
+      if (!self || String(draft.roomId || '') !== String(active.roomId) ||
+          String(draft.hostId || '') !== trustedHostId) return false;
+      const pending = freshHostTransferRequest(draft);
+      if (pending && String(pending.playerId) !== String(player.id)) return false;
+      draft.hostTransferRequest = request;
+      return true;
+    });
+    if (!committed) throw new Error('接任申請未能寫入房間，可能已有其他申請或房主狀態已改變。');
+    return true;
+  }
+
+  async function acceptAuthorityTransferRequest(room) {
+    const active = Net.room() || Net.bgRoom() || room;
+    if (!active || Net.mode() !== 'online' || !db()) {
+      throw new Error('目前沒有可處理的線上房間。');
+    }
+    const uid = nowUid();
+    const rootSnapshot = await rootRef(active).get();
+    if (!rootSnapshot.exists) throw new Error('找不到房間可信授權 Root，無法移交房主。');
+    const rootData = rootSnapshot.data() || {};
+    authorityCache.set(docId(active.roomId), rootData);
+    if (!Security.isCoordinator(active) || !Security.hasAuthority(active)) {
+      throw new Error('只有目前可信任房主可以同意接任申請。');
+    }
+
+    const request = freshHostTransferRequest(active);
+    if (!request) throw new Error('接任申請已逾時或不存在，請對方重新申請。');
+    const targetId = String(request.playerId);
+    const targetUid = String(request.authUid);
+    const target = (active.players || []).find(item =>
+      item && !item.isBot && String(item.id || '') === targetId &&
+      String(item.authUid || '') === targetUid
+    );
+    const activeTarget = Array.isArray(rootData.activePlayerIds) &&
+      rootData.activePlayerIds.map(String).includes(targetId) &&
+      rootData.activeBindings &&
+      String(rootData.activeBindings[targetId] || '') === targetUid;
+    if (!target || !activeTarget) {
+      throw new Error('申請者已離開房間或座位授權已失效，拒絕移交。');
+    }
+
+    const oldHostId = String(rootData.hostPlayerId || '');
+    const oldHostUid = String(rootData.hostUid || '');
+    if (String(active.hostId || '') !== oldHostId || oldHostUid !== uid) {
+      throw new Error('公開房主與可信房主不同步，請先重新整理房間。');
+    }
+
+    const committed = await Net.act(draft => {
+      const latestRequest = freshHostTransferRequest(draft);
+      const latestTarget = (draft.players || []).find(item =>
+        item && !item.isBot && String(item.id || '') === targetId &&
+        String(item.authUid || '') === targetUid
+      );
+      if (!latestRequest || String(latestRequest.requestId) !== String(request.requestId) ||
+          String(draft.hostId || '') !== oldHostId || !latestTarget) return false;
+      draft.hostId = targetId;
+      draft.hostAuthUid = targetUid;
+      delete draft.hostTransferRequest;
+      return true;
+    });
+    if (!committed) throw new Error('接任申請已改變或房間狀態已更新，請重新整理後再試。');
+
+    try {
+      await waitForTrustedHost(active, targetId, targetUid, 10);
+      return true;
+    } catch (error) {
+      await restorePublicHostAfterFailedHandoff(active, oldHostId, oldHostUid, targetId);
+      throw new Error('Worker 尚未確認移交；已嘗試恢復原房主，請檢查授權服務後重試。');
+    }
+  }
+
   const Security = {
     isNewMidGameJoinRejection,
     async afterJoin(room) {
@@ -917,69 +1109,10 @@
     },
     
     async claimAuthority(room) {
-      if (!room || Net.mode() !== 'online' || !db()) {
-        throw new Error('只有線上房間可以接任房主。');
-      }
-    
-      const uid = nowUid();
-      const player = (room.players || []).find(item =>
-        item && !item.isBot && String(item.id) === String(Net.myId)
-      );
-    
-      if (!uid || !player) {
-        throw new Error('只有已完成身分驗證的真人座位可以接任房主。');
-      }
-    
-      const playerId = String(player.id);
-      const roomCode = String(room.roomId);
-    
-      // 1. 先向 Worker 申請移交可信任的房主權限。
-      // 此時不得先修改公開 room.hostId。
-      try {
-        await workerRequest('/v1/authority/transfer', {
-          roomCode,
-          newHostPlayerId: playerId
-        });
-      } catch (error) {
-        throw new Error('房主權限移交尚未完成，請稍後再試。');
-      }
-    
-      // 2. Worker 成功後，確認可信任 Root 已經更新。
-      try {
-        await waitForTrustedHost(room, playerId, uid);
-      } catch (error) {
-        throw new Error('房主權限尚未完成同步，請稍後再試。');
-      }
-    
-      // 3. 確認目前登入者已取得可信任房主權限。
-      const currentRoom = Net.room() || Net.bgRoom() || room;
-    
-      if (!this.isCoordinator(currentRoom)) {
-        throw new Error('房主權限尚未完成同步，請稍後再試。');
-      }
-    
-      // 4. 最後才更新公開房間資料。
-      const committed = await Net.act(draft => {
-        const self = (draft.players || []).find(item =>
-          item && !item.isBot && String(item.id) === playerId
-        );
-    
-        if (!self) return false;
-    
-        draft.hostId = playerId;
-        draft.hostAuthUid = uid;
-        return true;
-      });
-    
-      if (!committed) {
-        throw new Error('公開房主資料更新失敗，請稍後再試。');
-      }
-    
-      const latest = Net.room() || Net.bgRoom() || room;
-    
-      if (Net.commit) Net.commit(latest);
-    
-      return true;
+      return submitAuthorityTransferRequest(room);
+    },
+    async acceptAuthorityTransfer(room) {
+      return acceptAuthorityTransferRequest(room);
     },
 
     refresh(room) {
