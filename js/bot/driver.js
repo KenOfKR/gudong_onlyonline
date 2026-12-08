@@ -59,7 +59,7 @@
     catch (_) { return false; }
   }
   function isRequestTooLarge(reason) {
-    return /\\b413\\b|request entity too large|payload too large|content too large/i.test(String(reason && (reason.message || reason) || ''));
+    return /\b413\b|request entity too large|payload too large|content too large/i.test(String(reason && (reason.message || reason) || ''));
   }
   const RETRY_PERSIST_TTL_MS = 14 * 24 * 60 * 60 * 1000;
   const RETRY_PERSIST_MAX = 120;
@@ -201,7 +201,7 @@
   function classifyTaskFailure(reason, stage = '') {
     const value = String(reason && (reason.message || reason.reason || reason) || '').toLowerCase();
     const where = String(stage || '').toLowerCase();
-    if (/\\b413\\b|request entity too large|payload too large|content too large/.test(value))
+    if (/\b413\b|request entity too large|payload too large|content too large/.test(value))
       return { failureCode: 'REQUEST_TOO_LARGE', category: 'transport', retryable: false };
     if (/429|rate.?limit|too many requests|quota|resource_exhausted/.test(value))
       return { failureCode: 'GEMINI_RATE_LIMIT', category: 'provider', retryable: true };
@@ -278,7 +278,7 @@
     // Reserve at most one final request for repairable model/schema/validation failures;
     // transport errors and billing limits must wait for cooldown/manual intervention.
     const value = String(failure || '').toLowerCase();
-    if (/\\b413\\b|request entity too large|payload too large|content too large|429|rate.?limit|quota|timeout|timed out|network|fetch|offline|connection/.test(value)) return false;
+    if (/\b413\b|request entity too large|payload too large|content too large|429|rate.?limit|quota|timeout|timed out|network|fetch|offline|connection/.test(value)) return false;
     return /json|格式|未通過|驗收|揭露|主張|查驗|合法|不一致|矛盾/.test(value);
   }
 
@@ -1183,7 +1183,7 @@
         const nextAt = apiRetryAt > now ? apiRetryAt : now + Math.min(30000, 1200 * Math.pow(2, Math.min(5, prior.generationCycles || 0)));
         const budgetBlocked = isBudgetBlocked(snap.gameId);
         const requestTooLarge = isRequestTooLarge(failure);
-      let exhausted = requestTooLarge || budgetBlocked || prior.totalApiAttempts >= MAX_SPEECH_HTTP_ATTEMPTS || prior.generationCycles >= MAX_SPEECH_GENERATIONS || prior.lifetimeApiAttempts >= MAX_LIFETIME_ATTEMPTS_PER_TASK || prior.localFailureCycles >= MAX_LOCAL_FAILURE_CYCLES;
+        let exhausted = requestTooLarge || budgetBlocked || prior.totalApiAttempts >= MAX_SPEECH_HTTP_ATTEMPTS || prior.generationCycles >= MAX_SPEECH_GENERATIONS || prior.lifetimeApiAttempts >= MAX_LIFETIME_ATTEMPTS_PER_TASK || prior.localFailureCycles >= MAX_LOCAL_FAILURE_CYCLES;
         recordAttempt(prior, { taskType: 'speech', generation: prior.generationCycles, httpAttempts: geminiMetrics.attempts,
           model: geminiMetrics.usedModel, reason: failure, rawResponse: generatedRaw, usage: geminiMetrics.usage });
         let scheduledRepair = false;
