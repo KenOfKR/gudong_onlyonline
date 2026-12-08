@@ -683,7 +683,7 @@
       };
       if (labels[state.state]) node.textContent = labels[state.state];
     }
-    if (state.state === 'neural-failed') UI.toast('神經語音目前無法使用，這句已靜音略過，不會改用 Google 女聲。', 'warn');
+    // 神經語音服務失敗時維持靜音略過；不彈出警告，避免每句發言反覆打斷遊戲。
   });
 
   UI.initHome = () => {
