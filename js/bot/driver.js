@@ -58,6 +58,9 @@
     try { return !!(Gemini && Gemini.budgetSnapshot && Gemini.budgetSnapshot(gameId).blocked); }
     catch (_) { return false; }
   }
+  function isRequestTooLarge(reason) {
+    return /\\b413\\b|request entity too large|payload too large|content too large/i.test(String(reason && (reason.message || reason) || ''));
+  }
   const RETRY_PERSIST_TTL_MS = 14 * 24 * 60 * 60 * 1000;
   const RETRY_PERSIST_MAX = 120;
 
@@ -150,6 +153,7 @@
       retryAt: Number(state.retryAt) || 0,
       exhausted: !!state.exhausted,
       retryAvailable: !!state.retryAvailable,
+      failureCode: state.failureCode === 'REQUEST_TOO_LARGE' ? 'REQUEST_TOO_LARGE' : '',
       progress: state.progress && Number.isFinite(Number(state.progress.completed)) && Number.isFinite(Number(state.progress.total))
         ? { completed: Math.max(0, Number(state.progress.completed)), total: Math.max(0, Number(state.progress.total)) } : null
     };
@@ -197,6 +201,8 @@
   function classifyTaskFailure(reason, stage = '') {
     const value = String(reason && (reason.message || reason.reason || reason) || '').toLowerCase();
     const where = String(stage || '').toLowerCase();
+    if (/\\b413\\b|request entity too large|payload too large|content too large/.test(value))
+      return { failureCode: 'REQUEST_TOO_LARGE', category: 'transport', retryable: false };
     if (/429|rate.?limit|too many requests|quota|resource_exhausted/.test(value))
       return { failureCode: 'GEMINI_RATE_LIMIT', category: 'provider', retryable: true };
     if (/api.?key|unauthori[sz]ed|forbidden|permission_denied|invalid.?credential/.test(value))
@@ -272,7 +278,7 @@
     // Reserve at most one final request for repairable model/schema/validation failures;
     // transport errors and billing limits must wait for cooldown/manual intervention.
     const value = String(failure || '').toLowerCase();
-    if (/429|rate.?limit|quota|timeout|timed out|network|fetch|offline|connection/.test(value)) return false;
+    if (/\\b413\\b|request entity too large|payload too large|content too large|429|rate.?limit|quota|timeout|timed out|network|fetch|offline|connection/.test(value)) return false;
     return /json|格式|未通過|驗收|揭露|主張|查驗|合法|不一致|矛盾/.test(value);
   }
 
@@ -805,7 +811,8 @@
         Number(Gemini && Gemini.state && Gemini.state.circuitUntil) || 0);
       const nextAt = cooldown > now ? cooldown : now + Math.min(30000, 1200 * Math.pow(2, Math.min(5, prior.generationCycles || 0)));
       const budgetBlocked = isBudgetBlocked(snap.gameId);
-      const exhausted = budgetBlocked || prior.totalApiAttempts >= MAX_SPEECH_HTTP_ATTEMPTS || prior.generationCycles >= MAX_SPEECH_GENERATIONS || prior.lifetimeApiAttempts >= MAX_LIFETIME_ATTEMPTS_PER_TASK || prior.localFailureCycles >= MAX_LOCAL_FAILURE_CYCLES;
+      const requestTooLarge = isRequestTooLarge(failure);
+      const exhausted = requestTooLarge || budgetBlocked || prior.totalApiAttempts >= MAX_SPEECH_HTTP_ATTEMPTS || prior.generationCycles >= MAX_SPEECH_GENERATIONS || prior.lifetimeApiAttempts >= MAX_LIFETIME_ATTEMPTS_PER_TASK || prior.localFailureCycles >= MAX_LOCAL_FAILURE_CYCLES;
       recordAttempt(prior, { taskType: 'turn', generation: prior.generationCycles, httpAttempts: metrics.attempts,
         model: metrics.usedModel, reason: failure, rawResponse: generatedRaw, usage: metrics.usage });
       setRetry(turnRetries, 'turn', taskKey, { ...prior, plan, A, mind, lastFailure: failure || 'Gemini 尚未回傳合法行動決策。', nextAt: exhausted ? 0 : nextAt, exhausted, budgetBlocked, pending: null });
@@ -821,7 +828,8 @@
         attempt: Number(prior.generationCycles) || 0,
         totalApiAttempts: Number(prior.lifetimeApiAttempts) || 0,
         reason: failure || 'Gemini 尚未回傳合法行動決策。', retryAt: exhausted ? 0 : nextAt,
-        exhausted, retryAvailable: exhausted && !budgetBlocked && prior.manualRetryCount < MAX_MANUAL_RESTARTS && prior.lifetimeApiAttempts < MAX_LIFETIME_ATTEMPTS_PER_TASK
+        exhausted, failureCode: requestTooLarge ? 'REQUEST_TOO_LARGE' : '',
+        retryAvailable: exhausted && !budgetBlocked && prior.manualRetryCount < MAX_MANUAL_RESTARTS && prior.lifetimeApiAttempts < MAX_LIFETIME_ATTEMPTS_PER_TASK
       };
       emitThinking(Driver.thinking);
       return false;
@@ -1174,7 +1182,8 @@
           Number(Gemini && Gemini.state && Gemini.state.circuitUntil) || 0);
         const nextAt = apiRetryAt > now ? apiRetryAt : now + Math.min(30000, 1200 * Math.pow(2, Math.min(5, prior.generationCycles || 0)));
         const budgetBlocked = isBudgetBlocked(snap.gameId);
-        let exhausted = budgetBlocked || prior.totalApiAttempts >= MAX_SPEECH_HTTP_ATTEMPTS || prior.generationCycles >= MAX_SPEECH_GENERATIONS || prior.lifetimeApiAttempts >= MAX_LIFETIME_ATTEMPTS_PER_TASK || prior.localFailureCycles >= MAX_LOCAL_FAILURE_CYCLES;
+        const requestTooLarge = isRequestTooLarge(failure);
+      let exhausted = requestTooLarge || budgetBlocked || prior.totalApiAttempts >= MAX_SPEECH_HTTP_ATTEMPTS || prior.generationCycles >= MAX_SPEECH_GENERATIONS || prior.lifetimeApiAttempts >= MAX_LIFETIME_ATTEMPTS_PER_TASK || prior.localFailureCycles >= MAX_LOCAL_FAILURE_CYCLES;
         recordAttempt(prior, { taskType: 'speech', generation: prior.generationCycles, httpAttempts: geminiMetrics.attempts,
           model: geminiMetrics.usedModel, reason: failure, rawResponse: generatedRaw, usage: geminiMetrics.usage });
         let scheduledRepair = false;
@@ -1210,6 +1219,7 @@
           reason: failure || 'Gemini 尚未產生通過驗收的自主台詞。',
           retryAt: exhausted ? 0 : (scheduledRepair ? prior.nextAt : nextAt),
           exhausted,
+          failureCode: requestTooLarge ? 'REQUEST_TOO_LARGE' : '',
           retryAvailable: exhausted && !budgetBlocked && prior.manualRetryCount < MAX_MANUAL_RESTARTS && prior.lifetimeApiAttempts < MAX_LIFETIME_ATTEMPTS_PER_TASK
         };
         emitThinking(Driver.thinking);
@@ -1515,7 +1525,8 @@
         Number(Gemini && Gemini.state && Gemini.state.circuitUntil) || 0);
       let nextAt = cooldown > now ? cooldown : now + Math.min(30000, 1400 * Math.pow(2, Math.min(5, prior.generationCycles || 0)));
       const budgetBlocked = isBudgetBlocked(snap.gameId);
-      let exhausted = budgetBlocked || prior.totalApiAttempts >= MAX_SPEECH_HTTP_ATTEMPTS || prior.generationCycles >= MAX_SPEECH_GENERATIONS || prior.lifetimeApiAttempts >= MAX_LIFETIME_ATTEMPTS_PER_TASK || prior.localFailureCycles >= MAX_LOCAL_FAILURE_CYCLES;
+      const requestTooLarge = isRequestTooLarge(failure);
+      let exhausted = requestTooLarge || budgetBlocked || prior.totalApiAttempts >= MAX_SPEECH_HTTP_ATTEMPTS || prior.generationCycles >= MAX_SPEECH_GENERATIONS || prior.lifetimeApiAttempts >= MAX_LIFETIME_ATTEMPTS_PER_TASK || prior.localFailureCycles >= MAX_LOCAL_FAILURE_CYCLES;
       let scheduledRepair = false;
       if (!exhausted && !budgetBlocked && Number(prior.automaticRestartCount || 0) < 1 &&
           Number(prior.lifetimeApiAttempts || 0) < MAX_LIFETIME_ATTEMPTS_PER_TASK && automaticRepairAllowed(prior, failure, false)) {
@@ -1550,7 +1561,8 @@
       Driver.thinking = { botId, name: bot.name, taskType: isPerson ? 'person_vote' : 'vote', via: 'gemini', waiting: true, progress,
         attempt: Number(prior.generationCycles) || 0, totalApiAttempts: Number(prior.lifetimeApiAttempts) || 0,
         reason: failure || 'Gemini 尚未產生合法投票決策。', retryAt: exhausted ? 0 : nextAt,
-        exhausted, retryAvailable: exhausted && !budgetBlocked && prior.manualRetryCount < MAX_MANUAL_RESTARTS && prior.lifetimeApiAttempts < MAX_LIFETIME_ATTEMPTS_PER_TASK };
+        exhausted, failureCode: requestTooLarge ? 'REQUEST_TOO_LARGE' : '',
+        retryAvailable: exhausted && !budgetBlocked && prior.manualRetryCount < MAX_MANUAL_RESTARTS && prior.lifetimeApiAttempts < MAX_LIFETIME_ATTEMPTS_PER_TASK };
       emitThinking(Driver.thinking);
       return false;
     }
