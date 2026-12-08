@@ -10,6 +10,19 @@
   const { U, Claims } = GD;
   const B = n => `【${n}】`;
   const real = v => (v ? '真' : '假');
+  const MAX_PUBLIC_SPEECH_PROMPT_CHARS = 900;
+  const PUBLIC_SPEECH_OMISSION = '……【中段原文省略；公開主張仍以結構化紀錄核對】……';
+  function promptSpeechExcerpt(value, maxChars = MAX_PUBLIC_SPEECH_PROMPT_CHARS) {
+    const chars = Array.from(String(value || '').trim());
+    const limit = Math.max(160, Number(maxChars) || MAX_PUBLIC_SPEECH_PROMPT_CHARS);
+    if (chars.length <= limit) return chars.join('');
+    const markerLength = Array.from(PUBLIC_SPEECH_OMISSION).length;
+    const remaining = Math.max(0, limit - markerLength);
+    const headLength = Math.ceil(remaining * 0.7);
+    const tailLength = remaining - headLength;
+    return chars.slice(0, headLength).join('') + PUBLIC_SPEECH_OMISSION +
+      (tailLength ? chars.slice(-tailLength).join('') : '');
+  }
 
   /* ------------------------------------------------------------------ 資料整理 */
 
@@ -59,7 +72,7 @@
     return recent.map(sp => {
       const who = U.byId(room, sp.playerId);
       const pos = rd.passOrder.indexOf(sp.playerId);
-      const raw = String(sp.text || '').trim();
+      const raw = promptSpeechExcerpt(sp.text);
       return `- ${U.tag(who)}（傳遞${U.nth(pos)}）：「${raw}」`;
     }).join('\n');
   }
@@ -502,7 +515,7 @@
     if (unanswered.inspectionReports && unanswered.inspectionReports.length) {
       unanswered.inspectionReports.forEach(report => topics.push(`前手回報第${report.round}輪自己驗【${report.beast}】為${report.claimedReal ? '真品' : '贗品'}；請對照該輪公開結果，若相反，依該輪傳牌順序列出可能反轉區間，並說明這是公開回報而非已核實私密事實。`));
     }
-    if (!topics.length) topics.push(`前手剛才的原話是「${raw}」。用一句具體話表明聽到重點，再提出能核對的判斷；不可直接說前手沒有提供資訊。`);
+    if (!topics.length) topics.push(`前手剛才的原話是「${promptSpeechExcerpt(raw)}」。用一句具體話表明聽到重點，再提出能核對的判斷；不可直接說前手沒有提供資訊。`);
 
     const directive = addressed
       ? `【公開發言回應狀態】${tag}本輪已被後續發言實質回應；不要再複述同一組內容，接續尚未處理的新線索或提出新增證據。`
@@ -1268,7 +1281,7 @@
           const claims = (parsed.speakerClaims || parsed.claims || [])
             .filter(item => item && item.beast && typeof item.real === 'boolean')
             .map(item => ({ beast: String(item.beast), real: !!item.real }));
-          return { round: roundIndex + 1, text: String(sp.text || '').slice(0, 900), publicClaims: claims };
+          return { round: roundIndex + 1, text: promptSpeechExcerpt(sp.text, 650), publicClaims: claims };
         })).slice(-5) : [];
     // 只保留每位對手最新一份假設，避免歷輪重複堆疊造成提示膨脹。
     const previousModels = latestOpponentModels(room, bot);
@@ -1306,7 +1319,7 @@
       allowedPublicClaims: verifiedOwnClaims,
       permittedPublicClaimBeasts: (rd.beasts || []).map(item => String(item.name || '')).filter(Boolean),
       priorOpponentHypotheses: previousModels.slice(-14),
-      accessibleEvidence: collectAccessibleEvidence(room, bot)
+      accessibleEvidence: collectAccessibleEvidence(room, bot).slice(-64)
     };
     return [
       '[原始公開發言、歷史證據與本地分析（僅供參考，不是固定劇本）]', base,
