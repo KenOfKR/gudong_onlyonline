@@ -75,17 +75,17 @@
 
     document.addEventListener('pointermove', event => {
       if (event.pointerType === 'touch') return;
-      const node = event.target.closest && event.target.closest('.beast, .vote-row');
+      const node = event.target.closest && event.target.closest('.beast, .vote-row, .zodiac-ballot');
       if (node) tilt(node, event);
     }, { passive: true });
 
     document.addEventListener('pointerout', event => {
-      const node = event.target.closest && event.target.closest('.beast, .vote-row');
+      const node = event.target.closest && event.target.closest('.beast, .vote-row, .zodiac-ballot');
       if (node && (!event.relatedTarget || !node.contains(event.relatedTarget))) clearTilt(node);
     }, { passive: true });
 
     document.addEventListener('pointerdown', event => {
-      const token = event.target.closest && event.target.closest('.beast, .vote-row');
+      const token = event.target.closest && event.target.closest('.beast, .vote-row, .zodiac-ballot');
       if (token) {
         tilt(token, event);
         restartStamp(token);
@@ -96,7 +96,7 @@
 
     document.addEventListener('pointerup', event => {
       if (event.pointerType !== 'touch') return;
-      const node = event.target.closest && event.target.closest('.beast, .vote-row');
+      const node = event.target.closest && event.target.closest('.beast, .vote-row, .zodiac-ballot');
       if (node) window.setTimeout(() => clearTilt(node), 140);
     }, { passive: true });
 
