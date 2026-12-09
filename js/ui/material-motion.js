@@ -1,0 +1,111 @@
+/* Additive visual motion only. This module does not change game state or input flow. */
+(function () {
+  'use strict';
+
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const maxTilt = 8;
+  const knownMarks = new Set();
+  const markerKey = node => [node.dataset.roundIndex, node.dataset.playerId, node.dataset.chainMarkerRemove].join('|');
+
+  function clearTilt(node) {
+    node.style.removeProperty('--tilt-x');
+    node.style.removeProperty('--tilt-y');
+    node.classList.remove('tilting');
+  }
+
+  function tilt(node, event) {
+    const box = node.getBoundingClientRect();
+    const x = (event.clientX - box.left) / box.width - .5;
+    const y = (event.clientY - box.top) / box.height - .5;
+    node.style.setProperty('--tilt-x', `${(-y * maxTilt * 2).toFixed(2)}deg`);
+    node.style.setProperty('--tilt-y', `${(x * maxTilt * 2).toFixed(2)}deg`);
+    node.classList.add('tilting');
+  }
+
+  function restartStamp(node) {
+    node.classList.remove('stamp-hit');
+    void node.offsetWidth;
+    node.classList.add('stamp-hit');
+    window.setTimeout(() => node.classList.remove('stamp-hit'), 420);
+  }
+
+  function watchTokens() {
+    const chains = document.getElementById('chains');
+    if (!chains) return;
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        for (const added of record.addedNodes) {
+          if (!(added instanceof Element)) continue;
+          const marks = added.matches('.chain-personal-mark') ? [added] : [...added.querySelectorAll('.chain-personal-mark')];
+          for (const mark of marks) {
+            const key = markerKey(mark);
+            if (knownMarks.has(key)) continue;
+            knownMarks.add(key);
+            if (!reduceMotion) mark.classList.add('stamp-drop');
+          }
+        }
+      }
+    });
+    observer.observe(chains, { childList: true, subtree: true });
+  }
+
+  function animateRemoval(mark) {
+    const key = markerKey(mark);
+    knownMarks.delete(key);
+    if (reduceMotion) return;
+    const rect = mark.getBoundingClientRect();
+    const ghost = mark.cloneNode(true);
+    ghost.removeAttribute('data-chain-marker-remove');
+    ghost.removeAttribute('data-round-index');
+    ghost.removeAttribute('data-player-id');
+    ghost.classList.remove('stamp-drop');
+    ghost.classList.add('stamp-remove');
+    Object.assign(ghost.style, {
+      position: 'fixed', left: `${rect.left}px`, top: `${rect.top}px`,
+      width: `${rect.width}px`, height: `${rect.height}px`, margin: '0',
+      zIndex: '200', pointerEvents: 'none'
+    });
+    document.body.appendChild(ghost);
+    ghost.addEventListener('animationend', () => ghost.remove(), { once: true });
+  }
+
+  function bind() {
+    watchTokens();
+    if (reduceMotion) return;
+
+    document.addEventListener('pointermove', event => {
+      if (event.pointerType === 'touch') return;
+      const node = event.target.closest && event.target.closest('.beast, .vote-row');
+      if (node) tilt(node, event);
+    }, { passive: true });
+
+    document.addEventListener('pointerout', event => {
+      const node = event.target.closest && event.target.closest('.beast, .vote-row');
+      if (node && (!event.relatedTarget || !node.contains(event.relatedTarget))) clearTilt(node);
+    }, { passive: true });
+
+    document.addEventListener('pointerdown', event => {
+      const token = event.target.closest && event.target.closest('.beast, .vote-row');
+      if (token) {
+        tilt(token, event);
+        restartStamp(token);
+      }
+      const mark = event.target.closest && event.target.closest('.chain-personal-mark');
+      if (mark) restartStamp(mark);
+    }, { passive: true, capture: true });
+
+    document.addEventListener('pointerup', event => {
+      if (event.pointerType !== 'touch') return;
+      const node = event.target.closest && event.target.closest('.beast, .vote-row');
+      if (node) window.setTimeout(() => clearTilt(node), 140);
+    }, { passive: true });
+
+    document.addEventListener('click', event => {
+      const mark = event.target.closest && event.target.closest('.chain-personal-mark');
+      if (mark) animateRemoval(mark);
+    }, true);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind, { once: true });
+  else bind();
+})();
