@@ -6,7 +6,7 @@
   <title>古董局中局 v10.11.40｜Gemini 自主玩家系統</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css?v=10.11.40">
   <link rel="icon" href="favicon.ico" type="image/x-icon">
   <style>
@@ -28,8 +28,8 @@
     }
     /* 2.5秒倒數進度條動畫 */
     @keyframes sendCountdown {
-      from { width: 100%; }
-      to { width: 0%; }
+      from { transform: scaleX(1); }
+      to { transform: scaleX(0); }
     }
     #sendBar i {
       display: inline-block;
@@ -38,6 +38,7 @@
       border-radius: 3px;
       vertical-align: middle;
       width: 100%;
+      transform-origin: left center;
     }
     #sendBar.counting i {
       animation: sendCountdown 2.5s linear forwards;
@@ -45,6 +46,23 @@
   </style>
 </head>
 <body>
+  <svg class="icon-defs" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1a1.8 1.8 0 0 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3 .9v.2a1.8 1.8 0 0 1-3.6 0v-.2a1.8 1.8 0 0 0-3-.9l-.1.1a1.8 1.8 0 0 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-.9-3h-.2a1.8 1.8 0 0 1 0-3.6h.2a1.8 1.8 0 0 0 .9-3l-.1-.1a1.8 1.8 0 0 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3-.9v-.2a1.8 1.8 0 0 1 3.6 0v.2a1.8 1.8 0 0 0 3 .9l.1-.1a1.8 1.8 0 0 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 .9 3h.2a1.8 1.8 0 0 1 0 3.6h-.2a1.8 1.8 0 0 0-.9 3Z"/></symbol>
+    <symbol id="icon-volume" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+    <symbol id="icon-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22V5.5Z"/><path d="M4 18a2.5 2.5 0 0 1 2.5-2.5H20M8 7h8M8 10h7"/></symbol>
+    <symbol id="icon-dice" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/></symbol>
+    <symbol id="icon-table" viewBox="0 0 24 24"><path d="M4 8h16v9H4zM7 17v3m10-3v3M4 11h16"/></symbol>
+    <symbol id="icon-speech" viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l-2 2v-6a7.5 7.5 0 1 1 17-3.5Z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/></symbol>
+    <symbol id="icon-record" viewBox="0 0 24 24"><path d="M12 3v10m0 0a3 3 0 1 0 3 3V6a3 3 0 0 0-6 0v10a3 3 0 0 0 6 0"/><path d="M5 12a7 7 0 0 0 14 0"/></symbol>
+  </svg>
+  <svg class="material-grain" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+    <filter id="paper-grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".72" numOctaves="2" seed="7" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer><feFuncA type="table" tableValues="0 .13"/></feComponentTransfer>
+    </filter>
+    <rect width="100%" height="100%" filter="url(#paper-grain)"/>
+  </svg>
   <div id="toasts" aria-live="polite"></div>
 
   <header class="top">
@@ -57,8 +75,8 @@
     </div>
     <div class="row">
       <button class="btn" id="btnAuth" data-act="auth">Google 登入</button>
-      <button class="btn" data-act="settings" title="設定與電腦進化紀錄">⚙️</button>
-      <button class="btn" id="btnTts" data-act="tts" title="語音播報">🔊</button>
+      <button class="btn icon-btn" data-act="settings" title="設定與電腦進化紀錄" aria-label="設定"><svg class="icon"><use href="#icon-settings"/></svg></button>
+      <button class="btn icon-btn" id="btnTts" data-act="tts" title="語音播報" aria-label="語音播報"><svg class="icon"><use href="#icon-volume"/></svg></button>
       <button class="btn red" data-act="home">回大廳</button>
     </div>
   </header>
@@ -78,31 +96,31 @@
       </div>
       <div class="row between sm" style="border-top:2px dashed var(--edge);padding-top:8px">
         <span class="mute b">不熟規則，右邊有簡易規則書：</span>
-        <button class="btn" data-act="rules">📜 規則書</button>
+        <button class="btn" data-act="rules"><svg class="icon"><use href="#icon-book"/></svg>規則書</button>
       </div>
     </section>
 
     <div class="col">
       <section class="panel col">
-        <div class="panel-h"><span>🪪 掌眼人名帖</span><span class="xs mute" id="authHint"></span></div>
+        <div class="panel-h"><span>掌眼人名帖</span><span class="xs mute" id="authHint"></span></div>
         <div class="grid g2">
           <label class="sm b">尊號（暱稱）<input class="input" id="inName" maxlength="10" placeholder="請輸入暱稱"></label>
-          <label class="sm b"><span class="row between"><span>四位數房號</span><a href="#" class="xs red" data-act="roll">🎲 隨機</a></span>
+          <label class="sm b"><span class="row between"><span>四位數房號</span><a href="#" class="xs red icon-link" data-act="roll"><svg class="icon"><use href="#icon-dice"/></svg>隨機</a></span>
             <input class="input mono" id="inRoom" maxlength="4" inputmode="numeric" style="text-align:center;letter-spacing:6px;color:var(--red)" value="8888"></label>
         </div>
       </section>
 
       <section class="panel col">
-        <div class="panel-h"><span>🎮 開局方式</span><span class="stamp" id="brainBadge">電腦大腦</span></div>
+        <div class="panel-h"><span>開局方式</span><span class="stamp" id="brainBadge">電腦大腦</span></div>
         <div class="grid g2">
-          <a class="btn red big" href="https://kenofkr.github.io/gudong_online/" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:flex;align-items:center;justify-content:center;text-align:center">🧭 古董局中局小幫手</a>
-          <button class="btn gold big" data-act="online" id="btnOnline">🪑 多人連線大廳</button>
+          <a class="btn red big" href="https://kenofkr.github.io/gudong_online/" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:flex;align-items:center;justify-content:center;text-align:center">古董局中局小幫手</a>
+          <button class="btn gold big" data-act="online" id="btnOnline">多人連線大廳</button>
         </div>
         <p class="xs mute" style="margin:0" id="modeHint"></p>
       </section>
 
       <section class="panel col">
-        <div class="panel-h"><span>🏮 進行中的房間</span>
+        <div class="panel-h"><span>進行中的房間</span>
           <span class="row"><span class="xs mute">10 分鐘未更新自動關閉</span><button class="btn sq" data-act="lobby" title="重新整理">↻</button></span></div>
         <div class="col" id="lobbyList" style="gap:6px"></div>
       </section>
@@ -120,32 +138,32 @@
       <div class="row wrap">
         <span class="tag" id="bChips" style="background:#fdf8ee;color:var(--red)" hidden></span>
         <button class="btn night" id="bRole" data-act="peek" title="點擊顯示/隱藏身分"></button>
-        <button class="btn jade" id="bFill" data-act="fill" hidden>🤖 補滿電腦並開局</button>
+        <button class="btn jade" id="bFill" data-act="fill" hidden>補滿電腦並開局</button>
       </div>
     </div>
 
     <div class="mtabs">
-      <button class="btn red" data-act="tab" data-arg="table">🪑 牌桌</button>
-      <button class="btn" data-act="tab" data-arg="speech">🗣️ 發言</button>
-      <button class="btn" data-act="tab" data-arg="intel">📜 情報</button>
+      <button class="btn red" data-act="tab" data-arg="table"><svg class="icon"><use href="#icon-table"/></svg>牌桌</button>
+      <button class="btn" data-act="tab" data-arg="speech"><svg class="icon"><use href="#icon-speech"/></svg>發言</button>
+      <button class="btn" data-act="tab" data-arg="intel"><svg class="icon"><use href="#icon-book"/></svg>情報</button>
     </div>
 
     <div class="cols">
       <div class="col" id="colL">
         <section class="panel" id="intel"></section>
-        <section class="panel"><div class="panel-h"><span>📿 傳遞時序</span><span class="xs mute">個人標記・拖曳或點選</span></div><div class="col" id="chainMarkerPanel"><div id="chainMarkerTools" aria-label="個人標記工具，最多同時保留 24 個"><div class="chain-marker-tools"><span class="xs b">個人標記</span><button type="button" class="chain-marker-tool" data-chain-marker-pick="⭕" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">⭕</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="❌" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">❌</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="❓" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">❓</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="老" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">老</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="藥" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">藥</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="鄭" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">鄭</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="許" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">許</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="方" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">方</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="姬" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">姬</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="木" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">木</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="黃" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">黃</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="壞" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">壞</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="好" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">好</button><button type="button" class="chain-marker-cancel" data-chain-marker-pick="" title="取消選取">取消</button><span class="xs b chain-marker-count" data-chain-marker-count>0/24</span><span class="xs mute chain-marker-hint">最多 24 個；點擊已放置標記可刪除，只存在這台裝置</span></div></div><div class="col" id="chains"></div></div></section>
-        <section class="panel"><div class="panel-h"><span>🏺 獸首票型</span><span id="votePager"></span></div><div id="voteBody"></div></section>
+        <section class="panel"><div class="panel-h"><span>傳遞時序</span><span class="xs mute">個人標記・拖曳或點選</span></div><div class="col" id="chainMarkerPanel"><div id="chainMarkerTools" aria-label="個人標記工具，最多同時保留 24 個"><div class="chain-marker-tools"><span class="xs b">個人標記</span><button type="button" class="chain-marker-tool" data-chain-marker-pick="⭕" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">⭕</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="❌" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">❌</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="❓" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">❓</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="老" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">老</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="藥" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">藥</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="鄭" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">鄭</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="許" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">許</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="方" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">方</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="姬" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">姬</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="木" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">木</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="黃" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">黃</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="壞" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">壞</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="好" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">好</button><button type="button" class="chain-marker-cancel" data-chain-marker-pick="" title="取消選取">取消</button><span class="xs b chain-marker-count" data-chain-marker-count>0/24</span><span class="xs mute chain-marker-hint">最多 24 個；點擊已放置標記可刪除，只存在這台裝置</span></div></div><div class="col" id="chains"></div></div></section>
+        <section class="panel"><div class="panel-h"><span>獸首票型</span><span id="votePager"></span></div><div id="voteBody"></div></section>
       </div>
 
       <div class="col" id="colC">
         <section class="panel">
           <div class="row between xs b" style="margin-bottom:6px">
-            <span>🪑 第一人稱牌桌（您在正下方，點座位可輸入色名）</span>
+            <span>第一人稱牌桌（您在正下方，點座位可輸入色名）</span>
             <span id="seatShift" class="row" style="gap:4px"><button class="btn" data-act="shift" data-arg="-1">◀ 換座</button><button class="btn" data-act="shift" data-arg="1">換座 ▶</button></span>
           </div>
           <div class="oval" id="oval"></div>
           <div id="colorBar" style="margin-top:10px;border-top:2px dashed var(--edge);padding-top:8px">
-            <div class="xs b" style="margin-bottom:4px">🎨 選擇您的火漆印章顏色</div><div class="colors" id="colors"></div>
+            <div class="xs b" style="margin-bottom:4px">選擇您的火漆印章顏色</div><div class="colors" id="colors"></div>
           </div>
         </section>
         <section class="panel col" id="console"></section>
@@ -153,12 +171,12 @@
 
       <div class="col" id="colR">
         <section class="panel col" id="speechPanel">
-          <div class="panel-h"><span>🎙️ 掌眼陳詞（語音）</span><span class="xs red" id="thinking"></span></div>
+          <div class="panel-h"><span>掌眼陳詞（語音）</span><span class="xs red" id="thinking"></span></div>
           <div class="note" id="turnHint"></div>
-          <button class="mic" id="mic" disabled>🎙️ 語音輸入陳詞</button>
+          <button class="mic" id="mic" disabled><svg class="icon"><use href="#icon-record"/></svg>語音輸入陳詞</button>
           <div class="grid g2 mt">
-            <button class="btn" id="voiceSubtitleBtn" type="button">🎧 公開語音字幕</button>
-            <button class="btn gold" id="voiceCommandBtn" type="button">🎮 語音操作</button>
+            <button class="btn" id="voiceSubtitleBtn" type="button">公開語音字幕</button>
+            <button class="btn gold" id="voiceCommandBtn" type="button">語音操作</button>
           </div>
           <div class="live-text" id="liveText" hidden></div>
           <div class="voice-command-panel" id="voiceCommandPanel" hidden></div>
@@ -168,7 +186,7 @@
             <button class="btn" data-act="sendNow">立即送出</button><button class="btn red" data-act="sendCancel">取消</button>
           </div>
           <div id="typeBox" class="col mt" style="border-top:2px dashed var(--edge);padding-top:8px">
-            <div class="xs b">⌨️ 打字 / 快捷詞（可隨時預打草稿）</div>
+            <div class="xs b">打字／快捷詞（可隨時預打草稿）</div>
             <textarea class="input" id="draft" rows="2" placeholder="點牌桌座位或下方快捷詞可預先輸入草稿…"></textarea>
             <div class="grid g4 wrapsm" id="quick"></div>
             <div class="row">
@@ -181,7 +199,7 @@
 
       <!-- 橫跨 colC 與 colR 兩欄總寬度的陳詞紀錄 -->
       <section class="panel col" id="speechLogPanel" style="min-height:260px">
-        <div class="panel-h"><span>🗣️ 陳詞紀錄</span><span id="speechPager"></span></div>
+        <div class="panel-h"><span>陳詞紀錄</span><span id="speechPager"></span></div>
         <div class="col scroll" id="speechBody" style="max-height:420px"></div>
       </section>
     </div>
@@ -225,6 +243,7 @@
   <script src="js/ui/ui.js?v=10.11.40"></script>
   <script src="js/ui/home.js?v=10.11.27"></script>
   <script src="js/ui/board.js?v=10.11.40"></script>
+  <script src="js/ui/material-motion.js?v=1"></script>
   <script src="js/turn-notify.js?v=10.11.40"></script>
   <script src="js/ui/font-scale.js?v=10.11.40"></script>
   <script src="js/ui/console.js?v=10.11.40"></script>
