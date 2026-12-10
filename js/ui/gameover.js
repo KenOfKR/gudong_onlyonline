@@ -164,19 +164,18 @@
     const bannerStyle = g.xuWon
       ? 'background:linear-gradient(135deg,#fffbeb 0%,#dcfce7 52%,#fef08a 100%) !important;color:#1e1610 !important;border:2.5px solid #15803d !important;box-shadow:0 6px 20px rgba(21,128,61,0.18) !important;'
       : 'background:linear-gradient(135deg,#fff1f2 0%,#ffedd5 52%,#fecdd3 100%) !important;color:#1e1610 !important;border:2.5px solid #b91c1c !important;box-shadow:0 6px 20px rgba(185,28,28,0.18) !important;';
+    const victoryTextColor = g.xuWon ? '#9a6c1f' : '#b91c1c';
     const scoreColor = g.xuWon ? '#15803d' : '#b91c1c';
 
     const banner = `<div style="${bannerStyle}padding:16px;border-radius:12px;text-align:center;margin-bottom:10px">
       <div class="xs b" style="letter-spacing:3px;color:#574534 !important">古董局中局・對局結果</div>
-      <div class="xl b" style="font-size:28px;margin:4px 0;color:${scoreColor} !important">${g.xuWon ? '🎉 許願陣營獲勝！' : '😈 老朝奉陣營獲勝！'}</div>
+      <div class="xl b" style="font-size:28px;margin:4px 0;color:${victoryTextColor} !important">${g.xuWon ? '🎉 許願陣營獲勝！' : '😈 老朝奉陣營獲勝！'}</div>
       <div class="mono b" style="font-size:24px;color:${scoreColor} !important">總分 ${g.totalScore} 分</div>
       <div class="grid g4 wrapsm sm mt" style="text-align:left;background:rgba(255,255,255,0.88) !important;border:1.5px solid rgba(30,22,16,0.22) !important;color:#1e1610 !important;padding:10px;border-radius:8px;font-weight:800">
         <div>• 保留真品 <b style="color:#15803d">+${g.savedReal}</b></div>
         <div>• 抓到老朝奉（${g.votesForLao}/${g.goodCount}）<b style="color:${g.laoCaught ? '#15803d' : '#b91c1c'}">${g.laoCaught ? '+1' : '+0'}</b></div>
         <div>• 方震${g.fangCaught ? '被抓 <b style="color:#b91c1c">+0</b>' : '未被抓 <b style="color:#15803d">+1</b>'}</div>
         <div>• 許願${g.xuCaught ? '被抓 <b style="color:#b91c1c">+0</b>' : '未被抓 <b style="color:#15803d">+2</b>'}</div></div></div>`;
-
-    const identities = U.seated(room).map(p => `<div class="row between">${UI.seal(p)}${UI.roleTag(p.role)}${p.isBot ? '<span class="xs mute">電腦</span>' : '<span class="xs">👤 真人</span>'}</div>`).join('');
 
     const beasts = room.rounds.map(rd => `<div class="panel sm"><div class="b xs">第 ${rd.roundNum} 回合</div>${rd.beasts.map(b => {
       const vr = rd.voteResults, tag = vr.rank1.name === b.name ? '🥇封存' : vr.rank2.name === b.name ? '🥈公開' : '未入選';
@@ -231,7 +230,6 @@
       <div style="display:grid;grid-template-columns:minmax(0,1.52fr) minmax(360px,0.5fr);gap:12px;align-items:start">
         <section class="panel col">
           <div>${head('📱 三回合傳遞順序、獸首查驗與技能')}<div class="col" style="gap:6px">${chains}</div></div>
-          <div class="mt">${head('🪑 全員真實身分')}<div class="grid g2" style="gap:6px">${identities}</div></div>
         </section>
         <section class="panel col">
           <div>${head('🎯 鑑人投票明細')}<div class="col" style="gap:4px">${pv}</div></div>

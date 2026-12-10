@@ -536,24 +536,12 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   font-size:19px;
   font-weight:900;
 }
-.beast.seal-active.stamp-hit { animation:seal-impact 420ms cubic-bezier(.2,.78,.22,1) both; }
+.beast.seal-active.stamp-hit { animation:seal-impact 1420ms cubic-bezier(.2,.78,.22,1) both; }
 .inspection-result { min-height:88px; display:grid; place-content:center; gap:6px; text-align:center; padding:14px; border:2px solid var(--gold); border-radius:6px; background:linear-gradient(145deg,var(--paper-hi),#e8d4a8); box-shadow:inset 0 1px rgba(255,255,255,.8),0 3px 0 rgba(61,43,31,.35); }
 .inspection-result strong { font-family:inherit; font-size:20px; font-weight:900; line-height:1.35; color:var(--ink); }
 .seal-wait { font-weight:800; color:var(--ink-2); }
 
-/* Lobby conversation and mobile bottom-sheet navigation */
-.room-chat { min-height: 260px; max-height: 480px; }
-.chat-messages { display:flex; flex:1; flex-direction:column; gap:7px; min-height:100px; max-height:320px; overflow:auto; padding:4px; }
-.chat-message { display:flex; align-items:flex-start; gap:8px; padding:7px; border-radius:5px; background:rgba(255,255,255,.48); }
-.chat-seal { width:18px; height:18px; flex:none; margin-top:2px; border:2px solid var(--seal); border-radius:50%; background:var(--seal); box-shadow:inset 0 0 0 2px rgba(255,255,255,.55),0 1px 2px rgba(0,0,0,.2); }
-.chat-meta { display:flex; justify-content:space-between; gap:8px; font-size:11px; }
-.chat-meta time { color:var(--mute); }
-.chat-text { overflow-wrap:anywhere; line-height:1.45; }
-.chat-system,.chat-empty { padding:4px; text-align:center; color:var(--mute); font-size:11px; }
-.chat-quick { display:flex; flex-wrap:wrap; gap:5px; }
-.chat-quick .btn { min-height:36px; padding:5px 8px; }
-.chat-compose { display:flex; gap:6px; }
-.chat-compose .btn { flex:none; }
+/* Shared inspection and skill result card */
 .seat-footer { position:absolute; z-index:4; top:calc(100% + 2px); left:50%; min-width:42px; min-height:17px; padding:1px 5px; transform:translateX(-50%); border:1px solid #80612b; border-radius:3px; background:linear-gradient(#f6df9d,#c49b49); color:#3d2913; box-shadow:0 1px 2px rgba(0,0,0,.32); font-size:9px; font-weight:900; line-height:1.4; text-align:center; white-space:nowrap; }
 .seat-footer.tail { background:linear-gradient(#c8d9d4,#628e8a); color:#102d2c; }
 .seat-footer.role-footer { opacity:0; animation:role-reveal 260ms ease-out 80ms forwards; }
@@ -588,8 +576,7 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   #board[data-tab="markers"] #colL,#board[data-tab="votes"] #colL,
   #board[data-tab="speech"] #colR { display:flex; }
   #board[data-tab="markers"] #intel,#board[data-tab="markers"] #voteCard,
-  #board[data-tab="votes"] #intel,#board[data-tab="votes"] #chainMarkerCard,
-  #board[data-tab="speech"] #roomChat { display:none !important; }
+  #board[data-tab="votes"] #intel,#board[data-tab="votes"] #chainMarkerCard { display:none !important; }
   #board[data-tab="table"] #colC > .panel:first-child { padding:7px; }
   #board[data-tab="table"] #colC > .panel:first-child > .row { display:none; }
   #board[data-tab="table"] .oval { height:58dvh; min-height:370px; max-height:560px; aspect-ratio:auto; }
@@ -627,11 +614,8 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   #board[data-tab="table"] #voiceCommandPanel,#board[data-tab="table"] #voiceTranscriptLog,
   #board[data-tab="table"] #turnHint { display:none !important; }
   #board[data-status="waiting"] #colR { display:flex !important; }
-  #board[data-status="waiting"] .room-chat { order:2; min-height:25dvh; max-height:30dvh; padding:8px; }
-  #board[data-status="waiting"] .chat-messages { min-height:9dvh; max-height:none; }
   #board[data-status="waiting"] #speechPanel { display:none !important; }
   #board[data-status="waiting"] #colC > #console { order:2; }
-  #board[data-status="waiting"] .chat-compose { position:sticky; bottom:0; padding-top:4px; background:var(--paper); }
   #speechLogPanel { display:none; }
   #board[data-tab="speech"] #speechLogPanel { display:flex; }
   #board[data-tab="speech"] #speechPanel { display:flex !important; }

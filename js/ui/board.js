@@ -458,7 +458,8 @@
     const matching = String(progress.gameId || '') === String(room.gameId || '') && progress.phase === phase && (!isBeast || Number(progress.roundNum) === Number(round && round.roundNum));
     const count = matching ? Math.max(0, Math.min(8, Number(progress.submittedCount) || 0)) : 0;
     const ready = matching && count === 8 && Number(progress.totalCount) === 8 && Number(progress.pendingCount) === 0 && room.players.length === 8;
-    const label = isBeast ? '確認八人投票並開票' : '確認八人指認並結算';
+    if (!isBeast) return '';
+    const label = '確認八人投票並開票';
     const status = ready ? '八份結果已收齊，可以結算' : '已收到 ' + count + '/8 份提交確認，收齊後才能結算';
     return '<div style="display:flex;flex-direction:column;align-items:center;gap:6px;margin:8px auto 2px;padding:8px;border:1px dashed var(--edge);border-radius:10px;max-width:320px">' + '<div class="xs b">' + U.esc(status) + '</div>' + '<button type="button" class="btn gold" data-act="retry-settlement" data-arg="' + phase + '" ' + (ready ? '' : 'disabled') + ' title="' + (ready ? '重新執行既有可信封票與結算流程' : '必須收到八位玩家的提交確認才能使用') + '">🛟 ' + label + '</button></div>';
   }
@@ -482,12 +483,12 @@
     if (room.status === 'person_voting') {
       centerContentHtml = `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px 8px;text-align:center">
         <div style="font-size:1.35rem;font-weight:900;color:var(--red);letter-spacing:2px">🎯 終局鑑人指認階段</div>
-        <div class="xs b mute" style="margin-top:4px">三回合獸首鑑定已結束，請於下方操作台投出鑑人票</div>${settlementControlHtml(room, 'person')}
+        <div class="xs b mute" style="margin-top:4px">三回合獸首鑑定已結束，請於下方操作台投出鑑人票</div>
       </div>`;
     } else if (room.status === 'gameover' && room.gameOver) {
       const xuWon = room.gameOver.xuWon;
-      const winColor = xuWon ? '#15803d' : '#b91c1c';
-      const winGlow = xuWon ? '0 0 18px rgba(34,197,94,0.65)' : '0 0 18px rgba(239,68,68,0.65)';
+      const winColor = xuWon ? '#c5a059' : '#b91c1c';
+      const winGlow = xuWon ? '0 2px 8px rgba(80,52,10,0.35)' : '0 0 18px rgba(239,68,68,0.65)';
       centerContentHtml = `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px 6px;text-align:center">
         <div style="font-size:26px;font-weight:900;color:${winColor};text-shadow:${winGlow};letter-spacing:2px;line-height:1.25">
           ${xuWon ? '🎉 許願陣營獲勝！' : '😈 老朝奉陣營獲勝！'}

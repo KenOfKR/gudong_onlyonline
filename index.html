@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>古董局中局 v10.11.42｜Gemini 自主玩家系統</title>
+  <title>古董局中局 v10.11.43｜Gemini 自主玩家系統</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=10.11.42">
+  <link rel="stylesheet" href="css/style.css?v=10.11.43">
   <link rel="icon" href="favicon.ico" type="image/x-icon">
   <style>
     /* 桌面版：讓陳詞紀錄橫跨「第一人稱牌桌 (#colC)」與「掌眼陳詞 (#colR)」兩欄總寬度 */
@@ -171,12 +171,6 @@
       </div>
 
       <div class="col" id="colR">
-        <section class="panel col room-chat" id="roomChat" hidden aria-label="房間聊天室">
-          <div class="panel-h"><span>房間聊天室</span><span class="xs mute" id="chatPresence"></span></div>
-          <div class="chat-messages" id="chatMessages" aria-live="polite"></div>
-          <div class="chat-quick"><button type="button" class="btn" data-chat-quick="你好，準備好了">準備好了</button><button type="button" class="btn" data-chat-quick="等我一下">等我一下</button><button type="button" class="btn" data-chat-quick="歡迎加入">歡迎加入</button></div>
-          <form class="chat-compose" id="roomChatForm"><input class="input" id="roomChatInput" maxlength="240" placeholder="傳送訊息" autocomplete="off"><button class="btn red" type="submit">傳送</button></form>
-        </section>
         <section class="panel col" id="speechPanel">
           <div class="panel-h"><span>掌眼陳詞（語音）</span><span class="xs red" id="thinking"></span></div>
           <div class="note" id="turnHint"></div>
@@ -241,7 +235,7 @@
   <script src="js/bot/memory.js?v=10.11.40"></script>
   <script src="js/bot/review.js?v=10.11.40"></script>
   <script src="js/core/firestore-retry.js?v=10.11.15"></script>
-  <script src="js/net.js?v=10.11.42"></script>
+  <script src="js/net.js?v=10.11.43"></script>
   <script src="js/room-security.js?v=10.11.40"></script>
   <script src="js/voice.js?v=10.11.40"></script>
   <script src="js/offline-voice.js?v=10.11.40"></script>
@@ -249,15 +243,14 @@
   <script src="js/ui/art.js?v=10.11.40"></script>
   <script src="js/ui/ui.js?v=10.11.40"></script>
   <script src="js/ui/home.js?v=10.11.42"></script>
-  <script src="js/ui/board.js?v=10.11.42"></script>
+  <script src="js/ui/board.js?v=10.11.43"></script>
   <script src="js/ui/zodiac-art.js?v=1"></script>
-  <script src="js/ui/material-motion.js?v=2"></script>
-  <script src="js/ui/room-chat.js?v=2"></script>
+  <script src="js/ui/material-motion.js?v=3"></script>
   <script src="js/turn-notify.js?v=10.11.42"></script>
   <script src="js/ui/font-scale.js?v=10.11.40"></script>
-  <script src="js/ui/console.js?v=10.11.42"></script>
+  <script src="js/ui/console.js?v=10.11.43"></script>
   <script src="js/ui/speech.js?v=10.11.40"></script>
-  <script src="js/ui/gameover.js?v=10.11.40"></script>
+  <script src="js/ui/gameover.js?v=10.11.43"></script>
   <script src="js/main.js?v=10.11.40"></script>
 </body>
 </html>

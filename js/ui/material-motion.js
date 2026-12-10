@@ -31,11 +31,11 @@
     return target instanceof Element ? target.closest('.beast') : null;
   }
 
-  function restartStamp(node) {
+  function restartStamp(node, duration = 420) {
     node.classList.remove('stamp-hit');
     void node.offsetWidth;
     node.classList.add('stamp-hit');
-    window.setTimeout(() => node.classList.remove('stamp-hit'), 420);
+    window.setTimeout(() => node.classList.remove('stamp-hit'), duration);
   }
 
   function watchTokens() {
@@ -68,7 +68,7 @@
     const seal = group.querySelector(`.beast[data-seal-kind="${kind}"]`);
     if (!seal || seal.classList.contains('seal-active')) return;
     seal.classList.add('seal-active');
-    restartStamp(seal);
+    restartStamp(seal, 1420);
     const notify = window.GD && window.GD.TurnNotify;
     if (notify && notify.playStamp) notify.playStamp(kind);
   }
@@ -100,8 +100,9 @@
             const split = key.lastIndexOf('-');
             const event = { gameId: split < 0 ? key : key.slice(0, split), roundNum: split < 0 ? 0 : Number(key.slice(split + 1)) };
             if (window.GD && window.GD.bus) window.GD.bus.emit('voteRevealComplete', event);
-          }, 440);
-        }, 560);
+          }, 1440);
+        // Finish the longer first seal, then leave an extra 500 ms before the second.
+        }, 2060);
       } else {
         restoreSeal(group, 'archive');
         if (stage >= 2) restoreSeal(group, secondKind.dataset.sealKind);

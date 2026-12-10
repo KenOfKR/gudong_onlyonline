@@ -9,6 +9,9 @@
   let lastInspectionRevealKey = '';
   let inspectionHoldUntil = 0;
   let inspectionHoldTimer = 0;
+  let lastSkillRevealKey = '';
+  let skillHoldUntil = 0;
+  let skillHoldTimer = 0;
 
   function revealRoundKey(gameId, roundNum) {
     return `${String(gameId || '')}|${Number(roundNum)}`;
@@ -93,7 +96,7 @@
       if (isSpec) {
         const progress = st === 'voting' && rd && !rd.voteResults
           ? voteProgressMarkup(room, 'beast', rd)
-          : st === 'person_voting' ? voteProgressMarkup(room, 'person', rd) : '';
+          : '';
         return UI.html(box, `${progress}<div class="mute center b" style="font-size:1.1rem;padding:15px;color:#9ca3af">👀 您目前為「觀戰者」（沒有投票權），可隨時觀看局勢。</div>`);
       }
       return UI.html(box, '<div class="mute center">您尚未入座</div>');
@@ -120,6 +123,25 @@
       }
       const log = Engine.log(room, me.id), quota = Rules.inspectQuota(me);
       const latestInspection = log.inspect && log.inspect[log.inspect.length - 1];
+      const skillResult = me.role === '方震' && log.fangTargetId
+        ? log.ability
+        : me.role === '鄭國渠' && log.skillTag && String(log.skillTag).startsWith('⛓️封')
+          ? `已封鎖【${rd.blockedBeast || ''}】`
+          : me.role === '藥不然' && log.ambushTargetId
+            ? log.ability
+            : '';
+      if (skillResult) {
+        const skillKey = [room.gameId, rd.roundNum, me.id, skillResult].join('|');
+        if (skillKey !== lastSkillRevealKey) {
+          lastSkillRevealKey = skillKey;
+          skillHoldUntil = Date.now() + 2000;
+          clearTimeout(skillHoldTimer);
+          skillHoldTimer = setTimeout(() => { if (UI.render) UI.render(); }, 2010);
+        }
+        if (Date.now() < skillHoldUntil) {
+          return UI.html(box, `<div class="inspection-result"><div class="xs mute">技能結果</div><strong>${U.esc(skillResult)}</strong></div>`);
+        }
+      }
       if (latestInspection) {
         const inspectionKey = [room.gameId, rd.roundNum, me.id, latestInspection.beastName, latestInspection.resultText].join('|');
         if (inspectionKey !== lastInspectionRevealKey) {
@@ -203,14 +225,13 @@
     }
 
     if (st === 'person_voting') {
-      const progress = voteProgressMarkup(room, 'person', rd);
       const ownVoteStatus = typeof Net.ownVoteStatus === 'function' ? Net.ownVoteStatus(room, 'person') : 'none';
-      if (ownVoteStatus === 'checking') return UI.html(box, `${progress}<div class="center b" style="padding:18px">🔎 正在確認你是否已提交人物指認票…<div class="xs mute" style="margin-top:6px">確認完成前暫時鎖定指認，避免重新整理後重複提交。</div></div>`);
-      if (ownVoteStatus === 'error') return UI.html(box, `${progress}<div class="center b red" style="padding:14px">⚠️ 目前無法確認你自己的指認票狀態，已暫時鎖定以避免重複提交。<button class="btn block" style="margin-top:8px" data-act="retryOwnVoteRestore" data-arg="person">重新確認我的指認票</button></div>`);
-      if (room.personVotes[me.id] || ownVoteStatus === 'submitted') return UI.html(box, `${progress}<div class="center b jade">✓ 伺服器已確認收到你的指認票。${Net.mode() === 'online' ? '等待其他玩家完成提交；目標尚未公開。' : '目標尚未公開。'}</div>`);
+      if (ownVoteStatus === 'checking') return UI.html(box, '<div class="center b" style="padding:18px">🔎 正在確認你是否已提交人物指認票…<div class="xs mute" style="margin-top:6px">確認完成前暫時鎖定指認，避免重新整理後重複提交。</div></div>');
+      if (ownVoteStatus === 'error') return UI.html(box, '<div class="center b red" style="padding:14px">⚠️ 目前無法確認你自己的指認票狀態，已暫時鎖定以避免重複提交。<button class="btn block" style="margin-top:8px" data-act="retryOwnVoteRestore" data-arg="person">重新確認我的指認票</button></div>');
+      if (room.personVotes[me.id] || ownVoteStatus === 'submitted') return UI.html(box, `<div class="center b jade">✓ 伺服器已確認收到你的指認票。${Net.mode() === 'online' ? '等待其他玩家完成提交；目標尚未公開。' : '目標尚未公開。'}</div>`);
       if (S.personVoteSubmitting) return UI.html(box, `<div class="center b" style="padding:18px">⏳ 正在向伺服器確認你的人物指認票…<div class="xs mute" style="margin-top:6px">收到確認前請保持此頁開啟。</div></div>`);
       const title = { '老朝奉': '你是【老朝奉】！指認誰是【許願】（抓中好人少 2 分）', '藥不然': '你是【藥不然】！指認誰是【方震】（抓中好人少 1 分）', '鄭國渠': '你是【鄭國渠】，你的鑑人票無效，仍請投票' }[me.role] || '🎯 指認誰是幕後黑手【老朝奉】？';
-      return UI.html(box, `${progress}<b class="red sm">${title}</b><div class="grid g4 wrapsm">${room.players.filter(p => p.id !== me.id).map(p => colorBtn(p, 'pvote', '指認')).join('')}</div>`);
+      return UI.html(box, `<b class="red sm">${title}</b><div class="grid g4 wrapsm">${room.players.filter(p => p.id !== me.id).map(p => colorBtn(p, 'pvote', '指認')).join('')}</div>`);
     }
 
     UI.html(box, '<div class="center b red">👇 向下捲動查看終局揭曉、全員查驗明細與推理覆盤 👇</div>');
