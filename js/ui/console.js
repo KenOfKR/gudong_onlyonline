@@ -5,6 +5,38 @@
   'use strict';
   const { U, UI, Net, Engine, Rules } = GD;
   const S = UI.state;
+  const autoAdvanceScheduled = new Set();
+  let lastInspectionRevealKey = '';
+  let inspectionHoldUntil = 0;
+  let inspectionHoldTimer = 0;
+
+  function revealRoundKey(gameId, roundNum) {
+    return `${String(gameId || '')}|${Number(roundNum)}`;
+  }
+
+  GD.bus.on('voteRevealComplete', reveal => {
+    if (!reveal || !reveal.gameId || !Number.isFinite(Number(reveal.roundNum))) return;
+    const key = revealRoundKey(reveal.gameId, reveal.roundNum);
+    if (autoAdvanceScheduled.has(key)) return;
+    autoAdvanceScheduled.add(key);
+    setTimeout(async () => {
+      document.querySelectorAll('#console .vote-advance').forEach(button => { button.disabled = false; });
+      const active = Net.room();
+      const rd = active && active.rounds && active.rounds[active.currentRoundIdx];
+      if (!active || active.status !== 'voting' || String(active.gameId || '') !== String(reveal.gameId) ||
+          !rd || Number(rd.roundNum) !== Number(reveal.roundNum) || !rd.voteResults) return;
+      if (Net.mode() === 'online' &&
+          !(GD.RoomSecurity && GD.RoomSecurity.isCoordinator && GD.RoomSecurity.isCoordinator(active))) return;
+      const advanced = await Net.act(draft => {
+        const current = draft.rounds && draft.rounds[draft.currentRoundIdx];
+        if (draft.status !== 'voting' || String(draft.gameId || '') !== String(reveal.gameId) ||
+            !current || Number(current.roundNum) !== Number(reveal.roundNum) || !current.voteResults) return false;
+        return Engine.advance(draft);
+      });
+      if (!advanced && UI.toast) UI.toast('自動推進未完成，請使用下方按鈕繼續。', 'warn');
+      if (!advanced && UI.render) UI.render();
+    }, 2000);
+  });
 
   const colorBtn = (p, act, label, disabled = false) => {
     const c = U.colorOf(p);
@@ -56,7 +88,7 @@
         return UI.html(box, `<div class="center b lg">📊 第 ${rd.roundNum} 回合開票結果</div>
           <div class="grid g2"><div class="note"><b class="gold">🥇 第一名（${a.votes} 票）</b><div class="xl b">【${a.name}】</div><div class="xs mute">🔒 真偽封存</div></div>
           <div class="note"><b class="jade">🥈 第二名（${b.votes} 票）</b><div class="xl b">${b.name}</div><b class="sm ${b.isReal ? 'jade' : 'red'}">${b.isReal ? '✓ 真品' : '✕ 贗品'}</b></div></div>
-          <button class="btn red big block" data-act="advance">${room.currentRoundIdx < 2 ? '進入下一回合（抽新獸首、籌碼累積）➔' : '進入終局鑑人 🎯'}</button>`);
+          <button class="btn red big block vote-advance" data-act="advance" disabled>${room.currentRoundIdx < 2 ? '進入下一回合（抽新獸首、籌碼累積）➔' : '進入終局鑑人 🎯'}</button>`);
       }
       if (isSpec) {
         const progress = st === 'voting' && rd && !rd.voteResults
@@ -87,6 +119,19 @@
         return UI.html(box, `<div class="center b red">⏳ 等待【${U.esc(cur ? cur.name : '其他人')}】查驗獸首與施放技能…${cur && cur.isBot ? '<div class="xs mute">電腦思考中</div>' : ''}</div>`);
       }
       const log = Engine.log(room, me.id), quota = Rules.inspectQuota(me);
+      const latestInspection = log.inspect && log.inspect[log.inspect.length - 1];
+      if (latestInspection) {
+        const inspectionKey = [room.gameId, rd.roundNum, me.id, latestInspection.beastName, latestInspection.resultText].join('|');
+        if (inspectionKey !== lastInspectionRevealKey) {
+          lastInspectionRevealKey = inspectionKey;
+          inspectionHoldUntil = Date.now() + 1000;
+          clearTimeout(inspectionHoldTimer);
+          inspectionHoldTimer = setTimeout(() => { if (UI.render) UI.render(); }, 1010);
+        }
+        if (inspectionKey === lastInspectionRevealKey && Date.now() < inspectionHoldUntil) {
+          return UI.html(box, `<div class="inspection-result"><div class="xs mute">查驗結果</div><strong>${U.esc(latestInspection.resultText)}</strong></div>`);
+        }
+      }
 
       if (log.step === 'a') {
         return UI.html(box, `<div class="row between wrap"><b class="red sm">步驟 1：點牌桌中央的獸首查驗（${log.inspect.length}/${quota}）</b><span class="stamp">${me.role}</span></div>
@@ -143,7 +188,7 @@
         return UI.html(box, `<div class="center b lg">📊 第 ${rd.roundNum} 回合開票結果</div>
           <div class="grid g2"><div class="note"><b class="gold">🥇 第一名（${a.votes} 票）</b><div class="xl b">【${a.name}】</div><div class="xs mute">🔒 真偽封存</div></div>
           <div class="note"><b class="jade">🥈 第二名（${b.votes} 票）</b><div class="xl b">【${b.name}】</div><b class="sm ${b.isReal ? 'jade' : 'red'}">${b.isReal ? '✓ 真品' : '✕ 贗品'}</b></div></div>
-          <button class="btn red big block" data-act="advance">${room.currentRoundIdx < 2 ? '進入下一回合（抽新獸首、籌碼累積）➔' : '進入終局鑑人 🎯'}</button>`);
+          <button class="btn red big block vote-advance" data-act="advance" disabled>${room.currentRoundIdx < 2 ? '進入下一回合（抽新獸首、籌碼累積）➔' : '進入終局鑑人 🎯'}</button>`);
       }
       if (ownVoteStatus === 'checking') return UI.html(box, `${progress}<div class="center b" style="padding:18px">🔎 正在確認你是否已提交本輪票單…<div class="xs mute" style="margin-top:6px">確認完成前暫時鎖定投票，避免重新整理後重複提交。</div></div>`);
       if (ownVoteStatus === 'error') return UI.html(box, `${progress}<div class="center b red" style="padding:14px">⚠️ 目前無法確認你自己的票單狀態，已暫時鎖定投票以避免重複提交。<button class="btn block" style="margin-top:8px" data-act="retryOwnVoteRestore" data-arg="beast">重新確認我的票單</button></div>`);

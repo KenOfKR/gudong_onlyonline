@@ -85,6 +85,23 @@
     }
     return play(s.soundType, s.volume);
   }
+  function playStamp(kind) {
+    if (!unlockAudio()) return false;
+    const playNow = () => {
+      if (!audioContext || audioContext.state !== 'running') return;
+      const now = audioContext.currentTime + 0.025;
+      if (kind === 'archive') {
+        tone(150, now, 0.22, 'triangle', 0.48, 58);
+        tone(480, now + 0.012, 0.12, 'sine', 0.16, 230);
+      } else {
+        tone(kind === 'fake' ? 360 : 760, now, 0.19, 'triangle', 0.3, kind === 'fake' ? 190 : 470);
+        tone(kind === 'fake' ? 240 : 1040, now + 0.025, 0.12, 'sine', 0.14, kind === 'fake' ? 150 : 620);
+      }
+    };
+    if (audioContext && audioContext.state === 'suspended') audioContext.resume().then(playNow).catch(() => {});
+    else playNow();
+    return true;
+  }
   function stopTitleMarquee() {
     if (titleTimer) clearInterval(titleTimer);
     titleTimer = null; titleFlip = false;
@@ -141,5 +158,5 @@
   }
   document.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
   if (GD.bus && typeof GD.bus.on === 'function') GD.bus.on('room', handleRoom);
-  GD.TurnNotify = { settings, saveSettings, unlockAudio, preview, refresh: () => handleRoom(GD.Net && GD.Net.room ? GD.Net.room() : null) };
+  GD.TurnNotify = { settings, saveSettings, unlockAudio, preview, playStamp, refresh: () => handleRoom(GD.Net && GD.Net.room ? GD.Net.room() : null) };
 })(window);

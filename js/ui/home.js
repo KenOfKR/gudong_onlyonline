@@ -125,6 +125,7 @@
       origTop = rect.top;
       panelEl.style.right = 'auto';
       panelEl.style.bottom = 'auto';
+      panelEl.style.transform = 'none';
       panelEl.style.left = `${origLeft}px`;
       panelEl.style.top = `${origTop}px`;
       handleEl.style.cursor = 'grabbing';
@@ -183,6 +184,7 @@
       'position:fixed',
       'left:14px',
       'top:50%',
+      'transform:translateY(-50%)',
       'width:min(270px, calc(100vw - 28px))',
       'z-index:9000',
       'background:rgba(28, 20, 14, 0.82)',

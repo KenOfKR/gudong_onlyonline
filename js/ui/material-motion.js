@@ -5,6 +5,7 @@
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const maxTilt = 8;
   const knownMarks = new Set();
+  const voteRevealStages = new Map();
   const markerKey = node => [node.dataset.roundIndex, node.dataset.playerId, node.dataset.chainMarkerRemove].join('|');
 
   function clearTilt(node) {
@@ -57,6 +58,65 @@
     observer.observe(chains, { childList: true, subtree: true });
   }
 
+  function revealGroup(key) {
+    return [...document.querySelectorAll('.beasts[data-reveal-key]')]
+      .find(group => group.dataset.revealKey === key) || null;
+  }
+
+  function activateSeal(group, kind) {
+    if (!group) return;
+    const seal = group.querySelector(`.beast[data-seal-kind="${kind}"]`);
+    if (!seal || seal.classList.contains('seal-active')) return;
+    seal.classList.add('seal-active');
+    restartStamp(seal);
+    const notify = window.GD && window.GD.TurnNotify;
+    if (notify && notify.playStamp) notify.playStamp(kind);
+  }
+
+  function restoreSeal(group, kind) {
+    if (!group) return;
+    const seal = group.querySelector(`.beast[data-seal-kind="${kind}"]`);
+    if (seal) seal.classList.add('seal-active');
+  }
+
+  function scanVoteReveals() {
+    document.querySelectorAll('.beasts[data-reveal-key]').forEach(group => {
+      const first = group.querySelector('.beast[data-seal-kind="archive"]');
+      const secondKind = group.querySelector('.beast[data-seal-kind="true"], .beast[data-seal-kind="fake"]');
+      if (!first || !secondKind) return;
+      const key = group.dataset.revealKey;
+      const stage = voteRevealStages.get(key) || 0;
+      if (stage === 0) {
+        voteRevealStages.set(key, 1);
+        activateSeal(group, 'archive');
+        setTimeout(() => {
+          voteRevealStages.set(key, 2);
+          const current = revealGroup(key);
+          activateSeal(current, 'archive');
+          const resultKind = current && current.querySelector('.beast[data-seal-kind="true"], .beast[data-seal-kind="fake"]')?.dataset.sealKind;
+          if (resultKind) activateSeal(current, resultKind);
+          setTimeout(() => {
+            voteRevealStages.set(key, 3);
+            const split = key.lastIndexOf('-');
+            const event = { gameId: split < 0 ? key : key.slice(0, split), roundNum: split < 0 ? 0 : Number(key.slice(split + 1)) };
+            if (window.GD && window.GD.bus) window.GD.bus.emit('voteRevealComplete', event);
+          }, 440);
+        }, 560);
+      } else {
+        restoreSeal(group, 'archive');
+        if (stage >= 2) restoreSeal(group, secondKind.dataset.sealKind);
+      }
+    });
+  }
+
+  function watchVoteReveals() {
+    const oval = document.getElementById('oval');
+    if (!oval) return;
+    const observer = new MutationObserver(scanVoteReveals);
+    observer.observe(oval, { childList: true, subtree: true });
+    scanVoteReveals();
+  }
+
   function animateRemoval(mark) {
     const key = markerKey(mark);
     knownMarks.delete(key);
@@ -79,6 +139,7 @@
 
   function bind() {
     watchTokens();
+    watchVoteReveals();
     if (reduceMotion) return;
 
     document.addEventListener('pointermove', event => {
@@ -96,7 +157,6 @@
       const token = interactiveToken(event.target);
       if (token) {
         tilt(token, event);
-        restartStamp(token);
       }
       const mark = event.target.closest && event.target.closest('.chain-personal-mark');
       if (mark) restartStamp(mark);

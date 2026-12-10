@@ -502,25 +502,19 @@
       const beastsHtml = rd.beasts.map(b => {
         const seen = isPlayer ? (log.inspect || []).find(i => i.beastName === b.name) : null;
         const canPick = mine && !seen && log.inspect.length < quota;
-        let cls = '', seal = '';
+        let seal = '';
 
         if (rd.voteResults) {
           if (rd.voteResults.rank1.name === b.name) {
-            cls = ''; 
-            seal = '';
+            seal = 'archive';
           } else if (rd.voteResults.rank2.name === b.name) {
-            cls = rd.voteResults.rank2.isReal ? 'real' : 'fake';
             seal = rd.voteResults.rank2.isReal ? 'true' : 'fake';
-          } else {
-            cls = '';
           }
-        } else if (seen) {
-          cls = seen.displayedReal === true ? 'real' : seen.displayedReal === false ? 'fake' : '';
-          seal = seen.displayedReal === true ? 'true' : seen.displayedReal === false ? 'fake' : '';
         }
-        return `<button class="beast ${cls} ${seal ? 'seal-' + seal : ''} ${canPick ? 'pick' : ''}" data-act="inspect" data-arg="${b.name}" aria-label="${b.name}${seal === 'true' ? '，真品' : seal === 'fake' ? '，贗品' : ''}" title="${canPick ? '點擊查驗' : b.name}" style="cursor:pointer"><b class="zodiac-name">${b.name}</b></button>`;
+        return `<button class="beast ${seal ? 'seal-' + seal : ''} ${canPick ? 'pick' : ''}" data-seal-kind="${seal}" data-act="inspect" data-arg="${b.name}" aria-label="${b.name}${seal === 'true' ? '，真品' : seal === 'fake' ? '，贗品' : seal === 'archive' ? '，封存' : ''}" title="${canPick ? '點擊查驗' : b.name}" style="cursor:pointer"><b class="zodiac-name">${b.name}</b></button>`;
       }).join('');
-      centerContentHtml = `<div class="beasts">${beastsHtml}</div>${room.status === 'voting' ? settlementControlHtml(room, 'beast') : ''}`;
+      const revealKey = rd.voteResults ? `${room.gameId || room.roomId}-${rd.roundNum}` : '';
+      centerContentHtml = `<div class="beasts" ${revealKey ? `data-reveal-key="${U.esc(revealKey)}"` : ''}>${beastsHtml}</div>${room.status === 'voting' ? settlementControlHtml(room, 'beast') : ''}`;
     } else {
       centerContentHtml = `<div class="beasts"><div style="grid-column:1/-1;text-align:center;font-size:11px;font-weight:800">開局後當場抽出四尊獸首</div></div>`;
     }
