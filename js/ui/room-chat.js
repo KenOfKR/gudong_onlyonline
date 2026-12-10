@@ -89,8 +89,10 @@
       unsubscribe = Net.subscribeLobbyChat(rows => {
         messages = Array.isArray(rows) ? rows.slice(-MAX_VISIBLE) : [];
         draw(Net.room());
-      }, () => {
-        node('chatPresence').textContent = '聊天室連線中';
+      }, error => {
+        node('chatPresence').textContent = error && error.code === 'permission-denied'
+          ? '聊天室規則尚未發布'
+          : '聊天室連線中';
       });
     }
     draw(room);

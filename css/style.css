@@ -489,6 +489,31 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   .chain-personal-mark.stamp-remove { animation: none; }
 }
 
+/* Keep the lobby audio control out of the mobile room-entry action. */
+@media (max-width:520px) {
+  #gdFloatPlayer { max-width:calc(100vw - 28px); }
+}
+
+/* Zodiac heads float directly on the felt without card frames. */
+.beast,
+.beast.real,
+.beast.fake,
+.beast.pick,
+.beast.has-zodiac-art,
+.beast.has-zodiac-art.real,
+.beast.has-zodiac-art.fake,
+.beast.has-zodiac-art.pick {
+  border:0;
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+  color:var(--ink);
+  outline:0;
+}
+.beasts { transform:translateY(-7px); }
+.beast:focus-visible { filter:drop-shadow(0 0 5px rgba(197,160,89,.8)); }
+.seat-footer:not(.first):not(.tail):not(.role-footer) { display:none; }
+
 /* Lobby conversation and mobile bottom-sheet navigation */
 .room-chat { min-height: 260px; max-height: 480px; }
 .chat-messages { display:flex; flex:1; flex-direction:column; gap:7px; min-height:100px; max-height:320px; overflow:auto; padding:4px; }

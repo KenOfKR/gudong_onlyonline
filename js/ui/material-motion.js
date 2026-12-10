@@ -14,12 +14,20 @@
   }
 
   function tilt(node, event) {
+    if (!node.isConnected || !event || !Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return;
     const box = node.getBoundingClientRect();
+    if (!box.width || !box.height) return;
     const x = (event.clientX - box.left) / box.width - .5;
     const y = (event.clientY - box.top) / box.height - .5;
-    node.style.setProperty('--tilt-x', `${(-y * maxTilt * 2).toFixed(2)}deg`);
-    node.style.setProperty('--tilt-y', `${(x * maxTilt * 2).toFixed(2)}deg`);
+    const tiltX = Math.max(-maxTilt, Math.min(maxTilt, -y * maxTilt * 2));
+    const tiltY = Math.max(-maxTilt, Math.min(maxTilt, x * maxTilt * 2));
+    node.style.setProperty('--tilt-x', `${tiltX.toFixed(2)}deg`);
+    node.style.setProperty('--tilt-y', `${tiltY.toFixed(2)}deg`);
     node.classList.add('tilting');
+  }
+
+  function interactiveToken(target) {
+    return target instanceof Element ? target.closest('.beast') : null;
   }
 
   function restartStamp(node) {
@@ -75,17 +83,17 @@
 
     document.addEventListener('pointermove', event => {
       if (event.pointerType === 'touch') return;
-      const node = event.target.closest && event.target.closest('.beast, .vote-row, .zodiac-ballot');
+      const node = interactiveToken(event.target);
       if (node) tilt(node, event);
     }, { passive: true });
 
     document.addEventListener('pointerout', event => {
-      const node = event.target.closest && event.target.closest('.beast, .vote-row, .zodiac-ballot');
+      const node = interactiveToken(event.target);
       if (node && (!event.relatedTarget || !node.contains(event.relatedTarget))) clearTilt(node);
     }, { passive: true });
 
     document.addEventListener('pointerdown', event => {
-      const token = event.target.closest && event.target.closest('.beast, .vote-row, .zodiac-ballot');
+      const token = interactiveToken(event.target);
       if (token) {
         tilt(token, event);
         restartStamp(token);
@@ -96,7 +104,7 @@
 
     document.addEventListener('pointerup', event => {
       if (event.pointerType !== 'touch') return;
-      const node = event.target.closest && event.target.closest('.beast, .vote-row, .zodiac-ballot');
+      const node = interactiveToken(event.target);
       if (node) window.setTimeout(() => clearTilt(node), 140);
     }, { passive: true });
 

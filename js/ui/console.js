@@ -55,7 +55,7 @@
         const a = rd.voteResults.rank1, b = rd.voteResults.rank2;
         return UI.html(box, `<div class="center b lg">📊 第 ${rd.roundNum} 回合開票結果</div>
           <div class="grid g2"><div class="note"><b class="gold">🥇 第一名（${a.votes} 票）</b><div class="xl b">【${a.name}】</div><div class="xs mute">🔒 真偽封存</div></div>
-          <div class="note"><b class="jade">🥈 第二名（${b.votes} 票）</b><div class="xl b">${b.name}首</div><b class="sm ${b.isReal ? 'jade' : 'red'}">${b.isReal ? '✓ 真品' : '✕ 贗品'}</b></div></div>
+          <div class="note"><b class="jade">🥈 第二名（${b.votes} 票）</b><div class="xl b">${b.name}</div><b class="sm ${b.isReal ? 'jade' : 'red'}">${b.isReal ? '✓ 真品' : '✕ 贗品'}</b></div></div>
           <button class="btn red big block" data-act="advance">${room.currentRoundIdx < 2 ? '進入下一回合（抽新獸首、籌碼累積）➔' : '進入終局鑑人 🎯'}</button>`);
       }
       if (isSpec) {
@@ -93,7 +93,7 @@
           <div class="grid g4">${rd.beasts.map(b => {
             const f = log.inspect.find(i => i.beastName === b.name);
             const dis = f || log.inspect.length >= quota;
-            return `<button class="btn ${f ? 'red' : ''}" ${dis ? 'disabled' : ''} data-act="inspect" data-arg="${b.name}"><b class="xl">${b.name}首</b><br><span class="xs">${f ? U.esc(f.resultText.replace(/^【.】\s*/, '')) : '查驗'}</span></button>`;
+            return `<button class="btn ${f ? 'red' : ''}" ${dis ? 'disabled' : ''} data-act="inspect" data-arg="${b.name}"><b class="xl">${b.name}</b><br><span class="xs">${f ? U.esc(f.resultText.replace(/^【.】\s*/, '')) : '查驗'}</span></button>`;
           }).join('')}</div>`);
       }
 
@@ -153,7 +153,7 @@
       }
       const used = U.sum(Object.values(S.ballot)), keep = Math.max(0, myAvail - used);
       return UI.html(box, `${progress}<div class="row between wrap"><b class="sm">🗳️ 可用 <span class="red">${myAvail}</span> 票｜已配 ${used}｜保留 <span class="jade">${keep}</span></b><a href="#" class="xs red b" data-act="ballotReset">重設</a></div>
-        <div class="grid g4 wrapsm">${rd.beasts.map(b => `<div class="panel sm center"><b class="xl">${b.name}首</b><div class="row center"><button class="btn sq" data-act="ballot" data-arg="${b.name}|-1">−</button><b class="mono lg" style="min-width:22px">${S.ballot[b.name] || 0}</b><button class="btn gold sq" data-act="ballot" data-arg="${b.name}|1">＋</button></div></div>`).join('')}</div>
+        <div class="grid g4 wrapsm">${rd.beasts.map(b => `<div class="panel sm center"><b class="xl">${b.name}</b><div class="row center"><button class="btn sq" data-act="ballot" data-arg="${b.name}|-1">−</button><b class="mono lg" style="min-width:22px">${S.ballot[b.name] || 0}</b><button class="btn gold sq" data-act="ballot" data-arg="${b.name}|1">＋</button></div></div>`).join('')}</div>
         <button class="btn red big block" data-act="ballotSend">確認投出 ${used} 票（保留 ${keep} 票）🗳️</button>`);
     }
 

@@ -518,7 +518,7 @@
           cls = seen.displayedReal === true ? 'real' : seen.displayedReal === false ? 'fake' : '';
           seal = seen.displayedReal === true ? 'true' : seen.displayedReal === false ? 'fake' : '';
         }
-        return `<button class="beast ${cls} ${seal ? 'seal-' + seal : ''} ${canPick ? 'pick' : ''}" data-act="inspect" data-arg="${b.name}" aria-label="${b.name}首${seal === 'true' ? '，真品' : seal === 'fake' ? '，贗品' : ''}" title="${canPick ? '點擊查驗' : b.name + '首'}" style="cursor:pointer"><b class="zodiac-name">${b.name}</b></button>`;
+        return `<button class="beast ${cls} ${seal ? 'seal-' + seal : ''} ${canPick ? 'pick' : ''}" data-act="inspect" data-arg="${b.name}" aria-label="${b.name}${seal === 'true' ? '，真品' : seal === 'fake' ? '，贗品' : ''}" title="${canPick ? '點擊查驗' : b.name}" style="cursor:pointer"><b class="zodiac-name">${b.name}</b></button>`;
       }).join('');
       centerContentHtml = `<div class="beasts">${beastsHtml}</div>${room.status === 'voting' ? settlementControlHtml(room, 'beast') : ''}`;
     } else {
@@ -577,10 +577,14 @@
 
 
 
+      const seatFooter = room.status === 'gameover'
+        ? (showRole ? `<span class="seat-footer role-footer" style="${winnerRoleStyle}">${U.esc(p.role)}</span>` : '')
+        : first ? '<span class="seat-footer first">首家</span>'
+          : tail ? '<span class="seat-footer tail">尾家</span>' : '';
       seats += `<div class="seat ${acting ? 'act' : ''}" style="left:${left}%;top:${top}%;z-index:2;${winnerSeatHalo}" data-act="seat" data-arg="${p.id}" title="點擊插入：${U.esc(U.tag(p))}">
         ${kickBtn}
         ${takeoverControl}
-        ${room.status === 'gameover' ? (showRole ? `<span class="seat-footer role-footer" style="${winnerRoleStyle}">${U.esc(p.role)}</span>` : '<span class="seat-footer"></span>') : (first ? '<span class="seat-footer first">首家</span>' : tail ? '<span class="seat-footer tail">尾家</span>' : '<span class="seat-footer"></span>')}
+        ${seatFooter}
         <div class="chip" style="background:${c.hex};color:${c.text};${winnerChipGlow}"><small>${c.short}${isMe ? '（我）' : ''}${p.isBot ? '' : ' 👤'}</small><span>${U.esc(p.name)}</span>${done ? '<div class="done">✓</div>' : ''}</div>
         </div>`;
     }
@@ -738,7 +742,7 @@
       else if (vr && vr.rank1.name === b.name) badge = '<b class="gold">[🥇封存]</b>';
       else if (vr && vr.rank2.name === b.name) badge = `<b class="${vr.rank2.isReal ? 'jade' : 'red'}">[🥈${vr.rank2.isReal ? '真品' : '贗品'}]</b>`;
       const dots = chips.map(c => `<span class="dot" style="background:${(GD.SEAL_COLORS.find(x => x.id === c.colorId) || GD.SEAL_COLORS[0]).hex}" title="${U.esc(c.voterName)}"></span>`).join('');
-      return `<div class="vote-row" data-act="chips" data-arg="${rd.roundNum}|${b.name}"><span class="row" style="gap:5px"><b class="lg zodiac-name">${b.name}首</b>${badge}<span>${dots}</span></span><b class="mono sm">${vr ? n + ' 票' : '未開票'}</b></div>`;
+      return `<div class="vote-row" data-act="chips" data-arg="${rd.roundNum}|${b.name}"><span class="row" style="gap:5px"><b class="lg zodiac-name">${b.name}</b>${badge}<span>${dots}</span></span><b class="mono sm">${vr ? n + ' 票' : '未開票'}</b></div>`;
     }).join('')}</div>`);
   }
   UI.on('chips', arg => {

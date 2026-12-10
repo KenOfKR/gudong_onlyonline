@@ -13,8 +13,8 @@
   /* ==========================================================================
    * 🎬 開場無邊框影片 (goodong.mp4) ＆ 🎵 大廳專屬可拖曳漂浮《破局》播放器
    * ======================================================================== */
-  const VIDEO_SOURCES = ['goodong.mp4', 'assets/goodong.mp4', 'goodong.webm'];
-  const AUDIO_SOURCES = ['破局.mp3', 'assets/破局.mp3'];
+  const VIDEO_SOURCES = ['assets/goodong.mp4'];
+  const AUDIO_SOURCES = ['assets/破局.mp3'];
 
   // ★ 請將完整歌詞其餘段落貼入下方字串中
   const LYRICS_TEXT = [
@@ -181,9 +181,9 @@
     floatPlayer.id = 'gdFloatPlayer';
     floatPlayer.style.cssText = [
       'position:fixed',
-      'right:18px',
-      'bottom:18px',
-      'width:270px',
+      'left:14px',
+      'top:50%',
+      'width:min(270px, calc(100vw - 28px))',
       'z-index:9000',
       'background:rgba(28, 20, 14, 0.82)',
       'backdrop-filter:blur(8px)',
@@ -239,6 +239,13 @@
     const volBar = document.getElementById('bgmVol');
     const volIcon = document.getElementById('bgmVolIcon');
     const replayBtn = document.getElementById('replayIntroBtn');
+    const compactOnMobile = window.matchMedia('(max-width: 520px)').matches;
+    if (compactOnMobile) {
+      bodyEl.style.display = 'none';
+      minBtn.textContent = '+';
+      floatPlayer.style.width = '185px';
+    }
+    floatPlayer.style.top = `${Math.max(8, (window.innerHeight - floatPlayer.offsetHeight) / 2)}px`;
 
     makeDraggable(floatPlayer, headerEl);
 
@@ -257,7 +264,7 @@
     playBtn.addEventListener('click', () => {
       if (bgmAudio.paused) {
         userPausedBgm = false;
-        bgmAudio.play().then(syncPlayBtn).catch(() => UI.toast('請確認根目錄已放入「破局.mp3」', 'warn'));
+        bgmAudio.play().then(syncPlayBtn).catch(() => UI.toast('無法載入 assets/破局.mp3', 'warn'));
       } else {
         userPausedBgm = true;
         bgmAudio.pause();
@@ -319,7 +326,7 @@
       <div style="position:relative;width:min(92vw,960px);background:transparent;border:none;outline:none;display:flex;flex-direction:column;align-items:center">
         <button type="button" id="closeIntroVideoBtn" title="關閉影片"
           style="position:absolute;top:12px;right:12px;width:36px;height:36px;border-radius:50%;background:rgba(0,0,0,0.65);color:#fff;border:none;font-size:18px;font-weight:900;cursor:pointer;z-index:20;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 10px rgba(0,0,0,0.5)">✕</button>
-        <video id="gdIntroVideo" playsinline preload="auto"
+        <video id="gdIntroVideo" playsinline preload="none"
           style="width:100%;max-height:84vh;display:block;background:transparent;border:none;outline:none;border-radius:8px;box-shadow:0 20px 60px rgba(0,0,0,0.85)"></video>
       </div>
     `;
@@ -328,13 +335,8 @@
     introVideo = document.getElementById('gdIntroVideo');
     const closeBtn = document.getElementById('closeIntroVideoBtn');
 
-    let vidSrcIdx = 0;
-    introVideo.src = VIDEO_SOURCES[0];
     introVideo.addEventListener('error', () => {
-      vidSrcIdx++;
-      if (vidSrcIdx < VIDEO_SOURCES.length) {
-        introVideo.src = VIDEO_SOURCES[vidSrcIdx];
-      } else if (introOverlay && introOverlay.style.display === 'flex') {
+      if (introOverlay && introOverlay.style.display === 'flex') {
         closeIntroVideo();
       }
     });
@@ -363,7 +365,7 @@
     document.addEventListener('pointerdown', unlockAudioOnInteract);
   }
 
-  /** 開啟並自動以有聲模式播放置中無邊框 goodong 影片 */
+  /** 使用者手動按下重播時，才載入並播放片頭影片。 */
   function openIntroVideo(isManualReplay = false) {
     initMediaSystem();
     if (!introOverlay || !introVideo) return;
@@ -371,6 +373,10 @@
     if (bgmAudio && !bgmAudio.paused) bgmAudio.pause();
 
     introOverlay.style.display = 'flex';
+    if (!introVideo.dataset.sourceLoaded) {
+      introVideo.dataset.sourceLoaded = '1';
+      introVideo.src = VIDEO_SOURCES[0];
+    }
     introVideo.currentTime = 0;
     introVideo.muted = false;
     introVideo.volume = 0.85;
@@ -379,7 +385,7 @@
     if (playPromise !== undefined) {
       playPromise.catch(() => {
         if (isManualReplay) {
-          UI.toast('找不到 goodong.mp4 影片檔，請確認已放在根目錄', 'warn');
+          UI.toast('無法載入 assets/goodong.mp4', 'warn');
           closeIntroVideo();
         }
       });
@@ -693,7 +699,6 @@
 
     initMediaSystem();
     if (floatPlayer) floatPlayer.style.display = 'flex';
-    openIntroVideo(false);
   };
   UI.renderHints = renderHints;
 })(window.GD);

@@ -1455,6 +1455,9 @@
           });
         return { ok: true };
       } catch (error) {
+        if (error && error.code === 'permission-denied') {
+          return { ok: false, reason: 'Firestore 尚未允許聊天室寫入；請將最新聊天室規則發布到此 Firebase 專案。' };
+        }
         console.warn('[room-chat] send failed', error && (error.code || error.message) || error);
         return { ok: false, reason: '訊息未送出，請稍後再試。' };
       }
