@@ -327,6 +327,7 @@
   UI.render = function () {
     const room = Net.room();
     if (!room || UI.byId('board').hidden) return;
+    UI.byId('board').dataset.status = room.status || '';
     const me = UI.me(), rd = room.rounds[room.currentRoundIdx];
     
     // ★ 關鍵防呆：判斷目前使用者是否在座位上（排除已轉觀戰的幽靈狀態）
@@ -477,14 +478,6 @@
     const isPlayer = me && typeof me.seatIndex === 'number';
     const mySeat = isPlayer ? me.seatIndex : 0; // ★ 防止觀戰者抽出 NaN 導致圓形崩潰
     
-    let status = '等待開局', tip = '中央四獸首鑑定台';
-    const find = id => U.byId(room, id);
-    if (room.status === 'playing' && rd) { const a = find(room.currentTurnPlayerId); status = a ? `📢 ${a.name} 查驗中` : '查驗中'; tip = `已驗 ${rd.passOrder.length}/8`; }
-    else if (room.status === 'discussion') { const s = find(room.currentSpeakerId); status = s ? `🗣️ ${s.name} 發言中` : '陳詞'; tip = `${(rd.speechIndex || 0) + 1}/8`; }
-    else if (room.status === 'voting') { status = rd.voteResults ? '📊 已開票' : '🗳️ 投票中'; tip = '剩餘票可累積'; }
-    else if (room.status === 'person_voting') { status = '🎯 終局鑑人'; tip = '指認老朝奉'; }
-    else if (room.status === 'gameover' && room.gameOver) { status = '🏆 終局揭曉'; tip = `總分 ${room.gameOver.totalScore} 分`; }
-
     let centerContentHtml = '';
     if (room.status === 'person_voting') {
       centerContentHtml = `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px 8px;text-align:center">
@@ -509,26 +502,23 @@
       const beastsHtml = rd.beasts.map(b => {
         const seen = isPlayer ? (log.inspect || []).find(i => i.beastName === b.name) : null;
         const canPick = mine && !seen && log.inspect.length < quota;
-        let cls = '', sub = '未查驗';
+        let cls = '', seal = '';
 
         if (rd.voteResults) {
           if (rd.voteResults.rank1.name === b.name) {
             cls = ''; 
-            sub = '🥇封存';
+            seal = '';
           } else if (rd.voteResults.rank2.name === b.name) {
             cls = rd.voteResults.rank2.isReal ? 'real' : 'fake';
-            sub = '🥈公開' + (rd.voteResults.rank2.isReal ? '真' : '假');
+            seal = rd.voteResults.rank2.isReal ? 'true' : 'fake';
           } else {
             cls = '';
-            sub = '未入選';
           }
         } else if (seen) {
           cls = seen.displayedReal === true ? 'real' : seen.displayedReal === false ? 'fake' : '';
-          sub = seen.displayedReal === true ? '✓真品' : seen.displayedReal === false ? '✕贗品' : '❓不明';
-        } else if (canPick) {
-          sub = '🔍點此查驗';
+          seal = seen.displayedReal === true ? 'true' : seen.displayedReal === false ? 'fake' : '';
         }
-        return `<button class="beast ${cls} ${canPick ? 'pick' : ''}" data-act="inspect" data-arg="${b.name}" title="點擊查驗或於發言框輸入「${b.name}】」" style="cursor:pointer"><b>${b.name}</b><i>${sub}</i></button>`;
+        return `<button class="beast ${cls} ${seal ? 'seal-' + seal : ''} ${canPick ? 'pick' : ''}" data-act="inspect" data-arg="${b.name}" aria-label="${b.name}首${seal === 'true' ? '，真品' : seal === 'fake' ? '，贗品' : ''}" title="${canPick ? '點擊查驗' : b.name + '首'}" style="cursor:pointer"><b class="zodiac-name">${b.name}</b></button>`;
       }).join('');
       centerContentHtml = `<div class="beasts">${beastsHtml}</div>${room.status === 'voting' ? settlementControlHtml(room, 'beast') : ''}`;
     } else {
@@ -543,8 +533,7 @@
       const c = U.colorOf(p), isMe = isPlayer && p.id === me.id;
       const acting = (room.status === 'playing' && room.currentTurnPlayerId === p.id) || (room.status === 'discussion' && room.currentSpeakerId === p.id);
       const done = rd && rd.passOrder.includes(p.id) && room.status === 'playing';
-      const partner = isPlayer && ((me.role === '老朝奉' && p.role === '藥不然') || (me.role === '藥不然' && p.role === '老朝奉'));
-      const showRole = p.role && (room.status === 'gameover' || (isMe && S.peek) || partner);
+      const showRole = p.role && room.status === 'gameover';
       const tail = rd && rd.passOrder.length === 8 && rd.passOrder[7] === p.id, first = rd && rd.passOrder[0] === p.id;
 
       const isWinner = room.status === 'gameover' && room.gameOver && p.role && (GD.isGood(p.role) === !!room.gameOver.xuWon);
@@ -591,11 +580,11 @@
       seats += `<div class="seat ${acting ? 'act' : ''}" style="left:${left}%;top:${top}%;z-index:2;${winnerSeatHalo}" data-act="seat" data-arg="${p.id}" title="點擊插入：${U.esc(U.tag(p))}">
         ${kickBtn}
         ${takeoverControl}
-        ${tail ? '<span class="mark tail">尾家</span>' : first ? '<span class="mark">⭐首家</span>' : ''}
+        ${room.status === 'gameover' ? (showRole ? `<span class="seat-footer role-footer" style="${winnerRoleStyle}">${U.esc(p.role)}</span>` : '<span class="seat-footer"></span>') : (first ? '<span class="seat-footer first">首家</span>' : tail ? '<span class="seat-footer tail">尾家</span>' : '<span class="seat-footer"></span>')}
         <div class="chip" style="background:${c.hex};color:${c.text};${winnerChipGlow}"><small>${c.short}${isMe ? '（我）' : ''}${p.isBot ? '' : ' 👤'}</small><span>${U.esc(p.name)}</span>${done ? '<div class="done">✓</div>' : ''}</div>
-        ${showRole ? `<span class="role" style="${winnerRoleStyle}">${p.role}</span>` : ''}</div>`;
+        </div>`;
     }
-    UI.html('oval', `<div class="felt"><div class="st"><span>${U.esc(status)}</span><span class="red">${U.esc(tip)}</span></div>${centerContentHtml}</div>${seats}`);
+    UI.html('oval', `<div class="felt">${centerContentHtml}</div>${seats}`);
   }
 
   UI.on('inspect', name => {
@@ -641,7 +630,7 @@
     if (markerTools && !markerTools.querySelector('[data-chain-marker-pick="⭕"]')) {
       UI.html('chainMarkerTools', `<div class="chain-marker-tools"><span class="xs b">個人標記</span>${CHAIN_PERSONAL_MARKERS.map(marker =>
         `<button type="button" class="chain-marker-tool" data-chain-marker-pick="${marker}" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">${marker}</button>`
-      ).join('')}<button type="button" class="chain-marker-cancel" data-chain-marker-pick="" title="取消選取">取消</button><span class="xs b chain-marker-count" data-chain-marker-count>0/${MAX_CHAIN_PERSONAL_MARKS}</span><span class="xs mute chain-marker-hint">只存在這台裝置</span></div>`);
+      ).join('')}<button type="button" class="chain-marker-cancel" data-chain-marker-pick="" title="取消選取">取消</button><span class="xs b chain-marker-count" data-chain-marker-count>0/${MAX_CHAIN_PERSONAL_MARKS}</span></div>`);
     }
     if (markerTools) markerTools.querySelectorAll('[data-chain-marker-pick]').forEach(button => {
       button.classList.toggle('selected', !!button.dataset.chainMarkerPick && button.dataset.chainMarkerPick === S.chainMarkerSelected);
@@ -749,7 +738,7 @@
       else if (vr && vr.rank1.name === b.name) badge = '<b class="gold">[🥇封存]</b>';
       else if (vr && vr.rank2.name === b.name) badge = `<b class="${vr.rank2.isReal ? 'jade' : 'red'}">[🥈${vr.rank2.isReal ? '真品' : '贗品'}]</b>`;
       const dots = chips.map(c => `<span class="dot" style="background:${(GD.SEAL_COLORS.find(x => x.id === c.colorId) || GD.SEAL_COLORS[0]).hex}" title="${U.esc(c.voterName)}"></span>`).join('');
-      return `<div class="vote-row" data-act="chips" data-arg="${rd.roundNum}|${b.name}"><span class="row" style="gap:5px"><b class="lg">【${b.name}】</b>${badge}<span>${dots}</span></span><b class="mono sm">${vr ? n + ' 票' : '未開票'}</b></div>`;
+      return `<div class="vote-row" data-act="chips" data-arg="${rd.roundNum}|${b.name}"><span class="row" style="gap:5px"><b class="lg zodiac-name">${b.name}首</b>${badge}<span>${dots}</span></span><b class="mono sm">${vr ? n + ' 票' : '未開票'}</b></div>`;
     }).join('')}</div>`);
   }
   UI.on('chips', arg => {

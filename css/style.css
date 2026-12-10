@@ -488,3 +488,106 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   .beast.stamp-hit, .vote-row.stamp-hit, .zodiac-ballot.stamp-hit, .chain-personal-mark.stamp-drop,
   .chain-personal-mark.stamp-remove { animation: none; }
 }
+
+/* Lobby conversation and mobile bottom-sheet navigation */
+.room-chat { min-height: 260px; max-height: 480px; }
+.chat-messages { display:flex; flex:1; flex-direction:column; gap:7px; min-height:100px; max-height:320px; overflow:auto; padding:4px; }
+.chat-message { display:flex; align-items:flex-start; gap:8px; padding:7px; border-radius:5px; background:rgba(255,255,255,.48); }
+.chat-seal { width:18px; height:18px; flex:none; margin-top:2px; border:2px solid var(--seal); border-radius:50%; background:var(--seal); box-shadow:inset 0 0 0 2px rgba(255,255,255,.55),0 1px 2px rgba(0,0,0,.2); }
+.chat-meta { display:flex; justify-content:space-between; gap:8px; font-size:11px; }
+.chat-meta time { color:var(--mute); }
+.chat-text { overflow-wrap:anywhere; line-height:1.45; }
+.chat-system,.chat-empty { padding:4px; text-align:center; color:var(--mute); font-size:11px; }
+.chat-quick { display:flex; flex-wrap:wrap; gap:5px; }
+.chat-quick .btn { min-height:36px; padding:5px 8px; }
+.chat-compose { display:flex; gap:6px; }
+.chat-compose .btn { flex:none; }
+.seat-footer { position:absolute; z-index:4; top:calc(100% + 2px); left:50%; min-width:42px; min-height:17px; padding:1px 5px; transform:translateX(-50%); border:1px solid #80612b; border-radius:3px; background:linear-gradient(#f6df9d,#c49b49); color:#3d2913; box-shadow:0 1px 2px rgba(0,0,0,.32); font-size:9px; font-weight:900; line-height:1.4; text-align:center; white-space:nowrap; }
+.seat-footer.tail { background:linear-gradient(#c8d9d4,#628e8a); color:#102d2c; }
+.seat-footer.role-footer { opacity:0; animation:role-reveal 260ms ease-out 80ms forwards; }
+@keyframes role-reveal { to { opacity:1; } }
+.beast { position:relative; min-width:0; min-height:clamp(100px,13vw,142px); justify-content:center; overflow:visible; transition:transform 180ms ease,filter 180ms ease; }
+.beast.has-zodiac-art { background:transparent; border:0; border-radius:0; box-shadow:none; }
+.beast.has-zodiac-art.pick { background:transparent; border:0; box-shadow:none; }
+.beast.has-zodiac-art .zodiac-art-frame { width:clamp(60px,8vw,96px); height:72px; }
+.beast.has-zodiac-art .zodiac-art { filter:drop-shadow(0 7px 10px rgba(0,0,0,.65)) drop-shadow(0 0 9px rgba(230,180,34,.42)); }
+.beast.seal-true::before,.beast.seal-fake::before { content:'真'; position:absolute; z-index:3; right:4%; bottom:6%; display:grid; place-items:center; width:31px; height:31px; transform:rotate(8deg); border:2px solid rgba(166,31,27,.82); border-radius:3px; background:rgba(182,40,31,.72); color:rgba(255,238,211,.95); box-shadow:0 2px 5px rgba(0,0,0,.32),inset 0 0 0 2px rgba(255,226,190,.32); font-family:serif; font-size:18px; font-weight:900; }
+.beast.seal-fake::before { content:'贗'; border-color:rgba(50,36,59,.82); background:rgba(51,40,61,.72); color:rgba(245,234,247,.95); }
+.beast.has-zodiac-art.real,.beast.has-zodiac-art.fake { background:transparent; }
+.beast.has-zodiac-art.stamp-hit { animation:seal-impact 360ms cubic-bezier(.2,.78,.22,1) both; }
+.seat.act { z-index:8 !important; }
+
+@media (max-width:1023px) {
+  .mtabs { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+
+@media (max-width:520px) {
+  body { min-height:100dvh; }
+  #board { min-height:100dvh; padding:6px 8px 132px; }
+  #board > .bar { position:sticky; top:0; z-index:45; min-height:38px; margin:-6px -8px 5px; padding:4px 8px; flex-wrap:nowrap; background:rgba(35,24,16,.96); }
+  #board > .bar .row { flex-wrap:nowrap; gap:5px; }
+  #bRound,#bPhase,#bChips,#bRole,#bFill { display:none !important; }
+  #bRoom { max-width:70vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #board .cols { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; }
+  #board[data-tab="table"] #colL,#board[data-tab="table"] #colR,
+  #board[data-tab="markers"] #colC,#board[data-tab="markers"] #colR,
+  #board[data-tab="votes"] #colC,#board[data-tab="votes"] #colR,
+  #board[data-tab="speech"] #colL,#board[data-tab="speech"] #colC { display:none; }
+  #board[data-tab="markers"] #colL,#board[data-tab="votes"] #colL,
+  #board[data-tab="speech"] #colR { display:flex; }
+  #board[data-tab="markers"] #intel,#board[data-tab="markers"] #voteCard,
+  #board[data-tab="votes"] #intel,#board[data-tab="votes"] #chainMarkerCard,
+  #board[data-tab="speech"] #roomChat { display:none !important; }
+  #board[data-tab="table"] #colC > .panel:first-child { padding:7px; }
+  #board[data-tab="table"] #colC > .panel:first-child > .row { display:none; }
+  #board[data-tab="table"] .oval { height:58dvh; min-height:370px; max-height:560px; aspect-ratio:auto; }
+  #board[data-tab="table"] .oval .felt { width:78%; height:67%; padding:4px; border-width:4px; gap:0; }
+  #board[data-tab="table"] .beasts { grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; height:100%; gap:0; }
+  #board[data-tab="table"] .beast { min-height:0; padding:0; }
+  #board[data-tab="table"] .beast.has-zodiac-art .zodiac-art-frame { width:min(24vw,72px); height:min(18dvh,72px); }
+  #board[data-tab="table"] .seat .chip { min-width:48px; max-width:72px; }
+  #board[data-tab="table"] #colorBar { margin-top:3px !important; padding-top:4px !important; }
+  #board[data-tab="table"] #colorBar > .xs { display:none; }
+  .mtabs { position:fixed; z-index:70; left:0; right:0; bottom:0; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; margin:0; padding:5px 8px calc(5px + env(safe-area-inset-bottom)); border-top:1px solid rgba(61,43,31,.35); background:rgba(244,234,216,.97); box-shadow:0 -4px 14px rgba(30,22,16,.2); }
+  .mtabs .btn { min-height:42px; padding:4px 2px; font-size:11px; }
+  #board[data-tab="table"][data-status="playing"] #colR,
+  #board[data-tab="table"][data-status="discussion"] #colR,
+  #board[data-tab="table"][data-status="voting"] #colR,
+  #board[data-tab="table"][data-status="person_voting"] #colR { display:contents !important; }
+  #board[data-tab="table"][data-status="playing"] #speechPanel,
+  #board[data-tab="table"][data-status="discussion"] #speechPanel,
+  #board[data-tab="table"][data-status="voting"] #speechPanel,
+  #board[data-tab="table"][data-status="person_voting"] #speechPanel { display:contents !important; }
+  #board[data-tab="table"][data-status="playing"] #mic,
+  #board[data-tab="table"][data-status="discussion"] #mic,
+  #board[data-tab="table"][data-status="voting"] #mic,
+  #board[data-tab="table"][data-status="person_voting"] #mic { position:fixed; z-index:65; bottom:calc(60px + env(safe-area-inset-bottom)); left:8px; width:48px; height:48px; padding:4px; font-size:0; border-width:2px; border-radius:8px; }
+  #board[data-tab="table"][data-status="playing"] #typeBox,
+  #board[data-tab="table"][data-status="discussion"] #typeBox,
+  #board[data-tab="table"][data-status="voting"] #typeBox,
+  #board[data-tab="table"][data-status="person_voting"] #typeBox { position:fixed; z-index:64; right:8px; bottom:calc(60px + env(safe-area-inset-bottom)); width:calc(100vw - 64px); display:block !important; margin:0; padding:0 !important; border:0 !important; background:transparent; }
+  #board[data-tab="table"] #typeBox > .xs,#board[data-tab="table"] #quick,#board[data-tab="table"] #btnSpeakPass { display:none !important; }
+  #board[data-tab="table"] #draft { height:48px; min-height:48px; padding:7px 82px 7px 9px; border-radius:8px; font-size:13px; }
+  #board[data-tab="table"] #typeBox .row { position:absolute; top:4px; right:4px; bottom:4px; width:74px; }
+  #board[data-tab="table"] #btnSpeakType { min-height:40px; padding:4px; font-size:10px; }
+  #board[data-tab="table"] #liveText,#board[data-tab="table"] #thinking,
+  #board[data-tab="table"] #voiceSubtitleBtn,#board[data-tab="table"] #voiceCommandBtn,
+  #board[data-tab="table"] #voiceCommandPanel,#board[data-tab="table"] #voiceTranscriptLog,
+  #board[data-tab="table"] #turnHint { display:none !important; }
+  #board[data-status="waiting"] #colR { display:flex !important; }
+  #board[data-status="waiting"] .room-chat { order:2; min-height:25dvh; max-height:30dvh; padding:8px; }
+  #board[data-status="waiting"] .chat-messages { min-height:9dvh; max-height:none; }
+  #board[data-status="waiting"] #speechPanel { display:none !important; }
+  #board[data-status="waiting"] #colC > #console { order:2; }
+  #board[data-status="waiting"] .chat-compose { position:sticky; bottom:0; padding-top:4px; background:var(--paper); }
+  #speechLogPanel { display:none; }
+  #board[data-tab="speech"] #speechLogPanel { display:flex; }
+  #board[data-tab="speech"] #speechPanel { display:flex !important; }
+  #board[data-tab="markers"] .cols::before,
+  #board[data-tab="votes"] .cols::before,
+  #board[data-tab="speech"] .cols::before { content:''; position:fixed; z-index:55; inset:0; background:rgba(24,17,12,.36); }
+  #board[data-tab="markers"] #chainMarkerCard,
+  #board[data-tab="votes"] #voteCard,
+  #board[data-tab="speech"] #speechPanel { position:fixed; z-index:60; left:8px; right:8px; bottom:calc(56px + env(safe-area-inset-bottom)); max-height:54dvh; overflow:auto; padding:12px; box-shadow:0 10px 28px rgba(0,0,0,.38); animation:panel-enter 180ms ease-out both; }
+  #board[data-tab="speech"] #speechPanel { display:flex !important; }
+}

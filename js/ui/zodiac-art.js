@@ -9,20 +9,12 @@
   };
 
   function labelFor(node) {
-    if (node.classList.contains('beast') || node.matches('button[data-act="inspect"]')) {
-      return node.dataset.arg || node.querySelector('.zodiac-name, b')?.textContent.trim() || '';
-    }
-    const ballot = node.querySelector('[data-act="ballot"]');
-    if (ballot) return (ballot.dataset.arg || '').split('|')[0];
-    const label = node.querySelector('.zodiac-name, .row > b.lg, b');
-    return label ? label.textContent.trim().replace(/^[【\[]|[】\]]$/g, '') : '';
+    return node.dataset.arg || node.querySelector('.zodiac-name, b')?.textContent.trim() || '';
   }
 
   function decorate(node) {
     if (!(node instanceof Element) || node.querySelector('.zodiac-art-frame')) return;
-    if (!node.matches('.beast, .vote-row, button[data-act="inspect"], .panel.sm.center')) return;
-    if (node.matches('.panel.sm.center') && !node.querySelector('[data-act="ballot"]')) return;
-    const ballot = node.querySelector('[data-act="ballot"]');
+    if (!node.matches('.beast')) return;
     const name = labelFor(node);
     const file = FILES[name];
     if (!file) return;
@@ -49,14 +41,13 @@
 
     const label = node.querySelector('.zodiac-name, .row > b.lg, b');
     if (label) label.classList.add('zodiac-name');
-    if (ballot) node.classList.add('zodiac-ballot');
     node.insertBefore(frame, node.firstChild);
   }
 
   function scan(root) {
     if (!(root instanceof Element)) return;
     decorate(root);
-    root.querySelectorAll('.beast, .vote-row, button[data-act="inspect"], .panel.sm.center').forEach(decorate);
+    root.querySelectorAll('.beast').forEach(decorate);
   }
 
   function start() {

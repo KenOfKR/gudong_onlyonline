@@ -144,21 +144,22 @@
 
     <div class="mtabs">
       <button class="btn red" data-act="tab" data-arg="table"><svg class="icon"><use href="#icon-table"/></svg>牌桌</button>
-      <button class="btn" data-act="tab" data-arg="speech"><svg class="icon"><use href="#icon-speech"/></svg>發言</button>
-      <button class="btn" data-act="tab" data-arg="intel"><svg class="icon"><use href="#icon-book"/></svg>情報</button>
+      <button class="btn" data-act="tab" data-arg="markers"><svg class="icon"><use href="#icon-dice"/></svg>標記</button>
+      <button class="btn" data-act="tab" data-arg="votes"><svg class="icon"><use href="#icon-book"/></svg>票型</button>
+      <button class="btn" data-act="tab" data-arg="speech"><svg class="icon"><use href="#icon-speech"/></svg>陳詞</button>
     </div>
 
     <div class="cols">
       <div class="col" id="colL">
         <section class="panel" id="intel"></section>
-        <section class="panel"><div class="panel-h"><span>傳遞時序</span><span class="xs mute">個人標記・拖曳或點選</span></div><div class="col" id="chainMarkerPanel"><div id="chainMarkerTools" aria-label="個人標記工具，最多同時保留 24 個"><div class="chain-marker-tools"><span class="xs b">個人標記</span><button type="button" class="chain-marker-tool" data-chain-marker-pick="⭕" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">⭕</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="❌" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">❌</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="❓" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">❓</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="老" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">老</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="藥" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">藥</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="鄭" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">鄭</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="許" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">許</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="方" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">方</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="姬" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">姬</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="木" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">木</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="黃" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">黃</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="壞" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">壞</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="好" draggable="true" title="拖曳到玩家；手機先點符號再點玩家">好</button><button type="button" class="chain-marker-cancel" data-chain-marker-pick="" title="取消選取">取消</button><span class="xs b chain-marker-count" data-chain-marker-count>0/24</span><span class="xs mute chain-marker-hint">最多 24 個；點擊已放置標記可刪除，只存在這台裝置</span></div></div><div class="col" id="chains"></div></div></section>
-        <section class="panel"><div class="panel-h"><span>獸首票型</span><span id="votePager"></span></div><div id="voteBody"></div></section>
+        <section class="panel" id="chainMarkerCard"><div class="panel-h"><span>個人標記</span></div><div class="col" id="chainMarkerPanel"><div id="chainMarkerTools" aria-label="個人標記工具，最多同時保留 24 個"><div class="chain-marker-tools"><span class="xs b">選一枚標記</span><button type="button" class="chain-marker-tool" data-chain-marker-pick="⭕" draggable="true" title="拖曳到玩家或先選取，再點玩家">⭕</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="❌" draggable="true" title="拖曳到玩家或先選取，再點玩家">❌</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="❓" draggable="true" title="拖曳到玩家或先選取，再點玩家">❓</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="老" draggable="true">老</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="藥" draggable="true">藥</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="鄭" draggable="true">鄭</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="許" draggable="true">許</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="方" draggable="true">方</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="姬" draggable="true">姬</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="木" draggable="true">木</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="黃" draggable="true">黃</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="壞" draggable="true">壞</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="好" draggable="true">好</button><button type="button" class="chain-marker-cancel" data-chain-marker-pick="" title="取消選取">取消</button><span class="xs b chain-marker-count" data-chain-marker-count>0/24</span></div></div><div class="col" id="chains"></div></div></section>
+        <section class="panel" id="voteCard"><div class="panel-h"><span>獸首票型</span><span id="votePager"></span></div><div id="voteBody"></div></section>
       </div>
 
       <div class="col" id="colC">
         <section class="panel">
           <div class="row between xs b" style="margin-bottom:6px">
-            <span>第一人稱牌桌（您在正下方，點座位可輸入色名）</span>
+            <span>第一人稱牌桌</span>
             <span id="seatShift" class="row" style="gap:4px"><button class="btn" data-act="shift" data-arg="-1">◀ 換座</button><button class="btn" data-act="shift" data-arg="1">換座 ▶</button></span>
           </div>
           <div class="oval" id="oval"></div>
@@ -170,6 +171,12 @@
       </div>
 
       <div class="col" id="colR">
+        <section class="panel col room-chat" id="roomChat" hidden aria-label="房間聊天室">
+          <div class="panel-h"><span>房間聊天室</span><span class="xs mute" id="chatPresence"></span></div>
+          <div class="chat-messages" id="chatMessages" aria-live="polite"></div>
+          <div class="chat-quick"><button type="button" class="btn" data-chat-quick="你好，準備好了">準備好了</button><button type="button" class="btn" data-chat-quick="等我一下">等我一下</button><button type="button" class="btn" data-chat-quick="歡迎加入">歡迎加入</button></div>
+          <form class="chat-compose" id="roomChatForm"><input class="input" id="roomChatInput" maxlength="240" placeholder="傳送訊息" autocomplete="off"><button class="btn red" type="submit">傳送</button></form>
+        </section>
         <section class="panel col" id="speechPanel">
           <div class="panel-h"><span>掌眼陳詞（語音）</span><span class="xs red" id="thinking"></span></div>
           <div class="note" id="turnHint"></div>
@@ -186,7 +193,7 @@
             <button class="btn" data-act="sendNow">立即送出</button><button class="btn red" data-act="sendCancel">取消</button>
           </div>
           <div id="typeBox" class="col mt" style="border-top:2px dashed var(--edge);padding-top:8px">
-            <div class="xs b">打字／快捷詞（可隨時預打草稿）</div>
+            <div class="xs b">打字／快捷詞</div>
             <textarea class="input" id="draft" rows="2" placeholder="點牌桌座位或下方快捷詞可預先輸入草稿…"></textarea>
             <div class="grid g4 wrapsm" id="quick"></div>
             <div class="row">
@@ -245,6 +252,7 @@
   <script src="js/ui/board.js?v=10.11.40"></script>
   <script src="js/ui/zodiac-art.js?v=1"></script>
   <script src="js/ui/material-motion.js?v=1"></script>
+  <script src="js/ui/room-chat.js?v=1"></script>
   <script src="js/turn-notify.js?v=10.11.40"></script>
   <script src="js/ui/font-scale.js?v=10.11.40"></script>
   <script src="js/ui/console.js?v=10.11.40"></script>

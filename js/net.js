@@ -1427,6 +1427,39 @@
     },
     async logout() { Net.user = null; try { if (auth) await auth.signOut(); } catch (e) { /* ignore */ } GD.bus.emit('auth', null); },
 
+    subscribeLobbyChat(onMessages, onError) {
+      const active = room;
+      if (mode !== 'online' || !db || !active || active.status !== 'waiting' || !active.gameId) return () => {};
+      const messages = db.doc(`${C.ROOM_COLLECTION}/${docId(active.roomId)}`)
+        .collection('lobbyChat').doc(String(active.gameId)).collection('messages');
+      return messages.orderBy('createdAt', 'desc').limit(50).onSnapshot(snapshot => {
+        const rows = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })).reverse();
+        if (typeof onMessages === 'function') onMessages(rows);
+      }, error => { if (typeof onError === 'function') onError(error); });
+    },
+
+    async sendLobbyChat(text) {
+      const active = room;
+      const clean = String(text || '').trim();
+      const player = active && U.byId(active, Net.myId);
+      const uid = auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
+      if (mode !== 'online' || !db || !active || active.status !== 'waiting') return { ok: false, reason: '聊天室只在多人連線等待大廳開放。' };
+      if (!player || player.isBot || !uid || String(player.authUid || '') !== uid) return { ok: false, reason: '目前座位尚未完成身分驗證。' };
+      if (!clean || clean.length > 240) return { ok: false, reason: '訊息長度需為 1 到 240 字。' };
+      try {
+        await db.doc(`${C.ROOM_COLLECTION}/${docId(active.roomId)}`)
+          .collection('lobbyChat').doc(String(active.gameId)).collection('messages').add({
+            roomId: String(active.roomId), gameId: String(active.gameId),
+            playerId: String(player.id), authUid: uid, text: clean,
+            createdAt: firebase.firestore.FieldValue.serverTimestamp()
+          });
+        return { ok: true };
+      } catch (error) {
+        console.warn('[room-chat] send failed', error && (error.code || error.message) || error);
+        return { ok: false, reason: '訊息未送出，請稍後再試。' };
+      }
+    },
+
     persistLocal() {
       const target = room || bgRoom;
       if (target) GD.store.set(C.STORAGE.room + target.roomId, packRoom(target));
