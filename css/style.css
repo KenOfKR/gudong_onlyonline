@@ -492,6 +492,24 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
 /* Keep the lobby audio control out of the mobile room-entry action. */
 @media (max-width:520px) {
   #gdFloatPlayer { max-width:calc(100vw - 28px); }
+  /* Keep the lobby inside iPhone's visual viewport instead of clipping its right column. */
+  #home {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    width:100%;
+    max-width:100%;
+    padding-inline:12px;
+    gap:12px;
+    overflow-x:clip;
+  }
+  #home > *, #home .panel, #home .grid, #lobbyList { min-width:0; width:100%; }
+  #home .grid.g2 { grid-template-columns:minmax(0,1fr); }
+  #home label { min-width:0; }
+  #home .input { min-width:0; }
+  #lobbyList .lobby-item { width:100%; min-width:0; align-items:center; }
+  #lobbyList .lobby-item > div { flex:1 1 0; min-width:0; overflow-wrap:anywhere; }
+  #lobbyList .lobby-item .code { white-space:nowrap; }
+  #lobbyList .lobby-item > .btn { flex:0 0 76px; min-width:76px; min-height:40px; }
 }
 
 /* Zodiac heads float directly on the felt without card frames. */
@@ -661,3 +679,4 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   #board[data-tab="intel"] #intel .row > .xs { min-width:0; overflow-wrap:anywhere; }
   #board[data-tab="intel"] #intel .scroll { max-height:min(38dvh,320px) !important; }
 }
+
