@@ -680,3 +680,37 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   #board[data-tab="intel"] #intel .scroll { max-height:min(38dvh,320px) !important; }
 }
 
+/* On phones, make the text-and-quick-phrase composer the first speech control. */
+@media (max-width:520px) {
+  #board #mic { display:none !important; }
+  #board[data-tab="table"][data-status="playing"] #typeBox,
+  #board[data-tab="table"][data-status="discussion"] #typeBox,
+  #board[data-tab="table"][data-status="voting"] #typeBox,
+  #board[data-tab="table"][data-status="person_voting"] #typeBox {
+    left:8px; right:8px; width:auto;
+  }
+  #board #offlineVoiceTools { display:none !important; }
+  #board[data-tab="speech"] #speechPanel > .panel-h { order:0; }
+  #board[data-tab="speech"] #speechPanel > #typeBox {
+    order:1; position:relative; inset:auto; display:flex !important;
+    width:100%; min-width:0; margin:0; padding:0 !important;
+    border:0 !important; background:transparent;
+  }
+  #board[data-tab="speech"] #speechPanel > #typeBox > .xs { display:block !important; }
+  #board[data-tab="speech"] #speechPanel > #turnHint { order:2; }
+  #board[data-tab="speech"] #speechPanel > .grid.g2.mt,
+  #board[data-tab="speech"] #speechPanel > #liveText,
+  #board[data-tab="speech"] #speechPanel > #voiceCommandPanel,
+  #board[data-tab="speech"] #speechPanel > #voiceTranscriptLog,
+  #board[data-tab="speech"] #speechPanel > #sendBar { order:3; }
+  #board[data-tab="speech"] #draft { height:76px; min-height:76px; padding:8px 10px; }
+  #board[data-tab="speech"] #quick { display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+  #board[data-tab="speech"] #quick .btn { min-width:0; min-height:40px; padding:6px 4px; }
+  #board[data-tab="speech"] #typeBox .row {
+    position:static; width:100%; display:grid;
+    grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:8px;
+  }
+  #board[data-tab="speech"] #btnSpeakPass,
+  #board[data-tab="speech"] #btnSpeakType { min-height:44px; padding:8px; font-size:12px; }
+}
+
