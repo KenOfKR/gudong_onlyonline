@@ -96,10 +96,10 @@
 
     // Keep quick phrases above the ballot options on phones, while restoring their
     // original speech composer location on wider screens. Delegated actions survive moves.
-    const quick = UI.byId('quick'), voteBody = UI.byId('voteBody');
-    if (quick && voteBody && typeBox) {
+    const quick = UI.byId('quick'), quickPhraseSlot = UI.byId('quickPhraseSlot');
+    if (quick && quickPhraseSlot && typeBox) {
       if (window.matchMedia('(max-width: 520px)').matches) {
-        if (quick.parentElement !== voteBody.parentElement) voteBody.parentElement.insertBefore(quick, voteBody);
+        if (quick.parentElement !== quickPhraseSlot) quickPhraseSlot.appendChild(quick);
       } else if (quick.parentElement !== typeBox) {
         typeBox.insertBefore(quick, typeBox.querySelector('.row'));
       }

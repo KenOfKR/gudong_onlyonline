@@ -742,7 +742,7 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   #board[data-tab="votes"] #colL,
   #board[data-tab="intel"] #colL { display:flex !important; }
   #board[data-tab="markers"] #colL > :not(#chainMarkerCard):not(#voteCard),
-  #board[data-tab="votes"] #colL > :not(#voteCard),
+  #board[data-tab="votes"] #colL > :not(#quickPhraseCard):not(#voteCard),
   #board[data-tab="intel"] #colL > :not(#intel) { display:none !important; }
 
   #board[data-tab="markers"] #colL,
@@ -756,9 +756,7 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
     box-shadow:0 10px 28px rgba(30,22,16,.32); animation:panel-enter 180ms ease-out both;
   }
   #board[data-tab="markers"] #colL { display:flex !important; flex-direction:column; gap:8px; }
-  #board[data-tab="markers"] #colL > #chainMarkerCard,
-  #board[data-tab="markers"] #colL > #voteCard { position:relative; inset:auto; z-index:auto; width:100%; max-height:none; }
-  #board[data-tab="markers"] #voteCard { display:block !important; }
+  #board[data-tab="markers"] #colL > #chainMarkerCard { position:relative; inset:auto; z-index:auto; width:100%; max-height:none; }
   #board[data-tab="markers"] #chainMarkerPanel { display:flex; flex-direction:column; }
   #board[data-tab="markers"] #chains { order:1; }
   #board[data-tab="markers"] #chainMarkerTools { order:2; }
@@ -767,6 +765,7 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   #board[data-tab="markers"] #chains .note { min-height:44px; }
   #board[data-tab="markers"] #chains [data-chain-marker-target] { min-width:40px !important; min-height:40px !important; }
   #board[data-tab="votes"] #voteCard { display:block !important; }
+  #board[data-tab="votes"] #quickPhraseCard { display:block !important; }
   #board[data-tab="intel"] #intel { max-height:none; }
   #board[data-tab="intel"] #intel .scroll { max-height:none !important; }
   #board[data-tab="speech"] #speechPanel { display:flex !important; pointer-events:auto; }
@@ -808,4 +807,30 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   #board #quick { display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:8px 0; }
   #board #quick .btn { min-width:40px; min-height:40px; padding:6px 4px; }
   #board[data-tab="votes"] #voteCard #quick { grid-template-columns:repeat(2,minmax(0,1fr)); }
+
+  /* Keep sequence and ballot content in separate mobile panels. */
+  #board[data-tab="markers"] #quickPhraseCard,
+  #board[data-tab="markers"] #voteCard { display:none !important; }
+  #board[data-tab="votes"] #chainMarkerCard { display:none !important; }
+  #board[data-tab="votes"] #quickPhraseCard { order:1; margin-bottom:8px; }
+  #board[data-tab="votes"] #voteCard { order:2; }
+
+  /* The speech tab is a readable log page; text entry stays fixed at the bottom. */
+  #board[data-tab="speech"] #colR { display:contents !important; }
+  #board[data-tab="speech"] #speechPanel {
+    position:static !important; inset:auto !important; display:contents !important;
+    box-shadow:none; padding:0; animation:none;
+  }
+  #board[data-tab="speech"] #speechPanel > :not(#typeBox) { display:none !important; }
+  #board[data-tab="speech"] #speechLogPanel {
+    position:fixed; z-index:61; display:flex !important; flex-direction:column;
+    left:8px; right:8px; top:calc(48px + env(safe-area-inset-top)); bottom:calc(56px + env(safe-area-inset-bottom));
+    box-sizing:border-box; min-height:0 !important; max-height:none; overflow:hidden;
+    padding:12px; box-shadow:0 10px 28px rgba(30,22,16,.32);
+  }
+  #board[data-tab="speech"] #speechBody { min-height:0; max-height:none !important; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+  #board[data-tab="speech"] #speechPanel > #typeBox { position:fixed !important; z-index:72; left:8px; right:8px; bottom:calc(60px + env(safe-area-inset-bottom)); width:auto; }
+
+  /* Use the full available height for the private notebook. */
+  #board[data-tab="intel"] #intel { height:auto; min-height:calc(100dvh - 112px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 }
