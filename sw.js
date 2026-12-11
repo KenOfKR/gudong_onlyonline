@@ -2,10 +2,10 @@
  * Whisper weights are stored by browser-whisper in OPFS; they are not copied
  * into Cache API. This service worker caches the app and runtime JS/WASM only.
  */
-const CACHE_VERSION = 'gudong-v10.11.41-shell';
+const CACHE_VERSION = 'gudong-v10.11.46-shell';
 const APP_FILES = [
   './', './index.html',
-  './css/style.css?v=10.11.40',
+  './css/style.css?v=10.11.45',
   './js/config.js?v=10.11.40',
   './js/utils.js?v=10.11.40',
   './js/roster.js?v=10.11.40',
@@ -25,20 +25,21 @@ const APP_FILES = [
   './js/bot/memory.js?v=10.11.40',
   './js/bot/review.js?v=10.11.40',
   './js/core/firestore-retry.js?v=10.11.15',
-  './js/net.js?v=10.11.40',
+  './js/net.js?v=10.11.43',
   './js/room-security.js?v=10.11.40',
   './js/voice.js?v=10.11.40',
   './js/offline-voice.js?v=10.11.40',
   './js/tts.js?v=10.11.40',
   './js/ui/art.js?v=10.11.40',
   './js/ui/ui.js?v=10.11.40',
-  './js/ui/home.js?v=10.11.27',
-  './js/ui/board.js?v=10.11.40',
-  './js/turn-notify.js?v=10.11.40',
+  './js/ui/home.js?v=10.11.42',
+  './js/ui/board.js?v=10.11.43',
+  './js/ui/material-motion.js?v=4',
+  './js/turn-notify.js?v=10.11.42',
   './js/ui/font-scale.js?v=10.11.40',
-  './js/ui/console.js?v=10.11.40',
+  './js/ui/console.js?v=10.11.44',
+  './js/ui/gameover.js?v=10.11.43',
   './js/ui/speech.js?v=10.11.40',
-  './js/ui/gameover.js?v=10.11.40',
   './js/main.js?v=10.11.40'
 ];
 const RUNTIME_HOSTS = new Set(['esm.sh', 'cdn.jsdelivr.net']);
@@ -64,6 +65,28 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   const scopeUrl = new URL(self.registration.scope);
+  if (request.mode === 'navigate' && url.origin === self.location.origin && url.pathname.startsWith(scopeUrl.pathname)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_VERSION);
+      try {
+        const freshRequest = new Request(request, { cache: 'no-cache' });
+        const response = await fetch(freshRequest);
+        if (response && response.ok) {
+          try { await cache.put(request, response.clone()); } catch (_) { /* cache quota */ }
+        }
+        return response;
+      } catch (_) {
+        const cached = await cache.match(request, { ignoreSearch: false }) ||
+          await cache.match(new URL('./index.html', scopeUrl).href);
+        return cached || new Response('Offline page unavailable', {
+          status: 503,
+          statusText: 'Service Unavailable',
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+        });
+      }
+    })());
+    return;
+  }
   const sameOriginApp = url.origin === self.location.origin && url.pathname.startsWith(scopeUrl.pathname) &&
     ['document', 'script', 'style', 'image', 'font', 'worker'].includes(request.destination);
   const speechRuntime = RUNTIME_HOSTS.has(url.hostname) &&
@@ -81,3 +104,4 @@ self.addEventListener('fetch', event => {
     return response;
   })());
 });
+
