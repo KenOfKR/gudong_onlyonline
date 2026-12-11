@@ -203,16 +203,16 @@
         const skillHtml = formatPlayerSkillLine(p, l, room);
         const inspectHtml = formatPlayerInspectLine(p, l);
         const affectedHtml = formatAffectedIcons(rd, p, l, i);
-        return `${i ? '<span class="mute b" style="align-self:center;font-size:11px">➔</span>' : ''}
-          <div class="panel sm" style="display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px 7px;min-width:82px;text-align:center">
+        return `${i ? '<span class="mute b gameover-chain-arrow" style="align-self:center;font-size:11px">➔</span>' : ''}
+          <div class="panel sm gameover-chain-player" style="display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:5px 7px;min-width:82px;text-align:center">
             <div style="display:inline-flex;align-items:center;gap:2px;font-size:11px">${UI.seal(p)}${affectedHtml}</div>
             ${skillHtml}
             ${inspectHtml}
           </div>`;
       }).join('');
-      return `<div style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:6px 0;border-bottom:1px dashed rgba(30,22,16,0.15)">
+      return `<div class="gameover-chain-round" style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:6px 0;border-bottom:1px dashed rgba(30,22,16,0.15)">
         <b class="red" style="font-size:11px;min-width:22px">R${rd.roundNum}</b>
-        <div style="display:flex;align-items:stretch;flex-wrap:wrap;gap:4px;flex:1">${cards}</div>
+        <div class="gameover-chain-players" style="display:flex;align-items:stretch;flex-wrap:wrap;gap:4px;flex:1">${cards}</div>
       </div>`;
     }).join('');
 
@@ -227,18 +227,18 @@
     }).join('');
 
     UI.html(box, `${banner}
-      <div style="display:grid;grid-template-columns:minmax(0,1.52fr) minmax(360px,0.5fr);gap:12px;align-items:start">
-        <section class="panel col">
+      <div class="gameover-top-grid" style="display:grid;grid-template-columns:minmax(0,1.52fr) minmax(360px,0.5fr);gap:12px;align-items:start">
+        <section class="panel col" id="gameover-chains">
           <div>${head('📱 三回合傳遞順序、獸首查驗與技能')}<div class="col" style="gap:6px">${chains}</div></div>
         </section>
-        <section class="panel col">
+        <section class="panel col" id="gameover-person-votes">
           <div>${head('🎯 鑑人投票明細')}<div class="col" style="gap:4px">${pv}</div></div>
         </section>
       </div>
-      <section class="panel">${head('🏺 三回合獸首真偽與得票')}<div class="grid g3">${beasts}</div></section>
-      <section class="panel">${head('🕵️ 全體掌眼人查驗・技能・投票明細與 AI 推理覆盤', evolved ? `<span class="xs mute" style="float:right">${evolved} 位電腦已完成自我進化</span>` : `<span class="xs mute" style="float:right">全真人對局完整戰報</span>`)}
+      <section class="panel" id="gameover-beasts">${head('🏺 三回合獸首真偽與得票')}<div class="grid g3">${beasts}</div></section>
+      <section class="panel" id="gameover-reviews">${head('🕵️ 全體掌眼人查驗・技能・投票明細與 AI 推理覆盤', evolved ? `<span class="xs mute" style="float:right">${evolved} 位電腦已完成自我進化</span>` : `<span class="xs mute" style="float:right">全真人對局完整戰報</span>`)}
         <div class="col">${allPlayersReviewsHtml}</div></section>
-      <div class="row"><button class="btn red big grow" data-act="again">🔄 原桌再開一局</button><button class="btn big grow" data-act="home">🏠 返回大廳</button></div>`);
+      <div class="row gameover-actions"><button class="btn red big grow" data-act="again">🔄 原桌再開一局</button><button class="btn big grow" data-act="home">🏠 返回大廳</button></div>`);
   };
 
   UI.on('again', () => Net.act(r => GD.Engine.start(r)));

@@ -849,3 +849,45 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
     width:auto; box-sizing:border-box; margin-left:0; margin-right:0;
   }
 }
+
+/* Mobile endgame review is a single vertical reading flow on the table tab only. */
+@media (max-width:520px) {
+  #board:not([data-tab="table"]) #gameover { display:none !important; }
+  #board[data-tab="table"] #gameover:not([hidden]) {
+    display:flex !important; flex-direction:column; gap:10px;
+    box-sizing:border-box; width:100%; min-width:0; margin-top:10px !important;
+  }
+  #board[data-tab="table"] #gameover > .gameover-top-grid { display:contents !important; }
+  #board[data-tab="table"] #gameover .gameover-top-grid > #gameover-person-votes { order:1; }
+  #board[data-tab="table"] #gameover .gameover-top-grid > #gameover-chains { order:2; }
+  #board[data-tab="table"] #gameover > #gameover-beasts { order:3; }
+  #board[data-tab="table"] #gameover > #gameover-reviews { order:4; }
+  #board[data-tab="table"] #gameover > .gameover-actions { order:5; }
+  #board[data-tab="table"] #gameover .gameover-top-grid > #gameover-person-votes,
+  #board[data-tab="table"] #gameover .gameover-top-grid > #gameover-chains,
+  #board[data-tab="table"] #gameover-beasts,
+  #board[data-tab="table"] #gameover-reviews,
+  #board[data-tab="table"] #gameover > .gameover-actions { box-sizing:border-box; width:100%; min-width:0; }
+  #board[data-tab="table"] #gameover-person-votes .row { flex-wrap:wrap !important; }
+  #board[data-tab="table"] #gameover-person-votes .row > span { white-space:normal !important; min-width:0; }
+  #board[data-tab="table"] #gameover-chains .gameover-chain-round {
+    display:flex !important; flex-direction:column; align-items:stretch !important;
+    gap:5px !important; padding:8px 0 !important;
+  }
+  #board[data-tab="table"] #gameover-chains .gameover-chain-round > .red { font-size:13px !important; }
+  #board[data-tab="table"] #gameover-chains .gameover-chain-players {
+    display:flex !important; flex-direction:column; align-items:stretch !important;
+    flex-wrap:nowrap !important; gap:5px !important; min-width:0;
+  }
+  #board[data-tab="table"] #gameover-chains .gameover-chain-player {
+    display:flex !important; flex-direction:row !important; align-items:center !important;
+    justify-content:flex-start !important; width:100%; min-width:0 !important;
+    box-sizing:border-box; text-align:left !important; overflow-wrap:anywhere;
+  }
+  #board[data-tab="table"] #gameover-chains .gameover-chain-player > div { flex-wrap:wrap; }
+  #board[data-tab="table"] #gameover-chains .gameover-chain-arrow {
+    align-self:center !important; font-size:0 !important; line-height:1;
+  }
+  #board[data-tab="table"] #gameover-chains .gameover-chain-arrow::after { content:'↓'; font-size:14px; }
+  #board[data-tab="table"] #gameover-beasts .grid.g3 { grid-template-columns:minmax(0,1fr) !important; }
+}
