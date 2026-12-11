@@ -447,6 +447,13 @@ function findReclaimableBot(room, botId) {
   return bot;
 }
 
+function findOwnedBotReplacement(room, playerId) {
+  const wanted = String(playerId || '');
+  if (!wanted) return null;
+  return roomPlayerLists(room).flat().filter(Boolean).find(player =>
+    player.isBot === true && String(player.replacedHumanId || '') === wanted) || null;
+}
+
 function canActivateSeat(seat, wasAlreadyActive, room, playerId) {
   if (wasAlreadyActive) return true;
   if (!seat || !room) return false;
@@ -470,6 +477,48 @@ function availableSlots(room) {
   const players = Array.isArray(room && room.lobbyPlayers) ? room.lobbyPlayers : [];
   const bots = players.filter(p => p && p.isBot).length;
   return Math.max(0, MAX_PLAYERS - players.length + bots);
+}
+
+async function reserveExistingWaitingSeat(env, token, code, generation, uid, playerId,
+    rootPath, rootSnap, root, seatSnap, uidSnap, room, now) {
+  const pendingUntilBefore = Number(seatSnap.data.pendingUntil || 0);
+  if (seatSnap.data.active !== true && uidSnap.data.active !== true && pendingUntilBefore > now) {
+    return { roomCode: code, playerId, active: false, reservation: true, isNewRoom: false };
+  }
+
+  const activeIdsBefore = Array.isArray(root.activePlayerIds) ? root.activePlayerIds.map(String) : [];
+  const wasActive = activeIdsBefore.includes(String(playerId));
+  const trustedActiveCount = Array.isArray(root.activePlayerIds)
+    ? root.activePlayerIds.length : Number(root.activeSeats || 0);
+  const countAfterRelease = Math.max(0, trustedActiveCount - (wasActive ? 1 : 0));
+  const slots = Math.min(availableSlots(room), Math.max(0, MAX_PLAYERS - countAfterRelease));
+  if (slots < 1) return null;
+
+  const seatDocs = await firestoreList(env, token, seatCollectionPath(code, generation), 1000);
+  const pendingCount = seatDocs.filter(item => String(item.data.playerId || '') !== String(playerId) &&
+    item.data.active !== true && Number(item.data.pendingUntil || 0) > now).length;
+  if (pendingCount >= slots) return null;
+
+  const renewedUntil = now + RESERVATION_MS;
+  const activePlayerIds = activeIdsBefore.filter(id => id !== String(playerId));
+  const activeBindings = Object.assign({}, root.activeBindings || {});
+  delete activeBindings[String(playerId)];
+  await firestoreCommit(env, token, [
+    patchWrite(env, rootPath, {
+      activeSeats: Math.max(0, Number(root.activeSeats || 0) - (wasActive ? 1 : 0)),
+      pendingSeats: pendingCount + 1,
+      activePlayerIds,
+      activeBindings
+    }, rootSnap.updateTime),
+    patchWrite(env, seatDocPath(code, playerId, generation), Object.assign({}, seatSnap.data, {
+      active: false, pendingUntil: renewedUntil, rejoinAllowed: true,
+      reclaimPending: false, reclaimable: false
+    }), seatSnap.updateTime),
+    patchWrite(env, uidDocPath(code, uid, generation), Object.assign({}, uidSnap.data, {
+      active: false, pendingUntil: renewedUntil
+    }), uidSnap.updateTime)
+  ]);
+  return { roomCode: code, playerId, active: false, reservation: true, isNewRoom: false };
 }
 
 async function requireProjectConfig(env) {
@@ -677,29 +726,14 @@ async function ensureSeat(request, env, uid, body) {
 
     const isCurrentHuman = hasRoomPlayerId(room, playerId) &&
       isHumanPlayer(room, playerId, uid);
-    if (!isCurrentHuman && room.status === 'waiting' && seat.data.active !== true &&
-        seat.data.rejoinAllowed === true) {
-      const pendingUntil = Number(seat.data.pendingUntil || 0);
-      if (pendingUntil > now) {
-        return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
-      }
-      const trustedActiveCount = Array.isArray(root.activePlayerIds)
-        ? root.activePlayerIds.length : Number(root.activeSeats || 0);
-      const slots = Math.min(availableSlots(room), Math.max(0, MAX_PLAYERS - trustedActiveCount));
-      if (slots < 1) throw new HttpError(409, '房間已滿，沒有可重新預約的空位。');
-      const seatDocs = await firestoreList(env, token, seatCollectionPath(code, generation), 1000);
-      const pendingCount = seatDocs.filter(item => item.data.active !== true &&
-        Number(item.data.pendingUntil || 0) > now).length;
-      if (pendingCount >= slots) throw new HttpError(409, '目前空位已被其他玩家預約，請稍後再試。');
-      const renewedUntil = now + RESERVATION_MS;
-      const renewedSeat = Object.assign({}, seat.data, { active: false, pendingUntil: renewedUntil });
-      const renewedUid = Object.assign({}, mapped.data, { active: false, pendingUntil: renewedUntil });
-      await firestoreCommit(env, token, [
-        patchWrite(env, rootPath, { pendingSeats: pendingCount + 1 }, rootSnap.updateTime),
-        patchWrite(env, seatDocPath(code, playerId, generation), renewedSeat, seat.updateTime),
-        patchWrite(env, uidDocPath(code, uid, generation), renewedUid, mapped.updateTime)
-      ]);
-      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
+    const ownedBotReplacement = !isCurrentHuman ? findOwnedBotReplacement(room, playerId) : null;
+    // A known UID may reclaim its own vacated lobby identity after a kick or
+    // host handoff. The immutable Seat/UID binding, not the current host, owns
+    // this decision. If no lobby place remains, the caller can still spectate.
+    if (!isCurrentHuman && room.status === 'waiting') {
+      const reservation = await reserveExistingWaitingSeat(env, token, code, generation, uid,
+        playerId, rootPath, rootSnap, root, seat, mapped, room, now);
+      if (reservation) return reservation;
     }
 
     if (isCurrentHuman) {
@@ -731,11 +765,10 @@ async function ensureSeat(request, env, uid, body) {
       return { roomCode: code, playerId: playerId, active: true, reservation: false, isNewRoom: false };
     }
 
-    if (seat.data.reclaimable === true && hasReclaimableBot(room, playerId) &&
-        room.status !== 'waiting' && room.status !== 'gameover') {
+    if (ownedBotReplacement && room.status !== 'waiting' && room.status !== 'gameover') {
       const pendingUntil = now + RESERVATION_MS;
       const pendingSeat = Object.assign({}, seat.data, {
-        active: false, pendingUntil: pendingUntil, reclaimPending: true
+        active: false, pendingUntil: pendingUntil, reclaimable: true, reclaimPending: true
       });
       const pendingUid = Object.assign({}, mapped.data, { active: false, pendingUntil: pendingUntil });
       const wasAlreadyPending = Number(seat.data.pendingUntil || 0) > now;
@@ -756,11 +789,10 @@ async function ensureSeat(request, env, uid, body) {
       return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
     }
 
-    if (seat.data.reclaimable === true && hasReclaimableBot(room, playerId) &&
-        room.status === 'waiting') {
+    if (ownedBotReplacement && room.status === 'waiting') {
       const pendingUntil = now + RESERVATION_MS;
       const pendingSeat = Object.assign({}, seat.data, {
-        active: false, pendingUntil: pendingUntil, reclaimPending: true
+        active: false, pendingUntil: pendingUntil, reclaimable: true, reclaimPending: true
       });
       const pendingUid = Object.assign({}, mapped.data, { active: false, pendingUntil: pendingUntil });
       const wasAlreadyPending = Number(seat.data.pendingUntil || 0) > now;
@@ -781,7 +813,7 @@ async function ensureSeat(request, env, uid, body) {
       return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
     }
 
-    throw new HttpError(403, '此帳號原座位目前不可取回；若遭房主移除，請聯絡房主確認。');
+    throw new HttpError(409, '原座位目前無法恢復，改以唯讀觀戰身分重新加入。');
   }
 
   if (room.status !== 'waiting') throw new HttpError(409, '賽局已開始，新帳號不能中途加入。');
@@ -1317,3 +1349,4 @@ export default {
     return handleRequest(request, env);
   }
 };
+
