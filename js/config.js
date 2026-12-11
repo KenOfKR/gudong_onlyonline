@@ -50,6 +50,8 @@
     CHIPS_PER_ROUND: 2,
     WIN_SCORE: 6,
     BOT_DELAY_MS: { turn: 700, speech: 900, vote: 350 },
+    // Bot 2.0 Phase 1：依意圖浮動的發言延遲（毫秒）。自保被點名時最久、裝傻次之；栽贓／帶風向最短（像早有準備）。driver.js 以上一輪 plan.intent 查表，首輪或無意圖時用 BOT_DELAY_MS.speech。
+    BOT_INTENT_DELAY_MS: { '坦白': 900, '裝傻': 2200, '栽贓': 600, '帶風向': 650, '自保': 2000, '掩護': 1200 },
     SPEECH_SEND_DELAY_MS: 1800,
     STORAGE: {
       name: 'gudong_v9_name', room: 'gudong_v9_room_',

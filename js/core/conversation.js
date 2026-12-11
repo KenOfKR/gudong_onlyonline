@@ -25,11 +25,11 @@
       speakerName: player.name,
       colorId: player.colorId,
       text,
-      source: 'voice',
+      source: message.source === 'chat' ? 'chat' : 'voice',
       voiceTranscript: true,
       voiceTranscriptId: String(message.id || ''),
       createdAt: Number(message.createdAt) || 0,
-      summary: '公開語音字幕（非正式輪流陳詞）',
+      summary: message.source === 'chat' ? '局內討論留言（非正式輪流陳詞）' : '公開語音字幕（非正式輪流陳詞）',
       p: parsed,
       time: ''
     };
