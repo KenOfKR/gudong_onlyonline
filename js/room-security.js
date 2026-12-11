@@ -41,6 +41,7 @@
   const auth = () => { const service = authService(); return service && service.currentUser || null; };
   const roomAuthUrl = () => String(C.ROOM_AUTH_URL || '').trim().replace(/\/+$/, '');
   const MID_GAME_JOIN_REJECTION = '賽局已開始，新帳號不能中途加入。';
+  const OWN_SEAT_REJOIN_REJECTION = '原座位目前無法恢復，改以唯讀觀戰身分重新加入。';
   const OBSERVER_SESSION_KEY = 'gudong_v10_observer_id';
 
   function getObserverId() {
@@ -59,7 +60,7 @@
   function isNewMidGameJoinRejection(error) {
     return !!(error && Number(error.status) === 409 &&
       String(error.path || '') === '/v1/seat/ensure' &&
-      String(error.message || '') === MID_GAME_JOIN_REJECTION);
+      [MID_GAME_JOIN_REJECTION, OWN_SEAT_REJOIN_REJECTION].includes(String(error.message || '')));
   }
 
   async function readRoomForSpectating(code) {
@@ -1272,9 +1273,9 @@
         displayName: String(options.name || '')
       });
     } catch (error) {
-      // Only the exact "new account during an active game" rejection may
-      // transition to spectator mode. Stale rooms, CORS, 403, and all other
-      // Worker errors remain hard failures.
+      // Only explicit Worker responses may transition to spectator mode:
+      // new accounts during a live game, or a known account whose old seat
+      // has no safe player-seat replacement. Other errors remain hard failures.
       if (!isNewMidGameJoinRejection(error)) throw error;
       await readRoomForSpectating(targetRoomCode);
 
@@ -1298,7 +1299,7 @@
             !(observed.spectators || []).some(spectator => String(spectator.id) === spectatorId)) {
           throw new Error('觀戰加入驗證失敗：觀戰者不得取得真人座位。');
         }
-        console.info('[room-security] 已以唯讀觀戰身分加入房間。', { roomCode: targetRoomCode });
+        console.info('[room-security] 已以唯讀觀戰身分重新加入房間。', { roomCode: targetRoomCode });
         return observed;
       } catch (observerError) {
         try { Net.leave(true, true); } catch (_) {}
@@ -1535,3 +1536,4 @@
   });
   GD.bus && GD.bus.on('left', () => { if (!Net.room() && !Net.bgRoom()) Security.stop(); });
 })(typeof window !== 'undefined' ? window : globalThis);
+
