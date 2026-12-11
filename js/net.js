@@ -1531,15 +1531,15 @@
           ? r.players.find(p => !p.isBot && String(p.name).trim() === cleanName)
           : null;
         const ownedBotSeat = !byIdPlayer && Engine.reclaimBotSeat
-          ? r.players.find(p => p && p.isBot && String(p.replacedHumanId || '') === String(Net.myId) && p.reclaimable === true)
+          ? r.players.find(p => p && p.isBot && String(p.replacedHumanId || '') === String(Net.myId))
           : null;
         const mine = byIdPlayer || byNamePlayer;
 
         if (forceSpectator) {
           // A spectator-only join never occupies a player slot, takes a Bot,
-          // or enters the human playerIds list. Abort if the game reverted to
-          // the waiting room between Worker rejection and this transaction.
-          if (r.status === 'waiting' || r.closed) return false;
+          // or enters the human playerIds list. Re-entry as a spectator is safe
+          // in both a waiting room and an active game.
+          if (r.closed) return false;
           const spec = r.spectators.find(s => String(s.id) === String(Net.myId));
           if (spec) spec.name = cleanName;
           else {
@@ -2203,3 +2203,4 @@
 
   if (typeof module !== 'undefined' && module.exports) module.exports = GD.Net;
 })(typeof window !== 'undefined' ? window : global);
+
