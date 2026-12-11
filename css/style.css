@@ -833,4 +833,19 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
 
   /* Use the full available height for the private notebook. */
   #board[data-tab="intel"] #intel { height:auto; min-height:calc(100dvh - 112px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+
+  /* Raise the mobile quick-phrase and speech-log pages; keep both on one stable rail. */
+  #board[data-tab="votes"] #colL {
+    top:calc(4px + env(safe-area-inset-top)); left:6px; right:6px;
+    padding:0; gap:8px; width:auto; box-sizing:border-box;
+  }
+  #board[data-tab="votes"] #quickPhraseCard,
+  #board[data-tab="votes"] #voteCard {
+    box-sizing:border-box; width:100%; min-width:0; margin-left:0; margin-right:0;
+    flex:0 0 auto; align-self:stretch;
+  }
+  #board[data-tab="speech"] #speechLogPanel {
+    top:calc(4px + env(safe-area-inset-top)); left:6px; right:6px;
+    width:auto; box-sizing:border-box; margin-left:0; margin-right:0;
+  }
 }
