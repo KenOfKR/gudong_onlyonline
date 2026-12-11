@@ -661,4 +661,3 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   #board[data-tab="intel"] #intel .row > .xs { min-width:0; overflow-wrap:anywhere; }
   #board[data-tab="intel"] #intel .scroll { max-height:min(38dvh,320px) !important; }
 }
-
