@@ -370,8 +370,10 @@
     const cleanName = String(name || '掌眼人').trim();
     if (!room || !humanId || !['playing', 'discussion', 'voting', 'person_voting'].includes(room.status)) return false;
     if ((room.players || []).some(player => String(player.id) === String(humanId))) return false;
+    // Seat ownership is proven by the returning player's immutable ID. Keep
+    // reclaim available even if a host handoff left the Bot's public flag stale.
     const target = (room.players || []).find(player => player && player.isBot &&
-      String(player.replacedHumanId || '') === String(humanId) && player.reclaimable === true);
+      String(player.replacedHumanId || '') === String(humanId));
     if (!target) return false;
 
     const oldBotId = target.id;
@@ -864,3 +866,4 @@
 
   GD.Engine = Engine;
 })(window.GD || (window.GD = {}));
+
