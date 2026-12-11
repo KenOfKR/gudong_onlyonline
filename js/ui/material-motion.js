@@ -7,7 +7,6 @@
   const knownMarks = new Set();
   const voteRevealStages = new Map();
   const sealAnimationMs = 1420;
-  const sealGapMs = 640;
   const markerKey = node => [node.dataset.roundIndex, node.dataset.playerId, node.dataset.chainMarkerRemove].join('|');
 
   function clearTilt(node) {
@@ -118,14 +117,13 @@
   }
 
   async function revealVoteSeals(key, initialGroup) {
+    // Both result seals are one reveal beat: start them in the same frame and
+    // keep both visible if the board rerenders while the animations finish.
+    voteRevealStages.set(key, 2);
     const first = activateSeal(initialGroup, 'archive');
-    await waitForSealAnimation(first);
-    await new Promise(resolve => window.setTimeout(resolve, sealGapMs));
-
-    const current = revealGroup(key);
-    const secondKind = current && current.querySelector('.beast[data-seal-kind="true"], .beast[data-seal-kind="fake"]')?.dataset.sealKind;
-    const second = secondKind ? activateSeal(current, secondKind) : null;
-    if (second) await waitForSealAnimation(second);
+    const secondKind = initialGroup.querySelector('.beast[data-seal-kind="true"], .beast[data-seal-kind="fake"]')?.dataset.sealKind;
+    const second = secondKind ? activateSeal(initialGroup, secondKind) : null;
+    await Promise.all([first, second].filter(Boolean).map(waitForSealAnimation));
 
     voteRevealStages.set(key, 3);
     const split = key.lastIndexOf('-');
@@ -205,3 +203,4 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind, { once: true });
   else bind();
 })();
+
