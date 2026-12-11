@@ -629,3 +629,36 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   #board[data-tab="speech"] #speechPanel { position:fixed; z-index:60; left:8px; right:8px; bottom:calc(56px + env(safe-area-inset-bottom)); max-height:54dvh; overflow:auto; padding:12px; box-shadow:0 10px 28px rgba(0,0,0,.38); animation:panel-enter 180ms ease-out both; }
   #board[data-tab="speech"] #speechPanel { display:flex !important; }
 }
+
+/* Mobile information drawer: keep the private notebook one tap away. */
+@media (max-width:1023px) {
+  .mtabs { grid-template-columns:repeat(5,minmax(0,1fr)); }
+}
+@media (max-width:520px) {
+  html, body { width:100%; overflow-x:clip; }
+  #board { box-sizing:border-box; width:100%; max-width:100%; }
+  #board .cols, #board .cols > .col, #board .panel { min-width:0; }
+  .mtabs { gap:3px; }
+  .mtabs .btn { min-width:0; white-space:nowrap; }
+  .mtabs .icon { width:15px; height:15px; }
+  #board[data-tab="intel"] #colC,
+  #board[data-tab="intel"] #colR { display:none !important; }
+  #board[data-tab="intel"] #colL { display:flex !important; min-width:0; }
+  #board[data-tab="intel"] #colL > :not(#intel) { display:none !important; }
+  #board[data-tab="intel"] .cols::before {
+    content:''; position:fixed; z-index:55; inset:0;
+    background:rgba(24,17,12,.36);
+  }
+  #board[data-tab="intel"] #intel {
+    position:fixed; z-index:60; left:8px; right:8px;
+    bottom:calc(56px + env(safe-area-inset-bottom));
+    box-sizing:border-box; width:auto; max-height:58dvh; overflow-y:auto; overflow-x:hidden;
+    padding:12px; overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+    box-shadow:0 10px 28px rgba(30,22,16,.32);
+    animation:panel-enter 180ms ease-out both;
+  }
+  #board[data-tab="intel"] #intel .row { min-width:0; align-items:flex-start; }
+  #board[data-tab="intel"] #intel .row > .xs { min-width:0; overflow-wrap:anywhere; }
+  #board[data-tab="intel"] #intel .scroll { max-height:min(38dvh,320px) !important; }
+}
+
