@@ -5,6 +5,7 @@
   'use strict';
   const { U, UI, Net, Engine, Rules } = GD;
   const S = UI.state;
+  const RESULT_HOLD_MS = 1000;
   const autoAdvanceScheduled = new Set();
   let lastInspectionRevealKey = '';
   let inspectionHoldUntil = 0;
@@ -12,9 +13,55 @@
   let lastSkillRevealKey = '';
   let skillHoldUntil = 0;
   let skillHoldTimer = 0;
+  let pendingSkillSelection = null;
 
   function revealRoundKey(gameId, roundNum) {
     return `${String(gameId || '')}|${Number(roundNum)}`;
+  }
+
+  function pendingSkillFor(room, me, rd) {
+    const pending = pendingSkillSelection;
+    if (!pending) return null;
+    if (!room || !me || !rd || pending.gameId !== String(room.gameId || '') ||
+        pending.roundNum !== Number(rd && rd.roundNum) ||
+        pending.playerId !== String(me && me.id || '') ||
+        room.status !== 'playing' || room.currentTurnPlayerId !== me.id ||
+        Engine.log(room, me.id).step !== 'b') {
+      pendingSkillSelection = null;
+      return null;
+    }
+    return pending;
+  }
+
+  function chooseSkillTarget(kind, target) {
+    const room = Net.room(), me = UI.me(), rd = room && U.curRound(room);
+    if (!room || !me || !rd || room.status !== 'playing' ||
+        room.currentTurnPlayerId !== me.id || Engine.log(room, me.id).step !== 'b') return;
+    const roleForKind = { fang: '方震', yao: '藥不然', zheng: '鄭國渠' };
+    if (me.role !== roleForKind[kind]) return;
+    if (kind === 'fang') {
+      const checked = Engine.fangCheckedIds ? Engine.fangCheckedIds(room, me.id) : new Set();
+      if (checked.has(String(target))) return UI.toast('這位掌眼人前幾輪已經查驗過了！', 'warn');
+      if (!U.byId(room, target) || String(target) === String(me.id)) return;
+    } else if (kind === 'yao') {
+      if (!U.byId(room, target) || String(target) === String(me.id)) return;
+    } else if (!rd.beasts.some(beast => beast.name === target)) return;
+    pendingSkillSelection = {
+      gameId: String(room.gameId || ''), roundNum: Number(rd.roundNum),
+      playerId: String(me.id), kind, target: String(target)
+    };
+    UI.render();
+  }
+
+  function chooseLaoAction(active) {
+    const room = Net.room(), me = UI.me(), rd = room && U.curRound(room);
+    if (!room || !me || me.role !== '老朝奉' || !rd || room.status !== 'playing' ||
+        room.currentTurnPlayerId !== me.id || Engine.log(room, me.id).step !== 'b') return;
+    pendingSkillSelection = {
+      gameId: String(room.gameId || ''), roundNum: Number(rd.roundNum),
+      playerId: String(me.id), kind: 'lao', active: !!active
+    };
+    UI.render();
   }
 
   GD.bus.on('voteRevealComplete', reveal => {
@@ -128,6 +175,8 @@
         ? log.ability
         : me.role === '鄭國渠' && log.skillTag && String(log.skillTag).startsWith('⛓️封')
           ? `已封鎖【${rd.blockedBeast || ''}】`
+          : me.role === '老朝奉' && log.skillTag === '🎭擾亂'
+            ? log.ability
           : me.role === '藥不然' && log.ambushTargetId
             ? log.ability
             : '';
@@ -135,9 +184,9 @@
         const skillKey = [room.gameId, rd.roundNum, me.id, skillResult].join('|');
         if (skillKey !== lastSkillRevealKey) {
           lastSkillRevealKey = skillKey;
-          skillHoldUntil = Date.now() + 2000;
+          skillHoldUntil = Date.now() + RESULT_HOLD_MS;
           clearTimeout(skillHoldTimer);
-          skillHoldTimer = setTimeout(() => { if (UI.render) UI.render(); }, 2010);
+          skillHoldTimer = setTimeout(() => { if (UI.render) UI.render(); }, RESULT_HOLD_MS + 10);
         }
         if (Date.now() < skillHoldUntil) {
           return UI.html(box, `<div class="inspection-result"><div class="xs mute">技能結果</div><strong>${U.esc(skillResult)}</strong></div>`);
@@ -147,9 +196,9 @@
         const inspectionKey = [room.gameId, rd.roundNum, me.id, latestInspection.beastName, latestInspection.resultText].join('|');
         if (inspectionKey !== lastInspectionRevealKey) {
           lastInspectionRevealKey = inspectionKey;
-          inspectionHoldUntil = Date.now() + 1000;
+          inspectionHoldUntil = Date.now() + RESULT_HOLD_MS;
           clearTimeout(inspectionHoldTimer);
-          inspectionHoldTimer = setTimeout(() => { if (UI.render) UI.render(); }, 1010);
+          inspectionHoldTimer = setTimeout(() => { if (UI.render) UI.render(); }, RESULT_HOLD_MS + 10);
         }
         if (inspectionKey === lastInspectionRevealKey && Date.now() < inspectionHoldUntil) {
           return UI.html(box, `<div class="inspection-result"><div class="xs mute">查驗結果</div><strong>${U.esc(latestInspection.resultText)}</strong></div>`);
@@ -167,6 +216,7 @@
 
       if (log.step === 'b') {
         const others = room.players.filter(p => p.id !== me.id);
+        const pendingSkill = pendingSkillFor(room, me, rd);
         const fb = log.inspect.length ? `<div class="live-text center">🔍 ${U.esc(log.inspect.map(i => i.resultText).join(' ｜ '))}</div>` : '';
         if (Rules.isBlind(me)) {
           return UI.html(box, `${fb}<div class="note evil center">💥 你遭到偷襲，技能被封鎖！</div><button class="btn gold block" data-act="skill" data-arg="skip">下一步：指定傳遞玩家 ➔</button>`);
@@ -176,18 +226,23 @@
           const checkedSet = Engine.fangCheckedIds ? Engine.fangCheckedIds(room, me.id) : new Set();
           skill = log.fangTargetId
             ? `<div class="live-text center">${U.esc(log.ability)}</div><button class="btn gold block" data-act="skill" data-arg="skip">下一步 ➔</button>`
-            : `<b class="red sm">【方震】請選擇查驗 1 位玩家的陣營（已查驗過的人已鎖定）</b>
-               <div class="grid g4 wrapsm">${others.map(p => {
-                 const isDone = checkedSet.has(p.id);
-                 return colorBtn(p, 'skillFang', isDone ? '🔒已查驗' : '🔍查驗', isDone);
-               }).join('')}</div>`;
+            : pendingSkill && pendingSkill.kind === 'fang'
+              ? `<div class="note center"><b>確認查驗對象</b><div class="lg b mt">${U.esc((U.byId(room, pendingSkill.target) || {}).name || '')}</div><div class="row mt"><button class="btn jade grow" data-act="confirmSkill">確認施放</button><button class="btn" data-act="cancelSkill">重新選擇</button></div></div>`
+              : `<b class="red sm">【方震】請選擇查驗 1 位玩家的陣營（已查驗過的人已鎖定）</b>
+               <div class="grid g4 wrapsm">${others.map(p => colorBtn(p, 'skillFang', checkedSet.has(p.id) ? '🔒已查驗' : '選擇', checkedSet.has(p.id))).join('')}</div>`;
         }
-        else if (me.role === '老朝奉') skill = `<b class="red sm">【老朝奉】是否啟動擾亂（反轉其後好人的查驗）？</b>
-          <div class="grid g2"><button class="btn red" data-act="skill" data-arg="lao:1">🎭 啟動擾亂</button><button class="btn" data-act="skill" data-arg="skip">不發動</button></div>`;
-        else if (me.role === '藥不然') skill = `<b class="red sm">【藥不然】選擇偷襲 1 人（已行動者效果延到下回合）</b>
-          <div class="grid g4 wrapsm">${others.map(p => colorBtn(p, 'skillYao', '🗡️偷襲')).join('')}</div><button class="btn block" data-act="skill" data-arg="skip">本輪不偷襲 ➔</button>`;
-        else if (me.role === '鄭國渠') skill = `<b class="red sm">【鄭國渠】選擇封鎖 1 尊獸首（使其無法辨別）</b>
-          <div class="grid g4">${rd.beasts.map(b => `<button class="btn red" data-act="skill" data-arg="zheng:${b.name}">⛓️ 封鎖【${b.name}】</button>`).join('')}</div><button class="btn block" data-act="skill" data-arg="skip">本輪不封鎖 ➔</button>`;
+        else if (me.role === '老朝奉') skill = pendingSkill && pendingSkill.kind === 'lao'
+          ? `<div class="note center"><b>確認擾亂技能</b><div class="sm mt">${pendingSkill.active ? '啟動後續查驗反轉' : '本輪不發動'}</div><div class="row mt"><button class="btn red grow" data-act="confirmSkill">確認</button><button class="btn" data-act="cancelSkill">返回</button></div></div>`
+          : `<b class="red sm">【老朝奉】是否啟動擾亂（反轉其後好人的查驗）？</b>
+          <div class="grid g2"><button class="btn red" data-act="skillLaoPick" data-arg="1">啟動擾亂</button><button class="btn" data-act="skill" data-arg="skip">不發動</button></div>`;
+        else if (me.role === '藥不然') skill = pendingSkill && pendingSkill.kind === 'yao'
+          ? `<div class="note center"><b>確認偷襲對象</b><div class="lg b mt">${U.esc((U.byId(room, pendingSkill.target) || {}).name || '')}</div><div class="row mt"><button class="btn red grow" data-act="confirmSkill">確認施放</button><button class="btn" data-act="cancelSkill">重新選擇</button></div></div>`
+          : `<b class="red sm">【藥不然】選擇偷襲 1 人（已行動者效果延到下回合）</b>
+          <div class="grid g4 wrapsm">${others.map(p => colorBtn(p, 'skillYao', '選擇')).join('')}</div><button class="btn block" data-act="skill" data-arg="skip">本輪不偷襲 ➔</button>`;
+        else if (me.role === '鄭國渠') skill = pendingSkill && pendingSkill.kind === 'zheng'
+          ? `<div class="note center"><b>確認封鎖獸首</b><div class="lg b mt">【${U.esc(pendingSkill.target)}】</div><div class="row mt"><button class="btn red grow" data-act="confirmSkill">確認施放</button><button class="btn" data-act="cancelSkill">重新選擇</button></div></div>`
+          : `<b class="red sm">【鄭國渠】選擇封鎖 1 尊獸首（使其無法辨別）</b>
+          <div class="grid g4">${rd.beasts.map(b => `<button class="btn red" data-act="skillZheng" data-arg="${U.esc(b.name)}">選擇【${U.esc(b.name)}】</button>`).join('')}</div><button class="btn block" data-act="skill" data-arg="skip">本輪不封鎖 ➔</button>`;
         return UI.html(box, `${fb}${skill}`);
       }
 
@@ -248,12 +303,61 @@
     const [k, v] = a.split(':');
     return Engine.skill(r, me.id, k === 'lao' ? { kind: 'lao', active: v === '1' } : { kind: 'zheng', beast: v });
   }));
-  UI.on('skillFang', act((r, me, id) => {
-    const checked = Engine.fangCheckedIds ? Engine.fangCheckedIds(r, me.id) : new Set();
-    if (checked.has(id)) { UI.toast('這位掌眼人前幾輪已經查驗過了！', 'warn'); return false; }
-    return Engine.skill(r, me.id, { kind: 'fang', targetId: id });
-  }));
-  UI.on('skillYao', act((r, me, id) => Engine.skill(r, me.id, { kind: 'yao', targetId: id })));
+  UI.on('skillFang', id => chooseSkillTarget('fang', id));
+  UI.on('skillYao', id => chooseSkillTarget('yao', id));
+  UI.on('skillZheng', beast => chooseSkillTarget('zheng', beast));
+  UI.on('skillLaoPick', value => chooseLaoAction(value === '1'));
+  UI.on('cancelSkill', () => { pendingSkillSelection = null; UI.render(); });
+  UI.on('confirmSkill', async () => {
+    const room = Net.room(), me = UI.me(), rd = room && U.curRound(room);
+    const pending = pendingSkillFor(room, me, rd);
+    if (!pending || !room || !me || !rd) {
+      pendingSkillSelection = null;
+      UI.toast('技能選擇已失效，請重新選擇。', 'warn');
+      UI.render();
+      return;
+    }
+    let validationError = '';
+    try {
+      const ok = await Net.act(r => {
+        const currentRound = U.curRound(r);
+        const currentPlayer = U.byId(r, me.id);
+        if (r.status !== 'playing' || String(r.gameId || '') !== pending.gameId ||
+            !currentRound || Number(currentRound.roundNum) !== pending.roundNum ||
+            String(r.currentTurnPlayerId || '') !== pending.playerId ||
+            !currentPlayer || Engine.log(r, me.id).step !== 'b') return false;
+        if (pending.kind === 'fang') {
+          const checked = Engine.fangCheckedIds ? Engine.fangCheckedIds(r, me.id) : new Set();
+          if (!U.byId(r, pending.target) || checked.has(pending.target)) {
+            validationError = '這位掌眼人前幾輪已經查驗過了，請重新選擇。';
+            return false;
+          }
+          return Engine.skill(r, me.id, { kind: 'fang', targetId: pending.target });
+        }
+        if (pending.kind === 'yao') {
+          if (!U.byId(r, pending.target)) return false;
+          return Engine.skill(r, me.id, { kind: 'yao', targetId: pending.target });
+        }
+        if (pending.kind === 'lao') {
+          return Engine.skill(r, me.id, { kind: 'lao', active: pending.active === true });
+        }
+        if (pending.kind === 'zheng') {
+          if (!currentRound.beasts.some(beast => beast.name === pending.target)) return false;
+          return Engine.skill(r, me.id, { kind: 'zheng', beast: pending.target });
+        }
+        return false;
+      });
+      if (ok) {
+        pendingSkillSelection = null;
+        UI.toast('技能已確認施放。', 'ok');
+      } else {
+        UI.toast(validationError || '技能沒有執行，請重新確認目標。', 'warn');
+      }
+    } catch (error) {
+      UI.toast(`技能確認失敗：${error && error.message || '請檢查連線後重試。'}`, 'warn');
+    }
+    UI.render();
+  });
   UI.on('pass', act((r, me, id) => Engine.pass(r, me.id, id || null)));
   // ★ 允許觀戰者也能點擊「進入下一回合」推進牌局
   UI.on('advance', () => Net.act(r => Engine.advance(r)));
@@ -321,3 +425,4 @@
     }
   });
 })(window.GD);
+
