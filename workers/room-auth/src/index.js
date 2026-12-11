@@ -1010,7 +1010,9 @@ const seatSnap = await firestoreGet(env, token, seatDocPath(code, targetPlayerId
   const lobby = Array.isArray(room.lobbyPlayers) ? room.lobbyPlayers : [];
   const replacement = lobby.find(player => player && player.isBot === true &&
     String(player.replacedHumanId || '') === targetPlayerId);
-  const reclaimable = !!(allowReclaim && replacement && replacement.reclaimable === true);
+  // Whether the old UID can reclaim is derived from the trusted room roster;
+  // a lagging client flag must not permanently lock the returning player out.
+  const reclaimable = !!(replacement && replacement.reclaimable === true);
   const wasActive = seatSnap.data.active === true;
   const wasPending = Number(seatSnap.data.pendingUntil || 0) > 0;
   const activePlayerIds = (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : [])
@@ -1178,21 +1180,27 @@ async function approveBotTakeover(env, token, uid, code, botId) {
   const departedUid = String(targetSeatSnap && targetSeatSnap.data && targetSeatSnap.data.authUid || '');
   const targetUidSnap = departedUid
     ? await firestoreGet(env, token, uidDocPath(code, departedUid, generation)) : null;
-  const stillActive = (Array.isArray(root.activePlayerIds) && root.activePlayerIds.map(String).includes(humanId)) ||
-    String(root.activeBindings && root.activeBindings[humanId] || '') !== '';
+  const pendingUntil = Math.max(
+    Number(targetSeatSnap && targetSeatSnap.data && targetSeatSnap.data.pendingUntil || 0),
+    Number(targetUidSnap && targetUidSnap.data && targetUidSnap.data.pendingUntil || 0)
+  );
   if (!targetSeatSnap || !targetUidSnap ||
       !generationMatches(targetSeatSnap.data, generation) ||
       !generationMatches(targetUidSnap.data, generation) ||
       Number(targetSeatSnap.data.schema) !== 2 || Number(targetUidSnap.data.schema) !== 2 ||
-      targetSeatSnap.data.active !== false || targetUidSnap.data.active !== false ||
-      targetSeatSnap.data.reclaimable !== true ||
       String(targetSeatSnap.data.roomId || '') !== code ||
       String(targetSeatSnap.data.playerId || '') !== humanId ||
       String(targetUidSnap.data.roomId || '') !== code ||
       String(targetUidSnap.data.playerId || '') !== humanId ||
-      String(targetUidSnap.data.authUid || '') !== departedUid ||
-      stillActive) {
+      !departedUid || String(targetUidSnap.data.authUid || '') !== departedUid) {
     throw new HttpError(409, '原真人座位尚未完成可信離線標記，拒絕授權代操。');
+  }
+  // The trusted room snapshot already proves that this exact original player
+  // has been replaced by the requested Bot. Complete stale offline marking
+  // atomically with the approval instead of making the host retry two separate
+  // operations. A live reclaim reservation always wins the race.
+  if (targetSeatSnap.data.reclaimPending === true && pendingUntil > Date.now()) {
+    throw new HttpError(409, '原玩家正在取回座位，請稍後確認電腦託管狀態。');
   }
   const current = root.botTakeoverApprovals && typeof root.botTakeoverApprovals === 'object'
     ? root.botTakeoverApprovals : {};
@@ -1216,8 +1224,28 @@ async function approveBotTakeover(env, token, uid, code, botId) {
   approvals[botId] = {
     botId, humanId, gameId, approvedBy: uid, approvedAt: timestampNow()
   };
+  const activeIdsBefore = Array.isArray(root.activePlayerIds) ? root.activePlayerIds.map(String) : [];
+  const activeBindingsBefore = Object.assign({}, root.activeBindings || {});
+  const hadActiveBinding = activeIdsBefore.includes(humanId) ||
+    String(activeBindingsBefore[humanId] || '') === departedUid ||
+    targetSeatSnap.data.active === true || targetUidSnap.data.active === true;
+  const hadPendingReservation = pendingUntil > 0;
+  const activePlayerIds = activeIdsBefore.filter(id => id !== humanId);
+  delete activeBindingsBefore[humanId];
   await firestoreCommit(env, token, [
-    patchWrite(env, rootDocPath(code), { botTakeoverApprovals: approvals }, rootSnap.updateTime)
+    patchWrite(env, rootDocPath(code), {
+      botTakeoverApprovals: approvals,
+      activeSeats: Math.max(0, Number(root.activeSeats || 0) - (hadActiveBinding ? 1 : 0)),
+      pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (hadPendingReservation ? 1 : 0)),
+      activePlayerIds,
+      activeBindings: activeBindingsBefore
+    }, rootSnap.updateTime),
+    patchWrite(env, seatDocPath(code, humanId, generation), Object.assign({}, targetSeatSnap.data, {
+      active: false, pendingUntil: 0, reclaimable: true, rejoinAllowed: true, reclaimPending: false
+    }), targetSeatSnap.updateTime),
+    patchWrite(env, uidDocPath(code, departedUid, generation), Object.assign({}, targetUidSnap.data, {
+      active: false, pendingUntil: 0
+    }), targetUidSnap.updateTime)
   ]);
   return { roomCode: code, gameId, botId, humanId, approved: true, alreadyApproved: false };
 }
