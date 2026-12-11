@@ -550,11 +550,13 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
 .beast.has-zodiac-art { background:transparent; border:0; border-radius:0; box-shadow:none; }
 .beast.has-zodiac-art.pick { background:transparent; border:0; box-shadow:none; }
 .beast.has-zodiac-art .zodiac-art-frame { width:clamp(60px,8vw,96px); height:72px; }
-.beast.has-zodiac-art .zodiac-art { filter:drop-shadow(0 7px 10px rgba(0,0,0,.65)) drop-shadow(0 0 9px rgba(230,180,34,.42)); }
+.beast.has-zodiac-art .zodiac-art { filter:brightness(1.18) contrast(1.08) saturate(1.06) drop-shadow(0 5px 8px rgba(0,0,0,.52)) drop-shadow(0 0 6px rgba(230,180,34,.28)); }
+.beast.has-zodiac-art:not(.seal-true):not(.seal-fake):not(.seal-archive)::before { content:none; border:0; box-shadow:none; }
+.beast.has-zodiac-art::after { content:none; }
 .beast.seal-true::before,.beast.seal-fake::before { content:'真'; position:absolute; z-index:3; right:4%; bottom:6%; display:grid; place-items:center; width:31px; height:31px; transform:rotate(8deg); border:2px solid rgba(166,31,27,.82); border-radius:3px; background:rgba(182,40,31,.72); color:rgba(255,238,211,.95); box-shadow:0 2px 5px rgba(0,0,0,.32),inset 0 0 0 2px rgba(255,226,190,.32); font-family:serif; font-size:18px; font-weight:900; }
 .beast.seal-fake::before { content:'贗'; border-color:rgba(50,36,59,.82); background:rgba(51,40,61,.72); color:rgba(245,234,247,.95); }
 .beast.has-zodiac-art.real,.beast.has-zodiac-art.fake { background:transparent; }
-.beast.has-zodiac-art.stamp-hit { animation:seal-impact 360ms cubic-bezier(.2,.78,.22,1) both; }
+.beast.has-zodiac-art.seal-active.stamp-hit { animation:seal-impact 1420ms cubic-bezier(.2,.78,.22,1) both; }
 .seat.act { z-index:8 !important; }
 
 @media (max-width:1023px) {

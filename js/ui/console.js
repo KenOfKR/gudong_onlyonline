@@ -22,6 +22,7 @@
     const key = revealRoundKey(reveal.gameId, reveal.roundNum);
     if (autoAdvanceScheduled.has(key)) return;
     autoAdvanceScheduled.add(key);
+    const remainingPause = Math.max(0, 2000 - Math.max(0, Date.now() - Number(reveal.completedAt || Date.now())));
     setTimeout(async () => {
       document.querySelectorAll('#console .vote-advance').forEach(button => { button.disabled = false; });
       const active = Net.room();
@@ -38,7 +39,7 @@
       });
       if (!advanced && UI.toast) UI.toast('自動推進未完成，請使用下方按鈕繼續。', 'warn');
       if (!advanced && UI.render) UI.render();
-    }, 2000);
+    }, remainingPause);
   });
 
   const colorBtn = (p, act, label, disabled = false) => {

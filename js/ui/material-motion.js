@@ -6,6 +6,8 @@
   const maxTilt = 8;
   const knownMarks = new Set();
   const voteRevealStages = new Map();
+  const sealAnimationMs = 1420;
+  const sealGapMs = 640;
   const markerKey = node => [node.dataset.roundIndex, node.dataset.playerId, node.dataset.chainMarkerRemove].join('|');
 
   function clearTilt(node) {
@@ -38,6 +40,23 @@
     window.setTimeout(() => node.classList.remove('stamp-hit'), duration);
   }
 
+  function waitForSealAnimation(node) {
+    if (!node) return Promise.resolve();
+    return new Promise(resolve => {
+      let finished = false;
+      const finish = event => {
+        if (event && (event.target !== node || event.animationName !== 'seal-impact')) return;
+        if (finished) return;
+        finished = true;
+        clearTimeout(fallback);
+        node.removeEventListener('animationend', finish);
+        resolve();
+      };
+      const fallback = window.setTimeout(() => finish(), sealAnimationMs + 180);
+      node.addEventListener('animationend', finish);
+    });
+  }
+
   function watchTokens() {
     const chains = document.getElementById('chains');
     if (!chains) return;
@@ -64,13 +83,15 @@
   }
 
   function activateSeal(group, kind) {
-    if (!group) return;
+    if (!group) return null;
     const seal = group.querySelector(`.beast[data-seal-kind="${kind}"]`);
-    if (!seal || seal.classList.contains('seal-active')) return;
+    if (!seal) return null;
+    if (seal.classList.contains('seal-active')) return seal;
     seal.classList.add('seal-active');
-    restartStamp(seal, 1420);
+    restartStamp(seal, sealAnimationMs);
     const notify = window.GD && window.GD.TurnNotify;
     if (notify && notify.playStamp) notify.playStamp(kind);
+    return seal;
   }
 
   function restoreSeal(group, kind) {
@@ -88,26 +109,32 @@
       const stage = voteRevealStages.get(key) || 0;
       if (stage === 0) {
         voteRevealStages.set(key, 1);
-        activateSeal(group, 'archive');
-        setTimeout(() => {
-          voteRevealStages.set(key, 2);
-          const current = revealGroup(key);
-          activateSeal(current, 'archive');
-          const resultKind = current && current.querySelector('.beast[data-seal-kind="true"], .beast[data-seal-kind="fake"]')?.dataset.sealKind;
-          if (resultKind) activateSeal(current, resultKind);
-          setTimeout(() => {
-            voteRevealStages.set(key, 3);
-            const split = key.lastIndexOf('-');
-            const event = { gameId: split < 0 ? key : key.slice(0, split), roundNum: split < 0 ? 0 : Number(key.slice(split + 1)) };
-            if (window.GD && window.GD.bus) window.GD.bus.emit('voteRevealComplete', event);
-          }, 1440);
-        // Finish the longer first seal, then leave an extra 500 ms before the second.
-        }, 2060);
+        revealVoteSeals(key, group);
       } else {
         restoreSeal(group, 'archive');
         if (stage >= 2) restoreSeal(group, secondKind.dataset.sealKind);
       }
     });
+  }
+
+  async function revealVoteSeals(key, initialGroup) {
+    const first = activateSeal(initialGroup, 'archive');
+    await waitForSealAnimation(first);
+    await new Promise(resolve => window.setTimeout(resolve, sealGapMs));
+
+    const current = revealGroup(key);
+    const secondKind = current && current.querySelector('.beast[data-seal-kind="true"], .beast[data-seal-kind="fake"]')?.dataset.sealKind;
+    const second = secondKind ? activateSeal(current, secondKind) : null;
+    if (second) await waitForSealAnimation(second);
+
+    voteRevealStages.set(key, 3);
+    const split = key.lastIndexOf('-');
+    const event = {
+      gameId: split < 0 ? key : key.slice(0, split),
+      roundNum: split < 0 ? 0 : Number(key.slice(split + 1)),
+      completedAt: Date.now()
+    };
+    if (window.GD && window.GD.bus) window.GD.bus.emit('voteRevealComplete', event);
   }
 
   function watchVoteReveals() {
