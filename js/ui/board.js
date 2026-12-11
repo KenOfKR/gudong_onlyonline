@@ -176,6 +176,7 @@
     S.tab = t; UI.byId('board').dataset.tab = t;
     UI.$$('.mtabs .btn').forEach(b => b.classList.toggle('red', b.dataset.arg === t));
   });
+  let mobileActionFocusKey = '';
   UI.on('peek', () => { S.peek = !S.peek; UI.render(); });
   UI.on('shift', d => Net.act(r => Engine.shiftSeat(r, Net.myId, +d)));
   UI.on('fill', () => {
@@ -329,6 +330,31 @@
     if (!room || UI.byId('board').hidden) return;
     UI.byId('board').dataset.status = room.status || '';
     const me = UI.me(), rd = room.rounds[room.currentRoundIdx];
+
+    // Bring the table forward once when a new action becomes available to this player.
+    // Do not steal focus again while they browse another panel during the same action.
+    const isSeated = me && typeof me.seatIndex === 'number';
+    let actionKey = '';
+    if (isSeated && room.status === 'playing' && room.currentTurnPlayerId === me.id) {
+      const log = rd && rd.turnLogs && rd.turnLogs[me.id];
+      actionKey = `turn:${room.gameId}:${room.currentRoundIdx}:${me.id}:${log && log.step || 'a'}`;
+    } else if (isSeated && room.status === 'discussion' && room.currentSpeakerId === me.id) {
+      actionKey = `speech:${room.gameId}:${room.currentRoundIdx}:${me.id}`;
+    } else if (isSeated && room.status === 'voting' && !(rd && rd.votes && rd.votes[me.id] !== undefined) && !(typeof Net.ownVoteStatus === 'function' && Net.ownVoteStatus(room, 'beast') === 'submitted')) {
+      actionKey = `vote:${room.gameId}:${room.currentRoundIdx}:${me.id}`;
+    } else if (isSeated && room.status === 'person_voting' && !(room.personVotes && room.personVotes[me.id] !== undefined) && !(typeof Net.ownVoteStatus === 'function' && Net.ownVoteStatus(room, 'person') === 'submitted')) {
+      actionKey = `person:${room.gameId}:${me.id}`;
+    }
+    if (actionKey && actionKey !== mobileActionFocusKey) {
+      mobileActionFocusKey = actionKey;
+      if (window.matchMedia('(max-width: 520px)').matches) {
+        S.tab = 'table';
+        UI.byId('board').dataset.tab = 'table';
+        UI.$$('.mtabs .btn').forEach(button => button.classList.toggle('red', button.dataset.arg === 'table'));
+      }
+    } else if (!actionKey) {
+      mobileActionFocusKey = '';
+    }
     
     // ★ 關鍵防呆：判斷目前使用者是否在座位上（排除已轉觀戰的幽靈狀態）
     const isPlayer = me && typeof me.seatIndex === 'number';
@@ -460,9 +486,9 @@
     const ready = matching && count === 8 && Number(progress.totalCount) === 8 && Number(progress.pendingCount) === 0 && room.players.length === 8;
     if (!isBeast) return '';
     const label = '確認八人投票並開票';
-    const status = ready ? '八份結果已收齊，可以結算' : '已收到 ' + count + '/8 份提交確認，收齊後才能結算';
-    return '<div style="display:flex;flex-direction:column;align-items:center;gap:6px;margin:8px auto 2px;padding:8px;border:1px dashed var(--edge);border-radius:10px;max-width:320px">' + '<div class="xs b">' + U.esc(status) + '</div>' + '<button type="button" class="btn gold" data-act="retry-settlement" data-arg="' + phase + '" ' + (ready ? '' : 'disabled') + ' title="' + (ready ? '重新執行既有可信封票與結算流程' : '必須收到八位玩家的提交確認才能使用') + '">🛟 ' + label + '</button></div>';
+    return '<div class="vote-settlement-control"><button type="button" class="btn gold" data-act="retry-settlement" data-arg="' + phase + '" ' + (ready ? '' : 'disabled') + ' title="' + (ready ? '重新執行既有可信封票與結算流程' : '必須收到八位玩家的提交確認才能使用') + '">' + label + '</button></div>';
   }
+  UI.settlementControlHtml = settlementControlHtml;
 
   function renderOval(room, me, rd) {
     // A table always has eight physical positions. U.seated() is a sorted player list,
@@ -515,7 +541,7 @@
         return `<button class="beast ${seal ? 'seal-' + seal : ''} ${canPick ? 'pick' : ''}" data-seal-kind="${seal}" data-act="inspect" data-arg="${b.name}" aria-label="${b.name}${seal === 'true' ? '，真品' : seal === 'fake' ? '，贗品' : seal === 'archive' ? '，封存' : ''}" title="${canPick ? '點擊查驗' : b.name}" style="cursor:pointer"><b class="zodiac-name">${b.name}</b></button>`;
       }).join('');
       const revealKey = rd.voteResults ? `${room.gameId || room.roomId}-${rd.roundNum}` : '';
-      centerContentHtml = `<div class="beasts" ${revealKey ? `data-reveal-key="${U.esc(revealKey)}"` : ''}>${beastsHtml}</div>${room.status === 'voting' ? settlementControlHtml(room, 'beast') : ''}`;
+      centerContentHtml = `<div class="beasts" ${revealKey ? `data-reveal-key="${U.esc(revealKey)}"` : ''}>${beastsHtml}</div>`;
     } else {
       centerContentHtml = `<div class="beasts"><div style="grid-column:1/-1;text-align:center;font-size:11px;font-weight:800">開局後當場抽出四尊獸首</div></div>`;
     }

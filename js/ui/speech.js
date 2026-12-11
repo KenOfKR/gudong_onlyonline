@@ -91,8 +91,19 @@
       '<button class="btn" data-act="quick" data-arg="我驗不到，">我驗不到</button>',
       '<button class="btn" data-act="quick" data-arg="我被偷襲，">我被偷襲</button>',
       '<button class="btn" data-act="quick" data-arg="大家一起投【">號召投…</button>',
-      '<button class="btn" data-act="quick" data-arg="大家一起集火">號召集火</button>'
+      '<button class="btn" data-act="quick" data-arg="老朝奉部分大家一起投">老朝奉投…</button>'
     ].join('') : '');
+
+    // Keep quick phrases above the ballot options on phones, while restoring their
+    // original speech composer location on wider screens. Delegated actions survive moves.
+    const quick = UI.byId('quick'), voteBody = UI.byId('voteBody');
+    if (quick && voteBody && typeBox) {
+      if (window.matchMedia('(max-width: 520px)').matches) {
+        if (quick.parentElement !== voteBody.parentElement) voteBody.parentElement.insertBefore(quick, voteBody);
+      } else if (quick.parentElement !== typeBox) {
+        typeBox.insertBefore(quick, typeBox.querySelector('.row'));
+      }
+    }
   };
 
   GD.bus.on('thinking', t => {

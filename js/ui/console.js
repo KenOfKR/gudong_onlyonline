@@ -259,6 +259,7 @@
 
     if (st === 'voting') {
       const progress = voteProgressMarkup(room, 'beast', rd);
+      const settlement = UI.settlementControlHtml ? UI.settlementControlHtml(room, 'beast') : '';
       const ownVoteStatus = typeof Net.ownVoteStatus === 'function' ? Net.ownVoteStatus(room, 'beast') : 'none';
       const myAvail = Engine.availableChips ? Engine.availableChips(room, me.id) : me.voteBank;
       if (rd.voteResults) {
@@ -268,14 +269,14 @@
           <div class="note"><b class="jade">🥈 第二名（${b.votes} 票）</b><div class="xl b">【${b.name}】</div><b class="sm ${b.isReal ? 'jade' : 'red'}">${b.isReal ? '✓ 真品' : '✕ 贗品'}</b></div></div>
           <button class="btn red big block vote-advance" data-act="advance" disabled>${room.currentRoundIdx < 2 ? '進入下一回合（抽新獸首、籌碼累積）➔' : '進入終局鑑人 🎯'}</button>`);
       }
-      if (ownVoteStatus === 'checking') return UI.html(box, `${progress}<div class="center b" style="padding:18px">🔎 正在確認你是否已提交本輪票單…<div class="xs mute" style="margin-top:6px">確認完成前暫時鎖定投票，避免重新整理後重複提交。</div></div>`);
-      if (ownVoteStatus === 'error') return UI.html(box, `${progress}<div class="center b red" style="padding:14px">⚠️ 目前無法確認你自己的票單狀態，已暫時鎖定投票以避免重複提交。<button class="btn block" style="margin-top:8px" data-act="retryOwnVoteRestore" data-arg="beast">重新確認我的票單</button></div>`);
-      if (rd.votes[me.id] !== undefined || ownVoteStatus === 'submitted') return UI.html(box, `${progress}<div class="center b jade">✓ 伺服器已確認收到你的投票（保留 ${me.voteBank} 票到下輪）。${Net.mode() === 'online' ? '等待其他玩家完成提交；票向尚未公開。' : '票向尚未公開。'}</div>`);
+      if (ownVoteStatus === 'checking') return UI.html(box, `${progress}${settlement}<div class="center b" style="padding:18px">🔎 正在確認你是否已提交本輪票單…<div class="xs mute" style="margin-top:6px">確認完成前暫時鎖定投票，避免重新整理後重複提交。</div></div>`);
+      if (ownVoteStatus === 'error') return UI.html(box, `${progress}${settlement}<div class="center b red" style="padding:14px">⚠️ 目前無法確認你自己的票單狀態，已暫時鎖定投票以避免重複提交。<button class="btn block" style="margin-top:8px" data-act="retryOwnVoteRestore" data-arg="beast">重新確認我的票單</button></div>`);
+      if (rd.votes[me.id] !== undefined || ownVoteStatus === 'submitted') return UI.html(box, `${progress}${settlement}<div class="center b jade">✓ 伺服器已確認收到你的投票（保留 ${me.voteBank} 票到下輪）。${Net.mode() === 'online' ? '等待其他玩家完成提交；票向尚未公開。' : '票向尚未公開。'}</div>`);
       if (S.voteSubmitting && Number(S.voteSubmitRound) === Number(rd.roundNum)) {
-        return UI.html(box, `<div class="center b" style="padding:18px">⏳ 正在向伺服器確認你的投票…<div class="xs mute" style="margin-top:6px">請保持此頁開啟；收到確認前不會清除你的籌碼配置。</div></div>`);
+        return UI.html(box, `${progress}${settlement}<div class="center b" style="padding:18px">⏳ 正在向伺服器確認你的投票…<div class="xs mute" style="margin-top:6px">請保持此頁開啟；收到確認前不會清除你的籌碼配置。</div></div>`);
       }
       const used = U.sum(Object.values(S.ballot)), keep = Math.max(0, myAvail - used);
-      return UI.html(box, `${progress}<div class="row between wrap"><b class="sm">🗳️ 可用 <span class="red">${myAvail}</span> 票｜已配 ${used}｜保留 <span class="jade">${keep}</span></b><a href="#" class="xs red b" data-act="ballotReset">重設</a></div>
+      return UI.html(box, `${progress}${settlement}<div class="row between wrap"><b class="sm">🗳️ 可用 <span class="red">${myAvail}</span> 票｜已配 ${used}｜保留 <span class="jade">${keep}</span></b><a href="#" class="xs red b" data-act="ballotReset">重設</a></div>
         <div class="grid g4 wrapsm">${rd.beasts.map(b => `<div class="panel sm center"><b class="xl">${b.name}</b><div class="row center"><button class="btn sq" data-act="ballot" data-arg="${b.name}|-1">−</button><b class="mono lg" style="min-width:22px">${S.ballot[b.name] || 0}</b><button class="btn gold sq" data-act="ballot" data-arg="${b.name}|1">＋</button></div></div>`).join('')}</div>
         <button class="btn red big block" data-act="ballotSend">確認投出 ${used} 票（保留 ${keep} 票）🗳️</button>`);
     }
@@ -425,4 +426,3 @@
     }
   });
 })(window.GD);
-

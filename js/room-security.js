@@ -1536,4 +1536,3 @@
   });
   GD.bus && GD.bus.on('left', () => { if (!Net.room() && !Net.bgRoom()) Security.stop(); });
 })(typeof window !== 'undefined' ? window : globalThis);
-

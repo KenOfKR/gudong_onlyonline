@@ -577,6 +577,17 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
 .beast.has-zodiac-art.seal-active.stamp-hit { animation:seal-impact 1420ms cubic-bezier(.2,.78,.22,1) both; }
 .seat.act { z-index:8 !important; }
 
+/* Center the result seals directly on the zodiac artwork. */
+.beast.seal-true::before,.beast.seal-fake::before {
+  top:50%; left:50%; right:auto; bottom:auto; width:68px; height:68px;
+  transform:translate(-50%,-50%) rotate(8deg); font-size:40px; line-height:1;
+}
+.beast.seal-fake::before { transform:translate(-50%,-50%) rotate(-7deg); }
+.beast.seal-archive::before,
+.beast.seal-archive.seal-active::before { top:50%; left:50%; right:auto; bottom:auto; width:76px; height:76px; font-size:34px; transform:translate(-50%,-50%) rotate(-7deg); }
+.vote-settlement-control { display:flex; justify-content:center; margin:0 0 12px; }
+.vote-settlement-control .btn { min-height:42px; }
+
 @media (max-width:1023px) {
   .mtabs { grid-template-columns:repeat(4,minmax(0,1fr)); }
 }
@@ -714,3 +725,87 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   #board[data-tab="speech"] #btnSpeakType { min-height:44px; padding:8px; font-size:12px; }
 }
 
+/* Mobile game controls: scroll full panels, keep the draft reachable on every tab. */
+@media (max-width:520px) {
+  #board[data-status="playing"] .cols,
+  #board[data-status="discussion"] .cols,
+  #board[data-status="voting"] .cols,
+  #board[data-status="person_voting"] .cols { padding-bottom:62px; }
+
+  #board[data-tab="markers"] #colC,
+  #board[data-tab="markers"] #colR,
+  #board[data-tab="votes"] #colC,
+  #board[data-tab="votes"] #colR,
+  #board[data-tab="intel"] #colC,
+  #board[data-tab="intel"] #colR { display:none !important; }
+  #board[data-tab="markers"] #colL,
+  #board[data-tab="votes"] #colL,
+  #board[data-tab="intel"] #colL { display:flex !important; }
+  #board[data-tab="markers"] #colL > :not(#chainMarkerCard):not(#voteCard),
+  #board[data-tab="votes"] #colL > :not(#voteCard),
+  #board[data-tab="intel"] #colL > :not(#intel) { display:none !important; }
+
+  #board[data-tab="markers"] #colL,
+  #board[data-tab="votes"] #colL,
+  #board[data-tab="intel"] #intel,
+  #board[data-tab="speech"] #speechPanel {
+    position:fixed; z-index:61; left:8px; right:8px;
+    top:calc(48px + env(safe-area-inset-top)); bottom:calc(56px + env(safe-area-inset-bottom));
+    box-sizing:border-box; max-height:none; overflow-y:auto; overflow-x:hidden;
+    padding:12px; overscroll-behavior:contain; -webkit-overflow-scrolling:touch;
+    box-shadow:0 10px 28px rgba(30,22,16,.32); animation:panel-enter 180ms ease-out both;
+  }
+  #board[data-tab="markers"] #colL { display:flex !important; flex-direction:column; gap:8px; }
+  #board[data-tab="markers"] #colL > #chainMarkerCard,
+  #board[data-tab="markers"] #colL > #voteCard { position:relative; inset:auto; z-index:auto; width:100%; max-height:none; }
+  #board[data-tab="markers"] #voteCard { display:block !important; }
+  #board[data-tab="markers"] #chainMarkerPanel { display:flex; flex-direction:column; }
+  #board[data-tab="markers"] #chains { order:1; }
+  #board[data-tab="markers"] #chainMarkerTools { order:2; }
+  #board[data-tab="markers"] #chainMarkerTools .chain-marker-tools { flex-wrap:wrap; }
+  #board[data-tab="markers"] #chainMarkerTools button { min-width:40px; min-height:40px; }
+  #board[data-tab="markers"] #chains .note { min-height:44px; }
+  #board[data-tab="markers"] #chains [data-chain-marker-target] { min-width:40px !important; min-height:40px !important; }
+  #board[data-tab="votes"] #voteCard { display:block !important; }
+  #board[data-tab="intel"] #intel { max-height:none; }
+  #board[data-tab="intel"] #intel .scroll { max-height:none !important; }
+  #board[data-tab="speech"] #speechPanel { display:flex !important; pointer-events:auto; }
+  #board[data-tab="markers"] .cols::before,
+  #board[data-tab="votes"] .cols::before,
+  #board[data-tab="speech"] .cols::before,
+  #board[data-tab="intel"] .cols::before { z-index:55; pointer-events:none; }
+
+  #board[data-status="playing"] #colR,
+  #board[data-status="discussion"] #colR,
+  #board[data-status="voting"] #colR,
+  #board[data-status="person_voting"] #colR { display:contents !important; }
+  #board:not([data-tab="speech"])[data-status="playing"] #speechPanel,
+  #board:not([data-tab="speech"])[data-status="discussion"] #speechPanel,
+  #board:not([data-tab="speech"])[data-status="voting"] #speechPanel,
+  #board:not([data-tab="speech"])[data-status="person_voting"] #speechPanel { display:contents !important; }
+  #board:not([data-tab="speech"])[data-status="playing"] #speechPanel > :not(#typeBox),
+  #board:not([data-tab="speech"])[data-status="discussion"] #speechPanel > :not(#typeBox),
+  #board:not([data-tab="speech"])[data-status="voting"] #speechPanel > :not(#typeBox),
+  #board:not([data-tab="speech"])[data-status="person_voting"] #speechPanel > :not(#typeBox) { display:none !important; }
+  #board[data-status="playing"] #typeBox,
+  #board[data-status="discussion"] #typeBox,
+  #board[data-status="voting"] #typeBox,
+  #board[data-status="person_voting"] #typeBox {
+    position:fixed; z-index:72; left:8px; right:8px; bottom:calc(60px + env(safe-area-inset-bottom));
+    display:block !important; width:auto; margin:0; padding:0 !important; border:0 !important; background:transparent;
+  }
+  #board[data-status="playing"] #typeBox > .xs,
+  #board[data-status="discussion"] #typeBox > .xs,
+  #board[data-status="voting"] #typeBox > .xs,
+  #board[data-status="person_voting"] #typeBox > .xs { display:none !important; }
+  #board #draft { box-sizing:border-box; width:100%; height:46px; min-height:46px; padding:6px 94px 6px 10px; font-size:14px; }
+  #board #typeBox .row { position:absolute; top:3px; right:3px; bottom:3px; width:88px; display:block; }
+  #board #btnSpeakType { width:100%; min-height:40px; height:100%; padding:3px; font-size:11px; }
+  #board #btnSpeakPass { display:none !important; }
+  #board[data-tab="speech"] #speechPanel { padding-bottom:122px; }
+  #board[data-tab="speech"] #speechPanel > #typeBox { position:fixed !important; z-index:72; left:8px; right:8px; bottom:calc(60px + env(safe-area-inset-bottom)); width:auto; }
+  #board[data-tab="speech"] #draft { height:46px; min-height:46px; }
+  #board #quick { display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin:8px 0; }
+  #board #quick .btn { min-width:40px; min-height:40px; padding:6px 4px; }
+  #board[data-tab="votes"] #voteCard #quick { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
