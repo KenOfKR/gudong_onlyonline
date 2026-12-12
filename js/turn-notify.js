@@ -102,6 +102,27 @@
     else playNow();
     return true;
   }
+  // 開票籌碼落下的短促「喀」聲。尊重使用者的提示音開關與音量；太密時自動略過，避免爆音。
+  let lastChipAt = 0;
+  function playChip(index) {
+    const prefs = settings();
+    if (!prefs.soundEnabled) return false;
+    const nowMs = Date.now();
+    if (nowMs - lastChipAt < 32) return false;
+    lastChipAt = nowMs;
+    if (!unlockAudio()) return false;
+    const i = Math.max(0, Number(index) || 0), v = prefs.volume;
+    const playNow = () => {
+      if (!audioContext || audioContext.state !== 'running') return;
+      const now = audioContext.currentTime + 0.005;
+      const bright = 1500 + (i % 5) * 140;
+      tone(bright, now, 0.055, 'triangle', 0.16 * v, bright * 0.62);
+      tone(420 + (i % 3) * 30, now + 0.004, 0.07, 'sine', 0.12 * v, 260);
+    };
+    if (audioContext && audioContext.state === 'suspended') audioContext.resume().then(playNow).catch(() => {});
+    else playNow();
+    return true;
+  }
   function stopTitleMarquee() {
     if (titleTimer) clearInterval(titleTimer);
     titleTimer = null; titleFlip = false;
@@ -158,5 +179,5 @@
   }
   document.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
   if (GD.bus && typeof GD.bus.on === 'function') GD.bus.on('room', handleRoom);
-  GD.TurnNotify = { settings, saveSettings, unlockAudio, preview, playStamp, refresh: () => handleRoom(GD.Net && GD.Net.room ? GD.Net.room() : null) };
+  GD.TurnNotify = { settings, saveSettings, unlockAudio, preview, playStamp, playChip, refresh: () => handleRoom(GD.Net && GD.Net.room ? GD.Net.room() : null) };
 })(window);
