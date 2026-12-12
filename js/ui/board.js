@@ -506,8 +506,7 @@
     const matching = String(progress.gameId || '') === String(room.gameId || '') && progress.phase === phase && (!isBeast || Number(progress.roundNum) === Number(round && round.roundNum));
     const count = matching ? Math.max(0, Math.min(8, Number(progress.submittedCount) || 0)) : 0;
     const ready = matching && count === 8 && Number(progress.totalCount) === 8 && Number(progress.pendingCount) === 0 && room.players.length === 8;
-    if (!isBeast) return '';
-    const label = '確認八人投票並開票';
+    const label = isBeast ? '確認八人投票並開票' : '確認八人指認並結算';
     return '<div class="vote-settlement-control"><button type="button" class="btn gold" data-act="retry-settlement" data-arg="' + phase + '" ' + (ready ? '' : 'disabled') + ' title="' + (ready ? '重新執行既有可信封票與結算流程' : '必須收到八位玩家的提交確認才能使用') + '">' + label + '</button></div>';
   }
   UI.settlementControlHtml = settlementControlHtml;
@@ -531,7 +530,7 @@
     if (room.status === 'person_voting') {
       centerContentHtml = `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px 8px;text-align:center">
         <div style="font-size:1.35rem;font-weight:900;color:var(--red);letter-spacing:2px">🎯 終局鑑人指認階段</div>
-        <div class="xs b mute" style="margin-top:4px">三回合獸首鑑定已結束，請於下方操作台投出鑑人票</div>
+        <div class="xs b mute" style="margin-top:4px">三回合獸首鑑定已結束，請於下方操作台投出鑑人票</div>${settlementControlHtml(room, 'person')}
       </div>`;
     } else if (room.status === 'gameover' && room.gameOver) {
       const xuWon = room.gameOver.xuWon;

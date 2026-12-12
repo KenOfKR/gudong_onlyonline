@@ -152,7 +152,10 @@ assert(manualSettlement.includes('isCoordinator(target)') && manualSettlement.in
 assert(manualSettlement.includes('Number(progress.submittedCount) !== 8') && manualSettlement.includes('Number(progress.totalCount) !== 8') && manualSettlement.includes('Number(progress.pendingCount) !== 0'), 'manual settlement must require all eight confirmed submissions');
 assert(manualSettlement.includes('retryTrustedSeals(target)') && manualSettlement.includes('syncRoundVoteSubscription(target)'), 'manual settlement must retry existing trusted seal and receipt pipeline');
 assert(!manualSettlement.includes('Engine.vote(') && !manualSettlement.includes('Engine.personVote('), 'manual settlement must never fabricate ballots');
-assert(board.includes("settlementControlHtml(room, 'beast')") && board.includes("settlementControlHtml(room, 'person')"), 'both phases must render host fallback controls');
+// The beast-phase control lives in console.js (it is part of the vote console); the person-phase control is rendered in the centre panel by board.js.
+const consoleUi = fs.readFileSync(path.join(root, 'js/ui/console.js'), 'utf8');
+assert(consoleUi.includes("settlementControlHtml(room, 'beast')") && board.includes("settlementControlHtml(room, 'person')"), 'both phases must render host fallback controls');
+assert(/isBeast \? '確認八人投票並開票' : '確認八人指認並結算'/.test(board), 'person phase must keep its own settlement label');
 assert(board.includes("UI.on('retry-settlement'"), 'fallback button must be wired');
 
 
