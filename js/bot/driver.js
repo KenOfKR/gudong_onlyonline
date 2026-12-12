@@ -645,7 +645,8 @@
       }
       case 'voting': {
         const rd = U.curRound(room);
-        if (rd.voteResults) return { type: 'advance', key: key('adv'), delay: 2000 };
+        // 6500ms：給開票籌碼飛行與疊高（約 2.7 秒）加蓋章（1.4 秒）留足時間，之後還有約 2 秒可看結果。
+        if (rd.voteResults) return { type: 'advance', key: key('adv'), delay: 6500 };
         const missing = room.players.filter(p => p.isBot && (!rd.votes || rd.votes[p.id] === undefined));
         if (!missing.length) return null;
         const phaseKey = [room.gameId, room.currentRoundIdx, 'beast-vote'].join('|');

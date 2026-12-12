@@ -7,20 +7,13 @@
   'use strict';
   const GD = root.GD = root.GD || {};
   const doc = root.document;
-  // 有電腦玩家的房間，房主端的電腦玩家排程會在開票後約 2 秒自動進下一回合（js/bot/driver.js），
-  // 所以籌碼動畫要壓縮在不到 1 秒內，才來得及在換回合前蓋章；全真人房沒有這個限制，用從容的節奏。
-  const TIMING = {
-    relaxed: { flight: 520, minStagger: 45, maxStagger: 150, span: 2200, slack: 1200 },
-    compact: { flight: 300, minStagger: 18, maxStagger: 60, span: 480, slack: 400 }
-  };
-  function timing() {
-    const room = GD.Net && typeof GD.Net.room === 'function' ? GD.Net.room() : null;
-    const hasBots = !!(room && Array.isArray(room.players) && room.players.some(p => p && p.isBot));
-    return hasBots ? TIMING.compact : TIMING.relaxed;
-  }
+  // 開票後電腦玩家排程等 6.5 秒才進下一回合（js/bot/driver.js），足夠完整播完籌碼與蓋章。
+  const T = { flight: 520, minStagger: 45, maxStagger: 150, span: 2200, slack: 1200 };
+  const timing = () => T;
+
   const SEEN_KEY = 'gudong_chip_seen';
   const landed = new Map();   // revealKey -> Set('beast#index')
-  const running = new Map();  // revealKey -> { skip() }
+  const running = new Map();  // revealKey -> true while chips are in flight
 
   const reduced = () => !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
   function seenSet() {

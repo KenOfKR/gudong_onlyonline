@@ -28,7 +28,9 @@ assert(/chips-hold \.tok:not\(\[data-landed\]\)/.test(css), 'unlanded chips stay
 assert(!/fetch\(|XMLHttpRequest|WebSocket|sendBeacon|firebase|firestore|https?:\/\//i.test(reveal), 'chip-reveal must not touch the network');
 assert(reveal.includes('prefers-reduced-motion') && reveal.includes("'Escape'") && reveal.includes("'pointerdown'"), 'reduced motion + skip are required');
 assert(/finish\('timeout'\)/.test(reveal), 'a hard timeout must always release the stamp');
-assert(reveal.includes('compact') && reveal.includes('relaxed'), 'bot rooms must use the compact timing (driver auto-advances after ~2s)');
+const driver = fs.readFileSync(path.join(root, 'js/bot/driver.js'), 'utf8');
+const adv = driver.match(/type: 'advance', key: key\('adv'\), delay: (\d+)/);
+assert(adv && Number(adv[1]) >= 5500, 'bot auto-advance must wait long enough for chips (~2.7s) + stamp (1.4s) to finish');
 
 // The stamp waits for the chips; the stamp sound still exists; the chip sound respects the sound switch.
 assert(motion.indexOf('chips.play(key, initialGroup)') > -1 && motion.indexOf('chips.play(key, initialGroup)') < motion.indexOf("activateSeal(group, 'archive')"), 'stamps must start after the chips');

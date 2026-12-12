@@ -9,7 +9,7 @@
 - 點一下畫面或按 Esc 可略過；系統設為「減少動態」時不飛行，直接顯示堆疊。
 - 資料只來自開票後本來就公開的 `voteResults.chips`；不新增網路請求、不讀私人欄位；開票前沒有這份資料，不會提前洩漏票型。
 - 重新整理後同一回合不重播飛行（sessionStorage 記錄），章仍照原流程。
-- 有電腦玩家的房間，房主端電腦玩家排程會在開票後約 2 秒自動進下一回合（`js/bot/driver.js:648`，受保護檔，未改）。因此這類房間的籌碼動畫壓縮在 1 秒內；全真人房用從容節奏（約 2.7 秒）。
+- 開票後電腦玩家排程原本 2 秒就自動進下一回合（`js/bot/driver.js:648`），會把籌碼與章切掉。依你的指示改為 6500ms（唯一改動：`delay: 2000` → `6500`）：籌碼約 0.6–2.4 秒落完、2.6 秒蓋章、4.2 秒動畫結束，之後仍有約 2 秒看結果。所有房間都用同一個慢節奏。
 
 ## 2. 章改為鏤空
 - 封＝藍 `#1f4f97`、真＝紅 `#be231f`、贗＝黑 `#1d1b19`；字與外框同色，底完全透明（只有淺色光暈幫助看清）。
@@ -42,4 +42,4 @@
 - 新增測試：`round-pager-state-regression.js`（14 項）、`vote-reveal-visual-regression.js`。兩個釘版號的測試只改版本字串，未放寬任何斷言。`ui-smoke.js` 的載入清單加入新模組。
 
 ## 受保護檔案
-`js/net.js`、`js/room-security.js`、`js/core/*`、`js/bot/*`、`workers/`、`FIRESTORE-RULES-*`、`firebase.json`、`.github/`：與 origin/main 逐位元組相同（git diff 0 行）。
+`js/net.js`、`js/room-security.js`、`js/core/*`、`js/bot/*`（除 `driver.js` 第 648 行的延遲數字）、`workers/`、`FIRESTORE-RULES-*`、`firebase.json`、`.github/`：與 origin/main 逐位元組相同（`driver.js` 只差那一個數字）。
