@@ -891,3 +891,73 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   #board[data-tab="table"] #gameover-chains .gameover-chain-arrow::after { content:'↓'; font-size:14px; }
   #board[data-tab="table"] #gameover-beasts .grid.g3 { grid-template-columns:minmax(0,1fr) !important; }
 }
+
+/* v10.11.55 鏤空章：封＝藍、真＝紅、贗＝黑。字與外框用對應顏色，底完全透明，三章同大（以「贗」章為準）。
+   只有光暈（drop-shadow）幫助壓在獸首圖上時看得清，沒有任何填色。 */
+.beast.seal-archive.seal-active::before,
+.beast.seal-true::before,
+.beast.seal-fake::before {
+  top:50%; left:50%; right:auto; bottom:auto;
+  width:68px; height:68px; box-sizing:border-box;
+  font-family:serif; font-size:40px; font-weight:900; line-height:1;
+  background:transparent; background-image:none;
+  border:3px solid currentColor; border-radius:4px;
+  outline:1px solid currentColor; outline-offset:-8px;
+  box-shadow:none; text-shadow:none;
+  filter:drop-shadow(0 0 1.5px rgba(255,248,232,.95)) drop-shadow(0 0 4px rgba(255,248,232,.6));
+}
+.beast.seal-archive.seal-active::before { color:#1f4f97; transform:translate(-50%,-50%) rotate(-7deg); }
+.beast.seal-true::before { color:#be231f; transform:translate(-50%,-50%) rotate(8deg); }
+.beast.seal-fake::before { color:#1d1b19; transform:translate(-50%,-50%) rotate(-7deg); }
+
+/* v10.11.55 開票籌碼：每票一枚，疊在獸首前；票越多疊越高。飛行動畫見 js/ui/chip-reveal.js。 */
+.beast .chip-stack { position:absolute; left:50%; bottom:3px; width:0; height:0; z-index:2; pointer-events:none; }
+.beast .chip-stack .tok {
+  position:absolute; left:-17px; bottom:calc(var(--i) * var(--step)); width:34px; height:10px; margin-left:var(--dx, 0px);
+  border-radius:50%; border:1px solid rgba(0,0,0,.6);
+  background:radial-gradient(ellipse at 50% 28%, rgba(255,255,255,.5), rgba(255,255,255,0) 62%), var(--c);
+  box-shadow:0 2px 0 rgba(0,0,0,.55), 0 3px 4px rgba(0,0,0,.35);
+}
+.beast .chip-stack .chip-count {
+  position:absolute; left:-14px; width:28px; bottom:calc(var(--n) * var(--step) + 12px);
+  font:900 12px/1 serif; font-style:normal; text-align:center; color:#fff8e8;
+  text-shadow:0 0 3px rgba(0,0,0,.9), 0 1px 2px rgba(0,0,0,.9);
+}
+.beasts.chips-hold .tok:not([data-landed]) { visibility:hidden; }
+.beasts.chips-hold .chip-count { opacity:0; }
+.tok.tok-drop { animation:tok-drop 160ms ease-out both; }
+@keyframes tok-drop { 0% { transform:translateY(-3px) scale(1.08, .8); } 100% { transform:none; } }
+.chip-ghost {
+  position:fixed; left:0; top:0; width:26px; height:26px; z-index:150; pointer-events:none; opacity:0; will-change:transform;
+  border-radius:50%; border:2px solid rgba(0,0,0,.6); background:var(--c);
+  box-shadow:0 3px 6px rgba(0,0,0,.45), inset 0 0 0 3px rgba(255,255,255,.35);
+}
+@media (prefers-reduced-motion:reduce) { .tok.tok-drop { animation:none; } }
+
+/* v10.11.55 版面穩定：大廳角色圖固定比例（不再依容器寬度被 cover 裁出不同倍率）、格線子項可收縮、文字不被系統自動放大。 */
+html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+#home { grid-template-columns:minmax(0,5fr) minmax(0,7fr); }
+#home > * { min-width:0; }
+#gPortrait.portrait {
+  height:auto; aspect-ratio:960 / 1050; width:min(100%, calc(72vh * 960 / 1050)); margin-inline:auto;
+  background-size:cover; background-position:center top; background-repeat:no-repeat;
+}
+@supports not (aspect-ratio: 1 / 1) { #gPortrait.portrait { height:0; padding-bottom:109.4%; } }
+@media (max-width:1023px) { #home { grid-template-columns:minmax(0,1fr); } }
+header.top .font-btn { white-space:nowrap; }
+/* 窄螢幕：標題列允許換行，右側按鈕整排換到下一行靠右，不再被切掉（main 在 ≤414px 寬時設定／語音／回大廳會超出畫面）。 */
+@media (max-width:640px) {
+  header.top { flex-wrap:wrap; row-gap:6px; }
+  header.top > .row:last-child { flex:1 1 100%; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
+}
+.gd-kick-btn { position:absolute; }
+.gd-kick-btn::after { content:''; position:absolute; inset:-11px; }  /* 外觀不變，點擊範圍擴到約 44px */
+@media (min-width:1024px) {
+  .cols { grid-template-columns:minmax(0,3fr) minmax(0,5fr) minmax(0,4fr); }
+  .cols > * { min-width:0; }
+}
+/* 快捷詞：依欄寬自動換行，文字放大時不再把右欄撐出畫面。 */
+#quick.grid { grid-template-columns:repeat(auto-fill, minmax(84px, 1fr)); }
+#quick.grid .btn { min-width:0; overflow-wrap:anywhere; }
+#intel .row > * { min-width:0; overflow-wrap:anywhere; }
+#intel .row { flex-wrap:wrap; }

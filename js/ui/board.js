@@ -208,11 +208,29 @@
   });
   UI.on('color', id => Net.act(r => Engine.setColor(r, Net.myId, id)));
 
+  // 獸首前的籌碼堆：一票一枚，票越多疊越高（高度被壓縮在固定範圍內，票數太多時每枚變薄）。
+  const CHIP_DX = [-1.5, 1, -0.5, 1.5, 0];
+  function chipStackHtml(list) {
+    const n = list.length;
+    if (!n) return '';
+    const step = Math.max(2, Math.min(5, 56 / n));
+    const toks = list.map((c, i) => {
+      const col = U.colorOf(c);
+      return `<i class="tok" style="--i:${i};--c:${col.hex};--dx:${CHIP_DX[i % 5]}px" data-c="${col.hex}" data-voter="${U.esc(c.voterId)}"></i>`;
+    }).join('');
+    return `<span class="chip-stack" aria-hidden="true" style="--n:${n};--step:${step.toFixed(2)}px">${toks}<em class="chip-count">${n}</em></span>`;
+  }
   const clampRound = (i, room) => U.clamp(i, 0, Math.max(0, room.rounds.length - 1));
-  UI.on('vround', i => { S.voteRound = +i; renderVotes(Net.room()); });
-  UI.on('vroundStep', d => { S.voteRound += +d; renderVotes(Net.room()); });
-  UI.on('sround', i => { S.speechRound = +i; renderSpeeches(Net.room()); });
-  UI.on('sroundStep', d => { S.speechRound += +d; renderSpeeches(Net.room()); });
+  const pickRound = (which, view) => {
+    const room = Net.room(); if (!room) return;
+    if (!S.pager) S.pager = GD.RoundPager.create();
+    GD.RoundPager.pick(S.pager, which, clampRound(view, room));
+    return S.pager[which].view;
+  };
+  UI.on('vround', i => { S.voteRound = pickRound('vote', +i); renderVotes(Net.room()); });
+  UI.on('vroundStep', d => { S.voteRound = pickRound('vote', S.voteRound + +d); renderVotes(Net.room()); });
+  UI.on('sround', i => { S.speechRound = pickRound('speech', +i); renderSpeeches(Net.room()); });
+  UI.on('sroundStep', d => { S.speechRound = pickRound('speech', S.speechRound + +d); renderSpeeches(Net.room()); });
 
   UI.on('seat', pid => {
     const room = Net.room(), me = UI.me(); if (!room || !me) return;
@@ -359,8 +377,12 @@
     // ★ 關鍵防呆：判斷目前使用者是否在座位上（排除已轉觀戰的幽靈狀態）
     const isPlayer = me && typeof me.seatIndex === 'number';
 
-    if (S.lastGame !== room.gameId) { S.lastGame = room.gameId; S.voteRound = S.speechRound = room.currentRoundIdx; S.ballot = {}; }
-    if (S.lastRound !== room.currentRoundIdx) { S.lastRound = room.currentRoundIdx; S.voteRound = S.speechRound = room.currentRoundIdx; S.ballot = {}; }
+    if (S.lastGame !== room.gameId) { S.lastGame = room.gameId; S.ballot = {}; }
+    if (S.lastRound !== room.currentRoundIdx) { S.lastRound = room.currentRoundIdx; S.ballot = {}; }
+    // 票型與陳詞紀錄顯示哪一回合，由 round-pager-state.js 統一決定（規則見該檔檔頭）。
+    if (!S.pager) S.pager = GD.RoundPager.create();
+    GD.RoundPager.update(S.pager, GD.RoundPager.factsOf(room));
+    S.voteRound = S.pager.vote.view; S.speechRound = S.pager.speech.view;
 
     const specs = Array.isArray(room.spectators) ? room.spectators : [];
     // 被電腦暫代的原座位玩家只是暫時回到大廳，不是真正的觀戰者。
@@ -538,7 +560,10 @@
             seal = rd.voteResults.rank2.isReal ? 'true' : 'fake';
           }
         }
-        return `<button class="beast ${seal ? 'seal-' + seal : ''} ${canPick ? 'pick' : ''}" data-seal-kind="${seal}" data-act="inspect" data-arg="${b.name}" aria-label="${b.name}${seal === 'true' ? '，真品' : seal === 'fake' ? '，贗品' : seal === 'archive' ? '，封存' : ''}" title="${canPick ? '點擊查驗' : b.name}" style="cursor:pointer"><b class="zodiac-name">${b.name}</b></button>`;
+        // 開票後每一票都是公開資料（voteResults.chips）；開票前沒有這份資料，所以不會提前洩漏票型。
+        const voteChips = rd.voteResults && rd.voteResults.chips && rd.voteResults.chips[b.name] || [];
+        const countLabel = rd.voteResults ? `，${voteChips.length} 票` : '';
+        return `<button class="beast ${seal ? 'seal-' + seal : ''} ${canPick ? 'pick' : ''}" data-seal-kind="${seal}" data-act="inspect" data-arg="${b.name}" aria-label="${b.name}${seal === 'true' ? '，真品' : seal === 'fake' ? '，贗品' : seal === 'archive' ? '，封存' : ''}${countLabel}" title="${canPick ? '點擊查驗' : b.name}" style="cursor:pointer"><b class="zodiac-name">${b.name}</b>${chipStackHtml(voteChips)}</button>`;
       }).join('');
       const revealKey = rd.voteResults ? `${room.gameId || room.roomId}-${rd.roundNum}` : '';
       centerContentHtml = `<div class="beasts" ${revealKey ? `data-reveal-key="${U.esc(revealKey)}"` : ''}>${beastsHtml}</div>`;

@@ -109,6 +109,9 @@
       if (stage === 0) {
         voteRevealStages.set(key, 1);
         revealVoteSeals(key, group);
+      } else if (stage === 1) {
+        // 籌碼還在飛：整塊重畫後把還沒落下的籌碼再藏起來，章也先不蓋。
+        if (window.GD && window.GD.ChipReveal) window.GD.ChipReveal.reapply(key, group);
       } else {
         restoreSeal(group, 'archive');
         if (stage >= 2) restoreSeal(group, secondKind.dataset.sealKind);
@@ -117,12 +120,17 @@
   }
 
   async function revealVoteSeals(key, initialGroup) {
+    // Stage 1: every vote chip flies from its seat to its beast and stacks up (skippable).
+    // The seals only start after the last chip has landed.
+    const chips = window.GD && window.GD.ChipReveal;
+    if (chips) { try { await chips.play(key, initialGroup); } catch (_) { /* chips are cosmetic; never block the stamp */ } }
     // Both result seals are one reveal beat: start them in the same frame and
     // keep both visible if the board rerenders while the animations finish.
     voteRevealStages.set(key, 2);
-    const first = activateSeal(initialGroup, 'archive');
-    const secondKind = initialGroup.querySelector('.beast[data-seal-kind="true"], .beast[data-seal-kind="fake"]')?.dataset.sealKind;
-    const second = secondKind ? activateSeal(initialGroup, secondKind) : null;
+    const group = revealGroup(key) || initialGroup;
+    const first = activateSeal(group, 'archive');
+    const secondKind = group.querySelector('.beast[data-seal-kind="true"], .beast[data-seal-kind="fake"]')?.dataset.sealKind;
+    const second = secondKind ? activateSeal(group, secondKind) : null;
     await Promise.all([first, second].filter(Boolean).map(waitForSealAnimation));
 
     voteRevealStages.set(key, 3);

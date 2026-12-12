@@ -32,7 +32,7 @@ global.fetch = () => Promise.reject(new Error('offline'));        // UI 測試�
 global.setInterval = () => 0;
 
 const ORDER = ['config', 'utils', 'roster', 'core/rules', 'core/claims', 'core/engine', 'bot/genes', 'bot/mind', 'bot/dialogueBank', 'bot/tactics', 'bot/strategy',
-  'bot/speech', 'bot/gemini', 'bot/driver', 'bot/learning', 'bot/review', 'net', 'voice', 'ui/art', 'ui/ui', 'ui/home', 'ui/board',
+  'bot/speech', 'bot/gemini', 'bot/driver', 'bot/learning', 'bot/review', 'net', 'voice', 'ui/art', 'ui/ui', 'ui/home', 'ui/round-pager-state', 'ui/board',
   'ui/console', 'ui/speech', 'ui/gameover', 'main'];
 ORDER.forEach(m => require(path.join(ROOT, 'js', m + '.js')));
 const GD = window.GD, { UI, Net, Engine, U } = GD;

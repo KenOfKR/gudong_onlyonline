@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>古董局中局 v10.11.53｜Gemini 自主玩家系統</title>
+  <title>古董局中局 v10.11.55｜Gemini 自主玩家系統</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=10.11.53">
+  <link rel="stylesheet" href="css/style.css?v=10.11.55">
   <link rel="icon" href="favicon.ico" type="image/x-icon">
   <style>
     /* 桌面版：讓陳詞紀錄橫跨「第一人稱牌桌 (#colC)」與「掌眼陳詞 (#colR)」兩欄總寬度 */
@@ -69,12 +69,13 @@
     <div class="row">
       <div class="logo" data-act="home" title="返回大廳">古</div>
       <div>
-        <h1>古董局中局 <span class="pill">v10.11.40</span></h1>
+        <h1>古董局中局 <span class="pill">v10.11.55</span></h1>
         <div class="sub">全智能語音博弈・自我進化版</div>
       </div>
     </div>
     <div class="row">
       <button class="btn" id="btnAuth" data-act="auth">Google 登入</button>
+      <button class="btn font-btn" data-act="fontscale" title="調整文字大小" aria-label="調整文字大小">字·標準</button>
       <button class="btn icon-btn" data-act="settings" title="設定與電腦進化紀錄" aria-label="設定"><svg class="icon"><use href="#icon-settings"/></svg></button>
       <button class="btn icon-btn" id="btnTts" data-act="tts" title="語音播報" aria-label="語音播報"><svg class="icon"><use href="#icon-volume"/></svg></button>
       <button class="btn red" data-act="home">回大廳</button>
@@ -238,18 +239,20 @@
   <script src="js/bot/review.js?v=10.11.40"></script>
   <script src="js/core/firestore-retry.js?v=10.11.15"></script>
   <script src="js/net.js?v=10.11.44"></script>
-  <script src="js/room-security.js?v=10.11.41"></script>
+  <script src="js/room-security.js?v=10.11.55"></script>
   <script src="js/voice.js?v=10.11.40"></script>
   <script src="js/offline-voice.js?v=10.11.40"></script>
   <script src="js/tts.js?v=10.11.40"></script>
   <script src="js/ui/art.js?v=10.11.40"></script>
   <script src="js/ui/ui.js?v=10.11.40"></script>
   <script src="js/ui/home.js?v=10.11.42"></script>
-  <script src="js/ui/board.js?v=10.11.50"></script>
+  <script src="js/ui/round-pager-state.js?v=10.11.55"></script>
+  <script src="js/ui/board.js?v=10.11.55"></script>
   <script src="js/ui/zodiac-art.js?v=1"></script>
-  <script src="js/ui/material-motion.js?v=5"></script>
-  <script src="js/turn-notify.js?v=10.11.42"></script>
-  <script src="js/ui/font-scale.js?v=10.11.40"></script>
+  <script src="js/ui/chip-reveal.js?v=10.11.55"></script>
+  <script src="js/ui/material-motion.js?v=10.11.55"></script>
+  <script src="js/turn-notify.js?v=10.11.55"></script>
+  <script src="js/ui/font-scale.js?v=10.11.55"></script>
   <script src="js/ui/console.js?v=10.11.50"></script>
   <script src="js/ui/speech.js?v=10.11.51"></script>
   <script src="js/ui/gameover.js?v=10.11.53"></script>
