@@ -2,7 +2,7 @@
  * Whisper weights are stored by browser-whisper in OPFS; they are not copied
  * into Cache API. This service worker caches the app and runtime JS/WASM only.
  */
-const CACHE_VERSION = 'gudong-v10.11.46-shell';
+const CACHE_VERSION = 'gudong-v10.11.54-shell';
 const APP_FILES = [
   './', './index.html',
   './css/style.css?v=10.11.45',
@@ -33,6 +33,7 @@ const APP_FILES = [
   './js/ui/art.js?v=10.11.40',
   './js/ui/ui.js?v=10.11.40',
   './js/ui/home.js?v=10.11.42',
+  './js/ui/round-view.js?v=10.11.54',
   './js/ui/board.js?v=10.11.43',
   './js/ui/material-motion.js?v=4',
   './js/turn-notify.js?v=10.11.42',
