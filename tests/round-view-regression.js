@@ -1,0 +1,15 @@
+const assert = require('assert');
+const { sync } = require('../js/ui/round-view.js');
+const rounds = [{ speeches: [1] }, { speeches: [] }, { speeches: [] }];
+const room = { gameId: 'g', currentRoundIdx: 1, status: 'playing', rounds }, S = {};
+const view = () => [S.voteRound, S.speechRound];
+sync(S, room); assert.deepStrictEqual(view(), [0, 0]);
+rounds[1].speeches.push(1); sync(S, room); assert.deepStrictEqual(view(), [0, 1]);
+S.speechRound = 0; S.speechManual = true; sync(S, room); assert.deepStrictEqual(view(), [0, 0]);
+room.currentRoundIdx = 2; sync(S, room); assert.deepStrictEqual(view(), [0, 0]);
+S.voteRound = 1; S.voteManual = true; rounds[2].voteResults = {};
+assert.strictEqual(sync(S, room), true); assert.deepStrictEqual(view(), [2, 2]);
+S.voteRound = 0; sync(S, room); assert.deepStrictEqual(view(), [0, 2]);
+room.status = 'person_voting'; sync(S, room); assert.deepStrictEqual(view(), [2, 2]);
+const late = {}; sync(late, room); assert.deepStrictEqual([late.voteRound, late.speechRound], [2, 2]);
+console.log('round view regression PASS');
