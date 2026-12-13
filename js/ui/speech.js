@@ -263,13 +263,13 @@
     const sendBar = UI.byId('sendBar');
     if (sendBar) {
       sendBar.hidden = false;
-      // 觸發重繪以重新播放 2.5 秒 CSS 動畫
+      // 觸發重繪以重新播放 1 秒 CSS 動畫（要與下面的 setTimeout 相同）
       void sendBar.offsetWidth;
       sendBar.classList.add('counting');
     }
     sendTimer = setTimeout(() => {
       executeSendSpeech();
-    }, 2500);
+    }, 1000);
   }
 
   UI.on('speakType', startDelayedSend);
@@ -352,6 +352,7 @@
         if (room.status !== 'playing' || room.currentTurnPlayerId !== me.id || log.step !== 'b') throw new Error('現在不是你的技能操作階段。');
         const expectedRole = { lao: '老朝奉', zheng: '鄭國渠', yao: '藥不然', fang: '方震' }[command.kind];
         if (me.role !== expectedRole) throw new Error(`目前角色不是${expectedRole}，不能執行這項技能。`);
+        if (command.kind === 'yao' && UI.isLaoTarget && UI.isLaoTarget(room, command.targetId)) throw new Error('這位是你的秘密同伴老朝奉。要偷襲他，請改用畫面上的按鈕，並回答「你忍心嗎？」。');
         const action = command.kind === 'lao' ? { kind: 'lao', active: true }
           : command.kind === 'zheng' ? { kind: 'zheng', beast: command.beast }
           : { kind: command.kind, targetId: command.targetId };
@@ -374,6 +375,7 @@
       } else if (command.type === 'personVote') {
         if (room.status !== 'person_voting') throw new Error('現在不是終局鑑人階段。');
         if (command.targetId === me.id) throw new Error('不能指認自己。');
+        if (UI.isPersonVoteBlocked && UI.isPersonVoteBlocked(room, me, command.targetId)) throw new Error('這位是你的秘密同伴，不能指認。');
         ok = await Net.act(r => Engine.personVote(r, me.id, command.targetId));
       }
       if (!ok) throw new Error('遊戲核心拒絕了這項操作，可能是階段、技能或目標不符合規則。');

@@ -485,7 +485,7 @@
       const pr = me.role === '老朝奉' ? '藥不然' : '老朝奉', pt = room.players.find(p => p.role === pr);
       if (pt) h += `<div class="note evil">🤝 秘密同伴：${U.tag(pt)} 是【${pr}】</div>`;
     }
-    if (Rules.isBlind(me)) h += `<div class="note evil">💥 你目前${me.isPermanentlyAmbushed ? '永久失明' : '遭偷襲'}，無法查驗與施放技能</div>`;
+    if (Rules.isBlind(me)) h += `<div class="note evil">${UI.ambushNotice && UI.ambushNotice(room, me) ? U.esc(UI.ambushNotice(room, me)) + '　你目前無法查驗與施放技能。' : `💥 你目前${me.isPermanentlyAmbushed ? '永久失明' : '遭偷襲'}，無法查驗與施放技能`}</div>`;
     
     if (room.status === 'gameover' && me.pendingAmbush) {
       h += '<div class="note evil">⚠️ 你已被偷襲，效果將在下回合生效</div>';
@@ -526,7 +526,7 @@
     const isPlayer = me && typeof me.seatIndex === 'number';
     const mySeat = isPlayer ? me.seatIndex : 0; // ★ 防止觀戰者抽出 NaN 導致圓形崩潰
     
-    let centerContentHtml = '';
+    let centerContentHtml = '', ovalRevealKey = '';
     if (room.status === 'person_voting') {
       centerContentHtml = `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px 8px;text-align:center">
         <div style="font-size:1.35rem;font-weight:900;color:var(--red);letter-spacing:2px">🎯 終局鑑人指認階段</div>
@@ -565,6 +565,7 @@
         return `<button class="beast ${seal ? 'seal-' + seal : ''} ${canPick ? 'pick' : ''}" data-seal-kind="${seal}" data-act="inspect" data-arg="${b.name}" aria-label="${b.name}${seal === 'true' ? '，真品' : seal === 'fake' ? '，贗品' : seal === 'archive' ? '，封存' : ''}${countLabel}" title="${canPick ? '點擊查驗' : b.name}" style="cursor:pointer"><b class="zodiac-name">${b.name}</b>${chipStackHtml(voteChips)}</button>`;
       }).join('');
       const revealKey = rd.voteResults ? `${room.gameId || room.roomId}-${rd.roundNum}` : '';
+      ovalRevealKey = revealKey;
       centerContentHtml = `<div class="beasts" ${revealKey ? `data-reveal-key="${U.esc(revealKey)}"` : ''}>${beastsHtml}</div>`;
     } else {
       centerContentHtml = `<div class="beasts"><div style="grid-column:1/-1;text-align:center;font-size:11px;font-weight:800">開局後當場抽出四尊獸首</div></div>`;
@@ -633,6 +634,8 @@
         <div class="chip" style="background:${c.hex};color:${c.text};${winnerChipGlow}"><small>${c.short}${isMe ? '（我）' : ''}${p.isBot ? '' : ' 👤'}</small><span>${U.esc(p.name)}</span>${done ? '<div class="done">✓</div>' : ''}</div>
         </div>`;
     }
+    // 上一回合的開票動畫（籌碼飛行＋蓋章＋蓋完後 1 秒）還沒播完時，先不要把桌面換成下一回合的獸首；播完會自動重畫。
+    if (GD.VoteRevealHold && GD.VoteRevealHold.blocks(ovalRevealKey)) return;
     UI.html('oval', `<div class="felt">${centerContentHtml}</div>${seats}`);
   }
 

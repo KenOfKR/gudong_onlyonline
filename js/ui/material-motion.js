@@ -6,6 +6,28 @@
   const maxTilt = 8;
   const knownMarks = new Set();
   const voteRevealStages = new Map();
+  // 開票動畫保護：從籌碼開始飛到「蓋章動畫結束後再 1 秒」，桌面不換成下一回合的獸首。
+  // 最長保護 12 秒，動畫萬一卡住也一定會放行。
+  const HOLD_AFTER_MS = 1000, HOLD_MAX_MS = 12000;
+  const hold = { key: '', until: 0, maxUntil: 0, timer: 0 };
+  function holdBegin(key) { hold.key = key; hold.until = Infinity; hold.maxUntil = Date.now() + HOLD_MAX_MS; window.clearTimeout(hold.timer); hold.timer = window.setTimeout(() => holdRelease(key), HOLD_MAX_MS); }
+  function holdEnd(key) {
+    if (hold.key !== key) return;
+    hold.until = Date.now() + HOLD_AFTER_MS;
+    window.clearTimeout(hold.timer);
+    hold.timer = window.setTimeout(() => holdRelease(key), HOLD_AFTER_MS);
+  }
+  function holdRelease(key) {
+    if (hold.key !== key) return;
+    hold.key = ''; hold.until = 0; window.clearTimeout(hold.timer);
+    if (window.GD && window.GD.UI && typeof window.GD.UI.render === 'function') window.GD.UI.render();
+  }
+  function holdBlocks(newKey) {
+    const now = Date.now();
+    return !!hold.key && newKey !== hold.key && now < hold.until && now < hold.maxUntil;
+  }
+  window.GD = window.GD || {};
+  window.GD.VoteRevealHold = { blocks: holdBlocks };
   const sealAnimationMs = 1420;
   const markerKey = node => [node.dataset.roundIndex, node.dataset.playerId, node.dataset.chainMarkerRemove].join('|');
 
@@ -108,6 +130,7 @@
       const stage = voteRevealStages.get(key) || 0;
       if (stage === 0) {
         voteRevealStages.set(key, 1);
+        holdBegin(key);
         revealVoteSeals(key, group);
       } else if (stage === 1) {
         // 籌碼還在飛：整塊重畫後把還沒落下的籌碼再藏起來，章也先不蓋。
@@ -134,6 +157,7 @@
     await Promise.all([first, second].filter(Boolean).map(waitForSealAnimation));
 
     voteRevealStages.set(key, 3);
+    holdEnd(key);
     const split = key.lastIndexOf('-');
     const event = {
       gameId: split < 0 ? key : key.slice(0, split),

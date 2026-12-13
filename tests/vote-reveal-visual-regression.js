@@ -1,5 +1,5 @@
 'use strict';
-// Static guards for the v10.11.55 vote reveal: hollow stamps, chip stack, chip flight module.
+// Static guards for the v10.11.56 vote reveal: hollow stamps, chip stack, chip flight module.
 const assert = require('assert'), fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..');
 const css = fs.readFileSync(path.join(root, 'css/style.css'), 'utf8');
@@ -12,7 +12,7 @@ const notify = fs.readFileSync(path.join(root, 'js/turn-notify.js'), 'utf8');
 const scale = fs.readFileSync(path.join(root, 'js/ui/font-scale.js'), 'utf8');
 
 // Hollow stamps: the LAST rule block that styles the three stamps must be transparent, 68x68, 40px, with the right colors.
-const block = css.slice(css.lastIndexOf('v10.11.55 鏤空章'));
+const block = css.slice(css.lastIndexOf('鏤空章'));
 assert(/width:68px; height:68px/.test(block) && /font-size:40px/.test(block), 'all three stamps must share the 68px / 40px size');
 assert(/background:transparent/.test(block) && !/background(-color)?:\s*rgba?\(/.test(block.split('.beast.seal-archive.seal-active::before { color')[0].replace(/drop-shadow\([^)]*\)/g, '')), 'stamps must have no fill');
 assert(/seal-archive\.seal-active::before \{ color:#1f4f97/.test(block), '封 must be blue');

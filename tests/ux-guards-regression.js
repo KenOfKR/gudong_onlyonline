@@ -1,0 +1,110 @@
+'use strict';
+// v10.11.56 — owner request 2026-12-13: guards for 偷襲老朝奉, partner exclusion in 鑑人,
+// 1s speech send delay, 10 distinct reminder sounds, reveal hold, layout and report text.
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const root = path.join(__dirname, '..');
+const read = f => fs.readFileSync(path.join(root, f), 'utf8');
+const strip = s => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+
+// ---- 1. console.js helpers (extracted, run in a sandbox) -------------------------------------------
+const consoleSrc = read('js/ui/console.js');
+const a = consoleSrc.indexOf('const partnerRoleOf'), b = consoleSrc.indexOf('function chooseSkillTarget');
+assert(a > 0 && b > a, 'console helper block must exist');
+const UI = {};
+new Function('UI', 'Rules', consoleSrc.slice(a, b))(UI, { isBlind: p => !!p.blind });
+const lao = { id: 'L', role: '老朝奉', blind: true }, yao = { id: 'Y', role: '藥不然' }, fang = { id: 'F', role: '方震' };
+const room = { players: [lao, yao, fang], rounds: [{ turnLogs: { Y: { ambushTargetId: 'L' } } }] };
+assert.strictEqual(UI.isPersonVoteBlocked(room, lao, 'Y'), true, '老朝奉 must not see 藥不然 as a 鑑人 option');
+assert.strictEqual(UI.isPersonVoteBlocked(room, yao, 'L'), true, '藥不然 must not see 老朝奉 as a 鑑人 option');
+assert.strictEqual(UI.isPersonVoteBlocked(room, lao, 'F'), false);
+assert.strictEqual(UI.isPersonVoteBlocked(room, fang, 'L'), false, 'other roles keep every option');
+assert.strictEqual(UI.isLaoTarget(room, 'L'), true);
+assert.strictEqual(UI.isLaoTarget(room, 'F'), false);
+assert.strictEqual(UI.ambushNotice(room, lao), '💔 藥不然狠心偷襲了你，他可能受到逼迫。');
+assert.strictEqual(UI.ambushNotice({ players: [lao, yao, fang], rounds: [{ turnLogs: { F: {} } }] }, lao), '', 'no special text when 藥不然 did not hit 老朝奉');
+assert.strictEqual(UI.ambushNotice(room, { ...fang, blind: true }), '', 'other roles keep the normal text');
+assert.strictEqual(UI.ambushNotice(room, { ...lao, blind: false }), '', 'only when actually blinded');
+assert(/pending\.kind === 'yao' && isLaoTarget\(room, pending\.target\) && !pending\.laoAsked/.test(consoleSrc), 'confirm must stop once for 老朝奉');
+assert(/你忍心嗎/.test(consoleSrc) && /data-act="cancelSkill"/.test(consoleSrc), 'second confirm card with a way back');
+assert(/!UI\.isPersonVoteBlocked\(room, me, p\.id\)/.test(consoleSrc), '鑑人 buttons must exclude the partner');
+assert(/if \(UI\.isPersonVoteBlocked\(room, me, targetId\)\)/.test(consoleSrc), 'pvote handler must refuse the partner');
+const speech = read('js/ui/speech.js');
+assert(/isPersonVoteBlocked/.test(speech) && /你忍心嗎/.test(speech), 'voice commands need the same guards');
+
+// ---- 2. speech send delay: 1s everywhere -----------------------------------------------------------
+assert(/setTimeout\([\s\S]{0,400}?,\s*1000\s*\)/.test(strip(speech)) && !/,\s*2500\s*\)/.test(strip(speech)), 'speech send delay must be 1000ms');
+assert(/\.sendbar i::after[^}]*var\(--ms, 1000ms\)/.test(read('css/style.css')), 'progress bar must run 1s');
+assert(/SPEECH_SEND_DELAY_MS:\s*1000/.test(read('js/config.js')));
+
+// ---- 3. ten distinct reminder sounds (run each through a fake WebAudio) ----------------------------
+const types = ['chime', 'bell', 'alert', 'wood', 'gong', 'pluck', 'drop', 'beep', 'coin', 'knock'];
+const store = {};
+const events = [];
+class FakeAudio {
+  constructor() { this.state = 'running'; this.currentTime = 0; this.sampleRate = 8000; this.destination = {}; }
+  resume() { return Promise.resolve(); }
+  createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+  createOscillator() {
+    const o = { type: '', frequency: { setValueAtTime(f) { o.f = f; }, exponentialRampToValueAtTime(f) { o.f2 = f; } }, connect() {}, start(t) { events.push(`osc:${o.type}:${Math.round(o.f)}>${Math.round(o.f2 || 0)}@${t.toFixed(2)}`); }, stop() {} };
+    return o;
+  }
+  createBuffer(c, n) { return { getChannelData: () => new Float32Array(n) }; }
+  createBufferSource() { const s = { connect() {}, start(t) { events.push(`noise@${t.toFixed(2)}`); }, stop() {} }; return s; }
+  createBiquadFilter() { const f = { frequency: {}, Q: {}, connect() {} }; Object.defineProperty(f, 'type', { set(v) { events.push(`filter:${v}`); } }); return f; }
+}
+const win = { AudioContext: FakeAudio, GD: { CONFIG: { STORAGE: { turnNotify: 'tn' } }, store: { get: (k, d) => store[k] === undefined ? d : store[k], set: (k, v) => { store[k] = v; } }, bus: { on() {} }, Net: {} } };
+win.window = win;
+const sandbox = { window: win, document: { title: '', addEventListener() {}, hidden: false }, setTimeout, clearTimeout, setInterval, clearInterval, console };
+vm.createContext(sandbox);
+vm.runInContext(read('js/turn-notify.js'), sandbox);
+const TN = win.GD.TurnNotify;
+assert(TN && typeof TN.preview === 'function', 'GD.TurnNotify.preview must exist');
+const sig = {};
+for (const t of types) {
+  events.length = 0;
+  TN.saveSettings({ soundType: t });
+  assert.strictEqual(TN.settings().soundType, t, `${t} must be accepted as a setting`);
+  assert.strictEqual(TN.preview(), true, `${t} must play`);
+  sig[t] = events.join('|');
+  assert(sig[t].length > 0, `${t} must emit sound`);
+}
+assert.strictEqual(new Set(Object.values(sig)).size, 10, 'all 10 sounds must be different');
+const family = t => `${/osc:square/.test(sig[t]) ? 'sq' : ''}${/osc:sawtooth/.test(sig[t]) ? 'saw' : ''}${/osc:triangle/.test(sig[t]) ? 'tri' : ''}${/noise/.test(sig[t]) ? 'noise' : ''}${(sig[t].match(/osc:sine/g) || []).length ? 'sine' : ''}`;
+assert(new Set(types.map(family)).size >= 5, 'sounds must span at least 5 different timbre families, not 10 sine glides');
+const bellFreqs = [...sig.bell.matchAll(/osc:sine:(\d+)/g)].map(m => +m[1]);
+assert(bellFreqs.length >= 4, 'bell must be built from several inharmonic partials');
+const home = read('js/ui/home.js');
+types.forEach(t => assert(home.includes(`<option value="${t}"`), `settings dropdown must offer ${t}`));
+assert.strictEqual((home.match(/<option value="(chime|bell|alert|wood|gong|pluck|drop|beep|coin|knock)"/g) || []).length, 10);
+
+// ---- 4. reveal hold ---------------------------------------------------------------------------------
+const motion = read('js/ui/material-motion.js'), board = read('js/ui/board.js');
+assert(/HOLD_AFTER_MS\s*=\s*1000/.test(motion), 'next round must wait 1s after the stamp animation');
+assert(/GD\.VoteRevealHold\s*=/.test(motion) && /VoteRevealHold\.blocks\(ovalRevealKey\)\) return;/.test(board), 'oval must keep the old beasts while the reveal runs');
+
+// ---- 5. layout + report text ------------------------------------------------------------------------
+const css = read('css/style.css');
+assert(/\.g4 \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\); \}/.test(css) && /\.g4 > \* \{ min-width: 0; \}/.test(css), '4-column grids must not be stretched by their content');
+assert(/\.grid\.ballot-grid \{ grid-template-columns: repeat\(auto-fit, minmax\(116px, 1fr\)\); \}/.test(css));
+assert(/class="grid g4 wrapsm ballot-grid"/.test(consoleSrc) && /class="grid g4 beast-pick"/.test(consoleSrc), 'vote and 封獸首 grids must use the wrapping classes');
+const over = read('js/ui/gameover.js');
+assert(!/全真人對局完整戰報/.test(over), 'report label must be gone');
+assert(/>🙈 遭偷襲致盲</.test(over) && !/🔍 🙈/.test(over), 'blinded players show only 🙈 遭偷襲致盲');
+
+// ---- 6. cache-busting: index.html and sw.js must agree on every ?v= --------------------------------
+const idx = read('index.html'), sw = read('sw.js');
+const vOf = (src, re) => Object.fromEntries([...src.matchAll(re)].map(m => [m[1], m[2]]));
+const iv = vOf(idx, /(?:src|href)="((?:js|css)\/[^"?]+)\?v=([\d.]+)"/g);
+const sv = vOf(sw, /'\.\/((?:js|css)\/[^'?]+)\?v=([\d.]+)'/g);
+// zodiac-art.js is loaded by index.html but was never in the sw.js precache list on main; only compare files that sw.js lists.
+for (const [f, v] of Object.entries(iv)) if (sv[f] !== undefined) assert.strictEqual(sv[f], v, `${f}: index.html ?v=${v} vs sw.js ?v=${sv[f]}`);
+const version = read('VERSION.txt').trim();
+['js/bot/driver.js', 'js/config.js', 'js/ui/console.js', 'js/ui/board.js', 'js/ui/gameover.js', 'js/ui/speech.js', 'js/ui/home.js', 'js/ui/material-motion.js', 'js/turn-notify.js', 'css/style.css']
+  .forEach(f => assert.strictEqual(iv[f], version, `${f} must carry ?v=${version} or browsers keep the old copy`));
+assert(new RegExp(`CACHE_VERSION = 'gudong-v${version.replace(/\./g, '\\.')}-shell'`).test(sw), 'service worker cache name must follow the version');
+assert(/delay:\s*6500/.test(read('js/bot/driver.js')), 'driver must leave time for the reveal');
+
+console.log('ux-guards-regression: all checks passed');

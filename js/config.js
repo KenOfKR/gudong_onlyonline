@@ -7,7 +7,7 @@
   const GD = root.GD || (root.GD = {});
 
   GD.CONFIG = {
-    VERSION: '10.11.55',
+    VERSION: '10.11.56',
     // Set to the deployed gudong-room-auth Worker URL before enabling online rooms.
     ROOM_AUTH_URL: 'https://gudong-room-auth.gjack61112.workers.dev',
     PROXY_URL: 'https://gudong-proxy.gjack61112.workers.dev',
@@ -50,7 +50,7 @@
     CHIPS_PER_ROUND: 2,
     WIN_SCORE: 6,
     BOT_DELAY_MS: { turn: 700, speech: 900, vote: 350 },
-    SPEECH_SEND_DELAY_MS: 1800,
+    SPEECH_SEND_DELAY_MS: 1000,
     STORAGE: {
       name: 'gudong_v9_name', room: 'gudong_v9_room_',
       genes: 'gudong_v9_bot_genes', useGemini: 'gudong_v9_use_gemini',

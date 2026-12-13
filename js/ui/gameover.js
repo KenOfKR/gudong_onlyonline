@@ -25,7 +25,7 @@
     if (p && p.role === '方震') return '';
     const insList = l.inspect || [];
     if (l.blind || insList.some(x => x.kind === 'blind')) {
-      return `<div style="font-size:11px;font-weight:800;color:#991b1b;line-height:1.3">🔍 🙈 遭偷襲致盲</div>`;
+      return `<div style="font-size:11px;font-weight:800;color:#991b1b;line-height:1.3">🙈 遭偷襲致盲</div>`;
     }
     if (!insList.length) return '';
     const parts = insList.map(ins => {
@@ -236,7 +236,7 @@
         </section>
       </div>
       <section class="panel" id="gameover-beasts">${head('🏺 三回合獸首真偽與得票')}<div class="grid g3">${beasts}</div></section>
-      <section class="panel" id="gameover-reviews">${head('🕵️ 全體掌眼人查驗・技能・投票明細與 AI 推理覆盤', evolved ? `<span class="xs mute" style="float:right">${evolved} 位電腦已完成自我進化</span>` : `<span class="xs mute" style="float:right">全真人對局完整戰報</span>`)}
+      <section class="panel" id="gameover-reviews">${head('🕵️ 全體掌眼人查驗・技能・投票明細與 AI 推理覆盤', evolved ? `<span class="xs mute" style="float:right">${evolved} 位電腦已完成自我進化</span>` : '')}
         <div class="col">${allPlayersReviewsHtml}</div></section>
       <div class="row gameover-actions"><button class="btn red big grow" data-act="again">🔄 原桌再開一局</button><button class="btn big grow" data-act="home">🏠 返回大廳</button></div>`);
   };

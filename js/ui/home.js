@@ -568,6 +568,13 @@
               <option value="chime" ${tn.soundType === 'chime' ? 'selected' : ''}>音效 1｜清脆鈴聲</option>
               <option value="bell" ${tn.soundType === 'bell' ? 'selected' : ''}>音效 2｜雙音鐘聲</option>
               <option value="alert" ${tn.soundType === 'alert' ? 'selected' : ''}>音效 3｜明顯提醒</option>
+              <option value="wood" ${tn.soundType === 'wood' ? 'selected' : ''}>音效 4｜木魚叩叩</option>
+              <option value="gong" ${tn.soundType === 'gong' ? 'selected' : ''}>音效 5｜低沉銅鑼</option>
+              <option value="pluck" ${tn.soundType === 'pluck' ? 'selected' : ''}>音效 6｜古箏撥弦</option>
+              <option value="drop" ${tn.soundType === 'drop' ? 'selected' : ''}>音效 7｜水滴噗噗</option>
+              <option value="beep" ${tn.soundType === 'beep' ? 'selected' : ''}>音效 8｜電子嗶嗶</option>
+              <option value="coin" ${tn.soundType === 'coin' ? 'selected' : ''}>音效 9｜金幣叮鈴</option>
+              <option value="knock" ${tn.soundType === 'knock' ? 'selected' : ''}>音效 10｜敲門聲</option>
             </select>
           </label>
           <label class="sm b">提示音音量 <span id="cfgTurnVolumeLabel">${Math.round(tn.volume * 100)}%</span>
