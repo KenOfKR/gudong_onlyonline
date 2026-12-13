@@ -1,5 +1,5 @@
 'use strict';
-// v10.11.56 — owner request 2026-12-13: guards for 偷襲老朝奉, partner exclusion in 鑑人,
+// v10.11.57 — owner request 2026-12-13: guards for 偷襲老朝奉, partner exclusion in 鑑人,
 // 1s speech send delay, 10 distinct reminder sounds, reveal hold, layout and report text.
 const assert = require('assert');
 const fs = require('fs');
@@ -106,5 +106,13 @@ const version = read('VERSION.txt').trim();
   .forEach(f => assert.strictEqual(iv[f], version, `${f} must carry ?v=${version} or browsers keep the old copy`));
 assert(new RegExp(`CACHE_VERSION = 'gudong-v${version.replace(/\./g, '\\.')}-shell'`).test(sw), 'service worker cache name must follow the version');
 assert(/delay:\s*6500/.test(read('js/bot/driver.js')), 'driver must leave time for the reveal');
+
+// ---- 7. quick phrases: phone card label + game colours for 真 (red) and 假 (black) ------------------
+assert(/<span>打字／快捷詞\(手機板\)<\/span>/.test(idx), 'left-column card is the phone one and must say so');
+assert(/<div class="xs b">打字／快捷詞<\/div>/.test(idx), 'speech panel keeps the plain label');
+assert(/<button class="btn red" data-act="quick" data-arg="【\$\{b\.name\}】真，">/.test(speech), '真 quick button must be red');
+assert(/<button class="btn ink" data-act="quick" data-arg="【\$\{b\.name\}】假，">/.test(speech), '假 quick button must be black');
+assert(!/btn jade" data-act="quick"/.test(speech), 'no green quick buttons left');
+assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: #fdf6e9; \}/.test(css), 'black button style must exist');
 
 console.log('ux-guards-regression: all checks passed');

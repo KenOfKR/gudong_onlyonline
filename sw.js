@@ -2,11 +2,11 @@
  * Whisper weights are stored by browser-whisper in OPFS; they are not copied
  * into Cache API. This service worker caches the app and runtime JS/WASM only.
  */
-const CACHE_VERSION = 'gudong-v10.11.56-shell';
+const CACHE_VERSION = 'gudong-v10.11.57-shell';
 const APP_FILES = [
   './', './index.html',
-  './css/style.css?v=10.11.56',
-  './js/config.js?v=10.11.56',
+  './css/style.css?v=10.11.57',
+  './js/config.js?v=10.11.57',
   './js/utils.js?v=10.11.40',
   './js/roster.js?v=10.11.40',
   './js/core/rules.js?v=10.11.40',
@@ -20,28 +20,28 @@ const APP_FILES = [
   './js/bot/strategy.js?v=10.11.40',
   './js/bot/speech.js?v=10.11.40',
   './js/bot/gemini.js?v=10.11.40',
-  './js/bot/driver.js?v=10.11.56',
+  './js/bot/driver.js?v=10.11.57',
   './js/bot/learning.js?v=10.11.40',
   './js/bot/memory.js?v=10.11.40',
   './js/bot/review.js?v=10.11.40',
   './js/core/firestore-retry.js?v=10.11.15',
   './js/net.js?v=10.11.44',
-  './js/room-security.js?v=10.11.56',
+  './js/room-security.js?v=10.11.57',
   './js/voice.js?v=10.11.40',
   './js/offline-voice.js?v=10.11.40',
   './js/tts.js?v=10.11.40',
   './js/ui/art.js?v=10.11.40',
   './js/ui/ui.js?v=10.11.40',
-  './js/ui/home.js?v=10.11.56',
-  './js/ui/round-pager-state.js?v=10.11.56',
-  './js/ui/board.js?v=10.11.56',
-  './js/ui/chip-reveal.js?v=10.11.56',
-  './js/ui/material-motion.js?v=10.11.56',
-  './js/turn-notify.js?v=10.11.56',
-  './js/ui/font-scale.js?v=10.11.56',
-  './js/ui/console.js?v=10.11.56',
-  './js/ui/gameover.js?v=10.11.56',
-  './js/ui/speech.js?v=10.11.56',
+  './js/ui/home.js?v=10.11.57',
+  './js/ui/round-pager-state.js?v=10.11.57',
+  './js/ui/board.js?v=10.11.57',
+  './js/ui/chip-reveal.js?v=10.11.57',
+  './js/ui/material-motion.js?v=10.11.57',
+  './js/turn-notify.js?v=10.11.57',
+  './js/ui/font-scale.js?v=10.11.57',
+  './js/ui/console.js?v=10.11.57',
+  './js/ui/gameover.js?v=10.11.57',
+  './js/ui/speech.js?v=10.11.57',
   './js/main.js?v=10.11.40'
 ];
 const RUNTIME_HOSTS = new Set(['esm.sh', 'cdn.jsdelivr.net']);

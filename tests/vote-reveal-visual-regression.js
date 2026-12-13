@@ -1,5 +1,5 @@
 'use strict';
-// Static guards for the v10.11.56 vote reveal: hollow stamps, chip stack, chip flight module.
+// Static guards for the v10.11.57 vote reveal: hollow stamps, chip stack, chip flight module.
 const assert = require('assert'), fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..');
 const css = fs.readFileSync(path.join(root, 'css/style.css'), 'utf8');

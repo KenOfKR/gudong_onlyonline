@@ -85,8 +85,8 @@
     const curRd = rd || U.curRound(room);
     UI.html('quick', curRd && curRd.beasts ? [
       ...curRd.beasts.flatMap(b => [
-        `<button class="btn jade" data-act="quick" data-arg="【${b.name}】真，">${b.name}真</button>`,
-        `<button class="btn red" data-act="quick" data-arg="【${b.name}】假，">${b.name}假</button>`
+        `<button class="btn red" data-act="quick" data-arg="【${b.name}】真，">${b.name}真</button>`,
+        `<button class="btn ink" data-act="quick" data-arg="【${b.name}】假，">${b.name}假</button>`
       ]),
       '<button class="btn" data-act="quick" data-arg="我驗不到，">我驗不到</button>',
       '<button class="btn" data-act="quick" data-arg="我被偷襲，">我被偷襲</button>',

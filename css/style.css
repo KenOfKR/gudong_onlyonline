@@ -71,6 +71,7 @@ button { font: inherit; color: inherit; }
 .btn.red   { background: linear-gradient(#c82324, #8f191a); color: #fdf6e9; }
 .btn.gold  { background: linear-gradient(#facc15, #ca8a04); }
 .btn.jade  { background: linear-gradient(#22c55e, #15803d); color: #fdf6e9; }
+.btn.ink   { background: linear-gradient(#3a3632, #1d1b19); color: #fdf6e9; }
 .btn.night { background: var(--night); color: var(--gold-hi); }
 .btn.big { padding: 12px 16px; font-size: 14px; }
 .btn.block { width: 100%; }
