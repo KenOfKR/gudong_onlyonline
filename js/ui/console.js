@@ -33,6 +33,28 @@
     return pending;
   }
 
+  // 藥不然與老朝奉互相知道身分。偷襲老朝奉要多確認一次，被偷襲的老朝奉會看到特別的提示。
+  // 終局鑑人：老朝奉與藥不然是彼此認識的同伴，防呆——互相不出現在對方的指認選項裡。
+  const partnerRoleOf = me => me && me.role === '老朝奉' ? '藥不然' : me && me.role === '藥不然' ? '老朝奉' : '';
+  UI.isPersonVoteBlocked = (room, me, targetId) => {
+    const partnerRole = partnerRoleOf(me), target = room && room.players.find(p => p && String(p.id) === String(targetId));
+    return !!(partnerRole && target && target.role === partnerRole);
+  };
+  const isLaoTarget = (room, id) => {
+    const lao = room && room.players.find(p => p && p.role === '老朝奉');
+    return !!lao && String(lao.id) === String(id);
+  };
+  UI.isLaoTarget = isLaoTarget;
+  UI.ambushNotice = function (room, me) {
+    if (!room || !me || !Rules.isBlind(me)) return '';
+    if (me.role === '老朝奉') {
+      const yao = room.players.find(p => p && p.role === '藥不然');
+      const direct = yao && (room.rounds || []).some(r => r && r.turnLogs && r.turnLogs[yao.id] && String(r.turnLogs[yao.id].ambushTargetId || '') === String(me.id));
+      if (direct) return '💔 藥不然狠心偷襲了你，他可能受到逼迫。';
+    }
+    return '';
+  };
+
   function chooseSkillTarget(kind, target) {
     const room = Net.room(), me = UI.me(), rd = room && U.curRound(room);
     if (!room || !me || !rd || room.status !== 'playing' ||
@@ -219,7 +241,7 @@
         const pendingSkill = pendingSkillFor(room, me, rd);
         const fb = log.inspect.length ? `<div class="live-text center">🔍 ${U.esc(log.inspect.map(i => i.resultText).join(' ｜ '))}</div>` : '';
         if (Rules.isBlind(me)) {
-          return UI.html(box, `${fb}<div class="note evil center">💥 你遭到偷襲，技能被封鎖！</div><button class="btn gold block" data-act="skill" data-arg="skip">下一步：指定傳遞玩家 ➔</button>`);
+          return UI.html(box, `${fb}<div class="note evil center">${U.esc(UI.ambushNotice(room, me)) || '💥 你遭到偷襲，技能被封鎖！'}</div><button class="btn gold block" data-act="skill" data-arg="skip">下一步：指定傳遞玩家 ➔</button>`);
         }
         let skill = `<div class="center sm">【${me.role}】沒有主動技能。</div><button class="btn gold block" data-act="skill" data-arg="skip">下一步：指定傳遞玩家 ➔</button>`;
         if (me.role === '方震') {
@@ -236,13 +258,13 @@
           : `<b class="red sm">【老朝奉】是否啟動擾亂（反轉其後好人的查驗）？</b>
           <div class="grid g2"><button class="btn red" data-act="skillLaoPick" data-arg="1">啟動擾亂</button><button class="btn" data-act="skill" data-arg="skip">不發動</button></div>`;
         else if (me.role === '藥不然') skill = pendingSkill && pendingSkill.kind === 'yao'
-          ? `<div class="note center"><b>確認偷襲對象</b><div class="lg b mt">${U.esc((U.byId(room, pendingSkill.target) || {}).name || '')}</div><div class="row mt"><button class="btn red grow" data-act="confirmSkill">確認施放</button><button class="btn" data-act="cancelSkill">重新選擇</button></div></div>`
+          ? (pendingSkill.laoAsked ? `<div class="note evil center"><b class="lg">你忍心嗎？</b><div class="mt">【${U.esc((U.byId(room, pendingSkill.target) || {}).name || '')}】是你的秘密同伴老朝奉，偷襲他會讓他失去查驗與技能。</div><div class="row mt"><button class="btn red grow" data-act="confirmSkill">忍痛偷襲</button><button class="btn" data-act="cancelSkill">我再想想</button></div></div>` : `<div class="note center"><b>確認偷襲對象</b><div class="lg b mt">${U.esc((U.byId(room, pendingSkill.target) || {}).name || '')}</div><div class="row mt"><button class="btn red grow" data-act="confirmSkill">確認施放</button><button class="btn" data-act="cancelSkill">重新選擇</button></div></div>`)
           : `<b class="red sm">【藥不然】選擇偷襲 1 人（已行動者效果延到下回合）</b>
           <div class="grid g4 wrapsm">${others.map(p => colorBtn(p, 'skillYao', '選擇')).join('')}</div><button class="btn block" data-act="skill" data-arg="skip">本輪不偷襲 ➔</button>`;
         else if (me.role === '鄭國渠') skill = pendingSkill && pendingSkill.kind === 'zheng'
           ? `<div class="note center"><b>確認封鎖獸首</b><div class="lg b mt">【${U.esc(pendingSkill.target)}】</div><div class="row mt"><button class="btn red grow" data-act="confirmSkill">確認施放</button><button class="btn" data-act="cancelSkill">重新選擇</button></div></div>`
           : `<b class="red sm">【鄭國渠】選擇封鎖 1 尊獸首（使其無法辨別）</b>
-          <div class="grid g4">${rd.beasts.map(b => `<button class="btn red" data-act="skillZheng" data-arg="${U.esc(b.name)}">選擇【${U.esc(b.name)}】</button>`).join('')}</div><button class="btn block" data-act="skill" data-arg="skip">本輪不封鎖 ➔</button>`;
+          <div class="grid g4 beast-pick">${rd.beasts.map(b => `<button class="btn red" data-act="skillZheng" data-arg="${U.esc(b.name)}">選擇【${U.esc(b.name)}】</button>`).join('')}</div><button class="btn block" data-act="skill" data-arg="skip">本輪不封鎖 ➔</button>`;
         return UI.html(box, `${fb}${skill}`);
       }
 
@@ -277,7 +299,7 @@
       }
       const used = U.sum(Object.values(S.ballot)), keep = Math.max(0, myAvail - used);
       return UI.html(box, `${progress}${settlement}<div class="row between wrap"><b class="sm">🗳️ 可用 <span class="red">${myAvail}</span> 票｜已配 ${used}｜保留 <span class="jade">${keep}</span></b><a href="#" class="xs red b" data-act="ballotReset">重設</a></div>
-        <div class="grid g4 wrapsm">${rd.beasts.map(b => `<div class="panel sm center"><b class="xl">${b.name}</b><div class="row center"><button class="btn sq" data-act="ballot" data-arg="${b.name}|-1">−</button><b class="mono lg" style="min-width:22px">${S.ballot[b.name] || 0}</b><button class="btn gold sq" data-act="ballot" data-arg="${b.name}|1">＋</button></div></div>`).join('')}</div>
+        <div class="grid g4 wrapsm ballot-grid">${rd.beasts.map(b => `<div class="panel sm center"><b class="xl">${b.name}</b><div class="row center"><button class="btn sq" data-act="ballot" data-arg="${b.name}|-1">−</button><b class="mono lg" style="min-width:22px">${S.ballot[b.name] || 0}</b><button class="btn gold sq" data-act="ballot" data-arg="${b.name}|1">＋</button></div></div>`).join('')}</div>
         <button class="btn red big block" data-act="ballotSend">確認投出 ${used} 票（保留 ${keep} 票）🗳️</button>`);
     }
 
@@ -288,7 +310,7 @@
       if (room.personVotes[me.id] || ownVoteStatus === 'submitted') return UI.html(box, `<div class="center b jade">✓ 伺服器已確認收到你的指認票。${Net.mode() === 'online' ? '等待其他玩家完成提交；目標尚未公開。' : '目標尚未公開。'}</div>`);
       if (S.personVoteSubmitting) return UI.html(box, `<div class="center b" style="padding:18px">⏳ 正在向伺服器確認你的人物指認票…<div class="xs mute" style="margin-top:6px">收到確認前請保持此頁開啟。</div></div>`);
       const title = { '老朝奉': '你是【老朝奉】！指認誰是【許願】（抓中好人少 2 分）', '藥不然': '你是【藥不然】！指認誰是【方震】（抓中好人少 1 分）', '鄭國渠': '你是【鄭國渠】，你的鑑人票無效，仍請投票' }[me.role] || '🎯 指認誰是幕後黑手【老朝奉】？';
-      return UI.html(box, `<b class="red sm">${title}</b><div class="grid g4 wrapsm">${room.players.filter(p => p.id !== me.id).map(p => colorBtn(p, 'pvote', '指認')).join('')}</div>`);
+      return UI.html(box, `<b class="red sm">${title}</b><div class="grid g4 wrapsm">${room.players.filter(p => p.id !== me.id && !UI.isPersonVoteBlocked(room, me, p.id)).map(p => colorBtn(p, 'pvote', '指認')).join('')}</div>`);
     }
 
     UI.html(box, '<div class="center b red">👇 向下捲動查看終局揭曉、全員查驗明細與推理覆盤 👇</div>');
@@ -315,6 +337,12 @@
     if (!pending || !room || !me || !rd) {
       pendingSkillSelection = null;
       UI.toast('技能選擇已失效，請重新選擇。', 'warn');
+      UI.render();
+      return;
+    }
+    // 偷襲老朝奉：第一次按「確認施放」先問「你忍心嗎？」，第二次才真的送出。
+    if (pending.kind === 'yao' && isLaoTarget(room, pending.target) && !pending.laoAsked) {
+      pending.laoAsked = true;
       UI.render();
       return;
     }
@@ -365,6 +393,7 @@
   UI.on('pvote', async targetId => {
     const room = Net.room(), me = UI.me();
     if (!room || !me || S.personVoteSubmitting) return;
+    if (UI.isPersonVoteBlocked(room, me, targetId)) return UI.toast('這位是你的秘密同伴，不能指認。', 'warn');
     S.personVoteSubmitting = true;
     S.personVoteTarget = String(targetId || '');
     UI.render();

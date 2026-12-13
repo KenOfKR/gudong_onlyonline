@@ -8,7 +8,8 @@
   if (!GD) return;
   const C = GD.CONFIG;
   const DEFAULTS = Object.freeze({ soundEnabled: true, soundType: 'chime', tabMarquee: true, volume: 0.9 });
-  const TYPES = new Set(['chime', 'bell', 'alert']);
+  // 10 種音色刻意做得很不一樣：鈴／鐘／三音提醒（原本 3 種），木魚、銅鑼、古箏、水滴、電子、金幣、敲門（新增 7 種）。
+  const TYPES = new Set(['chime', 'bell', 'alert', 'wood', 'gong', 'pluck', 'drop', 'beep', 'coin', 'knock']);
   let audioContext = null, lastTurnKey = '', pendingSoundKey = '', titleTimer = null, titleFlip = false;
   let baseTitle = document.title, lastObservedRoom = null;
 
@@ -42,26 +43,55 @@
       return true;
     } catch (_) { return false; }
   }
-  function tone(frequency, startAt, duration, waveform, volume, endFrequency) {
+  function tone(frequency, startAt, duration, waveform, volume, endFrequency, attack) {
     if (!audioContext) return;
     const oscillator = audioContext.createOscillator(), gain = audioContext.createGain();
     oscillator.type = waveform;
     oscillator.frequency.setValueAtTime(frequency, startAt);
     if (endFrequency) oscillator.frequency.exponentialRampToValueAtTime(endFrequency, startAt + duration);
     gain.gain.setValueAtTime(0.0001, startAt);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume), startAt + 0.025);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume), startAt + Math.min(attack || 0.025, duration / 2));
     gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
     oscillator.connect(gain); gain.connect(audioContext.destination);
     oscillator.start(startAt); oscillator.stop(startAt + duration + 0.03);
+  }
+  // 帶通雜訊（打擊樂的「敲擊聲」本體）。
+  function noise(startAt, duration, frequency, q, volume) {
+    if (!audioContext) return;
+    const length = Math.max(1, Math.floor(audioContext.sampleRate * duration));
+    const buffer = audioContext.createBuffer(1, length, audioContext.sampleRate), data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+    const source = audioContext.createBufferSource(), filter = audioContext.createBiquadFilter(), gain = audioContext.createGain();
+    source.buffer = buffer; filter.type = 'bandpass'; filter.frequency.value = frequency; filter.Q.value = q;
+    gain.gain.setValueAtTime(Math.max(0.0002, volume), startAt);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+    source.connect(filter); filter.connect(gain); gain.connect(audioContext.destination);
+    source.start(startAt); source.stop(startAt + duration + 0.02);
   }
   function play(type, volume) {
     if (!audioContext || audioContext.state !== 'running') return false;
     const now = audioContext.currentTime + 0.04, v = Math.max(0.02, Math.min(0.9, Number(volume) || 0.9)) * 0.9;
     if (type === 'bell') {
-      tone(660, now, 0.55, 'sine', v, 990); tone(880, now + 0.22, 0.65, 'sine', v * 0.72, 1175);
+      // 鐘聲：用非整數倍泛音疊出金屬感，不再是滑音笛聲（與音效 1 的「清脆鈴聲」拉開差距）。
+      [[1, 1, 1.5], [2.76, 0.5, 1.1], [5.4, 0.3, 0.7], [8.93, 0.16, 0.4]].forEach(([ratio, gain, len]) => tone(587 * ratio, now, len, 'sine', v * 0.55 * gain, 587 * ratio * 0.997, 0.003));
     } else if (type === 'alert') {
       tone(880, now, 0.24, 'triangle', v, 1046); tone(740, now + 0.29, 0.24, 'triangle', v, 880);
       tone(988, now + 0.58, 0.48, 'triangle', v, 1175);
+    } else if (type === 'wood') {            // 木魚：兩下短促的「叩、叩」
+      [0, 0.24].forEach((dt, i) => { noise(now + dt, 0.06, 1100, 5, v * 0.9); tone(i ? 430 : 560, now + dt, 0.11, 'sine', v * 0.9, i ? 300 : 400, 0.003); });
+    } else if (type === 'gong') {            // 銅鑼：低沉、悠長、帶泛音
+      tone(98, now, 1.7, 'sine', v, 90, 0.012); tone(147, now, 1.4, 'sine', v * 0.6, 140, 0.012);
+      tone(233, now, 1.1, 'sine', v * 0.42, 225, 0.012); tone(351, now, 0.8, 'sine', v * 0.25, 340, 0.012); noise(now, 0.28, 1600, 0.8, v * 0.3);
+    } else if (type === 'pluck') {           // 古箏：五聲音階往上撥
+      [523, 587, 784, 880].forEach((f, i) => tone(f, now + i * 0.13, 0.36, 'sawtooth', v * 0.3, f * 0.985, 0.004));
+    } else if (type === 'drop') {            // 水滴：兩滴上揚的「噗、噗」
+      tone(480, now, 0.15, 'sine', v, 1500, 0.005); tone(680, now + 0.22, 0.15, 'sine', v * 0.8, 2000, 0.005);
+    } else if (type === 'beep') {            // 電子嗶嗶：三聲方波
+      [0, 0.17, 0.34].forEach(dt => tone(1400, now + dt, 0.09, 'square', v * 0.32, undefined, 0.004));
+    } else if (type === 'coin') {            // 金幣：「叮—鈴」兩段方波
+      tone(988, now, 0.09, 'square', v * 0.36, undefined, 0.003); tone(1319, now + 0.09, 0.55, 'square', v * 0.36, 1310, 0.003);
+    } else if (type === 'knock') {           // 敲門：三下低沉的「叩叩叩」
+      [0, 0.2, 0.4].forEach(dt => { noise(now + dt, 0.09, 220, 1.4, v * 1.1); tone(120, now + dt, 0.12, 'sine', v * 0.9, 70, 0.004); });
     } else {
       tone(1046, now, 0.32, 'sine', v, 1318); tone(1568, now + 0.18, 0.52, 'sine', v * 0.7, 1760);
     }
