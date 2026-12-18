@@ -423,6 +423,84 @@
     };
   };
 
+  // Role dealing is deliberately isolated from U.rng(). The latter can be seeded
+  // by deterministic Bot/simulation flows; allowing that stream to decide teams
+  // can make the same seats repeatedly receive the same faction.
+  function roleDealRandomInt(maxExclusive) {
+    const max = Number(maxExclusive);
+    if (!Number.isInteger(max) || max < 1 || max > 0x100000000) {
+      throw new RangeError('角色抽選的亂數上限無效');
+    }
+
+    // GitHub Pages is HTTPS, so Web Crypto is available in normal production use.
+    // Rejection sampling avoids modulo bias for bounds such as 3, 5, 7 and 8.
+    try {
+      const cryptoApi = typeof globalThis !== 'undefined' ? globalThis.crypto : null;
+      if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') {
+        const range = 0x100000000;
+        const limit = range - (range % max);
+        const bucket = new Uint32Array(1);
+        let value;
+        do {
+          cryptoApi.getRandomValues(bucket);
+          value = bucket[0];
+        } while (value >= limit);
+        return value % max;
+      }
+    } catch (_) {
+      // Fall through only for environments without an available Web Crypto API.
+    }
+
+    // Legacy/offline fallback. This intentionally bypasses U.rng() so a seeded
+    // simulation stream cannot silently pin production role assignments.
+    return Math.min(max - 1, Math.floor(Math.random() * max));
+  }
+
+  function shuffleRoleDeal(items, randomInt) {
+    const shuffled = items.slice();
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = randomInt(i + 1);
+      if (!Number.isInteger(j) || j < 0 || j > i) {
+        throw new RangeError('角色抽選亂數回傳值超出範圍');
+      }
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    return shuffled;
+  }
+
+  // Two-stage deal: first draw exactly three player identities for the evil
+  // faction, then independently shuffle role cards within each faction.
+  // Player array order, seat index and seal color are never used as a draw seed.
+  Engine.assignRoles = function (room, randomInt = roleDealRandomInt) {
+    if (!room || !Array.isArray(room.players) || room.players.length !== 8 ||
+        typeof randomInt !== 'function') return false;
+
+    const roles = Array.isArray(GD.ROLE_ORDER) ? GD.ROLE_ORDER.slice() : [];
+    if (roles.length !== 8 || new Set(roles).size !== 8) return false;
+
+    const goodRoles = roles.filter(role => GD.isGood(role));
+    const evilRoles = roles.filter(role => !GD.isGood(role));
+    if (goodRoles.length !== 5 || evilRoles.length !== 3) return false;
+
+    const playerIds = room.players.map(player => player && String(player.id || ''));
+    if (playerIds.some(id => !id) || new Set(playerIds).size !== 8) return false;
+
+    const shuffledPlayers = shuffleRoleDeal(room.players, randomInt);
+    const evilIds = new Set(shuffledPlayers.slice(0, 3).map(player => String(player.id)));
+    const shuffledGoodRoles = shuffleRoleDeal(goodRoles, randomInt);
+    const shuffledEvilRoles = shuffleRoleDeal(evilRoles, randomInt);
+
+    let goodIndex = 0;
+    let evilIndex = 0;
+    room.players.forEach(player => {
+      player.role = evilIds.has(String(player.id))
+        ? shuffledEvilRoles[evilIndex++]
+        : shuffledGoodRoles[goodIndex++];
+    });
+
+    return goodIndex === 5 && evilIndex === 3;
+  };
+
   Engine.start = function (room) {
     if (!room || !Array.isArray(room.players) ||
         room.players.length !== 8 || (room.status !== 'waiting' && room.status !== 'gameover')) return false;
@@ -432,6 +510,7 @@
       if (humanCount < 5 || botCount > 3) return false;
     }
     repairSeatIndexes(room);
+    if (!Engine.assignRoles(room)) return false;
 
     const deck = U.shuffle([...GD.ZODIAC]);
     const roundPlans = [];
@@ -444,12 +523,10 @@
         roundPlans.push({ beasts });
     }
     
-    const roles = U.shuffle(GD.ROLE_ORDER);
     const starter = U.pick(room.players);
     room.plan = { rounds: roundPlans, starterId: starter.id };
     
-    room.players.forEach((p, i) => {
-      p.role = roles[i];
+    room.players.forEach(p => {
       p.voteBank = C.CHIPS_PER_ROUND;
       p.isAmbushed = p.isPermanentlyAmbushed = p.pendingAmbush = p.pendingImmediateAmbush = p.pendingPermanentAmbush = false;
       p.pendingAmbushTiming = p.pendingAmbushSourceRound = p.pendingImmediateAmbushTiming = p.pendingImmediateAmbushSourceRound = p.activeAmbushTiming = p.activeAmbushSourceRound = null;
