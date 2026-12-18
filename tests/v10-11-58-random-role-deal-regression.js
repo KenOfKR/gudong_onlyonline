@@ -61,6 +61,7 @@ assert.strictEqual(expectedCombinations.length, 56, '8 choose 3 must produce 56 
 const COMBINATION_RUNS = 24000;
 const combinationCounts = new Map(expectedCombinations.map(key => [key, 0]));
 const evilSeatCounts = new Map(COLORS.map(color => [color, 0]));
+const roleByColorCounts = new Map(COLORS.flatMap(color => GD.ROLE_ORDER.map(role => [color + '|' + role, 0])));
 const originalPlayerOrder = COLORS.map((_, index) => `player-${index + 1}`);
 
 for (let seed = 1; seed <= COMBINATION_RUNS; seed++) {
@@ -89,6 +90,10 @@ for (let seed = 1; seed <= COMBINATION_RUNS; seed++) {
   combinationCounts.set(key, (combinationCounts.get(key) || 0) + 1);
   room.players.filter(player => !GD.isGood(player.role))
     .forEach(player => evilSeatCounts.set(player.colorId, evilSeatCounts.get(player.colorId) + 1));
+  room.players.forEach(player => {
+    const key = player.colorId + '|' + player.role;
+    roleByColorCounts.set(key, roleByColorCounts.get(key) + 1);
+  });
 }
 
 assert.strictEqual(
@@ -112,6 +117,15 @@ for (const [colorId, count] of evilSeatCounts) {
   assert(
     count >= 8500 && count <= 9500,
     `color ${colorId} has suspicious evil frequency: ${count}/${COMBINATION_RUNS}`
+  );
+}
+
+// No particular color/seat should be permanently coupled to a specific role.
+// Every fixed player has an expected 1/8 share of each role over many deals.
+for (const [colorRole, count] of roleByColorCounts) {
+  assert(
+    count >= 2700 && count <= 3300,
+    `color/role pair ${colorRole} is suspiciously imbalanced: ${count}/${COMBINATION_RUNS}`
   );
 }
 
