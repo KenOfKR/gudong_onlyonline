@@ -505,9 +505,8 @@
       </div>`).join('') : '<div class="xs mute">目前沒有進行中的房間。</div>');
   }
   UI.on('lobby', renderLobby);
-  setInterval(() => { if (!UI.byId('home').hidden) renderLobby(); }, C.LOBBY_REFRESH_MS);
-
-  /* ---------------- 登入 / 設定 ---------------- */
+  // 大廳改為初次載入 + 手動刷新，避免閒置時每 30 秒持續讀取 Firestore。
+/* ---------------- 登入 / 設定 ---------------- */
   UI.on('auth', () => {
     if (Net.user) {
       UI.modal(`<div class="panel-h"><span class="lg">Google 帳號</span><button class="btn red" data-act="close">✕</button></div>
