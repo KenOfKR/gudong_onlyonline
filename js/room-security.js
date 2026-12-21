@@ -1214,7 +1214,12 @@
   };
   GD.RoomSecurity = Security;
 
-  Security.activateOwnSeat = async room => workerRequest('/v1/seat/activate', { roomCode: String(room.roomId) });
+  Security.activateOwnSeat = async room => {
+    if (!room || !/^\\d{4}$/.test(String(room.roomId || ''))) {
+      throw new Error('加入流程未取得有效房間資料（roomId 缺失），已停止啟用座位授權。請重新整理後再加入。');
+    }
+    return workerRequest('/v1/seat/activate', { roomCode: String(room.roomId) });
+  };
 
   // Stop this player's Seat/UID listeners before Room membership is removed.
   // The ensuing Rules revocation is expected, not a listener failure.
@@ -1307,7 +1312,10 @@
         throw observerError;
       }
     }
-    if (!reservation || !reservation.playerId) throw new Error('授權服務沒有簽發玩家座位 ID，已拒絕加入。');
+    if (!reservation || !reservation.playerId ||
+        String(reservation.roomCode || '') !== targetRoomCode) {
+      throw new Error('授權服務回傳的房號或玩家座位 ID 不完整，已拒絕加入。請重新整理後再試。');
+    }
 
     console.info('[room-security][fresh-room]', 'reservation-received', {
       roomCode: targetRoomCode,
@@ -1333,6 +1341,11 @@
         _workerFreshReservation: reservation && reservation.isNewRoom === true
       };
       joined = await originalJoin(joinOptions);
+      if (!joined || String(joined.roomId || '') !== targetRoomCode ||
+          !(joined.players || []).some(player => player && !player.isBot &&
+            String(player.id || '') === String(reservation.playerId))) {
+        throw new Error('房間交易未回傳有效的本人座位（roomId/playerId 不一致），已停止後續授權啟用。');
+      }
       console.info('[room-security][fresh-room]', 'join-returned', {
         roomCode: targetRoomCode,
         reservationPlayerId: String(reservation.playerId || ''),
@@ -1373,7 +1386,9 @@
         netPlayerId: String(Net.myId || ''),
         errorStatus: Number(error && error.status || 0),
         errorPath: String(error && error.path || ''),
-        errorMessage: String(error && error.message || error || '').slice(0, 240)
+        errorMessage: String(error && error.message || error || '').slice(0, 240),
+        errorName: String(error && error.name || 'Error'),
+        errorStack: String(error && error.stack || '').slice(0, 1200)
       });
       // Keep the server-side human seat intact after an activation/sync failure.
       // A second normal leave here would race the same Worker seat writes again.
