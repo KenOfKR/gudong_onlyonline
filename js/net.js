@@ -1970,6 +1970,8 @@
     if (!active) return false;
     const freshReservationRequired = activeMode === 'online' &&
       !!(options && options.requireFreshRoomReservation === true);
+    if (activeMode === 'online' && options &&
+        options.requireTrustedSeatAuthorization === true && !db) return false;
     const logFreshRoom = (stage, details = {}) => {
       if (!freshReservationRequired) return;
       console.info('[net][fresh-room]', stage, {
