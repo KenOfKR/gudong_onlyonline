@@ -215,10 +215,11 @@
     if (!room || !Array.isArray(room.players)) {
       return { ok: false, failures: ['房間玩家名單尚未載入'], roster: [] };
     }
+    // A bot-only continuation is an existing supported lifecycle: a trusted
+    // host may coordinate it after departing the last human seat. An empty
+    // human roster is therefore valid only when the Root also has no active
+    // human seats/bindings (checked below).
     const humans = room.players.filter(player => player && !player.isBot);
-    if (!humans.length) {
-      return { ok: false, failures: ['房間內沒有可核對的真人座位'], roster: [] };
-    }
     const authRows = Array.isArray(room.playerAuth) ? room.playerAuth : [];
     const seenPlayerIds = new Set();
     const seenUids = new Map();
@@ -295,6 +296,15 @@
       ? authority.activeBindings
       : {};
     const failures = [];
+    const expectedHumanIds = new Set(rosterResult.roster.map(player => player.playerId));
+    const orphanActiveIds = [...activeIds].filter(playerId => !expectedHumanIds.has(playerId));
+    const orphanBindingIds = Object.keys(activeBindings).filter(playerId => !expectedHumanIds.has(String(playerId)));
+    if (orphanActiveIds.length) {
+      failures.push('可信 Root 含有目前名單不存在的啟用座位（' + orphanActiveIds.join('、') + '）');
+    }
+    if (orphanBindingIds.length) {
+      failures.push('可信 Root 含有目前名單不存在的 UID 綁定（' + orphanBindingIds.join('、') + '）');
+    }
     rosterResult.roster.forEach(player => {
       if (!activeIds.has(player.playerId)) {
         failures.push(player.name + '（座位尚未啟用）');
