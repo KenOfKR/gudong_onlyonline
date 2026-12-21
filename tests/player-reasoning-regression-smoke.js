@@ -3,7 +3,8 @@ const assert = require('assert');
 const load = require('./harness');
 const GD = load();
 const { Engine, U, Claims, Mind, Strategy, Speech } = GD;
-assert.strictEqual(GD.CONFIG.VERSION, '10.11.57', 'application version must match the current release');
+const releaseVersion = require('node:fs').readFileSync(require('node:path').join(__dirname, '../VERSION.txt'), 'utf8').trim();
+assert.strictEqual(GD.CONFIG.VERSION, releaseVersion, 'application version must match VERSION.txt');
 
 function makeReplayRoom() {
   const room = Engine.newRoom('V1082_ACTUAL_MATCH_REPLAY', 'human');
