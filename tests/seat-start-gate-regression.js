@@ -176,7 +176,9 @@ assert(transactionGate.includes('security.auditSeatAuthorization(base, authority
   'the transaction must verify every human against the trusted Root');
 assert(transactionGate.includes('security.isPreflightCurrent(base, options.seatAuthorizationPreflight)'),
   'the transaction must reject roster changes since the preflight');
-assert(transactionGate.indexOf('await tx.get(trustedRootRef)') < transactionGate.indexOf('const draft = clone(base)'),
+const trustedReadIndex = net.indexOf('await tx.get(trustedRootRef)', transactionStart);
+const startMutatorIndex = net.indexOf('const draft = clone(base);', transactionStart);
+assert(trustedReadIndex >= 0 && startMutatorIndex > trustedReadIndex,
   'trusted authorization must be checked before the start mutator can run');
 
 // All four production start paths must run a fresh preflight and then verify
