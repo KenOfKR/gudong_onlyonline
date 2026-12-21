@@ -168,6 +168,8 @@ assert(transactionStart >= 0 && transactionGateEnd > transactionStart,
 const transactionGate = net.slice(transactionStart, transactionGateEnd);
 assert(transactionGate.includes('options.requireTrustedSeatAuthorization === true'),
   'online start transaction must opt into the trusted-seat gate');
+assert(net.includes("options.requireTrustedSeatAuthorization === true && !db) return false"),
+  'an online start must fail closed when Firestore is unavailable');
 assert(transactionGate.includes('await tx.get(trustedRootRef)'),
   'the trusted Root must be read by the same Firestore transaction as the room');
 assert(transactionGate.includes('security.auditSeatAuthorization(base, authority)'),
