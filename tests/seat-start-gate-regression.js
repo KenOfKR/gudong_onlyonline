@@ -140,6 +140,26 @@ function makeRoom() {
 
 {
   const { room, authority } = makeRoom();
+  room.players = room.players.map(player => ({ ...player, isBot: true }));
+  room.playerAuth = [];
+  authority.activePlayerIds = [];
+  authority.activeBindings = {};
+  assert.strictEqual(auditSeatAuthorization(room, authority).ok, true,
+    'an intentionally bot-only continuation may proceed when the trusted Root has no active human seats');
+}
+
+{
+  const { room, authority } = makeRoom();
+  room.players = room.players.map(player => ({ ...player, isBot: true }));
+  room.playerAuth = [];
+  authority.activePlayerIds = ['departed-human'];
+  authority.activeBindings = { 'departed-human': 'old-uid' };
+  assert.strictEqual(auditSeatAuthorization(room, authority).ok, false,
+    'a bot-only room must not proceed while the trusted Root retains orphan active human bindings');
+}
+
+{
+  const { room, authority } = makeRoom();
   const result = auditSeatAuthorization(room, authority);
   const preflight = {
     ok: true,
