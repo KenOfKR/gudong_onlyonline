@@ -319,7 +319,36 @@
   /* ---------------- 動作 ---------------- */
   const act = fn => (arg, el) => { const me = UI.me(); if (me) Net.act(r => fn(r, me, arg, el)); };
 
-  UI.on('startNow', () => Net.act(r => r.players.length === 8 && Engine.start(r)));
+  UI.on('startNow', async () => {
+    const active = Net.room();
+    if (!active) return;
+    try {
+      let preflight = null;
+      if (Net.mode() === 'online') {
+        if (!GD.RoomSecurity || typeof GD.RoomSecurity.preflightStart !== 'function') {
+          UI.toast('無法確認全體真人座位授權，已阻止開局。', 'warn');
+          return;
+        }
+        preflight = await GD.RoomSecurity.preflightStart(active);
+        if (!preflight || preflight.ok !== true) {
+          UI.toast(preflight && preflight.message || '全體真人座位授權檢查未通過，已阻止開局。', 'warn');
+          return;
+        }
+      }
+      const started = await Net.act(r => {
+        const transactionOnline = Net.mode() === 'online' || String(r.mode || '') === 'online';
+        if (transactionOnline &&
+            (!GD.RoomSecurity || !GD.RoomSecurity.isPreflightCurrent(r, preflight))) return false;
+        return r.players.length === 8 && Engine.start(r);
+      }, Net.mode() === 'online' ? {
+        requireTrustedSeatAuthorization: true,
+        seatAuthorizationPreflight: preflight
+      } : {});
+      if (!started) UI.toast('開局前房間名單或授權狀態已變動，請重新確認後再開始。', 'warn');
+    } catch (error) {
+      UI.toast('開局前座位授權檢查失敗，已阻止開局：' + String(error && error.message || error), 'warn');
+    }
+  });
 
   UI.on('skill', act((r, me, a) => {
     if (a === 'skip') return Engine.skill(r, me.id, { kind: 'skip' });

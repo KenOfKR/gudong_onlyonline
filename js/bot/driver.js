@@ -1904,6 +1904,10 @@
   Driver.reset = () => { clearTimeout(timer); pendingTaskKey = null; inflight.clear(); taskRuntime.clear(); speakerRepairInflight.clear(); attempts.clear(); speechRetries.clear(); turnRetries.clear(); voteRetries.clear(); voteCommitRetries.clear(); personVoteRetries.clear(); voteDecisionCache.clear(); personVoteDecisionCache.clear(); Driver.thinking = null; emitThinking(null); };
 
   GD.bus.on('room', schedule);
-  setInterval(() => { runWatchdog(); schedule(); }, 1000);
+  const watchdogTimer = setInterval(() => { runWatchdog(); schedule(); }, 1000);
+  // In Node.js regression tests, this background watchdog must not keep the
+  // process alive after the test has finished. Browser timer IDs are numbers
+  // and do not expose unref(), so normal browser behavior is unchanged.
+  if (watchdogTimer && typeof watchdogTimer.unref === 'function') watchdogTimer.unref();
   GD.Driver = Driver;
 })(window.GD);

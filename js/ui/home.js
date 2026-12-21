@@ -483,10 +483,36 @@
     GD.store.set(C.STORAGE.name, n);
     try {
       stopAllLobbyMedia();
-      await Net.join({ code: code(), name: n, asMode, fillBots });
+      const joined = await Net.join({ code: code(), name: n, asMode, fillBots });
       if (asMode === 'online' && Net.mode() === 'solo') UI.toast('無法連線至雲端，已改用單人本機模式', 'warn');
       GD.UI.showBoard();
-      if (fillBots) GD.Engine && Net.act(r => { if (r.players.length === 8 && r.status === 'waiting') return GD.Engine.start(r); return false; });
+      if (fillBots) {
+        const active = Net.room() || joined;
+        if (active && active.status === 'waiting' && Array.isArray(active.players) && active.players.length === 8) {
+          let preflight = null;
+          if (Net.mode() === 'online') {
+            if (!GD.RoomSecurity || typeof GD.RoomSecurity.preflightStart !== 'function') {
+              UI.toast('無法確認全體真人座位授權，已阻止開局。', 'warn');
+              return;
+            }
+            preflight = await GD.RoomSecurity.preflightStart(active);
+            if (!preflight || preflight.ok !== true) {
+              UI.toast(preflight && preflight.message || '全體真人座位授權檢查未通過，已阻止開局。', 'warn');
+              return;
+            }
+          }
+          const started = await Net.act(r => {
+            const transactionOnline = Net.mode() === 'online' || String(r.mode || '') === 'online';
+            if (transactionOnline &&
+                (!GD.RoomSecurity || !GD.RoomSecurity.isPreflightCurrent(r, preflight))) return false;
+            return r.players.length === 8 && r.status === 'waiting' && GD.Engine.start(r);
+          }, Net.mode() === 'online' ? {
+            requireTrustedSeatAuthorization: true,
+            seatAuthorizationPreflight: preflight
+          } : {});
+          if (!started) UI.toast('開局前房間名單或授權狀態已變動，請重新確認後再開始。', 'warn');
+        }
+      }
     } catch (e) { UI.toast(e.message, 'warn'); }
   }
   UI.on('online', () => enter('online', false));

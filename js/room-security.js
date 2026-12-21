@@ -207,6 +207,140 @@
       .map(p => ({ playerId: String(p.id), authUid: String(p.authUid) }));
   }
 
+  // Derive the current human roster from the decrypted room plus the public
+  // playerAuth index. UID conflicts are rejected rather than merged by display name.
+  function getHumanSeatRoster(room) {
+    const failures = [];
+    const roster = [];
+    if (!room || !Array.isArray(room.players)) {
+      return { ok: false, failures: ['房間玩家名單尚未載入'], roster: [] };
+    }
+    // A bot-only continuation is an existing supported lifecycle: a trusted
+    // host may coordinate it after departing the last human seat. An empty
+    // human roster is therefore valid only when the Root also has no active
+    // human seats/bindings (checked below).
+    const humans = room.players.filter(player => player && !player.isBot);
+    const authRows = Array.isArray(room.playerAuth) ? room.playerAuth : [];
+    const seenPlayerIds = new Set();
+    const seenUids = new Map();
+    humans.forEach(player => {
+      const playerId = String(player.id || '').trim();
+      const label = String(player.name || (playerId ? '玩家 ' + playerId : '未知玩家'));
+      if (!playerId) {
+        failures.push(label + '（缺少 playerId）');
+        return;
+      }
+      if (seenPlayerIds.has(playerId)) {
+        failures.push(label + '（playerId 重複）');
+        return;
+      }
+      seenPlayerIds.add(playerId);
+      const mappedUids = Array.from(new Set(authRows
+        .filter(binding => binding && String(binding.id || '') === playerId)
+        .map(binding => String(binding.uid || '').trim())
+        .filter(Boolean)));
+      let authUid = String(player.authUid || '').trim();
+      if (mappedUids.length > 1) {
+        failures.push(label + '（同一 playerId 對應多個 Firebase UID）');
+        return;
+      }
+      if (authUid && mappedUids.length === 1 && mappedUids[0] !== authUid) {
+        failures.push(label + '（玩家資料與 Firebase UID 索引不一致）');
+        return;
+      }
+      if (!authUid && mappedUids.length === 1) authUid = mappedUids[0];
+      if (!authUid) {
+        failures.push(label + '（缺少 Firebase UID）');
+        return;
+      }
+      if (seenUids.has(authUid)) {
+        failures.push(label + '（與' + seenUids.get(authUid) + '共用同一 Firebase UID）');
+        return;
+      }
+      seenUids.set(authUid, label);
+      roster.push({ playerId, authUid, name: label });
+    });
+    return { ok: failures.length === 0, failures, roster };
+  }
+
+  // Pure validation against a freshly-read Worker-managed Root. This is the
+  // only source of truth for whether a human seat is active; public membership
+  // and a room.players entry alone never grant permission to start.
+  function auditSeatAuthorization(room, authority) {
+    const rosterResult = getHumanSeatRoster(room);
+    if (!rosterResult.ok) {
+      return {
+        ok: false,
+        message: '開局前座位授權檢查未通過：' + rosterResult.failures.join('；') + '。',
+        failures: rosterResult.failures,
+        roster: rosterResult.roster
+      };
+    }
+    const roomId = String(room && room.roomId || '');
+    if (!/^\d{4}$/.test(roomId)) {
+      return { ok: false, message: '開局前座位授權檢查未通過：房號格式無效。', failures: ['房號格式無效'], roster: rosterResult.roster };
+    }
+    if (!authority || Number(authority.schema) !== 2) {
+      return { ok: false, message: '開局前座位授權檢查未通過：找不到新版可信授權 Root。', failures: ['可信授權 Root 不存在或版本不符'], roster: rosterResult.roster };
+    }
+    if (String(authority.roomId || '') !== roomId) {
+      return { ok: false, message: '開局前座位授權檢查未通過：可信授權 Root 的房號與目前房間不同。', failures: ['可信 Root 房號不一致'], roster: rosterResult.roster };
+    }
+    if (String(authority.gameId || '') !== String(room.gameId || '')) {
+      return { ok: false, message: '開局前座位授權檢查未通過：可信授權 Root 與目前對局不同步。', failures: ['可信 Root gameId 不一致'], roster: rosterResult.roster };
+    }
+    const activeIds = new Set(Array.isArray(authority.activePlayerIds)
+      ? authority.activePlayerIds.map(String)
+      : []);
+    const activeBindings = authority.activeBindings && typeof authority.activeBindings === 'object'
+      ? authority.activeBindings
+      : {};
+    const failures = [];
+    const expectedHumanIds = new Set(rosterResult.roster.map(player => player.playerId));
+    const orphanActiveIds = [...activeIds].filter(playerId => !expectedHumanIds.has(playerId));
+    const orphanBindingIds = Object.keys(activeBindings).filter(playerId => !expectedHumanIds.has(String(playerId)));
+    if (orphanActiveIds.length) {
+      failures.push('可信 Root 含有目前名單不存在的啟用座位（' + orphanActiveIds.join('、') + '）');
+    }
+    if (orphanBindingIds.length) {
+      failures.push('可信 Root 含有目前名單不存在的 UID 綁定（' + orphanBindingIds.join('、') + '）');
+    }
+    rosterResult.roster.forEach(player => {
+      if (!activeIds.has(player.playerId)) {
+        failures.push(player.name + '（座位尚未啟用）');
+      } else if (String(activeBindings[player.playerId] || '') !== player.authUid) {
+        failures.push(player.name + '（可信 UID 綁定不存在或不一致）');
+      }
+    });
+    if (failures.length) {
+      return {
+        ok: false,
+        message: '開局前座位授權檢查未通過：' + failures.join('；') + '。請相關玩家重新加入，確認完成授權後再開局。',
+        failures,
+        roster: rosterResult.roster
+      };
+    }
+    return { ok: true, message: '', failures: [], roster: rosterResult.roster };
+  }
+
+  // A fresh Root check happens before Net.act. Re-check the human identity set
+  // inside the room transaction so a concurrent join/leave cannot use a stale
+  // preflight result to start a different roster.
+  function isSameStartRoster(room, preflight) {
+    if (!preflight || preflight.ok !== true ||
+        String(room && room.roomId || '') !== String(preflight.roomId || '') ||
+        String(room && room.gameId || '') !== String(preflight.gameId || '')) return false;
+    const current = getHumanSeatRoster(room);
+    if (!current.ok || !Array.isArray(preflight.roster) ||
+        current.roster.length !== preflight.roster.length) return false;
+    const expected = new Map(preflight.roster.map(player => [
+      String(player.playerId || ''), String(player.authUid || '')
+    ]));
+    return current.roster.every(player =>
+      expected.has(player.playerId) && expected.get(player.playerId) === player.authUid
+    );
+  }
+
   function bindingData(room, playerId, uid) {
     return { roomId: String(room.roomId), playerId: String(playerId), authUid: String(uid), schema: 1 };
   }
@@ -967,6 +1101,52 @@
 
   const Security = {
     isNewMidGameJoinRejection,
+    async preflightStart(room) {
+      const roomId = String(room && room.roomId || '');
+      if (Net.mode() !== 'online') {
+        return { ok: false, message: '目前不是線上房間，無須執行線上座位授權檢查。', failures: [], roster: [] };
+      }
+      if (!room || !/^\d{4}$/.test(roomId) || !Array.isArray(room.players)) {
+        return { ok: false, message: '開局前座位授權檢查未通過：房間資料尚未完整載入。', failures: ['房間資料不完整'], roster: [] };
+      }
+      const active = Net.room() || Net.bgRoom();
+      if (!active || String(active.roomId || '') !== roomId ||
+          String(active.gameId || '') !== String(room.gameId || '')) {
+        return { ok: false, message: '開局前房間狀態已改變，請重新整理後再試。', failures: ['目前房間與畫面資料不一致'], roster: [] };
+      }
+      try {
+        const snapshot = await rootRef(room).get();
+        if (!snapshot.exists) {
+          return { ok: false, message: '開局前座位授權檢查未通過：找不到此房間的可信授權 Root，已阻止開局。', failures: ['可信授權 Root 不存在'], roster: [] };
+        }
+        const authority = snapshot.data() || {};
+        const audit = auditSeatAuthorization(room, authority);
+        if (!audit.ok) return audit;
+        authorityCache.set(docId(roomId), authority);
+        watchAuthority(room);
+        return {
+          ok: true,
+          roomId,
+          gameId: String(room.gameId || ''),
+          roster: audit.roster.map(player => ({
+            playerId: String(player.playerId),
+            authUid: String(player.authUid)
+          }))
+        };
+      } catch (error) {
+        console.error('[room-security] start preflight failed', error);
+        return {
+          ok: false,
+          message: '開局前無法確認可信座位授權，已安全阻止開局：' +
+            String(error && error.message || error || '未知錯誤'),
+          failures: ['可信授權 Root 讀取失敗'],
+          roster: []
+        };
+      }
+    },
+    isPreflightCurrent(room, preflight) {
+      return isSameStartRoster(room, preflight);
+    },
     async afterJoin(room) {
       if (!room || Net.mode() !== 'online') return true;
       if (Net.isSpectator && Net.isSpectator(room)) {
@@ -1002,6 +1182,7 @@
     registerOwnSeat,
     syncSeatBindings,
     ensureAuthority,
+    auditSeatAuthorization,
     createSeal,
     hasBeastSeal,
     hasPersonSeal,
@@ -1220,7 +1401,7 @@
   GD.RoomSecurity = Security;
 
   Security.activateOwnSeat = async room => {
-    if (!room || !/^\\d{4}$/.test(String(room.roomId || ''))) {
+    if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) {
       throw new Error('加入流程未取得有效房間資料（roomId 缺失），已停止啟用座位授權。請重新整理後再加入。');
     }
     return workerRequest('/v1/seat/activate', { roomCode: String(room.roomId) });

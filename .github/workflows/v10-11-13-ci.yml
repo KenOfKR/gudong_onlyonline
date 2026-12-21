@@ -10,6 +10,8 @@ on:
 
 jobs:
   test:
+    # 防止單一測試或 Emulator 子程序卡住時，Runner 無限占用。
+    timeout-minutes: 35
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -21,5 +23,9 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+        timeout-minutes: 5
       - name: Run release-gate tests
         run: npm test
+        # npm test 包含完整回歸套件與 Firestore Emulator；保留全部測試，
+        # 但限制最長執行時間，避免再次無限等待。
+        timeout-minutes: 25

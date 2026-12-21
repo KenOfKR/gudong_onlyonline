@@ -179,7 +179,7 @@
   let mobileActionFocusKey = '';
   UI.on('peek', () => { S.peek = !S.peek; UI.render(); });
   UI.on('shift', d => Net.act(r => Engine.shiftSeat(r, Net.myId, +d)));
-  UI.on('fill', () => {
+  UI.on('fill', async () => {
     const active = Net.room();
     if (!active) return;
     const onlineRoom = Net.mode() === 'online';
@@ -197,14 +197,39 @@
       UI.toast('線上房間只能由已完成可信授權的房主開始對局。', 'warn');
       return;
     }
-    return Net.act(r => {
-      const transactionOnline = onlineRoom || String(r.mode || '') === 'online';
-      const humanCount = (r.players || []).filter(player => player && !player.isBot).length;
-      const botCount = (r.players || []).filter(player => player && player.isBot).length;
-      if (transactionOnline && (humanCount < 5 || botCount > 3)) return false;
-      if (r.players.length < 8 && !Engine.fillBots(r)) return false;
-      return r.players.length === 8 && Engine.start(r);
-    });
+
+    try {
+      let preflight = null;
+      if (onlineRoom) {
+        if (typeof GD.RoomSecurity.preflightStart !== 'function') {
+          UI.toast('無法確認全體真人座位授權，已阻止開局。', 'warn');
+          return;
+        }
+        preflight = await GD.RoomSecurity.preflightStart(active);
+        if (!preflight || preflight.ok !== true) {
+          UI.toast(preflight && preflight.message || '全體真人座位授權檢查未通過，已阻止開局。', 'warn');
+          return;
+        }
+      }
+
+      const started = await Net.act(r => {
+        const transactionOnline = onlineRoom || String(r.mode || '') === 'online';
+        const humanCount = (r.players || []).filter(player => player && !player.isBot).length;
+        const botCount = (r.players || []).filter(player => player && player.isBot).length;
+        if (transactionOnline) {
+          if (humanCount < 5 || botCount > 3) return false;
+          if (!GD.RoomSecurity || !GD.RoomSecurity.isPreflightCurrent(r, preflight)) return false;
+        }
+        if (r.players.length < 8 && !Engine.fillBots(r)) return false;
+        return r.players.length === 8 && Engine.start(r);
+      }, onlineRoom ? {
+        requireTrustedSeatAuthorization: true,
+        seatAuthorizationPreflight: preflight
+      } : {});
+      if (!started) UI.toast('開局前房間名單或授權狀態已變動，請重新確認後再開始。', 'warn');
+    } catch (error) {
+      UI.toast('開局前座位授權檢查失敗，已阻止開局：' + String(error && error.message || error), 'warn');
+    }
   });
   UI.on('color', id => Net.act(r => Engine.setColor(r, Net.myId, id)));
 
@@ -295,7 +320,7 @@
     }
   });
 
-  function handleKickAction(targetId) {
+  async function handleKickAction(targetId) {
     const room = Net.room();
     if (!room) return;
     if (Net.mode() === 'online' &&
@@ -304,17 +329,49 @@
       return;
     }
     const target = U.byId(room, targetId);
-    if (!target) return;
-    const msg = (room.status === 'waiting' || room.status === 'gameover')
-      ? `確定要將【${target.name}】踢出座位嗎？`
-      : `確定要將【${target.name}】移至觀戰席，並交由隨機電腦接管嗎？`;
-    if (confirm(msg)) {
-      Net.act(r => Engine.kickPlayer(r, Net.myId, targetId)).then(ok => {
-        if (ok && GD.Driver) {
-          GD.Driver.reset();
-          GD.Driver.schedule();
+    if (!target) {
+      UI.toast('這位玩家已不在目前房間名單中，請重新整理後再試。', 'warn');
+      return;
+    }
+    const targetName = String(target.name || '玩家');
+    const waitingRemoval = room.status === 'waiting' || room.status === 'gameover';
+    const msg = waitingRemoval
+      ? `確定要將【${targetName}】踢出座位嗎？`
+      : `確定要將【${targetName}】移至觀戰席，並交由隨機電腦接管嗎？`;
+    if (!confirm(msg)) return;
+
+    try {
+      const ok = await Net.act(r => {
+        // Re-check the trusted coordinator against the transaction's latest
+        // room snapshot; a stale local host label must not authorize a kick.
+        if (Net.mode() === 'online' &&
+            (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(r))) return false;
+        if (!U.byId(r, targetId)) return false;
+        if (!Engine.kickPlayer(r, Net.myId, targetId)) return false;
+
+        // Do not report success unless the transaction draft shows the exact
+        // requested postcondition: removal in waiting/gameover, or Bot takeover
+        // linked to the kicked human during an active game.
+        if (r.status === 'waiting' || r.status === 'gameover') {
+          return !(r.players || []).some(player => String(player && player.id || '') === String(targetId));
         }
+        return (r.players || []).some(player => player && player.isBot === true &&
+          String(player.replacedHumanId || '') === String(targetId));
       });
+
+      if (!ok) {
+        UI.toast(`踢除【${targetName}】未完成：房間狀態可能已改變，或目前帳號已不具備房主權限。請重新整理後再試。`, 'warn');
+        return;
+      }
+      if (GD.Driver) {
+        GD.Driver.reset();
+        GD.Driver.schedule();
+      }
+      UI.toast(waitingRemoval
+        ? `已將【${targetName}】踢出座位。`
+        : `已將【${targetName}】移至觀戰席，並交由電腦接管。`, 'ok');
+    } catch (error) {
+      UI.toast(`房主踢人失敗：${String(error && error.message || error || '未知錯誤')}`, 'warn');
     }
   }
 
