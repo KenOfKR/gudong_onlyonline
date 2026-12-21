@@ -127,7 +127,9 @@ const assetVersion = (text, file) => { const m = text.match(new RegExp(file.repl
 for (const file of ['js/net.js', 'js/room-security.js', 'js/core/firestore-retry.js', 'js/core/engine.js']) {
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
-assert(sw.includes("const CACHE_VERSION = 'gudong-v10.11.57-shell';"), 'Service Worker app-shell cache must be refreshed for current assets');
+const releaseVersion = fs.readFileSync(path.join(__dirname, '../VERSION.txt'), 'utf8').trim();
+assert(sw.includes(`const CACHE_VERSION = 'gudong-v${releaseVersion}-shell';`),
+  'Service Worker app-shell cache must match the current VERSION.txt');
 assert(security.includes('const FirestoreRetry = GD.FirestoreRetry || null;'));
 const retryTrustedSeals = body(security,'    retryTrustedSeals(room) {','    hasAuthority(room) {');
 assert(retryTrustedSeals.includes('clearSealRetry(key)') &&
