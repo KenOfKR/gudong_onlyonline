@@ -7,6 +7,7 @@ const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
 const security = fs.readFileSync(path.join(root, 'js/room-security.js'), 'utf8');
+const net = fs.readFileSync(path.join(root, 'js/net.js'), 'utf8');
 const worker = fs.readFileSync(path.join(root, 'workers/room-auth/src/index.js'), 'utf8');
 
 function read(relativePath) {
@@ -156,6 +157,25 @@ function makeRoom() {
   assert.strictEqual(isSameStartRoster(room, preflight), false,
     'a human identity change after preflight must block the start transaction');
 }
+
+// The final authorization check must read the trusted Root inside the same
+// Firestore transaction that writes the room start. Checking only before Net.act
+// would leave a race with a concurrent Worker seat deactivation.
+const transactionStart = net.indexOf('  async function run(fn, activeOverride = null, modeOverride = mode, throwFinalError = false, options = {}) {');
+const transactionGateEnd = net.indexOf('            const draft = clone(base);', transactionStart);
+assert(transactionStart >= 0 && transactionGateEnd > transactionStart,
+  'Net.run must expose the online room transaction');
+const transactionGate = net.slice(transactionStart, transactionGateEnd);
+assert(transactionGate.includes('options.requireTrustedSeatAuthorization === true'),
+  'online start transaction must opt into the trusted-seat gate');
+assert(transactionGate.includes('await tx.get(trustedRootRef)'),
+  'the trusted Root must be read by the same Firestore transaction as the room');
+assert(transactionGate.includes('security.auditSeatAuthorization(base, authority)'),
+  'the transaction must verify every human against the trusted Root');
+assert(transactionGate.includes('security.isPreflightCurrent(base, options.seatAuthorizationPreflight)'),
+  'the transaction must reject roster changes since the preflight');
+assert(transactionGate.indexOf('await tx.get(trustedRootRef)') < transactionGate.indexOf('const draft = clone(base)'),
+  'trusted authorization must be checked before the start mutator can run');
 
 // All four production start paths must run a fresh preflight and then verify
 // that the transaction still contains precisely the checked human roster.
