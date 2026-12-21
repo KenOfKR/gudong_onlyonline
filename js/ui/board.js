@@ -320,7 +320,7 @@
     }
   });
 
-  function handleKickAction(targetId) {
+  async function handleKickAction(targetId) {
     const room = Net.room();
     if (!room) return;
     if (Net.mode() === 'online' &&
@@ -329,17 +329,49 @@
       return;
     }
     const target = U.byId(room, targetId);
-    if (!target) return;
-    const msg = (room.status === 'waiting' || room.status === 'gameover')
-      ? `確定要將【${target.name}】踢出座位嗎？`
-      : `確定要將【${target.name}】移至觀戰席，並交由隨機電腦接管嗎？`;
-    if (confirm(msg)) {
-      Net.act(r => Engine.kickPlayer(r, Net.myId, targetId)).then(ok => {
-        if (ok && GD.Driver) {
-          GD.Driver.reset();
-          GD.Driver.schedule();
+    if (!target) {
+      UI.toast('這位玩家已不在目前房間名單中，請重新整理後再試。', 'warn');
+      return;
+    }
+    const targetName = String(target.name || '玩家');
+    const waitingRemoval = room.status === 'waiting' || room.status === 'gameover';
+    const msg = waitingRemoval
+      ? `確定要將【${targetName}】踢出座位嗎？`
+      : `確定要將【${targetName}】移至觀戰席，並交由隨機電腦接管嗎？`;
+    if (!confirm(msg)) return;
+
+    try {
+      const ok = await Net.act(r => {
+        // Re-check the trusted coordinator against the transaction's latest
+        // room snapshot; a stale local host label must not authorize a kick.
+        if (Net.mode() === 'online' &&
+            (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(r))) return false;
+        if (!U.byId(r, targetId)) return false;
+        if (!Engine.kickPlayer(r, Net.myId, targetId)) return false;
+
+        // Do not report success unless the transaction draft shows the exact
+        // requested postcondition: removal in waiting/gameover, or Bot takeover
+        // linked to the kicked human during an active game.
+        if (r.status === 'waiting' || r.status === 'gameover') {
+          return !(r.players || []).some(player => String(player && player.id || '') === String(targetId));
         }
+        return (r.players || []).some(player => player && player.isBot === true &&
+          String(player.replacedHumanId || '') === String(targetId));
       });
+
+      if (!ok) {
+        UI.toast(`踢除【${targetName}】未完成：房間狀態可能已改變，或目前帳號已不具備房主權限。請重新整理後再試。`, 'warn');
+        return;
+      }
+      if (GD.Driver) {
+        GD.Driver.reset();
+        GD.Driver.schedule();
+      }
+      UI.toast(waitingRemoval
+        ? `已將【${targetName}】踢出座位。`
+        : `已將【${targetName}】移至觀戰席，並交由電腦接管。`, 'ok');
+    } catch (error) {
+      UI.toast(`房主踢人失敗：${String(error && error.message || error || '未知錯誤')}`, 'warn');
     }
   }
 
