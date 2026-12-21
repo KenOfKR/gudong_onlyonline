@@ -6,7 +6,7 @@ const CACHE_VERSION = 'gudong-v10.11.58-shell';
 const APP_FILES = [
   './', './index.html',
   './css/style.css?v=10.11.57',
-  './js/config.js?v=10.11.57',
+  './js/config.js?v=10.11.58',
   './js/utils.js?v=10.11.40',
   './js/roster.js?v=10.11.40',
   './js/core/rules.js?v=10.11.40',
