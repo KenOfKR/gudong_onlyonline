@@ -128,7 +128,12 @@
     return result.data || {};
   }
 
-  const rootRef = room => db().collection('GudongRoomSecurity').doc(docId(room.roomId));
+  const rootRef = room => {
+    if (!room || !room.roomId) {
+      throw new Error('可信授權操作缺少有效 roomId；已中止，避免讀寫錯誤房間。');
+    }
+    return db().collection('GudongRoomSecurity').doc(docId(room.roomId));
+  };
   const nowUid = () => String((auth() || {}).uid || '');
 
   // Resolve the immutable seat/UID namespace from the trusted Root. New room
