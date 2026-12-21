@@ -816,6 +816,22 @@ async function ensureSeat(request, env, uid, body) {
     throw new HttpError(409, '原座位目前無法恢復，改以唯讀觀戰身分重新加入。');
   }
 
+  // A different Firebase UID must never silently create a second seat under an
+  // already-used human display name. Names are NOT identity keys: this check only
+  // rejects the ambiguous new-seat request; it never maps or merges the accounts.
+  // Existing UID mappings are handled above and can safely reclaim their own ID.
+  const requestedName = String(body.displayName || '').trim().normalize('NFKC').toLowerCase();
+  if (room.status === 'waiting' && requestedName) {
+    const nameConflict = roomPlayerLists(room).flat().some(player => {
+      if (!player || player.isBot === true) return false;
+      const existingName = String(player.name || '').trim().normalize('NFKC').toLowerCase();
+      return existingName === requestedName;
+    });
+    if (nameConflict) {
+      throw new HttpError(409, '這個名稱已在房間內使用。請使用原本登入的帳號，或更換玩家名稱後再加入。');
+    }
+  }
+
   if (room.status !== 'waiting') throw new HttpError(409, '賽局已開始，新帳號不能中途加入。');
   const seatDocs = await firestoreList(env, token, seatCollectionPath(code, generation), 1000);
   const trustedActiveCount = Array.isArray(root.activePlayerIds)
