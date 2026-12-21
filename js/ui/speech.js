@@ -239,8 +239,8 @@
     }
     const raw = (ta ? ta.value.trim() : '');
     if (!raw) return UI.toast('請先輸入或語音說出您的發言內容，再按送出（若不發言請按「直接過」）', 'warn');
-    const { text, summary } = Voice.prepare(raw, room);
-    const ok = await Net.act(r => Engine.speak(r, me.id, { text, summary, source: 'human' }));
+    const { text } = Voice.prepare(raw, room);
+    const ok = await Net.act(r => Engine.speak(r, me.id, { text, source: 'human' }));
     if (ok) {
       if (ta) ta.value = '';
       const live = UI.byId('liveText');
