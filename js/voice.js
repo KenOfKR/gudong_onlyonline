@@ -54,11 +54,11 @@
     return t;
   }
 
-  /** 語音逐字稿 → {text, summary}。summary 用 Claims 解析，與電腦玩家讀到的是同一份理解 */
+  /** 語音逐字稿 → 正規化文字與結構化解析；不再額外生成顯示用摘要。 */
   function prepare(raw, room) {
     const text = tidy(raw);
     const parsed = Claims.parse(text, room);
-    return { text, summary: Claims.summarize(parsed, '[真人]', room, text), parsed };
+    return { text, parsed };
   }
 
   function resolveVoicePlayer(text, room) {
