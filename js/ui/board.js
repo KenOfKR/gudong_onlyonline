@@ -222,7 +222,10 @@
         }
         if (r.players.length < 8 && !Engine.fillBots(r)) return false;
         return r.players.length === 8 && Engine.start(r);
-      });
+      }, onlineRoom ? {
+        requireTrustedSeatAuthorization: true,
+        seatAuthorizationPreflight: preflight
+      } : {});
       if (!started) UI.toast('開局前房間名單或授權狀態已變動，請重新確認後再開始。', 'warn');
     } catch (error) {
       UI.toast('開局前座位授權檢查失敗，已阻止開局：' + String(error && error.message || error), 'warn');
