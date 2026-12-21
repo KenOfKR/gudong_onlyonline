@@ -506,7 +506,10 @@
             if (transactionOnline &&
                 (!GD.RoomSecurity || !GD.RoomSecurity.isPreflightCurrent(r, preflight))) return false;
             return r.players.length === 8 && r.status === 'waiting' && GD.Engine.start(r);
-          });
+          }, Net.mode() === 'online' ? {
+            requireTrustedSeatAuthorization: true,
+            seatAuthorizationPreflight: preflight
+          } : {});
           if (!started) UI.toast('開局前房間名單或授權狀態已變動，請重新確認後再開始。', 'warn');
         }
       }
