@@ -41,9 +41,9 @@ function createHarness(options = {}) {
       if (options.rejectTransaction) throw new Error('simulated Firestore transaction failure');
       const draft = JSON.parse(JSON.stringify(room));
       const accepted = mutator(draft);
-      if (!accepted) return false;
+      if (!accepted || options.forceFalseResult) return false;
       state.committedRoom = draft;
-      return options.forceFalseResult ? false : true;
+      return true;
     }
   };
   const GD = {
@@ -121,17 +121,18 @@ function createHarness(options = {}) {
   }
 
   {
-    const h = createHarness();
-    h.state.toasts.length = 0;
-    // A stale/invalid target causes the transaction mutator to return false.
-    const failed = createHarness();
-    failed.handleKickAction = h.handleKickAction;
+    const aborted = createHarness({ forceFalseResult: true });
+    await aborted.handleKickAction('target-player');
+    assert.strictEqual(aborted.state.committedRoom, null, 'an aborted transaction must not be treated as committed');
+    assert(aborted.state.toasts.some(toast =>
+      toast.type === 'warn' && toast.message.includes('未完成')
+    ), 'a transaction returning false must show a visible failure message');
+
     const unavailable = createHarness({ coordinator: false });
     await unavailable.handleKickAction('target-player');
     assert.strictEqual(unavailable.state.actCalls, 0, 'non-coordinator must not attempt a kick transaction');
     assert(unavailable.state.toasts.some(toast => toast.type === 'warn' && toast.message.includes('房主權限')),
       'non-coordinator must see why the kick was blocked');
-    void failed;
   }
 
   {
