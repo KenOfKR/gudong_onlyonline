@@ -12,6 +12,7 @@
   let sendTimer = null;
   let activeVoiceMode = null;
   let pendingVoiceCommand = null;
+  let publishingSubtitle = false;
 
   const mic = () => UI.byId('mic');
 
@@ -69,12 +70,15 @@
       btn.style.cursor = myTurn ? 'pointer' : 'not-allowed';
     });
 
-    // 房內字幕與語音控制：只有遊戲進行中、本人為真人玩家時可用。
+    // 公開字幕改為手動輸入；不依賴瀏覽器語音辨識或麥克風權限。
     const activeRoom = ['playing', 'discussion', 'voting', 'person_voting'].includes(room.status);
+    const canPublishSubtitle = !!(me && !me.isBot && activeRoom);
     const canVoice = !!(me && !me.isBot && activeRoom && Voice.supported);
-    const subtitleBtn = UI.byId('voiceSubtitleBtn');
+    const subtitleInput = UI.byId('publicSubtitleInput');
+    const subtitleBtn = UI.byId('publicSubtitleBtn');
     const commandBtn = UI.byId('voiceCommandBtn');
-    if (subtitleBtn) { subtitleBtn.disabled = !canVoice; subtitleBtn.classList.toggle('on', activeVoiceMode === 'subtitle'); }
+    if (subtitleInput) subtitleInput.disabled = !canPublishSubtitle;
+    if (subtitleBtn) subtitleBtn.disabled = !canPublishSubtitle;
     if (commandBtn) { commandBtn.disabled = !canVoice; commandBtn.classList.toggle('on', activeVoiceMode === 'command'); }
     renderVoiceTranscriptLog(room, rd || U.curRound(room));
 
@@ -157,7 +161,6 @@
 
   function refreshVoiceButtons() {
     const micButton = mic();
-    const subtitleBtn = UI.byId('voiceSubtitleBtn');
     const commandBtn = UI.byId('voiceCommandBtn');
     if (micButton) {
       micButton.classList.toggle('live', activeVoiceMode === 'draft' && Voice.isListening());
@@ -165,7 +168,6 @@
         micButton.textContent = !Voice.supported ? '🎙️ 此瀏覽器不支援語音（請直接打字）' : '🎙️ 點擊開啟語音輸入（轉文字）';
       } else micButton.textContent = '⏹️ 停止收音並轉入陳詞草稿';
     }
-    if (subtitleBtn) subtitleBtn.textContent = activeVoiceMode === 'subtitle' && Voice.isListening() ? '⏹️ 停止字幕收音' : '🎧 公開語音字幕';
     if (commandBtn) commandBtn.textContent = activeVoiceMode === 'command' && Voice.isListening() ? '⏹️ 停止語音操作' : '🎮 語音操作';
   }
 
@@ -193,7 +195,7 @@
     if (live) {
       live.hidden = !v.listening && !v.interim;
       if (v.listening) {
-        const label = activeVoiceMode === 'subtitle' ? '公開字幕辨識中' : activeVoiceMode === 'command' ? '語音指令辨識中' : '陳詞辨識中';
+        const label = activeVoiceMode === 'command' ? '語音指令辨識中' : '陳詞辨識中';
         live.textContent = v.interim ? `🎙️ ${label}：${v.interim}` : `🟢 ${label}，說完再按一次同一按鈕停止。`;
       }
     }
@@ -306,15 +308,52 @@
     }).join(''));
   }
 
-  async function onPublicSubtitle(raw, finalText) {
-    const text = Voice.correct(String(finalText || '').trim());
-    if (text.replace(/\s/g, '').length < 2) return UI.toast('這段語音沒有完整辨識結果，未發布字幕。', 'warn');
-    const ok = await Net.publishVoiceTranscript(text);
-    if (ok) {
-      const room = Net.room();
-      renderVoiceTranscriptLog(room, U.curRound(room));
-      UI.toast('公開字幕已同步給房內玩家，AI 會在下一次決策時讀取。', 'ok');
-    } else UI.toast('字幕未送出：請確認仍在遊戲房間，並稍後再試。', 'warn');
+  async function publishPublicSubtitle() {
+    const room = Net.room(), me = UI.me();
+    const input = UI.byId('publicSubtitleInput');
+    const button = UI.byId('publicSubtitleBtn');
+    const activeRoom = !!(room && ['playing', 'discussion', 'voting', 'person_voting'].includes(room.status));
+    if (!activeRoom || !me || me.isBot) return UI.toast('請先加入正在進行的遊戲房間。', 'warn');
+    if (publishingSubtitle) return;
+
+    const text = String(input && input.value || '').trim();
+    if (text.length < 2) return UI.toast('請先輸入至少 2 個字的公開字幕。', 'warn');
+    if (text.length > 260) return UI.toast('公開字幕最多 260 字，請縮短內容後再發布。', 'warn');
+
+    publishingSubtitle = true;
+    if (button) button.disabled = true;
+    try {
+      const ok = await Net.publishVoiceTranscript(text);
+      if (ok) {
+        if (input) input.value = '';
+        const currentRoom = Net.room() || room;
+        renderVoiceTranscriptLog(currentRoom, U.curRound(currentRoom));
+        UI.toast('公開字幕已同步給房內玩家，AI 會在下一次決策時讀取。', 'ok');
+      } else {
+        UI.toast('字幕未送出：請確認仍在遊戲房間，並稍後再試。', 'warn');
+      }
+    } catch (error) {
+      UI.toast('字幕發布失敗：' + String(error && error.message || '請稍後再試'), 'warn');
+    } finally {
+      publishingSubtitle = false;
+      const latestRoom = Net.room(), latestMe = UI.me();
+      const canPublish = !!(latestRoom && latestMe && !latestMe.isBot &&
+        ['playing', 'discussion', 'voting', 'person_voting'].includes(latestRoom.status));
+      if (button) button.disabled = !canPublish;
+      if (input) input.disabled = !canPublish;
+    }
+  }
+
+  function bindPublicSubtitleButton() {
+    const button = UI.byId('publicSubtitleBtn');
+    const input = UI.byId('publicSubtitleInput');
+    if (button) button.addEventListener('click', publishPublicSubtitle);
+    if (input) input.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        publishPublicSubtitle();
+      }
+    });
   }
 
   function showPendingVoiceCommand(command) {
@@ -415,14 +454,14 @@
       }
       if (!Voice.supported) return UI.toast('此瀏覽器不支援語音辨識，請改用 Chrome／Edge 或文字輸入。', 'warn');
       if (activeVoiceMode === mode && Voice.isListening()) return stopActiveVoice();
-      if (Voice.isListening()) return UI.toast('請先停止目前的語音模式，再切換字幕或指令。', 'warn');
+      if (Voice.isListening()) return UI.toast('請先停止目前的語音模式，再切換語音指令。', 'warn');
       startVoiceMode(mode, callback);
     });
   }
 
   UI.on('voiceCommandConfirm', executePendingVoiceCommand);
   UI.on('voiceCommandCancel', () => { clearPendingVoiceCommand(); UI.toast('已取消語音指令。', 'warn'); });
-  bindVoiceButton('voiceSubtitleBtn', 'subtitle', onPublicSubtitle);
+  bindPublicSubtitleButton();
   bindVoiceButton('voiceCommandBtn', 'command', onVoiceCommand);
   function stopVoiceCapture() {
     if (Voice.isListening()) Voice.abort();
