@@ -2049,6 +2049,35 @@
               }
             }
             const base = verifiedFreshReservation ? active : getRoomTransactionBase(snap, active, activeMode, options);
+
+            // For game-start operations, read the trusted authorization Root in
+            // the same Firestore transaction as the public room. This makes a
+            // concurrent seat revocation or identity change invalidate/retry the
+            // start transaction instead of relying only on a prior client read.
+            if (activeMode === 'online' && options && options.requireTrustedSeatAuthorization === true) {
+              const security = GD.RoomSecurity;
+              const trustedRootRef = db.doc(`GudongRoomSecurity/${docId(active.roomId)}`);
+              const trustedRootSnap = await tx.get(trustedRootRef);
+              const authority = trustedRootSnap && trustedRootSnap.exists
+                ? (trustedRootSnap.data() || {})
+                : null;
+              const audit = security && typeof security.auditSeatAuthorization === 'function'
+                ? security.auditSeatAuthorization(base, authority)
+                : { ok: false, message: '可信座位授權檢查器尚未載入。' };
+              const samePreflightRoster = security &&
+                typeof security.isPreflightCurrent === 'function' &&
+                security.isPreflightCurrent(base, options.seatAuthorizationPreflight);
+              if (!trustedRootSnap || !trustedRootSnap.exists || !audit.ok || !samePreflightRoster) {
+                logFreshRoom('start-seat-authorization-blocked', {
+                  trustedRootExists: !!(trustedRootSnap && trustedRootSnap.exists),
+                  auditPassed: !!audit.ok,
+                  rosterUnchanged: !!samePreflightRoster,
+                  reason: String(audit && audit.message || 'preflight roster changed or authorization checker unavailable')
+                });
+                return { aborted: true, latest: base };
+              }
+            }
+
             const draft = clone(base);
             let ok = false;
             try { ok = fn(draft); } catch (e) {
