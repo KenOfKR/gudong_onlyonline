@@ -1594,6 +1594,11 @@
         requireFreshRoomReservation: workerFreshReservation
       });
       if (!ok) { room = null; throw new Error('房間處理失敗，無法加入'); }
+      if (!room || String(room.roomId || '') !== String(code) ||
+          !Array.isArray(room.players)) {
+        room = null;
+        throw new Error('加入交易完成後未取得有效房間資料（roomId/players 缺失），已停止後續連線。請重新整理後再試。');
+      }
       if (workerFreshReservation &&
           (!room || String(room.roomId || '') !== String(code) ||
            !(room.players || []).some(player => player && !player.isBot &&
