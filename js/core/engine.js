@@ -755,7 +755,7 @@
     return true;
   };
 
-  Engine.speak = function (room, pid, { text, source = 'human', summary = null, pass = false, performance = null }) {
+  Engine.speak = function (room, pid, { text, source = 'human', pass = false, performance = null }) {
     if (room.status !== 'discussion' || room.currentSpeakerId !== pid) return false;
     const rd = U.curRound(room), p = U.byId(room, pid);
     const body = pass ? '（過，先聽後面的人分析）' : String(text || '').trim();
@@ -763,13 +763,11 @@
     const parsed = pass ? Claims.parse('', room, rd, pid) : Claims.parse(body, room, rd, pid);
     const isHuman = p ? !p.isBot : (source === 'human');
     const normalizedSource = isHuman ? 'human' : (source === 'human' ? 'bot' : source);
-    const label = isHuman ? '[真人]' : '[AI]';
     rd.speeches.push({
       id: U.uid('speech'), playerId: pid, speakerName: p.name, actorNameAtTime: p.name,
       actorIsBotAtTime: !!(p && p.isBot), actorSourceAtTime: normalizedSource, actorColorAtTime: p.colorId,
       colorId: p.colorId, text: body, source: normalizedSource,
       performance: performance && typeof performance === 'object' ? { ...performance } : null,
-      summary: pass ? `${label} 選擇先過` : (summary || Claims.summarize(parsed, label, room, body)),
       p: parsed, createdAt: Date.now(),
       time: ''
     });
