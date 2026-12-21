@@ -241,5 +241,31 @@
       <div class="row gameover-actions"><button class="btn red big grow" data-act="again">🔄 原桌再開一局</button><button class="btn big grow" data-act="home">🏠 返回大廳</button></div>`);
   };
 
-  UI.on('again', () => Net.act(r => GD.Engine.start(r)));
+  UI.on('again', async () => {
+    const active = Net.room();
+    if (!active) return;
+    try {
+      let preflight = null;
+      if (Net.mode() === 'online') {
+        if (!GD.RoomSecurity || typeof GD.RoomSecurity.preflightStart !== 'function') {
+          UI.toast('無法確認全體真人座位授權，已阻止重新開局。', 'warn');
+          return;
+        }
+        preflight = await GD.RoomSecurity.preflightStart(active);
+        if (!preflight || preflight.ok !== true) {
+          UI.toast(preflight && preflight.message || '全體真人座位授權檢查未通過，已阻止重新開局。', 'warn');
+          return;
+        }
+      }
+      const started = await Net.act(r => {
+        const transactionOnline = Net.mode() === 'online' || String(r.mode || '') === 'online';
+        if (transactionOnline &&
+            (!GD.RoomSecurity || !GD.RoomSecurity.isPreflightCurrent(r, preflight))) return false;
+        return GD.Engine.start(r);
+      });
+      if (!started) UI.toast('重新開局前房間名單或授權狀態已變動，請重新確認後再開始。', 'warn');
+    } catch (error) {
+      UI.toast('重新開局前座位授權檢查失敗，已阻止開局：' + String(error && error.message || error), 'warn');
+    }
+  });
 })(window.GD);
