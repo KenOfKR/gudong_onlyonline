@@ -179,7 +179,7 @@
   let mobileActionFocusKey = '';
   UI.on('peek', () => { S.peek = !S.peek; UI.render(); });
   UI.on('shift', d => Net.act(r => Engine.shiftSeat(r, Net.myId, +d)));
-  UI.on('fill', () => {
+  UI.on('fill', async () => {
     const active = Net.room();
     if (!active) return;
     const onlineRoom = Net.mode() === 'online';
@@ -197,14 +197,36 @@
       UI.toast('線上房間只能由已完成可信授權的房主開始對局。', 'warn');
       return;
     }
-    return Net.act(r => {
-      const transactionOnline = onlineRoom || String(r.mode || '') === 'online';
-      const humanCount = (r.players || []).filter(player => player && !player.isBot).length;
-      const botCount = (r.players || []).filter(player => player && player.isBot).length;
-      if (transactionOnline && (humanCount < 5 || botCount > 3)) return false;
-      if (r.players.length < 8 && !Engine.fillBots(r)) return false;
-      return r.players.length === 8 && Engine.start(r);
-    });
+
+    try {
+      let preflight = null;
+      if (onlineRoom) {
+        if (typeof GD.RoomSecurity.preflightStart !== 'function') {
+          UI.toast('無法確認全體真人座位授權，已阻止開局。', 'warn');
+          return;
+        }
+        preflight = await GD.RoomSecurity.preflightStart(active);
+        if (!preflight || preflight.ok !== true) {
+          UI.toast(preflight && preflight.message || '全體真人座位授權檢查未通過，已阻止開局。', 'warn');
+          return;
+        }
+      }
+
+      const started = await Net.act(r => {
+        const transactionOnline = onlineRoom || String(r.mode || '') === 'online';
+        const humanCount = (r.players || []).filter(player => player && !player.isBot).length;
+        const botCount = (r.players || []).filter(player => player && player.isBot).length;
+        if (transactionOnline) {
+          if (humanCount < 5 || botCount > 3) return false;
+          if (!GD.RoomSecurity || !GD.RoomSecurity.isPreflightCurrent(r, preflight)) return false;
+        }
+        if (r.players.length < 8 && !Engine.fillBots(r)) return false;
+        return r.players.length === 8 && Engine.start(r);
+      });
+      if (!started) UI.toast('開局前房間名單或授權狀態已變動，請重新確認後再開始。', 'warn');
+    } catch (error) {
+      UI.toast('開局前座位授權檢查失敗，已阻止開局：' + String(error && error.message || error), 'warn');
+    }
   });
   UI.on('color', id => Net.act(r => Engine.setColor(r, Net.myId, id)));
 
