@@ -439,7 +439,13 @@
     }
     const seatRef = bindingCollection(room, 'seats', authority).doc(String(player.id));
     const uidRef = bindingCollection(room, 'uids', authority).doc(uid);
-    const [seatSnap, uidSnap] = await Promise.all([seatRef.get(), uidRef.get()]);
+    // These documents are the authorization boundary. Never let a cached
+    // Firestore snapshot turn a successful Worker activation into a false
+    // "not authorized" result during room entry.
+    const [seatSnap, uidSnap] = await Promise.all([
+      seatRef.get({ source: 'server' }),
+      uidRef.get({ source: 'server' })
+    ]);
     const seat = seatSnap.exists ? seatSnap.data() || {} : {};
     const uidEntry = uidSnap.exists ? uidSnap.data() || {} : {};
     const generation = String(authority.generation || '');
@@ -459,6 +465,54 @@
     verifiedBindingGenerations.set(bindingKey, generation);
     boundKeys.add(bindingKey);
     return true;
+  }
+
+  async function refreshOwnSeatAuthorization(room, attempts = 6, requireGameMatch = false) {
+    assertRoom(room);
+    const player = (room.players || []).find(p =>
+      p && String(p.id) === String(Net.myId) && !p.isBot
+    );
+    if (!player) throw new Error('找不到目前登入者的真人座位，無法確認進房授權。');
+    const uid = nowUid();
+    if (!uid || String(player.authUid || '') !== uid) {
+      throw new Error('目前 Firebase UID 與房間真人座位不一致，拒絕完成進房。');
+    }
+    const key = docId(room.roomId);
+    const delays = [0, 120, 240, 480, 800, 1200];
+    let lastError = null;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      if (delays[attempt]) await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+      try {
+        // source:'server' is intentional: a cache hit here recreates the
+        // exact race where the Worker has activated the seat but this tab
+        // still believes the player is an observer.
+        const snapshot = await rootRef(room).get({ source: 'server' });
+        if (!snapshot.exists) throw new Error('找不到房間可信授權 Root。');
+        const current = snapshot.data() || {};
+        if (Number(current.schema) !== 2 ||
+            String(current.roomId || '') !== String(room.roomId) ||
+            (requireGameMatch && String(current.gameId || '') !== String(room.gameId || ''))) {
+          throw new Error('房間可信授權 Root 與目前房間或對局不同步。');
+        }
+        const active = Array.isArray(current.activePlayerIds) &&
+          current.activePlayerIds.map(String).includes(String(player.id));
+        const boundUid = current.activeBindings &&
+          String(current.activeBindings[String(player.id)] || '');
+        if (active && boundUid === uid) {
+          authorityCache.set(key, current);
+          return current;
+        }
+        lastError = new Error('Worker 已回覆啟用，但可信 Root 尚未反映本人座位；正在重新確認。');
+      } catch (error) {
+        lastError = error;
+        // Do not retry permanent identity/schema mismatches as if they were
+        // propagation delay. Network/unavailable errors may be transient.
+        const code = String(error && error.code || '');
+        if (/permission-denied|unauthenticated|invalid-argument|not-found/i.test(code)) throw error;
+      }
+    }
+    throw new Error('座位啟用後仍無法從 Firebase 伺服器確認本人授權；為避免錯誤進入觀戰模式，請保留目前房間狀態並稍後重試。' +
+      (lastError && lastError.message ? '（' + lastError.message + '）' : ''));
   }
 
   async function syncSeatBindings(room) {
@@ -1167,12 +1221,14 @@
         if (!key.includes(`|${room.roomId}|`)) { try { off(); } catch (_) {} sealWatchers.delete(key); }
       }
       watchAuthority(room);
-      // A host may be rejoining a room whose gameId was published by another
-      // client before the trusted Root was synchronized. Repair it before the
-      // strict ensureAuthority comparison so the existing room remains usable.
+      // Do not trust the snapshot listener or a prior tab's in-memory cache
+      // immediately after Worker activation. Read the Admin-written Root from
+      // the server, then verify the current player's Seat/UID documents from
+      // the server before allowing the client to finish joining.
       await syncTrustedGame(room);
-      const authority = await ensureAuthority(room);
+      const authority = await refreshOwnSeatAuthorization(room, 6, true);
       await registerOwnSeat(room);
+
       watchOwnBinding(room);
       watchActiveSeals(room);
       if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
@@ -1404,7 +1460,13 @@
     if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) {
       throw new Error('加入流程未取得有效房間資料（roomId 缺失），已停止啟用座位授權。請重新整理後再加入。');
     }
-    return workerRequest('/v1/seat/activate', { roomCode: String(room.roomId) });
+    const result = await workerRequest('/v1/seat/activate', {
+      roomCode: String(room.roomId)
+    });
+    // Activation is committed by the Worker. Immediately replace any stale
+    // Root cache with a server-confirmed snapshot before afterJoin/registerOwnSeat.
+    await refreshOwnSeatAuthorization(room);
+    return result;
   };
 
   // Stop this player's Seat/UID listeners before Room membership is removed.
