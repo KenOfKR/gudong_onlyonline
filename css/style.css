@@ -155,8 +155,6 @@ header.top .btn { padding: 5px 10px; box-shadow: 1px 2px 0 #000; border-color: #
 .vote-row:hover { background: #fff; }
 .dot { display: inline-block; width: 12px; height: 9px; margin-right: 2px; border: 1px solid #000; border-radius: 2px; }
 .say { padding: 8px 10px; background: #fdf8ee; border: 2px solid var(--ink); border-radius: 8px; }
-.say .sum { margin: 4px 0; padding: 3px 7px; border-left: 4px solid var(--red); background: rgba(185,28,28,.07); font-size: 12px; font-weight: 800; color: #7f1d1d; }
-.say.human .sum { border-left-color: var(--jade); background: rgba(21,128,61,.09); color: #14532d; }
 .say.gem::after { content: 'Gemini'; float: right; font: 800 9px/1.6 inherit; color: #1d4ed8; }
 
 /* 按住說話 */

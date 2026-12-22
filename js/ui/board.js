@@ -860,7 +860,7 @@
   });
 
   function renderSpeeches(room) {
-    if (!room || !room.rounds.length) { UI.html('speechPager', ''); return UI.html('speechBody', '<div class="xs mute">開局後，全場發言與系統摘要會即時記錄在這裡。</div>'); }
+    if (!room || !room.rounds.length) { UI.html('speechPager', ''); return UI.html('speechBody', '<div class="xs mute">開局後，全場發言會即時記錄在這裡。</div>'); }
     S.speechRound = clampRound(S.speechRound, room);
     const rd = room.rounds[S.speechRound];
     UI.html('speechPager', UI.pager('sround', S.speechRound, room.rounds.length));
@@ -871,11 +871,10 @@
       const actorName = sp.actorNameAtTime || sp.speakerName || (p && p.name) || '玩家';
       const actorColor = sp.actorColorAtTime || sp.colorId || (p && p.colorId);
       const sealPlayer = p ? { ...p, name: actorName, colorId: actorColor || p.colorId } : null;
-      const fixedSummary = sp.summary || '';
       const historicalSource = sp.actorSourceAtTime || sp.source;
       return `<div class="say ${isHuman ? 'human' : ''} ${historicalSource === 'gemini' ? 'gem' : ''}">
         <div class="row between">${sealPlayer ? UI.seal(sealPlayer, `data-act="seat" data-arg="${p.id}" style="cursor:pointer"`) : `<span class="pill">${U.esc(actorName)}</span>`}<span class="xs mono mute">R${rd.roundNum} ${U.esc(sp.time || '')}</span></div>
-        <div class="sum">📌 ${U.esc(fixedSummary)}</div><div class="sm">${U.esc(sp.text)}</div></div>`;
+        <div class="sm">${U.esc(sp.text)}</div></div>`;
     }).join('') : `<div class="xs mute center" style="padding:20px 0">第 ${rd.roundNum} 回合尚無發言</div>`);
   }
 

@@ -1,0 +1,120 @@
+/* Public subtitle regression: captions are typed text, not microphone transcription. */
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const elements = new Map();
+const allowedIds = new Set([
+  'mic', 'turnHint', 'btnSpeakType', 'btnSpeakPass',
+  'publicSubtitleInput', 'publicSubtitleBtn', 'voiceCommandBtn',
+  'voiceTranscriptLog'
+]);
+
+function element(id) {
+  if (!allowedIds.has(id)) return null;
+  if (!elements.has(id)) {
+    elements.set(id, {
+      id, value: '', textContent: '', innerHTML: '', className: '',
+      disabled: false, hidden: false, style: {},
+      listeners: {},
+      classList: { toggle() {}, add() {}, remove() {} },
+      addEventListener(name, callback) { this.listeners[name] = callback; },
+      focus() {}
+    });
+  }
+  return elements.get(id);
+}
+
+const human = { id: 'human-1', name: '測試玩家', isBot: false, colorId: 'red' };
+const round = { beasts: [], voiceTranscripts: [] };
+const room = {
+  roomId: '4242', status: 'discussion', currentSpeakerId: human.id,
+  players: [human], rounds: [round], currentRoundIdx: 0
+};
+const published = [];
+const notices = [];
+let voiceStarts = 0;
+
+const UI = {
+  byId: element,
+  on() {},
+  html(target, html) {
+    const node = typeof target === 'string' ? element(target) : target;
+    if (node) node.innerHTML = String(html);
+  },
+  text(target, value) {
+    const node = typeof target === 'string' ? element(target) : target;
+    if (node) node.textContent = String(value);
+  },
+  show() {},
+  toast(message, level) { notices.push({ message, level }); },
+  me() { return human; }
+};
+
+const GD = {
+  U: {
+    byId(r, id) { return (r.players || []).find(player => player.id === id) || null; },
+    curRound() { return round; },
+    esc(value) { return String(value == null ? '' : value); },
+    colorOf() { return { hex: '#dc2626' }; }
+  },
+  UI,
+  Net: {
+    myId: human.id,
+    room() { return room; },
+    async publishVoiceTranscript(text) { published.push(text); return true; },
+    async act() { return true; }
+  },
+  Engine: {},
+  Voice: {
+    supported: false,
+    isListening() { return false; },
+    start() { voiceStarts += 1; return true; },
+    stop() {},
+    abort() {},
+    correct(text) { return text; },
+    prepare(text) { return { text, summary: null }; }
+  },
+  bus: { on() {}, emit() {} }
+};
+
+const window = {
+  GD,
+  matchMedia() { return { matches: false }; }
+};
+const source = fs.readFileSync(path.join(__dirname, '../js/ui/speech.js'), 'utf8');
+vm.runInNewContext(source, { window, setTimeout, clearTimeout, console });
+
+(async () => {
+  const input = element('publicSubtitleInput');
+  const button = element('publicSubtitleBtn');
+  const voiceCommandButton = element('voiceCommandBtn');
+
+  UI.renderSpeechPanel(room, human, round);
+  assert.strictEqual(button.disabled, false, 'manual public subtitle must work even when speech recognition is unsupported');
+  assert.strictEqual(input.disabled, false, 'manual subtitle input must not depend on microphone support');
+  assert.strictEqual(voiceCommandButton.disabled, true, 'the separate voice-command button still respects speech support');
+
+  input.value = '  這輪的查驗結果需要公開說明。  ';
+  await button.listeners.click();
+  assert.deepStrictEqual(published, ['這輪的查驗結果需要公開說明。'], 'the typed text should be published as the caption');
+  assert.strictEqual(input.value, '', 'successful publishing clears the input');
+  assert.strictEqual(voiceStarts, 0, 'publishing a caption must never start microphone recognition');
+  assert(notices.some(item => item.level === 'ok' && item.message.includes('公開字幕已同步')), 'successful publishing should be acknowledged');
+
+  input.value = ' ';
+  await button.listeners.click();
+  assert.strictEqual(published.length, 1, 'empty captions must not be published');
+  assert(notices.some(item => item.message.includes('至少 2 個字')), 'empty captions should show a clear validation message');
+
+  room.status = 'waiting';
+  UI.renderSpeechPanel(room, human, round);
+  assert.strictEqual(button.disabled, true, 'caption publishing is disabled outside an active game');
+  assert.strictEqual(input.disabled, true, 'caption input is disabled outside an active game');
+
+  console.log('PASS public subtitle text regression: typed captions, no microphone activation, validation, and active-game gating');
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
