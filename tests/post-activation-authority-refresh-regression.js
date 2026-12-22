@@ -15,7 +15,7 @@ const activation = source.slice(activationStart, activationEnd);
 assert(activation.includes("await refreshOwnSeatAuthorization(room)"),
   'successful Worker activation must force a server-confirmed Root refresh before returning');
 
-const refreshStart = source.indexOf('  async function refreshOwnSeatAuthorization(room, attempts = 6) {');
+const refreshStart = source.indexOf('  async function refreshOwnSeatAuthorization(room, attempts = 6, requireGameMatch = false) {');
 const refreshEnd = source.indexOf('  async function syncSeatBindings(room) {', refreshStart);
 assert(refreshStart >= 0 && refreshEnd > refreshStart,
   'post-activation authorization refresh helper must exist');
