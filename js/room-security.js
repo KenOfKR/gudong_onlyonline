@@ -1404,7 +1404,35 @@
     if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) {
       throw new Error('加入流程未取得有效房間資料（roomId 缺失），已停止啟用座位授權。請重新整理後再加入。');
     }
-    return workerRequest('/v1/seat/activate', { roomCode: String(room.roomId) });
+    const player = (room.players || []).find(item =>
+      item && !item.isBot && String(item.id || '') === String(Net.myId || ''));
+    const uid = nowUid();
+    if (!player || !uid) {
+      throw new Error('啟用座位授權前，找不到目前登入者的真人座位或 Firebase 身分。');
+    }
+
+    // Worker activation writes the authoritative Root and the Seat/UID bindings.
+    // Do not rely on the asynchronous onSnapshot listener: read the Root after
+    // the Worker confirms activation, then replace any pre-activation cache.
+    const result = await workerRequest('/v1/seat/activate', { roomCode: String(room.roomId) });
+    const snapshot = await rootRef(room).get();
+    if (!snapshot.exists) {
+      authorityCache.delete(docId(room.roomId));
+      throw new Error('座位啟用後找不到可信授權 Root；已停止進入牌桌，請稍後重試。');
+    }
+    const authority = snapshot.data() || {};
+    const playerId = String(player.id);
+    if (String(authority.roomId || '') !== String(room.roomId) ||
+        Number(authority.schema) !== 2 ||
+        !Array.isArray(authority.activePlayerIds) ||
+        !authority.activePlayerIds.map(String).includes(playerId) ||
+        !authority.activeBindings ||
+        String(authority.activeBindings[playerId] || '') !== uid) {
+      authorityCache.set(docId(room.roomId), authority);
+      throw new Error('座位啟用已回應，但可信授權 Root 尚未確認本人座位；請稍後重試，不會改以觀戰者身分加入。');
+    }
+    authorityCache.set(docId(room.roomId), authority);
+    return result;
   };
 
   // Stop this player's Seat/UID listeners before Room membership is removed.
