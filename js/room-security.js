@@ -467,7 +467,7 @@
     return true;
   }
 
-  async function refreshOwnSeatAuthorization(room, attempts = 6) {
+  async function refreshOwnSeatAuthorization(room, attempts = 6, requireGameMatch = false) {
     assertRoom(room);
     const player = (room.players || []).find(p =>
       p && String(p.id) === String(Net.myId) && !p.isBot
@@ -491,7 +491,7 @@
         const current = snapshot.data() || {};
         if (Number(current.schema) !== 2 ||
             String(current.roomId || '') !== String(room.roomId) ||
-            String(current.gameId || '') !== String(room.gameId || '')) {
+            (requireGameMatch && String(current.gameId || '') !== String(room.gameId || ''))) {
           throw new Error('房間可信授權 Root 與目前房間或對局不同步。');
         }
         const active = Array.isArray(current.activePlayerIds) &&
@@ -1226,7 +1226,7 @@
       // the server, then verify the current player's Seat/UID documents from
       // the server before allowing the client to finish joining.
       await syncTrustedGame(room);
-      const authority = await refreshOwnSeatAuthorization(room);
+      const authority = await refreshOwnSeatAuthorization(room, 6, true);
       await registerOwnSeat(room);
 
       watchOwnBinding(room);
