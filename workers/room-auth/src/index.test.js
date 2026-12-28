@@ -120,6 +120,11 @@ test('server sweep purges every pre-existing stale unclosed room, including very
     assert.equal(docs.get('GudongOnlineGame/v9_room_' + code).data.closedReason, 'idle-timeout');
   }
   assert.equal(docs.get('GudongOnlineGame/v9_room_7107').data.closed, false);
+  const report = docs.get('GudongRoomActivityMeta/idleSweep').data;
+  assert.equal(report.scanned, 4);
+  assert.equal(report.closed, 3);
+  assert.equal(report.lastSweepAt, now);
+  assert.equal(report.complete, true);
 });
 
 test('Worker health reports idle sweep status and configured timeout without exposing room IDs', async () => {
