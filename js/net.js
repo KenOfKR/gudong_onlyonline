@@ -1688,6 +1688,10 @@
           r.spectators.some(s => s.id === r.hostId)
         );
         if (!hostValid) {
+          if (mode === 'online' && requireExistingRoom) {
+            joinFailureReason = '房間的可信房主身分尚未同步，已停止加入以避免擅自更換房主。請稍後重新整理大廳再試。';
+            return false;
+          }
           const nextHost = r.players.find(p => !p.isBot);
           // A read-only spectator must never become the fallback host when a
           // room has no remaining human seat.
