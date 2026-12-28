@@ -153,6 +153,20 @@ for (const file of ['js/net.js', 'js/room-security.js', 'js/bot/memory.js', 'js/
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
 assert(sw.includes('gudong-v' + assetVersion(index, 'js/room-security.js') + '-shell'), 'sw cache name must match the current app-shell asset version');
+assert.match(net, /staleEligible = status === 'waiting' \|\| status === 'gameover'/,
+  'only idle or completed rooms may expire by inactivity');
+assert.match(net, /Legacy observer rows without a heartbeat are stale, not immortal/,
+  'legacy observer rows without lastSeen must be reclaimed');
+assert.match(engine, /players\.length !== 8/,
+  'an active online game with a missing seat must pause');
+assert.match(board, /dedupePresence/,
+  'spectator and lobby-wanderer labels must be deduplicated by UID');
+assert.match(board, /room\.currentTurnPlayerId/,
+  'the active first player must not be marked complete before acting');
+assert.match(index, /VERSION\.txt\?check=/,
+  'the client must compare its loaded version with an uncached release marker');
+assert.match(index, /v10\.11\.66/);
+
 
 const GD = require('./harness')();
 const seatRoom = GD.Engine.newRoom('SEATRETURN', 'host-player');
@@ -212,8 +226,8 @@ function makeCloudRoom(options) {
   const spectators = cloneJson(options.spectators || []);
   const room = {
     roomId: '8888',
-    gameId: null,
-    status: 'waiting',
+    gameId: options.gameId || null,
+    status: options.status || 'waiting',
     mode: 'online',
     closed: options.closed === true,
     rev: Number(options.rev || 0),
@@ -342,7 +356,7 @@ async function joinCloudRoom(initialRoom, concurrentRoom = null, joinOptions = {
   };
 }
 
-function oldFullRoom(closed, updatedAt) {
+function oldFullRoom(closed, updatedAt, status = 'waiting') {
   const players = Array.from({ length: 8 }, (_, index) => ({
     id: 'p_old_' + index,
     name: '舊玩家' + index,
@@ -360,6 +374,8 @@ function oldFullRoom(closed, updatedAt) {
     spectators,
     closed,
     updatedAt,
+    status,
+    gameId: status === 'waiting' ? null : 'game-live-6334',
     rev: 72,
     hostId: players[0].id
   });
@@ -397,11 +413,22 @@ function oldFullRoom(closed, updatedAt) {
 
   const staleResult = await joinCloudRoom(oldFullRoom(false, now - 10 * 60 * 1000 - 1000));
   assert.strictEqual(staleResult.joined.closed, false,
-    'a stale room must also be recreated as an open waiting room');
+    'a stale waiting room may be recreated as an open lobby');
   assert.deepStrictEqual(staleResult.joined.players.map(p => p.id), [newPlayerId],
-    'a stale room recreation must not reuse the old full player list');
+    'a stale waiting room recreation must not reuse the old player list');
   assert.deepStrictEqual(staleResult.joined.spectators, [],
-    'a stale room recreation must not reuse old spectators');
+    'a stale waiting room recreation must not reuse old spectators');
+
+  const staleLive = await joinCloudRoom(oldFullRoom(false, now - 10 * 60 * 1000 - 1000, 'playing'));
+  assert.ifError(staleLive.error);
+  assert.strictEqual(staleLive.joined.status, 'playing',
+    'an inactive timestamp must never reset a game already in progress');
+  assert.deepStrictEqual(staleLive.joined.players.map(p => p.id), oldFullRoom(false, now, 'playing').playerIds,
+    'a stale active game must retain all original seats and player identities');
+  assert.strictEqual(staleLive.stored.hostId, 'p_old_0',
+    'a stale active game must not silently replace its host');
+  assert.ok(staleLive.joined.spectators.some(person => person.id === newPlayerId),
+    'a new account entering a stale active game may only appear as a spectator');
 
   // Worker rotates the trusted generation after deciding the old room is stale.
   // A stale tab can refresh the public updatedAt before Net.join starts; the
