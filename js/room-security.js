@@ -114,6 +114,8 @@
       const error = new Error(message);
       error.status = response.status;
       error.path = String(path || '');
+      error.code = String(result && result.code || '');
+      error.retryAfterMs = Math.max(0, Number(result && result.retryAfterMs) || 0);
       if (isNewMidGameJoinRejection(error)) {
         console.info('[room-security] 新帳號不能取得中途玩家座位，改走唯讀觀戰流程。', {
           path: error.path, status: error.status
@@ -1823,6 +1825,17 @@
     }
     return ok;
   };
+  if (typeof Net.retryVoteSettlement === 'function') {
+    const originalRetryVoteSettlement = Net.retryVoteSettlement.bind(Net);
+    Net.retryVoteSettlement = phase => {
+      const active = Net.room() || Net.bgRoom();
+      if (GD.Engine && GD.Engine.hasVacantOnlineSeats && GD.Engine.hasVacantOnlineSeats(active)) {
+        return Promise.resolve({ ok: false, reason: '房間有空位，必須等真人接手並經房主同意後才能結算。' });
+      }
+      return originalRetryVoteSettlement(phase);
+    };
+  }
+
   const originalAct = Net.act.bind(Net);
   Net.act = async (fn, options = {}) => {
     const active = Net.room() || Net.bgRoom();
