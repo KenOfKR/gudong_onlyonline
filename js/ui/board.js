@@ -6,6 +6,7 @@
   const { U, UI, Net, Engine, Rules } = GD;
   const S = UI.state;
   const seatTakenFlashTimers = new Map();
+  const seatRequestCooldowns = new Map();
 
   const PHASE = {
     waiting: '等待掌眼人入座（滿 8 人發牌）',
@@ -384,8 +385,12 @@
       await GD.RoomSecurity.requestSeatTakeover(room, seatId);
       UI.toast('已送出接手申請，等待房主同意。', 'ok');
     } catch (error) {
-      const seconds = Number(error && error.retryAfterMs) > 0
-        ? Math.ceil(Number(error.retryAfterMs) / 1000) : 0;
+      const retryAfterMs = Math.max(0, Number(error && error.retryAfterMs) || 0);
+      const seconds = retryAfterMs > 0 ? Math.ceil(retryAfterMs / 1000) : 0;
+      if (retryAfterMs > 0) {
+        seatRequestCooldowns.set(String(Net.myId || ''), Date.now() + retryAfterMs);
+        UI.render();
+      }
       UI.toast(seconds ? `請等待 ${seconds} 秒後再申請。` :
         String(error && error.message || '接手申請失敗。'), 'warn');
     }
@@ -697,8 +702,23 @@
           : showTaken
             ? '<span style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#166534;color:#fff;border:1px solid #86efac;border-radius:8px;padding:2px 7px;font-size:10px;font-weight:900;z-index:31">已接手</span>'
             : '';
+      const publicCooldownUntil = Number((room.seatTakeoverCooldowns || {})[String(Net.myId || '')] || 0);
+      const localCooldownUntil = Number(seatRequestCooldowns.get(String(Net.myId || '')) || 0);
+      const cooldownUntil = Math.max(publicCooldownUntil, localCooldownUntil);
+      const cooldownMs = Math.max(0, cooldownUntil - Date.now());
+      const cooldownTimerKey = `cooldown:${room.roomId}:${Net.myId}:${cooldownUntil}`;
+      if (cooldownMs > 0 && !seatTakenFlashTimers.has(cooldownTimerKey)) {
+        const timer = setTimeout(() => {
+          seatTakenFlashTimers.delete(cooldownTimerKey);
+          seatRequestCooldowns.delete(String(Net.myId || ''));
+          UI.render();
+        }, cooldownMs + 30);
+        seatTakenFlashTimers.set(cooldownTimerKey, timer);
+      }
       const requestSeatControl = Net.mode() === 'online' && seatStatus === 'vacant' && !isPlayer
-        ? `<button type="button" class="btn gd-seat-request-btn" data-seat-request-id="${U.esc(p.id)}" style="position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 8px;font-size:10px;z-index:32;background:#fff;color:#dc2626;border:1px solid #dc2626">坐下</button>`
+        ? cooldownMs > 0
+          ? `<span style="position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 8px;font-size:10px;z-index:32;background:#fff;color:#6b7280;border:1px solid #9ca3af">冷卻中 ${Math.ceil(cooldownMs / 1000)} 秒</span>`
+          : `<button type="button" class="btn gd-seat-request-btn" data-seat-request-id="${U.esc(p.id)}" style="position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 8px;font-size:10px;z-index:32;background:#fff;color:#dc2626;border:1px solid #dc2626">坐下</button>`
         : '';
       const hostCanReview = Net.mode() === 'online' && onlineCoordinator && !!me &&
         String(room.hostId || '') === String(me.id || '') && seatRequest && seatStatus === 'vacant';
