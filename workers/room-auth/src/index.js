@@ -1825,7 +1825,8 @@ function startEligibility(room, root, uid) {
     bindingIds.length === 8 && ids.every(id => activeIds.includes(id));
   const allBindingsMatch = players.every(player =>
     String(player.authUid || '') !== '' &&
-    String(bindings[String(player.id)] || '') === String(player.authUid));
+    String(bindings[String(player.id)] || '') === String(player.authUid)) &&
+    new Set(players.map(player => String(player.authUid || ''))).size === 8;
   const host = players.find(player => String(player.id || '') === String(root.hostPlayerId || ''));
   if (Number(root.activeSeats || 0) !== 8 || Number(root.pendingSeats || 0) !== 0 ||
       !exactActiveSet || !allBindingsMatch || !host ||
