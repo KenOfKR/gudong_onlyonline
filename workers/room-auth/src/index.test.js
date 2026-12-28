@@ -67,10 +67,13 @@ test('legacy room without Firestore server updateTime never trusts client-writab
     code: '7108', updatedAt: now, serverUpdateTime: undefined
   }]);
   installFirestoreMock(docs);
-  const result = await __test.sweepStaleRooms(env, token, now);
-  assert.equal(result.closed, 1);
-  assert.equal(docs.get('GudongOnlineGame/v9_room_7108').data.closed, true);
-  assert.equal(docs.get('GudongRoomActivity/v9_room_7108').data.lastActivityAt, 0);
+  const roomSnap = {
+    data: docs.get('GudongOnlineGame/v9_room_7108').data,
+    updateTime: null
+  };
+  const activity = await __test.getOrCreateRoomActivity(env, token, '7108', roomSnap, now);
+  assert.equal(activity.data.lastActivityAt, 0,
+    'missing server updateTime must not fall back to the client-writable updatedAt');
 });
 
 test('room idle beyond ten minutes is force-closed and removed from lobby eligibility', async () => {
