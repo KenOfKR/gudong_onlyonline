@@ -247,6 +247,175 @@ async function firestoreList(env, token, path, limit) {
   }));
 }
 
+async function firestoreListPage(env, token, path, pageSize = 500, pageToken = '') {
+  const params = new URLSearchParams({ pageSize: String(Math.max(1, Math.min(1000, Number(pageSize) || 500))) });
+  if (pageToken) params.set('pageToken', pageToken);
+  const response = await fetch(documentName(env, path) + '?' + params.toString(), {
+    headers: { authorization: 'Bearer ' + token }
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new HttpError(response.status >= 500 ? 503 : response.status,
+      firestoreErrorMessage(payload, 'Firestore 房間清單讀取失敗。'));
+  }
+  return {
+    documents: (payload.documents || []).map(doc => ({
+      data: decodeFields(doc.fields || {}),
+      updateTime: doc.updateTime || null,
+      name: doc.name,
+      id: String(doc.name || '').split('/').pop()
+    })),
+    nextPageToken: String(payload.nextPageToken || '')
+  };
+}
+
+function firestoreTimestampMs(value) {
+  const parsed = Date.parse(String(value || ''));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function roomActivityDocPath(code) {
+  return 'GudongRoomActivity/' + ROOM_PREFIX + String(code);
+}
+
+function idleRoomError(reason = 'idle-timeout') {
+  const message = reason === 'idle-timeout'
+    ? '此房間已超過 10 分鐘沒有真人活動，已由伺服器強制關閉，不能重新加入。請建立新房間。'
+    : '此房間已由伺服器關閉，不能重新加入。請建立新房間。';
+  return new HttpError(410, message, false, 'ROOM_IDLE_CLOSED');
+}
+
+async function getOrCreateRoomActivity(env, token, code, roomSnap, now = Date.now()) {
+  const path = roomActivityDocPath(code);
+  let snapshot = await firestoreGet(env, token, path);
+  if (snapshot) return snapshot;
+  const serverWriteAt = firestoreTimestampMs(roomSnap && roomSnap.updateTime);
+  const legacyUpdatedAt = roomUpdatedAtMs(roomSnap && roomSnap.data || {});
+  const record = {
+    roomId: String(code),
+    lastActivityAt: serverWriteAt || legacyUpdatedAt || 0,
+    createdAt: now,
+    source: 'legacy-firestore-update-time',
+    closedAt: 0,
+    closedReason: ''
+  };
+  try {
+    await firestoreCommit(env, token, [createWrite(env, path, record)]);
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.retryable !== true) throw error;
+  }
+  snapshot = await firestoreGet(env, token, path);
+  if (snapshot) return snapshot;
+  throw new HttpError(503, '無法初始化房間伺服器活動紀錄，已停止加入以保護房間狀態。');
+}
+
+async function forceCloseIdleRoom(env, token, code, roomSnap, activitySnap, now = Date.now()) {
+  const activity = activitySnap && activitySnap.data || {};
+  if (Number(activity.closedAt || 0) > 0) return { closed: false, alreadyClosed: true };
+  const lastActivityAt = Number(activity.lastActivityAt || 0);
+  if (!roomSnap || !roomSnap.updateTime) throw new HttpError(409, '房間版本資料缺失，無法安全執行逾時關閉。', true);
+  if (lastActivityAt > 0 && now - lastActivityAt < ROOM_IDLE_TIMEOUT_MS) {
+    return { closed: false, alreadyClosed: false };
+  }
+  const writes = [
+    patchWrite(env, roomDocPath(code), {
+      closed: true,
+      closedReason: 'idle-timeout',
+      closedAt: timestampNow(),
+      closedBy: 'gudong-room-auth-idle-sweeper'
+    }, roomSnap.updateTime),
+    patchWrite(env, roomActivityDocPath(code), {
+      roomId: String(code),
+      lastActivityAt: lastActivityAt || 0,
+      closedAt: now,
+      closedReason: 'idle-timeout',
+      closedBy: 'gudong-room-auth-idle-sweeper'
+    }, activitySnap && activitySnap.updateTime)
+  ];
+  await firestoreCommit(env, token, writes);
+  return { closed: true, alreadyClosed: false, roomCode: String(code), lastActivityAt, closedAt: now };
+}
+
+async function assertRoomActivityOpen(env, token, code, roomSnap, now = Date.now()) {
+  if (!roomSnap) {
+    const marker = await firestoreGet(env, token, roomActivityDocPath(code));
+    if (marker && Number(marker.data && marker.data.closedAt || 0) > 0) {
+      throw idleRoomError(String(marker.data.closedReason || 'idle-timeout'));
+    }
+    return null;
+  }
+  const room = roomSnap.data || {};
+  if (room.closed === true) throw idleRoomError(String(room.closedReason || 'closed'));
+  const activitySnap = await getOrCreateRoomActivity(env, token, code, roomSnap, now);
+  const activity = activitySnap.data || {};
+  if (Number(activity.closedAt || 0) > 0) {
+    throw idleRoomError(String(activity.closedReason || 'idle-timeout'));
+  }
+  const lastActivityAt = Number(activity.lastActivityAt || 0);
+  if (!lastActivityAt || now - lastActivityAt >= ROOM_IDLE_TIMEOUT_MS) {
+    await forceCloseIdleRoom(env, token, code, roomSnap, activitySnap, now);
+    throw idleRoomError('idle-timeout');
+  }
+  return activitySnap;
+}
+
+async function touchRoomActivity(env, token, code, uid, kind = 'authenticated-presence') {
+  const roomSnap = await firestoreGet(env, token, roomDocPath(code));
+  if (!roomSnap) throw new HttpError(404, '找不到房間，無法更新活動紀錄。');
+  const activitySnap = await assertRoomActivityOpen(env, token, code, roomSnap);
+  const now = Date.now();
+  await firestoreCommit(env, token, [
+    patchWrite(env, roomActivityDocPath(code), {
+      lastActivityAt: now,
+      lastActivityUid: String(uid || ''),
+      lastActivityKind: String(kind || 'authenticated-presence'),
+      heartbeatCount: Math.max(0, Number(activitySnap && activitySnap.data && activitySnap.data.heartbeatCount || 0)) + 1
+    }, activitySnap.updateTime)
+  ]);
+  return { roomCode: String(code), lastActivityAt: now };
+}
+
+async function sweepStaleRooms(env, token, now = Date.now()) {
+  let pageToken = '';
+  let scanned = 0;
+  let closed = 0;
+  let alreadyClosed = 0;
+  let pages = 0;
+  do {
+    const page = await firestoreListPage(env, token, 'GudongOnlineGame', 500, pageToken);
+    pages += 1;
+    for (const item of page.documents) {
+      if (!String(item.id || '').startsWith(ROOM_PREFIX)) continue;
+      scanned += 1;
+      const code = String(item.id).slice(ROOM_PREFIX.length);
+      if (!/^\\d{4}$/.test(code)) continue;
+      const roomSnap = { data: item.data, updateTime: item.updateTime, name: item.name };
+      const activitySnap = await getOrCreateRoomActivity(env, token, code, roomSnap, now);
+      const activity = activitySnap.data || {};
+      if (Number(activity.closedAt || 0) > 0) {
+        alreadyClosed += 1;
+        if (item.data.closed !== true) {
+          await firestoreCommit(env, token, [patchWrite(env, roomDocPath(code), {
+            closed: true,
+            closedReason: String(activity.closedReason || 'idle-timeout'),
+            closedAt: timestampNow(),
+            closedBy: 'gudong-room-auth-idle-sweeper'
+          }, item.updateTime)]);
+          closed += 1;
+        }
+        continue;
+      }
+      const lastActivityAt = Number(activity.lastActivityAt || 0);
+      if (!lastActivityAt || now - lastActivityAt >= ROOM_IDLE_TIMEOUT_MS) {
+        await forceCloseIdleRoom(env, token, code, roomSnap, activitySnap, now);
+        closed += 1;
+      }
+    }
+    pageToken = page.nextPageToken;
+  } while (pageToken && pages < 100);
+  return { scanned, closed, alreadyClosed, pages, idleTimeoutMs: ROOM_IDLE_TIMEOUT_MS, complete: !pageToken };
+}
+
 function createWrite(env, path, data) {
   return {
     update: { name: documentResourceName(env, path), fields: encodeFields(data) },
