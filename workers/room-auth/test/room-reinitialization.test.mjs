@@ -38,8 +38,13 @@ test('closed or stale room can be reserved in a fresh generation without reusing
 
   const now = Date.now();
   assert.equal(__test.isRoomClosedOrStale({ closed: true, updatedAt: now }, now), true);
-  assert.equal(__test.isRoomClosedOrStale({ closed: false, updatedAt: now - 600001 }, now), true);
-  assert.equal(__test.isRoomClosedOrStale({ closed: false, updatedAt: now }, now), false);
+  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'waiting', updatedAt: now - 600001 }, now), true);
+  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'gameover', updatedAt: now - 600001 }, now), true);
+  for (const status of ['playing', 'discussion', 'voting', 'person_voting']) {
+    assert.equal(__test.isRoomClosedOrStale({ closed: false, status, updatedAt: now - 600001 }, now), false,
+      status + ' must not be reinitialized based on inactivity');
+  }
+  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'waiting', updatedAt: now }, now), false);
   assert.equal(__test.isRoomClosedOrStale({ closed: false }, now), false,
     'a missing/invalid timestamp is not proof that a room is safe to recreate');
 });
@@ -246,6 +251,30 @@ test('Worker reinitializes a closed room without Root, keeps old generation data
     assert.equal(liveRequest.status, 409);
     assert.equal(docs.has('GudongRoomSecurity/v9_room_7777'), false,
       'an active room with a missing Root must never be silently claimed');
+
+    const activeCode = '6666';
+    docs.set('GudongOnlineGame/v9_room_6666', firestoreDocument({
+      roomId: activeCode,
+      closed: false,
+      status: 'playing',
+      gameId: 'game-in-progress',
+      updatedAt: Date.now() - 11 * 60 * 1000,
+      playerIds: ['p_active'],
+      lobbyPlayers: [{ id: 'p_active', name: 'Active player', isBot: false }]
+    }));
+    const activeRequest = await worker.fetch(new Request('https://worker.test/v1/seat/ensure', {
+      method: 'POST',
+      headers: {
+        origin: 'https://kenofkr.github.io',
+        authorization: 'Bearer host-id-token',
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ roomCode: activeCode })
+    }), env);
+    assert.equal(activeRequest.status, 409,
+      'a stale timestamp must not rotate the generation of a game already in progress');
+    assert.equal(docs.has('GudongRoomSecurity/v9_room_6666'), false,
+      'an active match must not be silently recreated when its Root is absent');
   } finally {
     globalThis.fetch = originalFetch;
   }
