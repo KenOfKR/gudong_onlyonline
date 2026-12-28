@@ -1710,7 +1710,8 @@
       // Net.join still verifies the Admin-written Root before replacing any public data.
       const joinOptions = {
         ...normalizedOptions,
-        _workerFreshReservation: reservation && reservation.isNewRoom === true
+        _workerFreshReservation: reservation && reservation.isNewRoom === true,
+        _workerGeneration: String(reservation && reservation.generation || '')
       };
       joined = await originalJoin(joinOptions);
       if (!joined || String(joined.roomId || '') !== targetRoomCode ||
