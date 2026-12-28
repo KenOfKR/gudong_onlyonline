@@ -460,8 +460,19 @@
 
   /* ---------------- 輸入與狀態提示 ---------------- */
   const name = () => (UI.byId('inName').value.trim() || '掌眼人').slice(0, 10);
-  const code = () => (UI.byId('inRoom').value.replace(/\D/g, '').padStart(4, '0').slice(-4));
-  UI.on('roll', () => { UI.byId('inRoom').value = String(1000 + Math.floor(Math.random() * 9000)); });
+  const code = () => (UI.byId('inRoom').value.replace(/\\D/g, '').padStart(4, '0').slice(-4));
+  const ROOM_CODE_STORAGE_KEY = 'gudong:last-online-room-code:v1';
+  const savedRoomCode = String(GD.store.get(ROOM_CODE_STORAGE_KEY, '') || '');
+  if (/^\\d{4}$/.test(savedRoomCode)) UI.byId('inRoom').value = savedRoomCode;
+  UI.byId('inRoom').addEventListener('input', () => {
+    const value = code();
+    if (/^\\d{4}$/.test(value)) GD.store.set(ROOM_CODE_STORAGE_KEY, value);
+  });
+  UI.on('roll', () => {
+    const value = String(1000 + Math.floor(Math.random() * 9000));
+    UI.byId('inRoom').value = value;
+    GD.store.set(ROOM_CODE_STORAGE_KEY, value);
+  });
 
   function renderHints() {
     const gem = GD.Gemini.enabled();
@@ -478,12 +489,20 @@
   GD.bus.on('auth', u => { if (u && !UI.byId('inName').value.trim()) UI.byId('inName').value = u.name; renderHints(); });
 
   /* ---------------- 開局（進入房間時自動停止大廳音樂並隱藏漂浮視窗） ---------------- */
+  let enterInFlight = false;
   async function enter(asMode, fillBots) {
+    if (enterInFlight) {
+      UI.toast('加入流程仍在處理中，請勿重複點擊。', 'warn');
+      return;
+    }
+    enterInFlight = true;
     const n = name();
+    const roomCode = code();
     GD.store.set(C.STORAGE.name, n);
+    if (/^\\d{4}$/.test(roomCode)) GD.store.set(ROOM_CODE_STORAGE_KEY, roomCode);
     try {
       stopAllLobbyMedia();
-      const joined = await Net.join({ code: code(), name: n, asMode, fillBots });
+      const joined = await Net.join({ code: roomCode, name: n, asMode, fillBots });
       if (asMode === 'online' && Net.mode() === 'solo') UI.toast('無法連線至雲端，已改用單人本機模式', 'warn');
       GD.UI.showBoard();
       if (fillBots) {
@@ -513,7 +532,11 @@
           if (!started) UI.toast('開局前房間名單或授權狀態已變動，請重新確認後再開始。', 'warn');
         }
       }
-    } catch (e) { UI.toast('加入失敗：' + String(e && e.message || e || '未知錯誤'), 'warn'); }
+    } catch (e) {
+      UI.toast('加入失敗：' + String(e && e.message || e || '未知錯誤'), 'warn');
+    } finally {
+      enterInFlight = false;
+    }
   }
   UI.on('online', () => enter('online', false));
   UI.on('join', (c, el) => { UI.byId('inRoom').value = c; enter(el.dataset.mode === 'solo' ? 'solo' : 'online', false); });
