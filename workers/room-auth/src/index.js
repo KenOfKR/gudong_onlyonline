@@ -401,7 +401,7 @@ async function sweepStaleRooms(env, token, now = Date.now()) {
       if (!String(item.id || '').startsWith(ROOM_PREFIX)) continue;
       scanned += 1;
       const code = String(item.id).slice(ROOM_PREFIX.length);
-      if (!/^\\d{4}$/.test(code)) continue;
+      if (!/^\d{4}$/.test(code)) continue;
       try {
         const roomSnap = { data: item.data, updateTime: item.updateTime, name: item.name };
         const activitySnap = await getOrCreateRoomActivity(env, token, code, roomSnap, now);
