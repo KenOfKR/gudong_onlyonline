@@ -817,7 +817,8 @@
       const c = U.colorOf(p), isMe = isPlayer && p.id === me.id;
       const acting = (room.status === 'playing' && room.currentTurnPlayerId === p.id) || (room.status === 'discussion' && room.currentSpeakerId === p.id);
       const done = rd && rd.passOrder.includes(p.id) &&
-      room.status === 'playing' && String(room.currentTurnPlayerId || '') !== String(p.id || '');
+      room.status === 'playing' && !!room.currentTurnPlayerId &&
+      String(room.currentTurnPlayerId) !== String(p.id || '');
       const showRole = p.role && room.status === 'gameover';
       const tail = rd && rd.passOrder.length === 8 && rd.passOrder[7] === p.id, first = rd && rd.passOrder[0] === p.id;
 
