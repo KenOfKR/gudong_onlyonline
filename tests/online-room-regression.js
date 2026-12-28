@@ -240,8 +240,8 @@ for (const file of ['js/net.js', 'js/room-security.js', 'js/bot/memory.js', 'js/
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
 assert(sw.includes('gudong-v' + assetVersion(index, 'js/room-security.js') + '-shell'), 'sw cache name must match the current app-shell asset version');
-assert.match(net, /staleEligible = status === 'waiting' \|\| status === 'gameover'/,
-  'only idle or completed rooms may expire by inactivity');
+assert.match(net, /Cloud room expiry is authoritative in the Worker activity ledger/,
+  'cloud room expiry must be decided by server-owned activity, not public updatedAt');
 assert.match(net, /Legacy observer rows without a heartbeat are stale, not immortal/,
   'legacy observer rows without lastSeen must be reclaimed');
 assert.match(net, /seatStatus: p\.seatStatus \|\| 'active'/,
@@ -280,8 +280,8 @@ assert.match(net, /own\.uid = uid/,
   'real observer heartbeat must carry the authenticated UID for approval and cleanup');
 assert.match(net, /addEventListener\('pagehide'/,
   'closing an observer tab must attempt immediate presence cleanup');
-assert.match(net, /return !!\(target && staleEligible/,
-  'a closed flag must not make an active match eligible for replacement');
+assert.match(net, /return !!\\(target && target\\.closed === true\\)/,
+  'every Worker-closed room ID is terminal, including formerly active matches');
 assert(net.includes('if (data.closed === true) return;'),
   'only a server-closed room is hidden; client updatedAt must not expire rooms');
 assert(net.includes("remote.closedReason || '') !== 'idle-timeout'") &&
