@@ -240,8 +240,8 @@ for (const file of ['js/net.js', 'js/room-security.js', 'js/bot/memory.js', 'js/
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
 assert(sw.includes('gudong-v' + assetVersion(index, 'js/room-security.js') + '-shell'), 'sw cache name must match the current app-shell asset version');
-assert.match(net, /Cloud room expiry is authoritative in the Worker activity ledger/,
-  'cloud room expiry must be decided by server-owned activity, not public updatedAt');
+assert.match(net, /return !!\\(target && target\\.closed === true\\)/,
+  'client room expiry must depend only on the Worker-closed marker');
 assert.match(net, /Legacy observer rows without a heartbeat are stale, not immortal/,
   'legacy observer rows without lastSeen must be reclaimed');
 assert.match(net, /seatStatus: p\.seatStatus \|\| 'active'/,
