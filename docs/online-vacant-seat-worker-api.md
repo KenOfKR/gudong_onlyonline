@@ -62,7 +62,7 @@ Worker 必須：
 1. 驗證可信房主及 requestId，確認申請仍是該空位唯一 pending request。
 2. 驗證申請者 UID 與 request 中 UID 一致，且空位仍存在。
 3. 在 Firestore REST API 單次原子 commit/transaction 中完成 Root 綁定轉移及公開房間資料更新；不得先只更新 Root 或只更新房間。
-4. 保留原座位完整 player object（role、查驗、cards/chips、技能狀態等），將新 playerId/name/authUid 綁到同一物件，並以等價於前端 `migratePlayerIdInRoom` 的方式遷移所有玩家 ID 參照：回合順序、turnLogs、votes、voteAudit、mind、personVotes、speech/pass order、籌碼投票紀錄等。
+4. 保留原座位完整 player object（role、查驗、cards/chips、技能狀態等），將新 playerId/name/authUid 綁到同一物件，設為 `seatStatus: "active"` 並清除 `vacatedPlayerId`、`vacatedPlayerName`、`vacatedAt`、`legacyBotVacancy`，再以等價於前端 `migratePlayerIdInRoom` 的方式遷移所有玩家 ID 參照：回合順序、turnLogs、votes、voteAudit、mind、personVotes、speech/pass order、籌碼投票紀錄等。
 5. 更新 playerAuth、playerIds、humanPlayerIds、Root activePlayerIds/activeBindings，以及 generation Seat/UID 文件；從 spectators 移除新玩家的觀戰紀錄；移除 vacancy/pending request。
 6. 設定 `seatTakenAt`（Unix milliseconds 的伺服器時間）供前端顯示「已接手」2 秒。
 7. 清除 Root `vacantSeats` 中對應空位與 pending request；只有在 Root 和公開房間都沒有其他空位時，才恢復遊戲操作。
