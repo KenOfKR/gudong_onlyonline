@@ -41,21 +41,16 @@ service cloud.firestore {
       return get(roomPath(roomDocId)).data;
     }
     function isBoundIdentity(roomDocId, playerId, uid) {
-      let rootRef = securityPath(roomDocId);
-      let roomRef = roomPath(roomDocId);
-      let rootExists = exists(rootRef);
-      let roomExists = exists(roomRef);
-      let root = rootExists ? get(rootRef).data : {};
-      let room = roomExists ? get(roomRef).data : {};
-      let generation = root.get('generation', '');
-      let seatRef = seatPathForGeneration(roomDocId, playerId, generation);
-      let uidRef = uidPathForGeneration(roomDocId, uid, generation);
+      let root = get(securityPath(roomDocId)).data;
+      let room = roomData(roomDocId);
+      let seatRef = seatPathForGeneration(roomDocId, playerId, root.get('generation', ''));
+      let uidRef = uidPathForGeneration(roomDocId, uid, root.get('generation', ''));
       let seatExists = exists(seatRef);
       let uidExists = exists(uidRef);
       let seat = seatExists ? get(seatRef).data : {};
       let identity = uidExists ? get(uidRef).data : {};
       return request.auth != null
-        && rootExists && roomExists && seatExists && uidExists
+        && seatExists && uidExists
         && seat.get('playerId', '') == playerId
         && seat.get('authUid', '') == uid
         && identity.get('playerId', '') == playerId
@@ -79,22 +74,17 @@ service cloud.firestore {
       return request.auth != null && isBoundIdentity(roomDocId, playerId, request.auth.uid);
     }
     function isBoundRoomUser(roomDocId) {
+      let root = get(securityPath(roomDocId)).data;
+      let room = roomData(roomDocId);
       let uid = request.auth != null ? request.auth.uid : '';
-      let rootRef = securityPath(roomDocId);
-      let roomRef = roomPath(roomDocId);
-      let rootExists = exists(rootRef);
-      let roomExists = exists(roomRef);
-      let root = rootExists ? get(rootRef).data : {};
-      let room = roomExists ? get(roomRef).data : {};
-      let generation = root.get('generation', '');
-      let uidRef = uidPathForGeneration(roomDocId, uid, generation);
+      let uidRef = uidPathForGeneration(roomDocId, uid, root.get('generation', ''));
       let uidExists = request.auth != null && exists(uidRef);
       let identity = uidExists ? get(uidRef).data : {};
       let playerId = identity.get('playerId', '');
-      let seatRef = seatPathForGeneration(roomDocId, playerId, generation);
+      let seatRef = seatPathForGeneration(roomDocId, playerId, root.get('generation', ''));
       let seatExists = uidExists && exists(seatRef);
       let seat = seatExists ? get(seatRef).data : {};
-      return request.auth != null && rootExists && roomExists && uidExists && seatExists
+      return request.auth != null && uidExists && seatExists
         && root.get('schema', 0) == 2
         && identity.get('authUid', '') == uid
         && identity.get('roomId', '') == room.get('roomId', '')
