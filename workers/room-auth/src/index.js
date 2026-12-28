@@ -1220,7 +1220,8 @@ async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
  const currentPlayer=roomVacancy(ctx.room,targetId);
  const backupPlayer=(Array.isArray(ctx.room.seatBackup)?ctx.room.seatBackup:[]).find(p=>p&&String(p.id||'')===String(targetId));
  const player=currentPlayer||backupPlayer,status=String(player&&player.seatStatus||'active');
- if(!player||player.isBot===true||!['active','away'].includes(status))throw new HttpError(409,'目標座位不是可釋出的真人座位，或沒有可復原的安全快照。',false,'SEAT_NOT_VACANT');
+ const allowedStatus=currentPlayer?['active','away'].includes(status):['active','away','vacant'].includes(status);
+ if(!player||player.isBot===true||!allowedStatus)throw new HttpError(409,'目標座位不是可釋出的真人座位，或沒有可復原的安全快照。',false,'SEAT_NOT_VACANT');
  if(!currentPlayer){
   const backupIndex=Number(player.seatIndex);
   if(!Number.isInteger(backupIndex)||backupIndex<0||backupIndex>7||
