@@ -724,6 +724,7 @@ async function ensureSeat(request, env, uid, body) {
   const roomSnap = await firestoreGet(env, token, roomPath);
   const rootSnap = await firestoreGet(env, token, rootPath);
   const now = Date.now();
+  await assertRoomActivityOpen(env, token, code, roomSnap, now);
 
   // Brand-new room code: create a fresh generation before the browser writes
   // the public room document. Firestore's create precondition serializes hosts.
@@ -737,7 +738,8 @@ async function ensureSeat(request, env, uid, body) {
       await firestoreCommit(env, token, [
         createWrite(env, rootPath, root),
         createWrite(env, seatDocPath(code, playerId, generation), seat),
-        createWrite(env, uidDocPath(code, uid, generation), seat)
+        createWrite(env, uidDocPath(code, uid, generation), seat),
+        createWrite(env, roomActivityDocPath(code), { roomId: code, lastActivityAt: now, createdAt: now, source: 'worker-room-reservation', closedAt: 0, closedReason: '' })
       ]);
       return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
     }
@@ -816,60 +818,9 @@ async function ensureSeat(request, env, uid, body) {
     throw new HttpError(409, '房間文件的 roomId 不一致，拒絕授權。');
   }
 
-  // A closed/stale public room starts a new lifecycle. The next host gets a
-  // fresh authorization generation even if the old Root is missing or its
-  // old subcollections remain as orphaned Firestore data.
-  const updatedAtMs = roomUpdatedAtMs(room);
-  if (room.closed !== true && !updatedAtMs) {
-    throw new HttpError(409, '房間更新時間無效，拒絕自動重新建立授權。');
-  }
-
-  if (isRoomClosedOrStale(room, now)) {
-    const lifecycleKey = roomReinitializationKey(roomSnap);
-    const oldRoot = rootSnap && rootSnap.data || {};
-    const oldGeneration = rootSnap &&
-      String(oldRoot.reinitializedFromUpdateTime || '') === lifecycleKey
-      ? rootGeneration(oldRoot) : '';
-
-    // Idempotent retry: only the same UID can reuse an active reservation for
-    // this exact old-room document revision. Other UIDs must wait.
-    if (rootSnap && oldGeneration && Number(oldRoot.reservationExpiresAt || 0) > now) {
-      if (String(oldRoot.reservationUid || '') !== uid) {
-        throw new HttpError(409, '這個房號正在由另一位玩家重新建立，請稍後再試。');
-      }
-      const mapped = await firestoreGet(env, token, uidDocPath(code, uid, oldGeneration));
-      const playerId = String(oldRoot.reservationPlayerId || '');
-      const seat = playerId
-        ? await firestoreGet(env, token, seatDocPath(code, playerId, oldGeneration)) : null;
-      if (!mapped || !seat ||
-          String(mapped.data.playerId || '') !== playerId ||
-          String(mapped.data.authUid || '') !== uid ||
-          String(seat.data.playerId || '') !== playerId ||
-          String(seat.data.authUid || '') !== uid ||
-          String(seat.data.roomId || '') !== code ||
-          Number(mapped.data.schema) !== 2 || Number(seat.data.schema) !== 2 ||
-          !generationMatches(mapped.data, oldGeneration) ||
-          !generationMatches(seat.data, oldGeneration)) {
-        throw new HttpError(409, '新房間建立預約資料不完整，拒絕沿用。');
-      }
-      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
-    }
-
-    const generation = makeGenerationId();
-    const playerId = makePlayerId();
-    const until = now + RESERVATION_MS;
-    const seat = makeReservationSeat(code, playerId, uid, until, generation);
-    const root = makeRoomRoot(code, playerId, uid, until, generation, lifecycleKey);
-    const rootWrite = rootSnap
-      ? patchWrite(env, rootPath, root, rootSnap.updateTime)
-      : createWrite(env, rootPath, root);
-    await firestoreCommit(env, token, [
-      rootWrite,
-      createWrite(env, seatDocPath(code, playerId, generation), seat),
-      createWrite(env, uidDocPath(code, uid, generation), seat)
-    ]);
-    return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
-  }
+  // Closed or idle-expired room IDs are terminal. Never rotate their
+  // authorization generation or let an old tab resurrect the room.
+  if (room.closed === true) throw idleRoomError(String(room.closedReason || 'closed'));
 
   // A live room with no trusted Root remains rejected. Never infer active-seat
   // authority from the client-writable public room document.
@@ -1057,6 +1008,7 @@ async function activateSeat(env, token, uid, code) {
     firestoreGet(env, token, roomDocPath(code)),
     firestoreGet(env, token, rootDocPath(code))
   ]);
+  await assertRoomActivityOpen(env, token, code, roomSnap);
   if (!roomSnap || !rootSnap || Number(rootSnap.data.schema) !== 2) {
     throw new HttpError(409, '房間或座位預約已不存在，請重新加入。');
   }
@@ -1327,6 +1279,7 @@ function requireActiveGame(room,root,requestedGameId){
 }
 async function loadActiveGame(env,token,code,requestedGameId){
  const [roomSnap,rootSnap]=await Promise.all([firestoreGet(env,token,roomDocPath(code)),firestoreGet(env,token,rootDocPath(code))]);
+ await assertRoomActivityOpen(env,token,code,roomSnap);
  if(!roomSnap||!rootSnap)throw new HttpError(404,'找不到房間或新版座位授權。',false,'ROOM_GAME_MISMATCH');
  const room=decodeRoomDocument(roomSnap.data||{}),root=rootSnap.data||{},gameId=requireActiveGame(room,root,requestedGameId);
  return {roomSnap,rootSnap,room,root,gameId,generation:rootGeneration(root)};
