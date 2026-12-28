@@ -27,6 +27,7 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
   const now = Date.now();
   const longAgo = now - (96_530 * 60 * 1000);
   const staleActiveAgo = now - (17 * 60 * 1000);
+  const recentLegacyUpdate = now - 45_000;
   const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const privateKey = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
   const env = {
@@ -57,7 +58,13 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
     updatedAt: staleActiveAgo, lastActivityAt: staleActiveAgo, rev: 19, gameId: 'g_abandoned',
     players: []
   }, new Date(staleActiveAgo).toISOString());
-  for (const item of [active, legacyStale, staleActive]) documents.set(item.path, item);
+  // Legacy room has an old client-provided updatedAt, but the server-side
+  // Firestore updateTime is recent; the first sweep must freeze that baseline.
+  const recentLegacy = roomDoc('2004', {
+    roomId: '2004', status: 'waiting', mode: 'online', closed: false,
+    updatedAt: longAgo, rev: 3, gameId: '', players: []
+  }, new Date(recentLegacyUpdate).toISOString());
+  for (const item of [active, legacyStale, staleActive, recentLegacy]) documents.set(item.path, item);
   documents.set('GudongRoomSecurity/v9_room_2001', {
     path: 'GudongRoomSecurity/v9_room_2001',
     data: { roomId: '2001', schema: 2, gameId: 'g_active', lastActivityAt: now - 30_000 },
@@ -75,7 +82,7 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
     updateTime: new Date(staleActiveAgo).toISOString()
   });
 
-  const listDocs = [active, legacyStale, staleActive];
+  const listDocs = [active, legacyStale, staleActive, recentLegacy];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url);
     const method = String(init.method || 'GET').toUpperCase();
@@ -154,8 +161,9 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
     assert.equal(first.hasNextPage, true);
 
     const second = await __test.sweepStaleRooms(env, { now, pageSize: 2 });
-    assert.equal(second.scanned, 1);
+    assert.equal(second.scanned, 2);
     assert.equal(second.forceClosed, 1);
+    assert.equal(second.migrated, 1);
     assert.equal(second.hasNextPage, false);
 
     const activeAfter = documents.get('GudongOnlineGame/v9_room_2001').data;
@@ -174,6 +182,9 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
     assert.equal(activeStaleAfter.forcedClosed, true,
       'a live-game status does not exempt a room after ten minutes without active human presence');
     assert.equal(documents.get('GudongRoomSecurity/v9_room_2003').data.forcedClosed, true);
+    const migratedLegacy = documents.get('GudongOnlineGame/v9_room_2004').data;
+    assert.equal(migratedLegacy.lastActivityAt, recentLegacyUpdate,
+      'the legacy server updateTime is frozen into a protected activity timestamp');
     assert.throws(
       () => __test.assertRoomJoinable(oldRoomAfter, oldRootAfter),
       error => error.status === 410 && error.code === 'ROOM_FORCE_CLOSED'
@@ -181,8 +192,9 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
 
     const maintenance = documents.get('GudongRoomMaintenance/idle-room-cleanup').data;
     assert.equal(maintenance.idleTimeoutMs, 600_000);
-    assert.equal(maintenance.lastCompletedScanned, 3);
+    assert.equal(maintenance.lastCompletedScanned, 4);
     assert.equal(maintenance.lastCompletedForceClosed, 2);
+    assert.equal(maintenance.lastCompletedMigrated, 1);
     assert.ok(maintenance.lastCompletedAt > 0);
 
     const joinResponse = await worker.fetch(new Request('https://worker.test/v1/seat/ensure', {
