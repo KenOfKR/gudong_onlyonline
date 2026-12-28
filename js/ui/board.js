@@ -9,6 +9,7 @@
   const seatRequestCooldowns = new Map();
   const seatRequestInFlight = new Set();
   const pendingSeatApplications = new Map();
+  const seenHostTransferDecisions = new Set();
 
   const PHASE = {
     waiting: '等待掌眼人入座（滿 8 人發牌）',
@@ -290,7 +291,10 @@
     const room = Net.room(), me = UI.me();
     if (!room || Net.mode() !== 'online' || !me || typeof me.seatIndex !== 'number' ||
         (GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room))) return;
-    if (!confirm('送出接任房主申請？目前可信任房主在線時，必須由原房主確認；原房主逾時離線時，才會依 Worker 的逾時規則嘗試接管。')) return;
+    if (!(await UI.confirm('送出接任房主申請？目前可信任房主在線時，必須由原房主確認；原房主逾時離線時，才會依 Worker 的逾時規則嘗試接管。'))) {
+      UI.toast('已取消，接任申請未送出。');
+      return;
+    }
     try {
       await GD.RoomSecurity.claimAuthority(room);
       UI.toast('已送出接任申請，等待目前可信任房主確認。', 'ok');
@@ -308,13 +312,43 @@
     );
     if (!room || !target || !GD.RoomSecurity ||
         !GD.RoomSecurity.isCoordinator(room)) return;
-    if (!confirm('確定將可信任房主與電腦玩家協調權移交給「' + String(target.name || '玩家') + '」？')) return;
+    if (!(await UI.confirm('確定將可信任房主與電腦玩家協調權移交給「' + String(target.name || '玩家') + '」？'))) {
+      UI.toast('已取消，房主權限尚未移交。');
+      return;
+    }
     try {
       await GD.RoomSecurity.acceptAuthorityTransfer(room);
       UI.toast('房主權限已完成移交。', 'ok');
     } catch (error) {
       UI.toast('房主移交失敗：' + String(error && error.message || error), 'warn');
     }
+  });
+
+  UI.on('reject-host-transfer', async () => {
+    const room = Net.room();
+    const request = room && room.hostTransferRequest;
+    if (!room || !request || !GD.RoomSecurity ||
+        !GD.RoomSecurity.isCoordinator(room)) return;
+    if (!(await UI.confirm('確定拒絕這位玩家的房主接任申請？對方之後可以重新申請。'))) {
+      UI.toast('已取消，接任申請仍保留。');
+      return;
+    }
+    try {
+      await GD.RoomSecurity.rejectAuthorityTransfer(room);
+      UI.toast('已拒絕房主接任申請。', 'ok');
+    } catch (error) {
+      UI.toast('拒絕接任申請失敗：' + String(error && error.message || error), 'warn');
+    }
+  });
+
+  GD.bus.on('room', updatedRoom => {
+    const decision = updatedRoom && updatedRoom.hostTransferDecision;
+    if (!decision || !decision.requestId || String(decision.playerId || '') !== String(Net.myId || '')) return;
+    const key = String(updatedRoom.roomId || '') + '|' + String(decision.requestId);
+    if (seenHostTransferDecisions.has(key)) return;
+    seenHostTransferDecisions.add(key);
+    if (decision.status === 'rejected') UI.toast('房主已拒絕你的接任申請。', 'warn');
+    else if (decision.status === 'approved') UI.toast('房主已同意接任，正在同步可信授權。', 'ok');
   });
 
   async function handleKickAction(targetId) {
@@ -586,11 +620,19 @@
         : ' <button type="button" class="btn gold" data-act="claim-host" style="margin-left:8px;padding:3px 9px;font-size:11px">申請接任房主</button>')
       : '';
     const acceptHostTransferHtml = isTrustedCoordinator && transferTarget
-      ? ' <button type="button" class="btn gold" data-act="accept-host-transfer" style="margin-left:8px;padding:3px 9px;font-size:11px">同意 ' + U.esc(transferTarget.name || '玩家') + ' 接任</button>'
+      ? ' <button type="button" class="btn gold" data-act="accept-host-transfer" style="margin-left:8px;padding:3px 9px;font-size:11px">同意 ' + U.esc(transferTarget.name || '玩家') + ' 接任</button><button type="button" class="btn red" data-act="reject-host-transfer" style="margin-left:5px;padding:3px 9px;font-size:11px">拒絕</button>'
       : '';
+    const hostDecision = room.hostTransferDecision && me &&
+      String(room.hostTransferDecision.playerId || '') === String(me.id || '') &&
+      Date.now() - Number(room.hostTransferDecision.updatedAt || 0) <= 120000
+      ? room.hostTransferDecision : null;
     const ownRequestHtml = ownTransferRequest && !isTrustedCoordinator
       ? ' <span class="xs" style="margin-left:8px;color:#92400e">接任申請已送出，等待房主確認</span>'
-      : '';
+      : hostDecision && hostDecision.status === 'rejected'
+        ? ' <span class="xs" style="margin-left:8px;color:#b91c1c">接任申請已遭拒絕</span>'
+        : hostDecision && hostDecision.status === 'approved'
+          ? ' <span class="xs" style="margin-left:8px;color:#166534">房主已同意，正在同步授權</span>'
+          : '';
     const currentHost = (room.players || []).find(player =>
       player && !player.isBot && String(player.id || '') === String(room.hostId || ''));
     const hostNameText = currentHost ? `・房主：${U.esc(currentHost.name || '未命名')}` : '';
