@@ -8,11 +8,11 @@ const {
   assertSucceeds,
   assertFails
 } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, serverTimestamp } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, serverTimestamp, Timestamp } = require('firebase/firestore');
 
 const projectId = 'demo-gudong-vote-rules';
 const rules = fs.readFileSync(
-  path.join(__dirname, '..', 'FIRESTORE-RULES-v10.11.7-COMPLETE.rules'),
+  path.join(__dirname, '..', 'FIRESTORE-RULES-v10.11.17-COMPLETE.rules'),
   'utf8'
 );
 
@@ -223,7 +223,107 @@ async function main() {
       'personVoteReceipts', gameId, 'players', hostPlayerId
     )));
 
-    console.log('Firestore Rules v10.11.7 emulator regression PASS');
+    // Start gate: no UI state can override a seven-human server roster.
+    // Seed through the Admin bypass to model the exact server-authorized Root.
+    const startRoomId = '9865';
+    const startRoomDocId = 'v9_room_' + startRoomId;
+    const startGameId = 'g_start_gate_regression';
+    const startGeneration = 'ccf4c409f84346aca0a903990d38f71a';
+    const startHost = allPlayers[0];
+    const startPlayerIds = allPlayers.map(player => player.playerId);
+    const makeLobbyPlayers = players => players.map((player, index) => ({
+      id: player.playerId,
+      name: index === 0 ? 'Host' : 'Player ' + index,
+      isBot: false,
+      seatStatus: 'active',
+      seatIndex: index,
+      replacedHumanId: '',
+      reclaimable: false
+    }));
+    const startRoomRef = doc(hostDb, 'GudongOnlineGame', startRoomDocId);
+    const startRootRef = doc(hostDb, 'GudongRoomSecurity', startRoomDocId);
+
+    await env.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      const seven = allPlayers.slice(0, 7);
+      const sevenIds = seven.map(player => player.playerId);
+      const sevenAuth = seven.map(player => ({ id: player.playerId, uid: player.uid }));
+      const sevenLobby = makeLobbyPlayers(seven);
+      await setDoc(doc(adminDb, 'GudongOnlineGame', startRoomDocId), {
+        roomId: startRoomId, gameId: '', mode: 'online', status: 'waiting',
+        closed: false, rev: 0, hostId: startHost.playerId,
+        playerIds: sevenIds, playerAuth: sevenAuth, lobbyPlayers: sevenLobby,
+        _sealed: 'test'
+      });
+      await setDoc(doc(adminDb, 'GudongRoomSecurity', startRoomDocId), {
+        roomId: startRoomId, gameId: '', schema: 2, generation: startGeneration,
+        hostPlayerId: startHost.playerId, hostUid: startHost.uid,
+        activeSeats: 7, pendingSeats: 1,
+        activePlayerIds: sevenIds,
+        activeBindings: Object.fromEntries(seven.map(player => [player.playerId, player.uid]))
+      });
+    });
+    await assertFails(updateDoc(startRoomRef, {
+      status: 'playing', gameId: startGameId, rev: 1
+    }));
+    await assertFails(updateDoc(startRoomRef, {
+      status: 'discussion', gameId: startGameId, rev: 1
+    }));
+
+    // Even an eight-row client roster cannot start without a fresh Root permit.
+    await env.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      const allAuth = allPlayers.map(player => ({ id: player.playerId, uid: player.uid }));
+      const allLobby = makeLobbyPlayers(allPlayers);
+      await updateDoc(doc(adminDb, 'GudongOnlineGame', startRoomDocId), {
+        playerIds: startPlayerIds,
+        playerAuth: allAuth,
+        lobbyPlayers: allLobby
+      });
+      await updateDoc(doc(adminDb, 'GudongRoomSecurity', startRoomDocId), {
+        activeSeats: 8, pendingSeats: 0,
+        activePlayerIds: startPlayerIds,
+        activeBindings: Object.fromEntries(allPlayers.map(player => [player.playerId, player.uid]))
+      });
+    });
+    await assertFails(updateDoc(startRoomRef, {
+      status: 'playing', gameId: startGameId, rev: 1
+    }));
+
+    // Only the trusted host can use a Worker-issued permit bound to this exact
+    // eight-human physical roster, Room revision, and short expiry.
+    await env.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      const playerAuth = allPlayers.map(player => ({ id: player.playerId, uid: player.uid }));
+      const lobbyPlayers = makeLobbyPlayers(allPlayers);
+      const permit = {
+        schema: 1, roomId: startRoomId, hostUid: startHost.uid,
+        hostPlayerId: startHost.playerId, roomRev: 0,
+        playerIds: startPlayerIds, playerAuth, lobbyPlayers,
+        issuedAt: Timestamp.now(),
+        expiresAt: Timestamp.fromMillis(Date.now() + 30_000)
+      };
+      await updateDoc(doc(adminDb, 'GudongRoomSecurity', startRoomDocId), {
+        startPermit: permit
+      });
+    });
+    await assertFails(updateDoc(doc(guestDb, 'GudongOnlineGame', startRoomDocId), {
+      status: 'playing', gameId: startGameId, rev: 1
+    }));
+    await assertSucceeds(updateDoc(startRoomRef, {
+      status: 'playing', gameId: startGameId, rev: 1
+    }));
+
+    // Server-owned room lifecycle fields and force-close tombstones cannot be
+    // overwritten by an old or malicious tab.
+    await assertFails(updateDoc(startRoomRef, { lastActivityAt: Date.now() }));
+    await env.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      await updateDoc(doc(adminDb, 'GudongRoomSecurity', startRoomDocId), { forcedClosed: true });
+    });
+    await assertFails(updateDoc(startRoomRef, { status: 'waiting', rev: 2 }));
+
+    console.log('Firestore Rules v10.11.17 emulator regression PASS');
   } finally {
     await env.cleanup();
   }

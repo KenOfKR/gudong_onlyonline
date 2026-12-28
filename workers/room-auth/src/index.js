@@ -734,7 +734,7 @@ async function ensureSeat(request, env, uid, body) {
     throw new HttpError(409, '房間更新時間無效，拒絕自動重新建立授權。');
   }
 
-  if (isRoomClosedOrStale(room, now)) {
+  if (isRoomClosedOrStale(room, now, rootSnap && rootSnap.data || null)) {
     const lifecycleKey = roomReinitializationKey(roomSnap);
     const oldRoot = rootSnap && rootSnap.data || {};
     const oldGeneration = rootSnap &&
