@@ -108,6 +108,8 @@ function createHarness(options = {}) {
   {
     const h = createHarness();
     await h.handleKickAction('target-player');
+    assert.strictEqual(h.state.confirmCalls, 1, 'kick action must use the in-app confirmation instead of browser confirm');
+    assert.strictEqual(h.state.confirmMessage.includes('待踢玩家'), true, 'confirmation must identify the exact target');
     assert.strictEqual(h.state.releaseCalls, 1, 'online active-game kick must use the Worker seat-release endpoint');
     assert.strictEqual(h.state.actCalls, 0, 'online active-game kick must not race a separate client room write');
     assert.deepStrictEqual(h.state.released, { roomId: '8888', targetId: 'target-player' });
