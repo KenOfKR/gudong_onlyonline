@@ -330,6 +330,6 @@ async function main() {
 }
 
 main().catch(error => {
-  console.error('Firestore Rules v10.11.7 emulator regression FAIL', error);
+  console.error('Firestore Rules v10.11.17 emulator regression FAIL', error);
   process.exitCode = 1;
 });
