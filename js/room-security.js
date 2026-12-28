@@ -45,6 +45,7 @@
   const OBSERVER_SESSION_KEY = 'gudong_v10_observer_id';
   const PAGE_OBSERVER_NONCE = (() => { try { return root.crypto && root.crypto.randomUUID ? root.crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } catch (_) { return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } })();
   let pageObserverId = '';
+  let legacyObserverId = '';
 
   function getObserverId() {
     if (pageObserverId) return pageObserverId;
@@ -54,6 +55,7 @@
         id = GD.U && GD.U.uid ? GD.U.uid('obs') : `obs_${Date.now().toString(36)}`;
         if (root.sessionStorage) root.sessionStorage.setItem(OBSERVER_SESSION_KEY, id);
       }
+      legacyObserverId = String(id);
       pageObserverId = String(id) + '_' + PAGE_OBSERVER_NONCE.slice(0, 12);
       return pageObserverId;
     } catch (_) {
@@ -1519,6 +1521,7 @@
       roomCode: String(room.roomId), gameId: String(room.gameId || ''),
       seatId: String(playerId || ''), playerId: '',
       observerId: /^obs_/.test(String(Net.myId || '')) ? String(Net.myId || '') : '',
+      legacyObserverId: legacyObserverId,
       displayName: String(((Net.me() ||
         (room.spectators || []).find(spectator => spectator && String(spectator.id || '') === String(Net.myId || ''))) || {}).name || '玩家')
     });
