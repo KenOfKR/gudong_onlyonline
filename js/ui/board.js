@@ -535,17 +535,27 @@
         UI.toast('房主已批准你的接手申請，已取得座位。', 'ok');
         continue;
       }
-      const retryAfter = Number((updatedRoom.seatTakeoverCooldowns || {})[application.playerId] || 0);
-      if (retryAfter > Date.now()) {
+      const durableDecision = (updatedRoom.seatTakeoverDecisions || {})[application.playerId];
+      const retryAfter = Number(durableDecision && durableDecision.retryAfterAt ||
+        (updatedRoom.seatTakeoverCooldowns || {})[application.playerId] || 0);
+      if (durableDecision && durableDecision.status === 'rejected' &&
+          String(durableDecision.requestId || '') === String(application.requestId || '')) {
         application.state = 'rejected';
         pendingSeatApplications.delete(key);
         GD.store.remove(seatApplicationKey(updatedRoom.roomId));
-        const remaining = retryAfter - Date.now();
-        seatRequestCooldowns.set(String(Net.myId || ''), retryAfter);
+        const remaining = Math.max(0, retryAfter - Date.now());
+        if (retryAfter > Date.now()) seatRequestCooldowns.set(String(Net.myId || ''), retryAfter);
         saveSeatDecision(updatedRoom.roomId, { status: 'rejected', playerId: application.playerId,
           message: '房主已拒絕你的接手申請。', retryAfterAt: retryAfter });
         UI.render();
-        UI.toast('房主已拒絕申請，冷卻剩餘 ' + Math.ceil(remaining / 1000) + ' 秒。', 'warn');
+        UI.toast(remaining > 0
+          ? '房主已拒絕申請，冷卻剩餘 ' + Math.ceil(remaining / 1000) + ' 秒。'
+          : '房主已拒絕申請；冷卻已結束，可以重新申請。', 'warn');
+        continue;
+      }
+      if (retryAfter > Date.now()) {
+        seatRequestCooldowns.set(String(Net.myId || ''), retryAfter);
+        UI.render();
       }
     }
   });
