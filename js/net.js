@@ -1333,8 +1333,8 @@
   function isClosedOrStaleRoom(target, now = Date.now()) {
     const status = String(target && target.status || '');
     const staleEligible = status === 'waiting' || status === 'gameover';
-    return !!(target && (target.closed === true ||
-      (staleEligible && now - (target.updatedAt || 0) > C.ROOM_STALE_MS)));
+    return !!(target && staleEligible &&
+      (target.closed === true || now - (target.updatedAt || 0) > C.ROOM_STALE_MS));
   }
 
   function getRoomTransactionBase(snapshot, active, activeMode, options = {}) {
