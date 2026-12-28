@@ -82,6 +82,16 @@ assert.equal(Engine.addPlayer(eightHumans, {
 assert.equal(Engine.fillBots(eightHumans), false, 'online fill action must remain disabled even when eight humans are present');
 assert.equal(countBots(eightHumans), 0);
 assert.equal(Engine.start(eightHumans), true);
+assert.equal(Engine.hasVacantOnlineSeats(eightHumans), false);
+
+const missingSeat = JSON.parse(JSON.stringify(eightHumans));
+missingSeat.players.pop();
+assert.equal(Engine.hasVacantOnlineSeats(missingSeat), true,
+  'a seven-player active table must be treated as a vacancy and pause');
+const duplicateSeatIndex = JSON.parse(JSON.stringify(eightHumans));
+duplicateSeatIndex.players[7].seatIndex = duplicateSeatIndex.players[6].seatIndex;
+assert.equal(Engine.hasVacantOnlineSeats(duplicateSeatIndex), true,
+  'duplicate physical seat indexes must pause the active match');
 
 const vacancyRoom = makeRoom('VACANT', 8, 0);
 vacancyRoom.players[3].seatStatus = 'vacant';
