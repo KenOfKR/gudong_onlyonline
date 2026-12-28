@@ -746,8 +746,11 @@
       : vacancyPaused ? '⛔ 空位待真人接手，整局暫停' : (PHASE[room.status] || ''));
     const canStartRoom = !onlineLobby ||
       (!!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room) &&
-         GD.RoomSecurity.hasAuthority(room)) &&
-       !!me && String(room.hostId || '') === String(me.id || '') &&
+         GD.RoomSecurity.hasAuthority(room) &&
+         typeof GD.RoomSecurity.isTrustedActivePlayer === 'function' &&
+         GD.RoomSecurity.isTrustedActivePlayer(room, me)) &&
+       !!me && String(me.seatStatus || 'active') === 'active' &&
+       String(room.hostId || '') === String(me.id || '') &&
        String(Net.myId || '') === String(room.hostId || ''));
     UI.byId('board').dataset.onlineHost = onlineLobby && canStartRoom ? '1' : '0';
     const onlineRosterReady = lobbyHumans === 8 && lobbyBots === 0 && room.players.length === 8 &&
@@ -756,10 +759,13 @@
         Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8 &&
         String(player.seatStatus || 'active') === 'active');
     const fillButton = UI.byId('bFill');
-    // Online controls are host-only. There is no Bot-fill action in online rooms.
-    UI.show('bFill', room.status === 'waiting' && isPlayer && canStartRoom);
+    // Online controls are host-only. Set the native hidden state directly;
+    // UI.show alone can be overridden by responsive CSS from older shells.
+    const showStartControl = room.status === 'waiting' && isPlayer && canStartRoom;
     if (fillButton) {
-      fillButton.disabled = onlineLobby && !onlineRosterReady;
+      fillButton.hidden = !showStartControl;
+      fillButton.setAttribute('aria-hidden', showStartControl ? 'false' : 'true');
+      fillButton.disabled = onlineLobby ? (!canStartRoom || !onlineRosterReady) : !showStartControl;
       fillButton.title = onlineLobby ? '線上房間僅允許 8 位真人、0 位電腦；只有可信房主可開始。' : '';
     }
     if (room.status === 'waiting' && fillButton) {
@@ -768,10 +774,6 @@
           `等待真人入座（${lobbyHumans}/8・空位 ${lobbyVacancies}・電腦 ${lobbyBots}）`)
         : (room.players.length >= 8 ? '🎮 立即開始遊戲' : '🤖 補電腦開局');
       UI.text('bFill', fillLabel);
-    }
-    if (onlineLobby && !canStartRoom && fillButton) {
-      fillButton.hidden = true;
-      fillButton.disabled = true;
     }
     UI.show('seatShift', room.status === 'waiting' && isPlayer);
     UI.show('colorBar', room.status === 'waiting' && isPlayer);
