@@ -2024,110 +2024,192 @@ async function sweepStaleRooms(env, options = {}) {
   const token = await getAdminToken(env);
   const stateSnap = await firestoreGet(env, token, ROOM_MAINTENANCE_PATH);
   const state = stateSnap && stateSnap.data || {};
-  const pageToken = options.pageToken !== undefined ? String(options.pageToken || '') :
-    String(state.nextPageToken || '');
-  const page = await firestoreListPage(env, token, 'GudongOnlineGame', pageSize, pageToken);
+  const bootstrapCompleted = state.bootstrapCompleted === true;
   let scanned = 0;
   let forceClosed = 0;
   let migrated = 0;
   let conflicts = 0;
-  for (const item of page.documents) {
-    const documentId = String(item.name || '').split('/').pop() || '';
-    if (!documentId.startsWith(ROOM_PREFIX)) continue;
-    const code = documentId.slice(ROOM_PREFIX.length);
-    if (!/^\d{4}$/.test(code)) continue;
-    scanned += 1;
-    const roomSnap = item;
-    const room = roomSnap.data || {};
+  let hasNextPage = false;
+  let nextState;
 
-    // forceCloseRoom commits the public Room tombstone and trusted Root tombstone
-    // in one Firestore commit. A completed Room tombstone therefore needs no Root
-    // read on every subsequent minute sweep.
-    if (room.forcedClosed === true) continue;
+  if (!bootstrapCompleted) {
+    // One-time migration: inspect existing Room documents so legacy rooms with
+    // no Worker activity marker are closed, and normalize active Root documents
+    // with forcedClosed=false + numeric lastActivityAt for the indexed sweeper.
+    const pageToken = options.pageToken !== undefined ? String(options.pageToken || '') :
+      String(state.nextPageToken || '');
+    const page = await firestoreListPage(env, token, 'GudongOnlineGame', pageSize, pageToken);
 
-    // New Worker presence writes mirror this Rules-protected timestamp into both
-    // Room and Root atomically. When the Room marker is fresh, avoid a redundant
-    // Root document read. Legacy rooms and stale/missing markers still fall back
-    // to the Root's Worker-owned lastActivityAt/heartbeatAt before being closed.
-    const roomActivityAt = timestampMs(room.lastActivityAt);
-    let rootSnap = null;
-    let root = {};
-    let tombstoned = false;
-    let idle = false;
-    if (roomActivityAt > 0 && now - roomActivityAt <= ROOM_IDLE_TIMEOUT_MS) {
-      idle = false;
-    } else {
-      rootSnap = await firestoreGet(env, token, rootDocPath(code));
-      root = rootSnap && rootSnap.data || {};
-      tombstoned = root.forcedClosed === true;
-      idle = !tombstoned && isRoomIdle(room, root, now);
-    }
-    if (tombstoned || idle) {
-      try {
-        await forceCloseRoom(env, token, code, roomSnap, rootSnap, now,
-          tombstoned ? 'force-close-tombstone-repair' : 'idle-timeout');
-        forceClosed += 1;
-      } catch (error) {
-        if (error instanceof HttpError && error.status === 409) {
-          conflicts += 1; // A concurrent verified presence/write wins; retry next sweep.
-          continue;
+    for (const roomSnap of page.documents) {
+      const documentId = String(roomSnap.name || '').split('/').pop() || '';
+      if (!documentId.startsWith(ROOM_PREFIX)) continue;
+      const code = documentId.slice(ROOM_PREFIX.length);
+      if (!/^\d{4}$/.test(code)) continue;
+      scanned += 1;
+      const room = roomSnap.data || {};
+      const rootSnap = await firestoreGet(env, token, rootDocPath(code));
+      const root = rootSnap && rootSnap.data || {};
+      const tombstoned = room.forcedClosed === true || root.forcedClosed === true;
+      const baseline = roomLastActivityMs(room, root);
+      const idle = !baseline || now - baseline > ROOM_IDLE_TIMEOUT_MS;
+
+      if (!rootSnap || tombstoned || idle) {
+        try {
+          await forceCloseRoom(env, token, code, roomSnap, rootSnap, now,
+            tombstoned ? 'force-close-tombstone-repair' : 'idle-timeout');
+          forceClosed += 1;
+        } catch (error) {
+          if (error instanceof HttpError && error.status === 409) {
+            conflicts += 1;
+            continue;
+          }
+          throw error;
         }
-        throw error;
+        continue;
       }
-      continue;
-    }
 
-    // Mirror Worker-owned presence between the protected Root and Room fields.
-    // Never bootstrap activity from generic Firestore updateTime/updatedAt writes.
-    const hasRootActivity = timestampMs(root.lastActivityAt) > 0;
-    const hasRoomActivity = timestampMs(room.lastActivityAt) > 0;
-    const baseline = roomLastActivityMs(room, root);
-    const migrationWrites = [];
-    if (baseline > 0 && !hasRoomActivity) {
-      migrationWrites.push(patchWrite(env, roomDocPath(code),
-        { lastActivityAt: baseline }, roomSnap.updateTime));
-    }
-    if (baseline > 0 && rootSnap && !hasRootActivity) {
-      migrationWrites.push(patchWrite(env, rootDocPath(code),
-        { lastActivityAt: baseline }, rootSnap.updateTime));
-    }
-    if (migrationWrites.length) {
-      try {
-        await firestoreCommit(env, token, migrationWrites);
-        migrated += 1;
-      } catch (error) {
-        if (error instanceof HttpError && error.status === 409) {
-          conflicts += 1;
-          continue;
+      // Only Worker-owned Root markers and Rules-protected Room markers count.
+      // Never promote client updatedAt or Firestore updateTime to human activity.
+      const rootNeedsMigration = root.forcedClosed !== false ||
+        timestampMs(root.lastActivityAt) !== baseline;
+      const roomNeedsMigration = timestampMs(room.lastActivityAt) !== baseline;
+      const migrationWrites = [];
+      if (rootNeedsMigration) {
+        migrationWrites.push(patchWrite(env, rootDocPath(code), {
+          forcedClosed: false,
+          lastActivityAt: baseline
+        }, rootSnap.updateTime));
+      }
+      if (roomNeedsMigration) {
+        migrationWrites.push(patchWrite(env, roomDocPath(code), {
+          lastActivityAt: baseline
+        }, roomSnap.updateTime));
+      }
+      if (migrationWrites.length) {
+        try {
+          await firestoreCommit(env, token, migrationWrites);
+          migrated += 1;
+        } catch (error) {
+          if (error instanceof HttpError && error.status === 409) {
+            conflicts += 1;
+            continue;
+          }
+          throw error;
         }
-        throw error;
       }
     }
+
+    const previousScanned = Math.max(0, Number(state.cycleScanned || 0));
+    const previousClosed = Math.max(0, Number(state.cycleForceClosed || 0));
+    const previousMigrated = Math.max(0, Number(state.cycleMigrated || 0));
+    hasNextPage = !!page.nextPageToken;
+    const completed = !hasNextPage;
+    nextState = {
+      lastSweepAt: now,
+      bootstrapCompleted: completed,
+      bootstrapCompletedAt: completed ? now : Number(state.bootstrapCompletedAt || 0),
+      nextPageToken: page.nextPageToken || '',
+      cycleScanned: hasNextPage ? previousScanned + scanned : 0,
+      cycleForceClosed: hasNextPage ? previousClosed + forceClosed : 0,
+      cycleMigrated: hasNextPage ? previousMigrated + migrated : 0,
+      lastPageScanned: scanned,
+      lastPageForceClosed: forceClosed,
+      lastPageMigrated: migrated,
+      lastPageConflicts: conflicts,
+      lastCompletedAt: completed ? now : Number(state.lastCompletedAt || 0),
+      lastCompletedScanned: completed ? previousScanned + scanned :
+        Number(state.lastCompletedScanned || 0),
+      lastCompletedForceClosed: completed ? previousClosed + forceClosed :
+        Number(state.lastCompletedForceClosed || 0),
+      lastCompletedMigrated: completed ? previousMigrated + migrated :
+        Number(state.lastCompletedMigrated || 0),
+      idleTimeoutMs: ROOM_IDLE_TIMEOUT_MS,
+      sweepMode: completed ? 'indexed-expired-roots' : 'one-time-room-bootstrap'
+    };
+  } else {
+    // Steady state: query only expired Root documents. Active rooms are not
+    // re-listed every minute; force-closed tombstones are excluded by the
+    // forcedClosed=false equality filter.
+    const expiredRoots = await firestoreListIdleRoomRoots(
+      env, token, now - ROOM_IDLE_TIMEOUT_MS, pageSize
+    );
+    for (const rootSnap of expiredRoots) {
+      const documentId = String(rootSnap.name || '').split('/').pop() || '';
+      if (!documentId.startsWith(ROOM_PREFIX)) continue;
+      const code = documentId.slice(ROOM_PREFIX.length);
+      if (!/^\d{4}$/.test(code)) continue;
+      scanned += 1;
+      const root = rootSnap.data || {};
+      const roomSnap = await firestoreGet(env, token, roomDocPath(code));
+      const room = roomSnap && roomSnap.data || {};
+      const baseline = roomLastActivityMs(room, root);
+      const idle = !baseline || now - baseline > ROOM_IDLE_TIMEOUT_MS;
+
+      if (!roomSnap || root.forcedClosed === true || room.forcedClosed === true || idle) {
+        try {
+          await forceCloseRoom(env, token, code, roomSnap, rootSnap, now,
+            root.forcedClosed === true || room.forcedClosed === true
+              ? 'force-close-tombstone-repair' : 'idle-timeout');
+          forceClosed += 1;
+        } catch (error) {
+          if (error instanceof HttpError && error.status === 409) {
+            conflicts += 1;
+            continue;
+          }
+          throw error;
+        }
+        continue;
+      }
+
+      // A newer protected Room marker wins over a legacy Root marker. Refresh
+      // the Root index field so this room leaves the expired query immediately.
+      const migrationWrites = [];
+      if (timestampMs(root.lastActivityAt) !== baseline || root.forcedClosed !== false) {
+        migrationWrites.push(patchWrite(env, rootDocPath(code), {
+          forcedClosed: false,
+          lastActivityAt: baseline
+        }, rootSnap.updateTime));
+      }
+      if (timestampMs(room.lastActivityAt) !== baseline) {
+        migrationWrites.push(patchWrite(env, roomDocPath(code), {
+          lastActivityAt: baseline
+        }, roomSnap.updateTime));
+      }
+      if (migrationWrites.length) {
+        try {
+          await firestoreCommit(env, token, migrationWrites);
+          migrated += 1;
+        } catch (error) {
+          if (error instanceof HttpError && error.status === 409) {
+            conflicts += 1;
+            continue;
+          }
+          throw error;
+        }
+      }
+    }
+    hasNextPage = expiredRoots.length >= pageSize;
+    nextState = {
+      lastSweepAt: now,
+      bootstrapCompleted: true,
+      bootstrapCompletedAt: Number(state.bootstrapCompletedAt || now),
+      nextPageToken: '',
+      cycleScanned: 0,
+      cycleForceClosed: 0,
+      cycleMigrated: 0,
+      lastPageScanned: scanned,
+      lastPageForceClosed: forceClosed,
+      lastPageMigrated: migrated,
+      lastPageConflicts: conflicts,
+      lastCompletedAt: now,
+      lastCompletedScanned: scanned,
+      lastCompletedForceClosed: forceClosed,
+      lastCompletedMigrated: migrated,
+      idleTimeoutMs: ROOM_IDLE_TIMEOUT_MS,
+      sweepMode: 'indexed-expired-roots'
+    };
   }
 
-  const previousScanned = Math.max(0, Number(state.cycleScanned || 0));
-  const previousClosed = Math.max(0, Number(state.cycleForceClosed || 0));
-  const previousMigrated = Math.max(0, Number(state.cycleMigrated || 0));
-  const hasNext = !!page.nextPageToken;
-  const nextState = {
-    lastSweepAt: now,
-    nextPageToken: page.nextPageToken || '',
-    cycleScanned: hasNext ? previousScanned + scanned : 0,
-    cycleForceClosed: hasNext ? previousClosed + forceClosed : 0,
-    cycleMigrated: hasNext ? previousMigrated + migrated : 0,
-    lastPageScanned: scanned,
-    lastPageForceClosed: forceClosed,
-    lastPageMigrated: migrated,
-    lastPageConflicts: conflicts,
-    lastCompletedAt: hasNext ? Number(state.lastCompletedAt || 0) : now,
-    lastCompletedScanned: hasNext ? Number(state.lastCompletedScanned || 0) :
-      previousScanned + scanned,
-    lastCompletedForceClosed: hasNext ? Number(state.lastCompletedForceClosed || 0) :
-      previousClosed + forceClosed,
-    lastCompletedMigrated: hasNext ? Number(state.lastCompletedMigrated || 0) :
-      previousMigrated + migrated,
-    idleTimeoutMs: ROOM_IDLE_TIMEOUT_MS
-  };
   if (stateSnap) {
     await firestoreCommit(env, token, [
       patchWrite(env, ROOM_MAINTENANCE_PATH, nextState, stateSnap.updateTime)
@@ -2142,7 +2224,9 @@ async function sweepStaleRooms(env, options = {}) {
     forceClosed,
     migrated,
     conflicts,
-    hasNextPage: hasNext,
+    hasNextPage,
+    bootstrapCompleted: nextState.bootstrapCompleted,
+    sweepMode: nextState.sweepMode,
     idleTimeoutMs: ROOM_IDLE_TIMEOUT_MS,
     lastCompletedScanned: nextState.lastCompletedScanned,
     lastCompletedForceClosed: nextState.lastCompletedForceClosed,
