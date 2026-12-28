@@ -186,7 +186,7 @@ test('two simultaneous applicants cannot overwrite the first pending request', a
   assert.equal(attempts.filter(x => x.status === 'fulfilled').length, 1);
   assert.equal(attempts.filter(x => x.status === 'rejected').length, 1);
   const rootRequest = fixture.docs.get(rootPath).data.vacantSeats.p_old.pendingRequest;
-  const publicRequest = fixture.docs.get(roomPath).data.seatTakeoverRequests.p_old;
+  const publicRequest = readRoomRecord(fixture).seatTakeoverRequests.p_old;
   assert.ok(rootRequest.requestId);
   assert.equal(publicRequest.requestId, rootRequest.requestId);
   assert.equal(publicRequest.uid, undefined);
@@ -285,11 +285,11 @@ test('revoked host-kicked identities cannot be reactivated by ensure-seat activa
 test('client-writable public request hints cannot lock a vacancy without a Root pending request', async () => {
   const fixture = makeFixture();
   await releaseFixture(fixture);
-  const roomRecord = fixture.docs.get(roomPath);
-  roomRecord.data.seatTakeoverRequests = {
+  const roomRecord = readRoomRecord(fixture);
+  roomRecord.seatTakeoverRequests = {
     p_old: { requestId: 'forged-public-request', playerId: 'p_forged', displayName: '假申請' }
   };
-  fixture.docs.set(roomPath, roomRecord);
+  writeRoomRecord(fixture, roomRecord);
   const request = await __test.requestSeatTakeover(env, token, 'uid-real', CODE, 'p_old', 'p_real', '真正申請者', GAME);
   assert.ok(request.requestId);
   const publicRequest = fixture.docs.get(roomPath).data.seatTakeoverRequests.p_old;
@@ -301,12 +301,12 @@ test('client-writable public request hints cannot lock a vacancy without a Root 
 test('legacy Bot vacancy can be registered only after trusted Seat/UID ownership is inactive', async () => {
   const fixture = makeFixture();
   const roomRecord = fixture.docs.get(roomPath);
-  const oldPlayer = roomRecord.data.players.find(p => p.id === 'p_old');
+  const oldPlayer = roomRecord.players.find(p => p.id === 'p_old');
   oldPlayer.seatStatus = 'vacant';
   oldPlayer.legacyBotVacancy = true;
   oldPlayer.vacatedPlayerId = 'p_old';
   oldPlayer.authUid = '';
-  roomRecord.data.playerAuth = roomRecord.data.playerAuth.filter(row => row.id !== 'p_old');
+  roomRecord.playerAuth = roomRecord.data.playerAuth.filter(row => row.id !== 'p_old');
   fixture.docs.set(roomPath, roomRecord);
   const rootRecord = fixture.docs.get(rootPath);
   rootRecord.data.activeSeats = 1;
