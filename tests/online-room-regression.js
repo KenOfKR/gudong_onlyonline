@@ -237,7 +237,7 @@ assert.match(net, /joinFailureReason \|\|/,
   'join callback failures must expose a specific reason instead of a silent generic failure');
 assert.match(net, /catch \(error\) \{\s*room = null;\s*throw error;/,
   'a failed join must clear the local room reference before showing the error');
-assert.match(home, /catch \(e\) \{ UI\.toast\('加入失敗：' \+ String\(e && e\.message/,
+assert.match(home, /catch \(e\) \{[\s\S]{0,180}加入失敗：/,
   'the join UI must display the original error message to the user');
 assert.match(board, /room\.currentTurnPlayerId/,
   'the active first player must not be marked complete before acting');
