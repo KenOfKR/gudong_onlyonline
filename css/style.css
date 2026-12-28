@@ -967,3 +967,18 @@ header.top .font-btn { white-space:nowrap; }
 #quick.grid .btn { min-width:0; overflow-wrap:anywhere; }
 #intel .row > * { min-width:0; overflow-wrap:anywhere; }
 #intel .row { flex-wrap:wrap; }
+
+/* v10.11.68: keep seat labels/checkmarks readable and expose Start only to the trusted online host. */
+.seat .chip { overflow: visible; }
+.seat .chip span { max-width: 84px; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; word-break: normal; }
+.seat .done {
+  width: 20px; height: 20px; right: -8px; bottom: -8px;
+  z-index: 8; font-size: 13px; line-height: 1; font-weight: 900;
+}
+@media (max-width: 520px) {
+  #board[data-online-host="1"] #bFill:not([hidden]) { display: inline-flex !important; }
+  #bRoom { max-width: 100%; overflow: visible; text-overflow: clip; white-space: normal; }
+  .seat .chip { max-width: 70px; overflow: visible; }
+  .seat .chip span { max-width: 66px; font-size: 11px; }
+  .seat .done { width: 20px; height: 20px; right: -8px; bottom: -8px; font-size: 13px; }
+}
