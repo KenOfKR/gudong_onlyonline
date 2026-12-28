@@ -468,6 +468,9 @@ function findOwnedBotReplacement(room, playerId) {
 }
 
 function canActivateSeat(seat, wasAlreadyActive, room, playerId) {
+  // Host-released and transferred identities are permanently revoked for this
+  // generation; the public room still contains the vacant seat object.
+  if (seat && (seat.revokedByHost === true || seat.revokedByTakeover === true)) return false;
   if (wasAlreadyActive) return true;
   if (!seat || !room) return false;
   // A stale leave/deactivate request may have flipped the authorization docs inactive
@@ -1186,7 +1189,7 @@ async function requestSeatTakeover(env,token,uid,code,seatId,playerId,displayNam
  if(String(vacancy.oldUid||'')===uid)throw new HttpError(403,'原座位持有人不能透過接手流程重新申請自己的座位。',false,'REQUESTER_OLD_OWNER');
  if(vacancy.pendingRequest&&vacancy.pendingRequest.requestId)throw new HttpError(409,'已有其他玩家申請這個空位，請等待房主處理。',false,'SEAT_REQUEST_PENDING');
  const publicRequests=room.seatTakeoverRequests||{};
- if(publicRequests[seatId]&&publicRequests[seatId].requestId)throw new HttpError(409,'已有其他玩家申請這個空位，請等待房主處理。',false,'SEAT_REQUEST_PENDING');
+ // Root is the only authoritative lock; ignore client-writable public request hints.
  const applicant=await firestoreGet(env,token,uidDocPath(code,uid,ctx.generation));
  if(applicant){
   if(String(applicant.data.playerId||'')!==newId||applicant.data.active===true||String(applicant.data.authUid||'')!==uid||String(applicant.data.roomId||'')!==code||!generationMatches(applicant.data,ctx.generation))
