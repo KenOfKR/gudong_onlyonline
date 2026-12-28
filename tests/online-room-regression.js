@@ -188,6 +188,12 @@ const secureJoinFlow = body(security, '  Net.join = async options => {', '  // R
 assert(secureJoinFlow.indexOf('joined = await originalJoin(joinOptions)') <
   secureJoinFlow.indexOf('await Security.activateOwnSeat(joined)'),
   'seat activation must remain after the room write/join completes');
+assert(secureJoinFlow.includes('waitForFirebaseUser(timeoutMs = 20000)') === false,
+  'Firebase auth wait belongs to the shared helper, not the join wrapper');
+assert(secureJoinFlow.includes('ownsCommittedSeat') && secureJoinFlow.includes('Net.leave(true, false, false)'),
+  'failed join must roll back only its exact committed player ID without creating lobby presence');
+assert(security.includes('async function waitForFirebaseUser(timeoutMs = 20000)'),
+  'Firebase Auth state initialization must have a bounded 20-second join window');
 
 function cloneJson(value) {
   return JSON.parse(JSON.stringify(value));
