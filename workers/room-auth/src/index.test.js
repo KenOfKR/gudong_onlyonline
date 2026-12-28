@@ -455,6 +455,13 @@ test('the original revoked UID can request and reclaim its own released seat', a
   assert.equal(result.status, 'active');
   assert.equal(fixture.docs.get(uidPath('uid-old')).data.active, true);
   assert.equal(fixture.docs.get(seatPath(request.playerId)).data.authUid, 'uid-old');
+  const room = readRoomRecord(fixture);
+  const restored = room.players.find(player => player.id === result.playerId);
+  assert.ok(restored);
+  assert.equal(restored.seatIndex, 1);
+  assert.equal(restored.colorId, 'green');
+  assert.equal(restored.authUid, 'uid-old',
+    'the original Firebase UID must reclaim its exact former seat and color');
 });
 
 
