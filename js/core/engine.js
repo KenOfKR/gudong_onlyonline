@@ -254,11 +254,11 @@
     const humanCount = room.players.filter(player => player && !player.isBot).length;
     let botCount = room.players.filter(player => player && player.isBot).length;
 
-    // Online lobbies require at least five humans; no more than three Bots
-    // may be added to reach the fixed eight-seat table.
-    if (onlineRoom && (humanCount < 5 || botCount > 3)) return false;
+    // Online lobbies are human-only: all eight seats must be occupied by humans.
+    // Offline simulations retain their existing Bot fill behavior.
+    if (onlineRoom && (humanCount !== 8 || botCount !== 0)) return false;
 
-    const maxBots = onlineRoom ? 3 : 8;
+    const maxBots = onlineRoom ? 0 : 8;
     const used = new Set(room.players.map(p => p.name));
     const pool = U.shuffle(GD.Roster.list.filter(b => !used.has(b.name)));
     while (room.players.length < 8 && botCount < maxBots && pool.length) {
@@ -268,7 +268,7 @@
       }
     }
     return room.players.length === 8 &&
-      (!onlineRoom || (humanCount >= 5 && botCount <= 3));
+      (!onlineRoom || (humanCount === 8 && botCount === 0));
   };
 
   Engine.setColor = function (room, pid, colorId) {
@@ -507,7 +507,7 @@
     if (isOnlineRoom(room)) {
       const humanCount = room.players.filter(player => player && !player.isBot).length;
       const botCount = room.players.filter(player => player && player.isBot).length;
-      if (humanCount < 5 || botCount > 3) return false;
+      if (humanCount !== 8 || botCount !== 0) return false;
     }
     repairSeatIndexes(room);
     if (!Engine.assignRoles(room)) return false;
