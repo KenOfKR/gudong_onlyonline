@@ -1,0 +1,19 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "GudongRoomSecurity",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "forcedClosed",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "lastActivityAt",
+          "order": "ASCENDING"
+        }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}
