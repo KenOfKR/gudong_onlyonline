@@ -314,6 +314,21 @@ async function main() {
       status: 'playing', gameId: startGameId, rev: 1
     }));
 
+    // A completed room cannot be changed back to gameplay without another
+    // fresh Worker-issued permit; a stale permit is tied to rev 0 only.
+    await env.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      await updateDoc(doc(adminDb, 'GudongOnlineGame', startRoomDocId), {
+        status: 'gameover', rev: 2
+      });
+      await updateDoc(doc(adminDb, 'GudongRoomSecurity', startRoomDocId), {
+        startPermit: null
+      });
+    });
+    await assertFails(updateDoc(startRoomRef, {
+      status: 'playing', gameId: 'g_restart_without_permit', rev: 3
+    }));
+
     // Server-owned room lifecycle fields and force-close tombstones cannot be
     // overwritten by an old or malicious tab.
     await assertFails(updateDoc(startRoomRef, { lastActivityAt: Date.now() }));
