@@ -297,10 +297,11 @@ async function getOrCreateRoomActivity(env, token, code, roomSnap, now = Date.no
   let snapshot = await firestoreGet(env, token, path);
   if (snapshot) return snapshot;
   const serverWriteAt = firestoreTimestampMs(roomSnap && roomSnap.updateTime);
-  const legacyUpdatedAt = roomUpdatedAtMs(roomSnap && roomSnap.data || {});
+  // Firestore's server updateTime is the only safe migration source. Never
+  // trust the client-writable room.updatedAt field for activity or expiry.
   const record = {
     roomId: String(code),
-    lastActivityAt: serverWriteAt || legacyUpdatedAt || 0,
+    lastActivityAt: serverWriteAt || 0,
     createdAt: now,
     source: 'legacy-firestore-update-time',
     closedAt: 0,
