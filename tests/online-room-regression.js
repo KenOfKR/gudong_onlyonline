@@ -144,8 +144,8 @@ assert(board.includes('activeIndexesValid') && board.includes('暫離：'),
 assert(board.includes('renderSeatDecision') && board.includes('seatDecisionKey') &&
   board.includes('data-act="dismiss-seat-decision"'),
   'seat rejection and cooldown notices must persist until acknowledged or superseded');
-assert(board.includes('retryAfterAt'),
-  'the persistent rejection notice must retain the cooldown deadline');
+assert(board.includes('retryAfterAt') && board.includes('durableDecision'),
+  'the persistent rejection notice must recover its durable Worker decision even after cooldown expiry');
 assert(board.includes('RoomSecurity.approveSeatTakeover(room, seatId, requestId)') &&
   board.includes('RoomSecurity.rejectSeatTakeover(room, seatId, requestId)'),
   'host review controls must call the Worker-backed approval/rejection APIs');
@@ -234,6 +234,8 @@ assert.match(index, /VERSION\.txt\?check=/,
 assert.match(index, /v10\.11\.68/);
 assert.match(home, /enterInFlight/,
   'duplicate join clicks must be serialized in the UI');
+assert.match(home, /replace\(\/\\D\/g/,
+  'room-code normalization must remove non-digits using a valid digit regex');
 assert.match(home, /gudong:last-online-room-code:v1/,
   'the selected room code must survive reload instead of reverting to 8888');
 assert.match(net, /active-room closed flag repair failed/,
