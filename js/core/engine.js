@@ -248,6 +248,56 @@
     }
   }
 
+  Engine.normalizeOnlineSeats = function (room) {
+    if (!room || !isOnlineRoom(room) || !Array.isArray(room.players)) return false;
+    let changed = false;
+    const activeGame = !['waiting', 'gameover'].includes(String(room.status || ''));
+    if (!activeGame) {
+      const botIds = new Set(room.players.filter(player => player && player.isBot).map(player => String(player.id || '')));
+      if (botIds.size) {
+        room.players = room.players.filter(player => !player || !player.isBot);
+        if (Array.isArray(room.playerAuth)) {
+          room.playerAuth = room.playerAuth.filter(row => row && !botIds.has(String(row.id || '')));
+        }
+        changed = true;
+      }
+      return changed;
+    }
+
+    (room.players || []).filter(player => player && player.isBot).forEach(player => {
+      const oldBotId = String(player.id || '');
+      const previousHumanId = String(player.replacedHumanId || '');
+      const vacantId = previousHumanId || ('vacant_' + oldBotId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80));
+      const vacantName = String(player.replacedHumanName || player.name || '空位');
+      player.id = vacantId;
+      player.name = vacantName;
+      player.isBot = false;
+      player.seatStatus = 'vacant';
+      player.vacatedPlayerId = previousHumanId;
+      player.vacatedPlayerName = vacantName;
+      player.vacatedAt = Number(player.replacedAt || Date.now());
+      delete player.botId;
+      delete player.genes;
+      delete player.replacedHumanId;
+      delete player.replacedHumanName;
+      delete player.replacedAt;
+      delete player.replaceReason;
+      delete player.reclaimable;
+      delete player.replacedHumanWasHost;
+      delete player.replacedHostSuccessorId;
+      migratePlayerIdInRoom(room, oldBotId, vacantId, vacantName);
+      if (Array.isArray(room.spectators)) {
+        room.spectators = room.spectators.filter(s => String(s && s.id || '') !== previousHumanId);
+      }
+      changed = true;
+    });
+    if (changed && Array.isArray(room.playerAuth)) {
+      const validIds = new Set(room.players.filter(player => player && !player.isBot).map(player => String(player.id || '')));
+      room.playerAuth = room.playerAuth.filter(row => row && validIds.has(String(row.id || '')));
+    }
+    return changed;
+  };
+
   Engine.fillBots = function (room) {
     if (!room || !Array.isArray(room.players)) return false;
     const onlineRoom = isOnlineRoom(room);
