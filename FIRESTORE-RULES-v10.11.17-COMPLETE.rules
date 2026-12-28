@@ -480,6 +480,7 @@ service cloud.firestore {
 
       allow read: if request.auth != null;
       allow create: if request.auth != null
+        && request.resource.data.get('status', '') == 'waiting'
         && !trustedRootForceClosed()
         && !request.resource.data.keys().hasAny([
           'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason'
