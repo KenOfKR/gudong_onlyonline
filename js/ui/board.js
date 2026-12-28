@@ -9,7 +9,29 @@
   const seatRequestCooldowns = new Map();
   const seatRequestInFlight = new Set();
   const pendingSeatApplications = new Map();
+  const seatDecisionTimers = new Map();
   const seenHostTransferDecisions = new Set();
+  const seatApplicationKey = roomId => `gudong:seat-application:v1:${String(roomId || '')}:${String(Net.localPlayerId ? Net.localPlayerId() : Net.myId || '')}`;
+  const seatDecisionKey = roomId => `gudong:seat-decision:v1:${String(roomId || '')}:${String(Net.localPlayerId ? Net.localPlayerId() : Net.myId || '')}`;
+  function saveSeatDecision(roomId, notice) {
+    GD.store.set(seatDecisionKey(roomId), { roomId: String(roomId), ...notice, updatedAt: Date.now() });
+  }
+  function renderSeatDecision(roomId) {
+    const notice = GD.store.get(seatDecisionKey(roomId), null);
+    if (!notice || String(notice.roomId || '') !== String(roomId)) return '';
+    const remaining = Math.max(0, Number(notice.retryAfterAt || 0) - Date.now());
+    if (remaining > 0 && !seatDecisionTimers.has(String(roomId))) {
+      const timer = setTimeout(() => {
+        seatDecisionTimers.delete(String(roomId));
+        UI.render();
+      }, 1000);
+      seatDecisionTimers.set(String(roomId), timer);
+    }
+    const cooldown = notice.status === 'rejected'
+      ? (remaining > 0 ? `・冷卻剩餘 ${Math.ceil(remaining / 1000)} 秒` : '・冷卻已結束，可重新申請')
+      : '';
+    return ` <span class="xs" style="display:inline-flex;align-items:center;gap:6px;color:${notice.status === 'rejected' ? '#b91c1c' : '#166534'};font-weight:800">${U.esc(notice.message || '')}${cooldown}<button type="button" class="btn" data-act="dismiss-seat-decision" data-room-id="${U.esc(roomId)}" style="padding:1px 6px;font-size:10px">知道了</button></span>`;
+  }
 
   const PHASE = {
     waiting: '等待掌眼人入座（滿 8 人發牌）',
@@ -454,10 +476,15 @@
       if (!result || result.status !== 'pending' || !result.requestId || !result.playerId) {
         throw new Error('伺服器未確認收到申請，請重新整理後查看空位狀態。');
       }
-      pendingSeatApplications.set(String(room.roomId) + '|' + String(result.playerId), {
+      const application = {
         roomId: String(room.roomId), playerId: String(result.playerId),
         requestId: String(result.requestId), state: 'pending'
-      });
+      };
+      pendingSeatApplications.set(String(room.roomId) + '|' + String(result.playerId), application);
+      GD.store.set(seatApplicationKey(room.roomId), application);
+      saveSeatDecision(room.roomId, { status: 'pending', playerId: String(result.playerId),
+        message: '接手申請已送出，等待房主審核。', retryAfterAt: 0 });
+      UI.render();
       UI.toast('已送出接手申請，等待房主審核。', 'ok');
     } catch (error) {
       const retryAfterMs = Math.max(0, Number(error && error.retryAfterMs) || 0);
@@ -477,6 +504,11 @@
   // even when another player is the one pressing Approve/Reject.
   GD.bus.on('room', updatedRoom => {
     if (!updatedRoom || !updatedRoom.roomId) return;
+    const persistedApplication = GD.store.get(seatApplicationKey(updatedRoom.roomId), null);
+    if (persistedApplication && persistedApplication.state === 'pending' &&
+        String(persistedApplication.roomId || '') === String(updatedRoom.roomId)) {
+      pendingSeatApplications.set(String(updatedRoom.roomId) + '|' + String(persistedApplication.playerId || ''), persistedApplication);
+    }
     for (const [key, application] of pendingSeatApplications) {
       if (application.roomId !== String(updatedRoom.roomId) || application.state !== 'pending') continue;
       const approvedSeat = (updatedRoom.players || []).find(player =>
@@ -485,6 +517,10 @@
       if (approvedSeat) {
         application.state = 'approved';
         pendingSeatApplications.delete(key);
+        GD.store.remove(seatApplicationKey(updatedRoom.roomId));
+        saveSeatDecision(updatedRoom.roomId, { status: 'approved', playerId: application.playerId,
+          message: '房主已批准你的接手申請，已取得座位。', retryAfterAt: 0 });
+        UI.render();
         UI.toast('房主已批准你的接手申請，已取得座位。', 'ok');
         continue;
       }
@@ -492,12 +528,25 @@
       if (retryAfter > Date.now()) {
         application.state = 'rejected';
         pendingSeatApplications.delete(key);
+        GD.store.remove(seatApplicationKey(updatedRoom.roomId));
         const remaining = retryAfter - Date.now();
         seatRequestCooldowns.set(String(Net.myId || ''), retryAfter);
+        saveSeatDecision(updatedRoom.roomId, { status: 'rejected', playerId: application.playerId,
+          message: '房主已拒絕你的接手申請。', retryAfterAt: retryAfter });
         UI.render();
         UI.toast('房主已拒絕申請，冷卻剩餘 ' + Math.ceil(remaining / 1000) + ' 秒。', 'warn');
       }
     }
+  });
+
+  UI.on('dismiss-seat-decision', roomId => {
+    if (String(roomId || '') !== String((Net.room() || {}).roomId || '')) return;
+    const key = seatDecisionKey(roomId);
+    GD.store.remove(key);
+    const timer = seatDecisionTimers.get(String(roomId));
+    if (timer) clearTimeout(timer);
+    seatDecisionTimers.delete(String(roomId));
+    UI.render();
   });
 
   async function handleSeatReview(approve, seatId, requestId) {
@@ -644,7 +693,8 @@
       player && !player.isBot && player.seatStatus === 'away')
       .map(player => U.esc(player.name || '玩家'));
     const awayText = awayNames.length ? `・暫離：${awayNames.join('、')}` : '';
-    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${awayText}${lobbyWanderText}${specHtml}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}`);
+    const seatDecisionHtml = Net.mode() === 'online' ? renderSeatDecision(room.roomId) : '';
+    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${awayText}${lobbyWanderText}${specHtml}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}${seatDecisionHtml}`);
 
     UI.text('bRound', rd ? `第 ${rd.roundNum} 回合` : '大廳準備中');
     const vacancyPaused = !!(Engine.hasVacantOnlineSeats && Engine.hasVacantOnlineSeats(room));
