@@ -5,12 +5,19 @@ const ROOM_PREFIX = 'v9_room_';
 const MAX_PLAYERS = 8;
 const RESERVATION_MS = 120000;
 const HOST_STALE_MS = 25000;
-const ROOM_STALE_MS = 10 * 60 * 1000;
+const ROOM_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+function roomIdleTimeoutMs(env) {
+  const configured = Number(env && env.ROOM_IDLE_TIMEOUT_MS);
+  return Number.isFinite(configured) && configured >= 60000 ? Math.min(configured, 24 * 60 * 60 * 1000) : ROOM_IDLE_TIMEOUT_MS;
+}
 const enc = new TextEncoder();
 
 let cachedToken = '';
 let cachedTokenUntil = 0;
 let cachedKeyId = '';
+let idleSweepInFlight = null;
+let idleSweepLastAt = 0;
+let idleSweepLastResult = null;
 
 class HttpError extends Error {
   constructor(status, message, retryable, code, retryAfterMs) {
@@ -247,6 +254,239 @@ async function firestoreList(env, token, path, limit) {
   }));
 }
 
+async function firestoreListPage(env, token, path, pageSize = 500, pageToken = '') {
+  const params = new URLSearchParams({ pageSize: String(Math.max(1, Math.min(1000, Number(pageSize) || 500))) });
+  if (pageToken) params.set('pageToken', pageToken);
+  const response = await fetch(documentName(env, path) + '?' + params.toString(), {
+    headers: { authorization: 'Bearer ' + token }
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new HttpError(response.status >= 500 ? 503 : response.status,
+      firestoreErrorMessage(payload, 'Firestore 房間清單讀取失敗。'));
+  }
+  return {
+    documents: (payload.documents || []).map(doc => ({
+      data: decodeFields(doc.fields || {}),
+      updateTime: doc.updateTime || null,
+      name: doc.name,
+      id: String(doc.name || '').split('/').pop()
+    })),
+    nextPageToken: String(payload.nextPageToken || '')
+  };
+}
+
+function firestoreTimestampMs(value) {
+  const parsed = Date.parse(String(value || ''));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function roomActivityDocPath(code) {
+  return 'GudongRoomActivity/' + ROOM_PREFIX + String(code);
+}
+
+function idleRoomError(reason = 'idle-timeout') {
+  const message = reason === 'idle-timeout'
+    ? '此房間已超過 10 分鐘沒有真人活動，已由伺服器強制關閉，不能重新加入。請建立新房間。'
+    : '此房間已由伺服器關閉，不能重新加入。請建立新房間。';
+  return new HttpError(410, message, false, 'ROOM_IDLE_CLOSED');
+}
+
+async function getOrCreateRoomActivity(env, token, code, roomSnap, now = Date.now()) {
+  const path = roomActivityDocPath(code);
+  let snapshot = await firestoreGet(env, token, path);
+  if (snapshot) return snapshot;
+  const serverWriteAt = firestoreTimestampMs(roomSnap && roomSnap.updateTime);
+  // Firestore's server updateTime is the only safe migration source. Never
+  // trust the client-writable room.updatedAt field for activity or expiry.
+  const record = {
+    roomId: String(code),
+    lastActivityAt: serverWriteAt || 0,
+    createdAt: now,
+    source: 'legacy-firestore-update-time',
+    closedAt: 0,
+    closedReason: ''
+  };
+  try {
+    await firestoreCommit(env, token, [createWrite(env, path, record)]);
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.retryable !== true) throw error;
+  }
+  snapshot = await firestoreGet(env, token, path);
+  if (snapshot) return snapshot;
+  throw new HttpError(503, '無法初始化房間伺服器活動紀錄，已停止加入以保護房間狀態。');
+}
+
+async function forceCloseIdleRoom(env, token, code, roomSnap, activitySnap, now = Date.now()) {
+  const activity = activitySnap && activitySnap.data || {};
+  if (Number(activity.closedAt || 0) > 0) return { closed: false, alreadyClosed: true };
+  const lastActivityAt = Number(activity.lastActivityAt || 0);
+  if (!roomSnap || !roomSnap.updateTime) throw new HttpError(409, '房間版本資料缺失，無法安全執行逾時關閉。', true);
+  if (lastActivityAt > 0 && now - lastActivityAt < roomIdleTimeoutMs(env)) {
+    return { closed: false, alreadyClosed: false };
+  }
+  const writes = [
+    patchWrite(env, roomDocPath(code), {
+      closed: true,
+      closedReason: 'idle-timeout',
+      closedAt: timestampNow(),
+      closedBy: 'gudong-room-auth-idle-sweeper'
+    }, roomSnap.updateTime),
+    patchWrite(env, roomActivityDocPath(code), {
+      roomId: String(code),
+      lastActivityAt: lastActivityAt || 0,
+      closedAt: now,
+      closedReason: 'idle-timeout',
+      closedBy: 'gudong-room-auth-idle-sweeper'
+    }, activitySnap && activitySnap.updateTime)
+  ];
+  await firestoreCommit(env, token, writes);
+  return { closed: true, alreadyClosed: false, roomCode: String(code), lastActivityAt, closedAt: now };
+}
+
+async function assertRoomActivityOpen(env, token, code, roomSnap, now = Date.now()) {
+  if (!roomSnap) {
+    const marker = await firestoreGet(env, token, roomActivityDocPath(code));
+    if (marker) {
+      const data = marker.data || {};
+      if (Number(data.closedAt || 0) > 0) throw idleRoomError(String(data.closedReason || 'idle-timeout'));
+      const lastActivityAt = Number(data.lastActivityAt || 0);
+      if (!lastActivityAt || now - lastActivityAt >= roomIdleTimeoutMs(env)) {
+        await firestoreCommit(env, token, [patchWrite(env, roomActivityDocPath(code), {
+          lastActivityAt: lastActivityAt || 0, closedAt: now,
+          closedReason: 'idle-timeout', closedBy: 'gudong-room-auth-idle-sweeper'
+        }, marker.updateTime)]);
+        throw idleRoomError('idle-timeout');
+      }
+    }
+    return null;
+  }
+  const room = roomSnap.data || {};
+  if (room.closed === true) throw idleRoomError(String(room.closedReason || 'closed'));
+  const activitySnap = await getOrCreateRoomActivity(env, token, code, roomSnap, now);
+  const activity = activitySnap.data || {};
+  if (Number(activity.closedAt || 0) > 0) {
+    throw idleRoomError(String(activity.closedReason || 'idle-timeout'));
+  }
+  const lastActivityAt = Number(activity.lastActivityAt || 0);
+  if (!lastActivityAt || now - lastActivityAt >= roomIdleTimeoutMs(env)) {
+    await forceCloseIdleRoom(env, token, code, roomSnap, activitySnap, now);
+    throw idleRoomError('idle-timeout');
+  }
+  return activitySnap;
+}
+
+async function touchRoomActivity(env, token, code, uid, kind = 'authenticated-presence') {
+  const roomSnap = await firestoreGet(env, token, roomDocPath(code));
+  if (!roomSnap) throw new HttpError(404, '找不到房間，無法更新活動紀錄。');
+  const activitySnap = await assertRoomActivityOpen(env, token, code, roomSnap);
+  const now = Date.now();
+  await firestoreCommit(env, token, [
+    patchWrite(env, roomActivityDocPath(code), {
+      lastActivityAt: now,
+      lastActivityUid: String(uid || ''),
+      lastActivityKind: String(kind || 'authenticated-presence'),
+      heartbeatCount: Math.max(0, Number(activitySnap && activitySnap.data && activitySnap.data.heartbeatCount || 0)) + 1
+    }, activitySnap.updateTime)
+  ]);
+  return { roomCode: String(code), lastActivityAt: now };
+}
+
+async function sweepStaleRooms(env, token, now = Date.now()) {
+  let pageToken = '';
+  let scanned = 0;
+  let closed = 0;
+  let alreadyClosed = 0;
+  let deferred = 0;
+  let pages = 0;
+  do {
+    const page = await firestoreListPage(env, token, 'GudongOnlineGame', 500, pageToken);
+    pages += 1;
+    for (const item of page.documents) {
+      if (!String(item.id || '').startsWith(ROOM_PREFIX)) continue;
+      scanned += 1;
+      const code = String(item.id).slice(ROOM_PREFIX.length);
+      if (!/^\d{4}$/.test(code)) continue;
+      try {
+        const roomSnap = { data: item.data, updateTime: item.updateTime, name: item.name };
+        const activitySnap = await getOrCreateRoomActivity(env, token, code, roomSnap, now);
+        const activity = activitySnap.data || {};
+        if (Number(activity.closedAt || 0) > 0) {
+          alreadyClosed += 1;
+          if (item.data.closed !== true || String(item.data.closedReason || '') !== String(activity.closedReason || 'idle-timeout')) {
+            await firestoreCommit(env, token, [patchWrite(env, roomDocPath(code), {
+              closed: true,
+              closedReason: String(activity.closedReason || 'idle-timeout'),
+              closedAt: timestampNow(),
+              closedBy: 'gudong-room-auth-idle-sweeper'
+            }, item.updateTime)]);
+            closed += 1;
+          }
+          continue;
+        }
+        const lastActivityAt = Number(activity.lastActivityAt || 0);
+        if (!lastActivityAt || now - lastActivityAt >= roomIdleTimeoutMs(env)) {
+          await forceCloseIdleRoom(env, token, code, roomSnap, activitySnap, now);
+          closed += 1;
+        }
+      } catch (error) {
+        // A concurrent authenticated heartbeat wins by changing the activity
+        // document updateTime; skip this room and let the next cron pass retry.
+        if (error instanceof HttpError && error.retryable === true) { deferred += 1; continue; }
+        throw error;
+      }
+    }
+    pageToken = page.nextPageToken;
+  } while (pageToken && pages < 1000);
+  const result = {
+    scanned, closed, alreadyClosed, pages,
+    idleTimeoutMs: roomIdleTimeoutMs(env),
+    complete: !pageToken,
+    deferred,
+    lastSweepAt: now
+  };
+  try {
+    await persistIdleSweepReport(env, token, result);
+    result.reportPersisted = true;
+  } catch (error) {
+    result.reportPersisted = false;
+    console.error('[room-auth] could not persist idle sweep report', String(error && error.message || error));
+  }
+  return result;
+}
+
+async function persistIdleSweepReport(env, token, report) {
+  const path = 'GudongRoomActivityMeta/idleSweep';
+  const durableReport = Object.assign({}, report, { reportPersisted: true });
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const snapshot = await firestoreGet(env, token, path);
+    try {
+      await firestoreCommit(env, token, [snapshot
+        ? patchWrite(env, path, durableReport, snapshot.updateTime)
+        : createWrite(env, path, durableReport)]);
+      return true;
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.retryable !== true || attempt === 2) throw error;
+    }
+  }
+  return false;
+}
+
+async function runIdleRoomSweep(env, token) {
+  if (idleSweepInFlight) return idleSweepInFlight;
+  if (idleSweepLastResult && Date.now() - idleSweepLastAt < 60000) {
+    return Object.assign({}, idleSweepLastResult, { throttled: true });
+  }
+  idleSweepInFlight = sweepStaleRooms(env, token)
+    .then(result => {
+      idleSweepLastAt = Date.now();
+      idleSweepLastResult = result;
+      return result;
+    })
+    .finally(() => { idleSweepInFlight = null; });
+  return idleSweepInFlight;
+}
+
 function createWrite(env, path, data) {
   return {
     update: { name: documentResourceName(env, path), fields: encodeFields(data) },
@@ -372,14 +612,10 @@ function roomUpdatedAtMs(room) {
   const parsed = Date.parse(String(value || ''));
   return Number.isFinite(parsed) ? parsed : 0;
 }
-function isRoomClosedOrStale(room, now) {
-  const updatedAt = roomUpdatedAtMs(room);
-  const status = String(room && room.status || '');
-  // Only idle lobbies and completed matches may expire by inactivity.
-  // A live game is durable even when nobody has written for ten minutes.
-  const staleEligible = status === 'waiting' || status === 'gameover';
-  return staleEligible && (!!(room && room.closed === true) ||
-    (updatedAt > 0 && now - updatedAt > ROOM_STALE_MS));
+function isRoomClosedOrStale(room) {
+  // Public updatedAt is client-writable and is not authoritative activity.
+  // Only the Worker-owned GudongRoomActivity ledger can expire a room.
+  return !!(room && room.closed === true);
 }
 function roomReinitializationKey(roomSnap) {
   if (roomSnap && roomSnap.updateTime) return String(roomSnap.updateTime);
@@ -503,7 +739,7 @@ async function reserveExistingWaitingSeat(env, token, code, generation, uid, pla
     rootPath, rootSnap, root, seatSnap, uidSnap, room, now) {
   const pendingUntilBefore = Number(seatSnap.data.pendingUntil || 0);
   if (seatSnap.data.active !== true && uidSnap.data.active !== true && pendingUntilBefore > now) {
-    return { roomCode: code, playerId, active: false, reservation: true, isNewRoom: false };
+    return { roomCode: code, playerId, generation, active: false, reservation: true, isNewRoom: false };
   }
 
   const activeIdsBefore = Array.isArray(root.activePlayerIds) ? root.activePlayerIds.map(String) : [];
@@ -538,7 +774,7 @@ async function reserveExistingWaitingSeat(env, token, code, generation, uid, pla
       active: false, pendingUntil: renewedUntil
     }), uidSnap.updateTime)
   ]);
-  return { roomCode: code, playerId, active: false, reservation: true, isNewRoom: false };
+  return { roomCode: code, playerId, generation, active: false, reservation: true, isNewRoom: false };
 }
 
 async function requireProjectConfig(env) {
@@ -555,6 +791,7 @@ async function ensureSeat(request, env, uid, body) {
   const roomSnap = await firestoreGet(env, token, roomPath);
   const rootSnap = await firestoreGet(env, token, rootPath);
   const now = Date.now();
+  await assertRoomActivityOpen(env, token, code, roomSnap, now);
 
   // Brand-new room code: create a fresh generation before the browser writes
   // the public room document. Firestore's create precondition serializes hosts.
@@ -568,9 +805,10 @@ async function ensureSeat(request, env, uid, body) {
       await firestoreCommit(env, token, [
         createWrite(env, rootPath, root),
         createWrite(env, seatDocPath(code, playerId, generation), seat),
-        createWrite(env, uidDocPath(code, uid, generation), seat)
+        createWrite(env, uidDocPath(code, uid, generation), seat),
+        createWrite(env, roomActivityDocPath(code), { roomId: code, lastActivityAt: now, createdAt: now, source: 'worker-room-reservation', closedAt: 0, closedReason: '' })
       ]);
-      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
+      return { roomCode: code, playerId: playerId, generation, active: false, reservation: true, isNewRoom: true };
     }
 
     const old = rootSnap.data || {};
@@ -605,7 +843,7 @@ async function ensureSeat(request, env, uid, body) {
           !generationMatches(reservedSeat.data, oldGeneration)) {
         throw new HttpError(409, '房間建立預約資料不完整，請重新選擇房號。');
       }
-      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
+      return { roomCode: code, playerId: playerId, generation: oldGeneration, active: false, reservation: true, isNewRoom: true };
     }
     if (!old.reservationUid || !old.reservationPlayerId) {
       throw new HttpError(409, '房間授權資料與房間文件不一致，拒絕重新分配。');
@@ -624,7 +862,7 @@ async function ensureSeat(request, env, uid, body) {
       await firestoreCommit(env, token, [
         patchWrite(env, rootPath, { reservationExpiresAt: extendedUntil }, rootSnap.updateTime)
       ]);
-      return { roomCode: code, playerId: String(old.reservationPlayerId), active: false, reservation: true, isNewRoom: true };
+      return { roomCode: code, playerId: String(old.reservationPlayerId), generation: oldGeneration, active: false, reservation: true, isNewRoom: true };
     }
 
     // The previous creator's reservation expired. Rotate to a new generation;
@@ -639,7 +877,7 @@ async function ensureSeat(request, env, uid, body) {
       createWrite(env, seatDocPath(code, playerId, generation), seat),
       createWrite(env, uidDocPath(code, uid, generation), seat)
     ]);
-    return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
+    return { roomCode: code, playerId: playerId, generation, active: false, reservation: true, isNewRoom: true };
   }
 
   const room = roomSnap.data || {};
@@ -647,60 +885,9 @@ async function ensureSeat(request, env, uid, body) {
     throw new HttpError(409, '房間文件的 roomId 不一致，拒絕授權。');
   }
 
-  // A closed/stale public room starts a new lifecycle. The next host gets a
-  // fresh authorization generation even if the old Root is missing or its
-  // old subcollections remain as orphaned Firestore data.
-  const updatedAtMs = roomUpdatedAtMs(room);
-  if (room.closed !== true && !updatedAtMs) {
-    throw new HttpError(409, '房間更新時間無效，拒絕自動重新建立授權。');
-  }
-
-  if (isRoomClosedOrStale(room, now)) {
-    const lifecycleKey = roomReinitializationKey(roomSnap);
-    const oldRoot = rootSnap && rootSnap.data || {};
-    const oldGeneration = rootSnap &&
-      String(oldRoot.reinitializedFromUpdateTime || '') === lifecycleKey
-      ? rootGeneration(oldRoot) : '';
-
-    // Idempotent retry: only the same UID can reuse an active reservation for
-    // this exact old-room document revision. Other UIDs must wait.
-    if (rootSnap && oldGeneration && Number(oldRoot.reservationExpiresAt || 0) > now) {
-      if (String(oldRoot.reservationUid || '') !== uid) {
-        throw new HttpError(409, '這個房號正在由另一位玩家重新建立，請稍後再試。');
-      }
-      const mapped = await firestoreGet(env, token, uidDocPath(code, uid, oldGeneration));
-      const playerId = String(oldRoot.reservationPlayerId || '');
-      const seat = playerId
-        ? await firestoreGet(env, token, seatDocPath(code, playerId, oldGeneration)) : null;
-      if (!mapped || !seat ||
-          String(mapped.data.playerId || '') !== playerId ||
-          String(mapped.data.authUid || '') !== uid ||
-          String(seat.data.playerId || '') !== playerId ||
-          String(seat.data.authUid || '') !== uid ||
-          String(seat.data.roomId || '') !== code ||
-          Number(mapped.data.schema) !== 2 || Number(seat.data.schema) !== 2 ||
-          !generationMatches(mapped.data, oldGeneration) ||
-          !generationMatches(seat.data, oldGeneration)) {
-        throw new HttpError(409, '新房間建立預約資料不完整，拒絕沿用。');
-      }
-      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
-    }
-
-    const generation = makeGenerationId();
-    const playerId = makePlayerId();
-    const until = now + RESERVATION_MS;
-    const seat = makeReservationSeat(code, playerId, uid, until, generation);
-    const root = makeRoomRoot(code, playerId, uid, until, generation, lifecycleKey);
-    const rootWrite = rootSnap
-      ? patchWrite(env, rootPath, root, rootSnap.updateTime)
-      : createWrite(env, rootPath, root);
-    await firestoreCommit(env, token, [
-      rootWrite,
-      createWrite(env, seatDocPath(code, playerId, generation), seat),
-      createWrite(env, uidDocPath(code, uid, generation), seat)
-    ]);
-    return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
-  }
+  // Closed or idle-expired room IDs are terminal. Never rotate their
+  // authorization generation or let an old tab resurrect the room.
+  if (room.closed === true) throw idleRoomError(String(room.closedReason || 'closed'));
 
   // A live room with no trusted Root remains rejected. Never infer active-seat
   // authority from the client-writable public room document.
@@ -750,7 +937,7 @@ async function ensureSeat(request, env, uid, body) {
       Array.isArray(root.activePlayerIds) && root.activePlayerIds.length === 0 &&
       Number(root.pendingSeats || 0) === 1;
     if (isFreshLifecycleReservation) {
-      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
+      return { roomCode: code, playerId: playerId, generation, active: false, reservation: true, isNewRoom: true };
     }
 
     const isCurrentHuman = hasRoomPlayerId(room, playerId) &&
@@ -774,7 +961,7 @@ async function ensureSeat(request, env, uid, body) {
       const bindingBefore = root.activeBindings && String(root.activeBindings[playerId] || '') === uid;
       if (wasAlreadyActive && Number(seat.data.pendingUntil || 0) === 0 &&
           Number(mapped.data.pendingUntil || 0) === 0 && activeIdsBefore.map(String).includes(playerId) && bindingBefore) {
-        return { roomCode: code, playerId: playerId, active: true, reservation: false, isNewRoom: false, alreadyActive: true };
+        return { roomCode: code, playerId: playerId, generation, active: true, reservation: false, isNewRoom: false, alreadyActive: true };
       }
       const wasPending = Number(seat.data.pendingUntil || 0) > now;
       const activeIds = Array.from(new Set([...activeIdsBefore, playerId]));
@@ -791,7 +978,7 @@ async function ensureSeat(request, env, uid, body) {
         patchWrite(env, seatDocPath(code, playerId, generation), activeSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid, generation), activeUid, mapped.updateTime)
       ]);
-      return { roomCode: code, playerId: playerId, active: true, reservation: false, isNewRoom: false };
+      return { roomCode: code, playerId: playerId, generation, active: true, reservation: false, isNewRoom: false };
     }
 
     if (ownedBotReplacement && room.status !== 'waiting' && room.status !== 'gameover') {
@@ -815,7 +1002,7 @@ async function ensureSeat(request, env, uid, body) {
         patchWrite(env, seatDocPath(code, playerId, generation), pendingSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid, generation), pendingUid, mapped.updateTime)
       ]);
-      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
+      return { roomCode: code, playerId: playerId, generation, active: false, reservation: true, isNewRoom: false };
     }
 
     if (ownedBotReplacement && room.status === 'waiting') {
@@ -839,7 +1026,7 @@ async function ensureSeat(request, env, uid, body) {
         patchWrite(env, seatDocPath(code, playerId, generation), pendingSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid, generation), pendingUid, mapped.updateTime)
       ]);
-      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
+      return { roomCode: code, playerId: playerId, generation, active: false, reservation: true, isNewRoom: false };
     }
 
     throw new HttpError(409, '原座位目前無法恢復，改以唯讀觀戰身分重新加入。');
@@ -876,7 +1063,7 @@ async function ensureSeat(request, env, uid, body) {
     createWrite(env, seatDocPath(code, playerId, generation), seat),
     createWrite(env, uidDocPath(code, uid, generation), seat)
   ]);
-  return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
+  return { roomCode: code, playerId: playerId, generation, active: false, reservation: true, isNewRoom: false };
 }
 
 async function ensureSeatWithRetry(request, env, uid, body) {
@@ -888,6 +1075,7 @@ async function activateSeat(env, token, uid, code) {
     firestoreGet(env, token, roomDocPath(code)),
     firestoreGet(env, token, rootDocPath(code))
   ]);
+  await assertRoomActivityOpen(env, token, code, roomSnap);
   if (!roomSnap || !rootSnap || Number(rootSnap.data.schema) !== 2) {
     throw new HttpError(409, '房間或座位預約已不存在，請重新加入。');
   }
@@ -1085,7 +1273,7 @@ function cloneRoomData(room){return JSON.parse(JSON.stringify(room||{}));}
 // Full player/game state lives in _sealed; writing a plaintext "players" field
 // is ignored by the client unpacker and can expose private game state.
 const ROOM_PUBLIC_KEYS = [
- 'roomId','gameId','status','mode','closed','rev','updatedAt','hostId','hostAuthUid',
+ 'roomId','gameId','status','mode','closed','closedReason','securityGeneration','rev','updatedAt','hostId','hostAuthUid',
  'playerAuth','currentRoundIdx','voteSealRound','personVoteSealGameId','playerIds',
  'turnStartTime','spectators','voteProgress'
 ];
@@ -1131,7 +1319,7 @@ function encodeRoomDocument(room){
  for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);
  const packed={
   roomId:full.roomId,gameId:full.gameId,status:full.status,mode:full.mode,
-  closed:!!full.closed,rev:full.rev||0,updatedAt:full.updatedAt||Date.now(),
+  closed:!!full.closed,closedReason:String(full.closedReason||''),securityGeneration:String(full.securityGeneration||''),rev:full.rev||0,updatedAt:full.updatedAt||Date.now(),
   hostId:full.hostId,
   hostAuthUid:((full.players||[]).find(p=>p&&!p.isBot&&String(p.id)===String(full.hostId))||{}).authUid||'',
   playerAuth:(full.players||[]).filter(p=>p&&!p.isBot&&p.authUid).map(p=>({id:p.id,uid:p.authUid})),
@@ -1158,6 +1346,7 @@ function requireActiveGame(room,root,requestedGameId){
 }
 async function loadActiveGame(env,token,code,requestedGameId){
  const [roomSnap,rootSnap]=await Promise.all([firestoreGet(env,token,roomDocPath(code)),firestoreGet(env,token,rootDocPath(code))]);
+ await assertRoomActivityOpen(env,token,code,roomSnap);
  if(!roomSnap||!rootSnap)throw new HttpError(404,'找不到房間或新版座位授權。',false,'ROOM_GAME_MISMATCH');
  const room=decodeRoomDocument(roomSnap.data||{}),root=rootSnap.data||{},gameId=requireActiveGame(room,root,requestedGameId);
  return {roomSnap,rootSnap,room,root,gameId,generation:rootGeneration(root)};
@@ -1417,11 +1606,49 @@ async function rejectSeatTakeover(env,token,callerUid,code,seatId,requestId,requ
  return {roomCode:code,seatId:String(seatId),playerId:String(request.playerId),status:'vacant',retryAfter,cooldownMs:30000};
 }
 async function rejectSeatTakeoverWithRetry(env,token,uid,code,seatId,rid,gid){return withConflictRetry(()=>rejectSeatTakeover(env,token,uid,code,seatId,rid,gid),5);}
+
+async function presenceHeartbeat(env, token, uid, code, observerId) {
+  const [roomSnap, rootSnap] = await Promise.all([
+    firestoreGet(env, token, roomDocPath(code)),
+    firestoreGet(env, token, rootDocPath(code))
+  ]);
+  if (!roomSnap) throw new HttpError(404, '找不到房間，無法更新在線狀態。');
+  await assertRoomActivityOpen(env, token, code, roomSnap);
+  const room = roomSnap.data || {};
+  let authorized = false;
+  if (rootSnap && Number(rootSnap.data && rootSnap.data.schema) === 2) {
+    const root = rootSnap.data || {};
+    const generation = rootGeneration(root);
+    const uidSnap = await firestoreGet(env, token, uidDocPath(code, uid, generation));
+    const playerId = String(uidSnap && uidSnap.data && uidSnap.data.playerId || '');
+    const seatSnap = playerId ? await firestoreGet(env, token, seatDocPath(code, playerId, generation)) : null;
+    authorized = !!(uidSnap && seatSnap &&
+      generationMatches(uidSnap.data, generation) && generationMatches(seatSnap.data, generation) &&
+      uidSnap.data.active === true && seatSnap.data.active === true &&
+      String(uidSnap.data.authUid || '') === uid && String(seatSnap.data.authUid || '') === uid &&
+      String(uidSnap.data.roomId || '') === code && String(seatSnap.data.roomId || '') === code &&
+      String(uidSnap.data.playerId || '') === playerId && String(seatSnap.data.playerId || '') === playerId &&
+      Array.isArray(root.activePlayerIds) && root.activePlayerIds.map(String).includes(playerId) &&
+      root.activeBindings && String(root.activeBindings[playerId] || '') === uid &&
+      hasRoomPlayerId(room, playerId) && isHumanPlayer(room, playerId, uid));
+  }
+  if (!authorized && observerId) {
+    authorized = Array.isArray(room.spectators) && room.spectators.some(spec =>
+      spec && String(spec.id || '') === String(observerId) && String(spec.uid || '') === uid);
+  }
+  if (!authorized) {
+    throw new HttpError(403, '目前帳號沒有此房間的有效真人座位或觀戰 presence，活動心跳已拒絕。', false, 'ROOM_PRESENCE_REQUIRED');
+  }
+  return touchRoomActivity(env, token, code, uid,
+    observerId ? 'authenticated-spectator-presence' : 'authenticated-seat-presence');
+}
+
 async function heartbeat(env, token, uid, code) {
   const [roomSnap, rootSnap] = await Promise.all([
     firestoreGet(env, token, roomDocPath(code)),
     firestoreGet(env, token, rootDocPath(code))
   ]);
+  await assertRoomActivityOpen(env, token, code, roomSnap);
   if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到房間授權。');
   const root = rootSnap.data || {};
   const generation = rootGeneration(root);
@@ -1448,6 +1675,7 @@ async function heartbeat(env, token, uid, code) {
       reservationUid: '', reservationPlayerId: ''
     }, rootSnap.updateTime)
   ]);
+  await touchRoomActivity(env, token, code, uid, 'trusted-host-heartbeat');
   return { roomCode: code, heartbeat: true };
 }
 
@@ -1459,6 +1687,7 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
     firestoreGet(env, token, roomDocPath(code)),
     firestoreGet(env, token, rootDocPath(code))
   ]);
+  await assertRoomActivityOpen(env, token, code, roomSnap);
   if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到房間授權。');
   const room = roomSnap.data || {};
   const root = rootSnap.data || {};
@@ -1511,6 +1740,7 @@ async function approveBotTakeover(env, token, uid, code, botId) {
     firestoreGet(env, token, roomDocPath(code)),
     firestoreGet(env, token, rootDocPath(code))
   ]);
+  await assertRoomActivityOpen(env, token, code, roomSnap);
   if (!roomSnap || !rootSnap || Number(rootSnap.data.schema) !== 2) {
     throw new HttpError(404, '找不到新版房間授權。');
   }
@@ -1635,6 +1865,7 @@ async function syncGame(env, token, uid, code, requestedGameId) {
     firestoreGet(env, token, roomDocPath(code)),
     firestoreGet(env, token, rootDocPath(code))
   ]);
+  await assertRoomActivityOpen(env, token, code, roomSnap);
   if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到房間授權。');
   const room = roomSnap.data || {};
   const root = rootSnap.data || {};
@@ -1679,7 +1910,20 @@ async function handleRequest(request, env) {
   if (request.method === 'OPTIONS') return json({ ok: true }, 204, origin);
   const url = new URL(request.url);
   if (request.method === 'GET' && url.pathname === '/health') {
-    return json({ ok: true, service: 'gudong-room-auth', schema: 2 }, 200, origin);
+    let idleRoomSweep = idleSweepLastResult;
+    try {
+      const adminToken = await getAdminToken(env);
+      const report = await firestoreGet(env, adminToken, 'GudongRoomActivityMeta/idleSweep');
+      if (report) idleRoomSweep = report.data || null;
+    } catch (error) {
+      console.warn('[room-auth] health could not read persisted idle-sweep report', String(error && error.message || error));
+    }
+    return json({
+      ok: true, service: 'gudong-room-auth', schema: 2,
+      idleTimeoutMs: roomIdleTimeoutMs(env),
+      idleRoomSweepAt: Number(idleRoomSweep && idleRoomSweep.lastSweepAt || idleSweepLastAt) || null,
+      idleRoomSweep
+    }, 200, origin);
   }
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405, origin);
 
@@ -1687,9 +1931,13 @@ async function handleRequest(request, env) {
     const uid = await verifyFirebaseToken(request, env);
     const body = await request.json().catch(() => ({}));
     const route = url.pathname;
-    const code = validateRoomCode(body.roomCode);
     const token = await getAdminToken(env);
     let result;
+    if (route === '/v1/rooms/cleanup') {
+      result = await runIdleRoomSweep(env, token);
+      return json({ ok: true, data: result }, 200, origin);
+    }
+    const code = validateRoomCode(body.roomCode);
 
     if (route === '/v1/seat/ensure') {
       result = await ensureSeatWithRetry(request, env, uid, body);
@@ -1710,6 +1958,8 @@ async function handleRequest(request, env) {
       result = await approveSeatTakeoverWithRetry(env, token, uid, code, String(body.playerId || ''), String(body.requestId || ''), body.gameId);
     } else if (route === '/v1/seat/reject-takeover') {
       result = await rejectSeatTakeoverWithRetry(env, token, uid, code, String(body.playerId || ''), String(body.requestId || ''), body.gameId);
+    } else if (route === '/v1/presence/heartbeat') {
+      result = await presenceHeartbeat(env, token, uid, code, String(body.observerId || ''));
     } else if (route === '/v1/authority/heartbeat') {
       result = await heartbeat(env, token, uid, code);
     } else if (route === '/v1/authority/transfer') {
@@ -1718,6 +1968,12 @@ async function handleRequest(request, env) {
       result = await syncGame(env, token, uid, code, body.gameId);
     } else {
       throw new HttpError(404, 'Unknown endpoint.');
+    }
+    if (route !== '/v1/presence/heartbeat' && route !== '/v1/authority/heartbeat') {
+      const publicRoom = await firestoreGet(env, token, roomDocPath(code));
+      if (publicRoom && publicRoom.data && publicRoom.data.closed !== true) {
+        await touchRoomActivity(env, token, code, uid, route);
+      }
     }
     return json({ ok: true, data: result }, 200, origin);
   } catch (error) {
@@ -1773,12 +2029,34 @@ export const __test = Object.freeze({
   releaseSeatWithRetry,
   requestSeatTakeoverWithRetry,
   approveSeatTakeoverWithRetry,
-  rejectSeatTakeoverWithRetry
+  rejectSeatTakeoverWithRetry,
+  ROOM_IDLE_TIMEOUT_MS,
+  roomIdleTimeoutMs,
+  roomActivityDocPath,
+  firestoreTimestampMs,
+  getOrCreateRoomActivity,
+  assertRoomActivityOpen,
+  forceCloseIdleRoom,
+  sweepStaleRooms,
+  persistIdleSweepReport,
+  presenceHeartbeat
 });
 
 export default {
   async fetch(request, env) {
     return handleRequest(request, env);
+  },
+  async scheduled(controller, env, ctx) {
+    const task = (async () => {
+      const token = await getAdminToken(env);
+      const result = await runIdleRoomSweep(env, token);
+      console.log('[room-auth] idle room sweep completed', result);
+      return result;
+    })().catch(error => {
+      console.error('[room-auth] idle room sweep failed', String(error && error.message || error));
+      throw error;
+    });
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(task);
+    else await task;
   }
 };
-

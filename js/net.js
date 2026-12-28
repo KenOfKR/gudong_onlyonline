@@ -18,6 +18,7 @@
   let pendingSeatTakeover = Promise.resolve();
   let spectatorHeartbeatTimer = null;
   let lobbyInFlight = null, lobbyCache = null, lobbyCacheAt = 0;
+  let lobbyCleanupInFlight = null, lobbyCleanupLastAt = 0;
   // A live room client reaps observer sessions after 90s without heartbeat;
   // the 20s sweep bounds the normal stale-presence cleanup delay to ~110s.
   const SPECTATOR_HEARTBEAT_MS = 20 * 1000;
@@ -1266,7 +1267,7 @@
   }
 
   const PUBLIC_KEYS = [
-    'roomId', 'gameId', 'status', 'mode', 'closed', 'rev',
+    'roomId', 'gameId', 'status', 'mode', 'closed', 'closedReason', 'securityGeneration', 'rev',
     'updatedAt', 'hostId', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'voteSealRound', 'personVoteSealGameId', 'playerIds',
     'turnStartTime', 'spectators', 'voteProgress'
   ];
@@ -1346,15 +1347,10 @@
     }
   }
 
-  // A join that has already selected a brand-new room may replace a closed or
-  // stale cloud document. Keep this decision inside the transaction: if a
-  // concurrent join writes a live room before a retry, use that newer room
-  // instead of overwriting it with this tab's empty draft.
-  function isClosedOrStaleRoom(target, now = Date.now()) {
-    const status = String(target && target.status || '');
-    const staleEligible = status === 'waiting' || status === 'gameover';
-    return !!(target && staleEligible &&
-      (target.closed === true || now - (target.updatedAt || 0) > C.ROOM_STALE_MS));
+  // A closed room ID is terminal. Only a Worker-created reservation for a
+  // genuinely new room may initialize an empty cloud document.
+  function isClosedOrStaleRoom(target) {
+    return !!(target && target.closed === true);
   }
 
   function getRoomTransactionBase(snapshot, active, activeMode, options = {}) {
@@ -1562,7 +1558,7 @@
       return Net.act(r => Engine.recordVoiceTranscript && Engine.recordVoiceTranscript(r, Net.myId, clean, messageId));
     },
 
-    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, requireExistingRoom = false, _workerFreshReservation = false }) {
+    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, requireExistingRoom = false, _workerFreshReservation = false, _workerGeneration = '' }) {
       // 若剛從進行中的賽局離開，必須先確定 AI 接管已寫入；否則快速重入可能讀到舊的人類座位。
       try { await pendingSeatTakeover; } catch (error) { console.warn('[net] 等待座位接管完成時發生錯誤', error); }
       roomLifecycleToken += 1;
@@ -1594,12 +1590,18 @@
         if (requireExistingRoom && existing && isClosedOrStaleRoom(existing)) {
           throw new Error(`房間 ${String(code)} 已關閉或過期，未建立替代房間。請重新整理大廳。`);
         }
+        if (existing && existing.closed === true) {
+          throw new Error(`房間 ${String(code)} 已由伺服器關閉，不能重新加入或重建。`);
+        }
+        if (!existing && _workerFreshReservation !== true) {
+          throw new Error('建立線上房間前必須先取得 Worker 的可信房號預約；已拒絕直接建立或重建。');
+        }
       } else {
         existing = unpackRoom(GD.store.get(C.STORAGE.room + code, null));
       }
 
       const workerFreshReservation = mode === 'online' && _workerFreshReservation === true;
-      const startFreshRoom = !existing || isClosedOrStaleRoom(existing) || workerFreshReservation;
+      const startFreshRoom = !existing || (mode === 'solo' && isClosedOrStaleRoom(existing));
       if (existing && startFreshRoom) existing = null;
       room = existing || Engine.newRoom(code, Net.myId);
       room.mode = mode;
@@ -1611,6 +1613,7 @@
         joinFailureReason = '';
         if (!r.spectators) r.spectators = [];
         if (mode === 'online' && Engine.normalizeOnlineSeats) Engine.normalizeOnlineSeats(r);
+        if (mode === 'online' && String(_workerGeneration || '')) r.securityGeneration = String(_workerGeneration);
         // v10.11.65 could mark a quiet active match closed. v10.11.66 prevents
         // new false closures; clear the legacy flag without replacing its game.
         const activeGameRoom = !['waiting', 'gameover'].includes(String(r.status || ''));
@@ -1704,7 +1707,7 @@
         if (fillBots && r.status === 'waiting' && r.players.length < 8) { Engine.fillBots(r); }
         return true;
       }, {
-        replaceClosedOrStale: mode === 'online' && startFreshRoom,
+        replaceClosedOrStale: mode === 'online' ? workerFreshReservation : isClosedOrStaleRoom(existing),
         requireFreshRoomReservation: workerFreshReservation,
           throwOnFinalError: true
         });
@@ -1992,9 +1995,9 @@
 
       const consider = (data, source) => {
         if (!data || !data.roomId) return;
-        const staleEligible = ['waiting', 'gameover'].includes(String(data.status || ''));
-        const stale = staleEligible && now - (data.updatedAt || 0) > C.ROOM_STALE_MS;
-        if (stale || (data.closed && staleEligible)) return;
+        if (data.closed === true) return;
+        const staleEligible = source === 'solo' && ['waiting', 'gameover'].includes(String(data.status || ''));
+        if (staleEligible && now - (data.updatedAt || 0) > C.ROOM_STALE_MS) return;
 
         const { humans, away, bots, total, vacancies } = summarizeLobbyRoster(data, source);
 
@@ -2012,7 +2015,6 @@
         }
       };
 
-      const staleOnline = [];
       // Track every cloud room returned by the lobby query, including closed rooms.
       const cloudRoomDocIds = new Set();
 
@@ -2059,13 +2061,27 @@
             throw new Error('Firebase Auth has no current user');
           }
 
+          // Trigger an authenticated Worker-side sweep once per tab every five
+          // minutes. The scheduled Worker cron remains the independent fallback.
+          if (GD.RoomSecurity && typeof GD.RoomSecurity.cleanupStaleRooms === 'function' &&
+              Date.now() - lobbyCleanupLastAt >= 5 * 60 * 1000) {
+            if (!lobbyCleanupInFlight) {
+              lobbyCleanupInFlight = GD.RoomSecurity.cleanupStaleRooms()
+                .then(result => { lobbyCleanupLastAt = Date.now(); Net.lobbyCleanupResult = result; console.info('[net] Worker 房間逾時清理結果', result); return result; })
+                .catch(error => { lobbyCleanupLastAt = Date.now() - 60 * 1000; throw error; })
+                .finally(() => { lobbyCleanupInFlight = null; });
+            }
+            try { await lobbyCleanupInFlight; }
+            catch (cleanupError) {
+              console.warn('[net] Worker 房間逾時清理暫時失敗；由排程再次處理', cleanupError && cleanupError.message || cleanupError);
+            }
+          }
+
           const snap = await readWithRetry(() => db.collection(C.ROOM_COLLECTION).orderBy('updatedAt', 'desc').limit(30).get(), 15000, '大廳');
           snap.forEach(d => {
             if (!d.id.startsWith(C.ROOM_PREFIX)) return;
             cloudRoomDocIds.add(d.id);
             const data = d.data();
-            if (!data.closed && ['waiting', 'gameover'].includes(String(data.status || '')) &&
-                now - (data.updatedAt || 0) > C.ROOM_STALE_MS) staleOnline.push(d.ref);
             consider(data, 'online');
           });
         } catch (e) {
@@ -2112,7 +2128,6 @@
 
         consider(data, 'solo');
       }
-      staleOnline.forEach(ref => ref.set({ closed: true }, { merge: true }).catch(() => {}));
 
       if (!room && candidateToAdopt) {
         Net.adoptInBackground(candidateToAdopt.data, candidateToAdopt.source);
@@ -2176,6 +2191,16 @@
               const rootSnap = await tx.get(rootRef);
               const rootData = rootSnap && rootSnap.exists ? (rootSnap.data() || {}) : {};
               const uid = auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
+              const latestRoom = snap && snap.exists ? unpackRoom(snap.data()) : null;
+              const reservationAlreadyCommitted = !!(latestRoom &&
+                String(latestRoom.roomId || '') === String(active.roomId || '') &&
+                String(latestRoom.gameId || '') === String(rootData.gameId || '') &&
+                String(latestRoom.hostId || '') === String(Net.myId || '') &&
+                String(latestRoom.hostAuthUid || '') === uid &&
+                Array.isArray(latestRoom.players) && latestRoom.players.some(player =>
+                  player && !player.isBot && String(player.id || '') === String(Net.myId || '') &&
+                  String(player.authUid || '') === uid));
+              const publicRoomCompatible = !snap || !snap.exists || reservationAlreadyCommitted;
               const activePristine = String(active.hostId || '') === String(Net.myId || '') &&
                 active.status === 'waiting' && active.closed !== true &&
                 Number(active.rev || 0) === 0 &&
@@ -2184,6 +2209,8 @@
               const freshChecks = {
                 activePristine,
                 rootExists: !!(rootSnap && rootSnap.exists),
+                publicRoomCompatible,
+                reservationAlreadyCommitted,
                 schemaV2: Number(rootData.schema) === 2,
                 roomMatches: String(rootData.roomId || '') === String(active.roomId),
                 generationPresent: String(rootData.generation || '') !== '',
@@ -2217,7 +2244,8 @@
                 return { aborted: true, latest: snap && snap.exists ? unpackRoom(snap.data()) : active };
               }
             }
-            const base = verifiedFreshReservation ? active : getRoomTransactionBase(snap, active, activeMode, options);
+            const base = verifiedFreshReservation && (!snap || !snap.exists)
+              ? active : getRoomTransactionBase(snap, active, activeMode, options);
 
             // For game-start operations, read the trusted authorization Root in
             // the same Firestore transaction as the public room. This makes a
@@ -2416,7 +2444,7 @@
       const remote = unpackRoom(raw);
       const remoteStatus = String(remote.status || '');
       const remoteIsActiveGame = !['waiting', 'gameover'].includes(remoteStatus);
-      if (remote.closed === true && remoteIsActiveGame) {
+      if (remote.closed === true && remoteIsActiveGame && String(remote.closedReason || '') !== 'idle-timeout') {
         // Legacy clients could leave a stale closed flag on an active game.
         // Never discard an in-progress match or its local state because of it.
         remote.closed = false;

@@ -1,23 +1,195 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import { __test } from './index.js';
+import worker, { __test } from './index.js';
 
 globalThis.crypto ||= webcrypto;
 const originalFetch = globalThis.fetch;
 test.afterEach(() => { globalThis.fetch = originalFetch; });
 
-test('only waiting/gameover rooms expire by inactivity; active matches are durable', () => {
+test('client-writable updatedAt never determines authoritative room expiry', () => {
   const now = Date.now();
-  const stale = now - 11 * 60 * 1000;
-  assert.equal(__test.isRoomClosedOrStale({ status: 'waiting', updatedAt: stale }, now), true);
-  assert.equal(__test.isRoomClosedOrStale({ status: 'gameover', updatedAt: stale }, now), true);
-  for (const status of ['playing', 'discussion', 'voting', 'person_voting']) {
+  const stale = now - 96530 * 60 * 1000;
+  for (const status of ['waiting', 'gameover', 'playing', 'discussion', 'voting', 'person_voting']) {
     assert.equal(__test.isRoomClosedOrStale({ status, updatedAt: stale }, now), false,
-      status + ' must never be reset merely because updatedAt is old');
+      status + ' must use the Worker activity ledger, not public updatedAt');
   }
-  assert.equal(__test.isRoomClosedOrStale({ status: 'playing', closed: true, updatedAt: now }, now), false,
-    'an active match must never be reinitialized, even if a stale client marked it closed');
+  assert.equal(__test.isRoomClosedOrStale({ status: 'playing', closed: true, updatedAt: now }, now), true);
+});
+
+test('server idle timeout is configurable and exactly ten minutes by default', () => {
+  assert.equal(__test.ROOM_IDLE_TIMEOUT_MS, 10 * 60 * 1000);
+  assert.equal(__test.roomIdleTimeoutMs({}), 10 * 60 * 1000);
+  assert.equal(__test.roomIdleTimeoutMs({ ROOM_IDLE_TIMEOUT_MS: '900000' }), 15 * 60 * 1000);
+  assert.equal(__test.roomIdleTimeoutMs({ ROOM_IDLE_TIMEOUT_MS: '1000' }), 10 * 60 * 1000);
+});
+
+function idleSweepFixture(entries) {
+  const docs = new Map();
+  for (const entry of entries) {
+    const code = entry.code;
+    const room = {
+      roomId: code, gameId: entry.gameId || '', status: entry.status || 'waiting',
+      mode: 'online', closed: false, rev: 1, updatedAt: entry.updatedAt,
+      hostId: 'p_host', players: [{ id: 'p_host', name: '房主', isBot: false, seatStatus: 'active', seatIndex: 0 }]
+    };
+    docs.set('GudongOnlineGame/v9_room_' + code, {
+      data: __test.encodeRoomDocument(room), updateTime: entry.serverUpdateTime
+    });
+    if (entry.lastActivityAt !== undefined) {
+      docs.set('GudongRoomActivity/v9_room_' + code, {
+        data: { roomId: code, lastActivityAt: entry.lastActivityAt, closedAt: 0, closedReason: '' },
+        updateTime: 'activity-v1'
+      });
+    }
+  }
+  return docs;
+}
+
+test('active room with authenticated recent activity remains open during server sweep', async () => {
+  const now = Date.now();
+  const docs = idleSweepFixture([{
+    code: '7101', status: 'playing',
+    updatedAt: now - 20 * 60 * 1000,
+    serverUpdateTime: new Date(now - 2 * 60 * 1000).toISOString()
+  }]);
+  installFirestoreMock(docs);
+  const result = await __test.sweepStaleRooms(env, token, now);
+  assert.equal(result.scanned, 1);
+  assert.equal(result.closed, 0);
+  assert.equal(docs.get('GudongOnlineGame/v9_room_7101').data.closed, false);
+  assert.equal(docs.get('GudongRoomActivity/v9_room_7101').data.lastActivityAt, now - 2 * 60 * 1000);
+});
+
+test('legacy room without Firestore server updateTime never trusts client-writable updatedAt', async () => {
+  const now = Date.now();
+  const docs = idleSweepFixture([{
+    code: '7108', updatedAt: now, serverUpdateTime: undefined
+  }]);
+  installFirestoreMock(docs);
+  const roomSnap = {
+    data: docs.get('GudongOnlineGame/v9_room_7108').data,
+    updateTime: null
+  };
+  const activity = await __test.getOrCreateRoomActivity(env, token, '7108', roomSnap, now);
+  assert.equal(activity.data.lastActivityAt, 0,
+    'missing server updateTime must not fall back to the client-writable updatedAt');
+});
+
+test('room idle beyond ten minutes is force-closed and removed from lobby eligibility', async () => {
+  const now = Date.now();
+  const docs = idleSweepFixture([{
+    code: '7102',
+    updatedAt: now,
+    serverUpdateTime: new Date(now - 60 * 1000).toISOString(),
+    lastActivityAt: now - 11 * 60 * 1000
+  }]);
+  installFirestoreMock(docs);
+  const result = await __test.sweepStaleRooms(env, token, now);
+  const room = docs.get('GudongOnlineGame/v9_room_7102').data;
+  const activity = docs.get('GudongRoomActivity/v9_room_7102').data;
+  assert.equal(result.closed, 1);
+  assert.equal(room.closed, true);
+  assert.equal(room.closedReason, 'idle-timeout');
+  assert.equal(__test.decodeRoomDocument(room).closedReason, 'idle-timeout',
+    'idle-close reason must survive the sealed room codec for clients to honor terminal closure');
+  assert.equal(activity.closedReason, 'idle-timeout');
+  assert.ok(activity.closedAt > 0);
+});
+
+test('a force-closed idle room rejects rejoin with an explicit ROOM_IDLE_CLOSED error', async () => {
+  const now = Date.now();
+  const docs = idleSweepFixture([{
+    code: '7103', status: 'playing',
+    updatedAt: now,
+    serverUpdateTime: new Date(now - 60 * 1000).toISOString(),
+    lastActivityAt: now - 12 * 60 * 1000
+  }]);
+  installFirestoreMock(docs);
+  await __test.sweepStaleRooms(env, token, now);
+  const record = docs.get('GudongOnlineGame/v9_room_7103');
+  await assert.rejects(
+    __test.assertRoomActivityOpen(env, token, '7103', {
+      data: __test.decodeRoomDocument(record.data), updateTime: record.updateTime
+    }, now),
+    error => error && error.status === 410 && error.code === 'ROOM_IDLE_CLOSED' &&
+      error.message.includes('10 分鐘') && error.message.includes('不能重新加入')
+  );
+});
+
+test('server sweep purges every pre-existing stale unclosed room, including very old backlog entries', async () => {
+  const now = Date.now();
+  const old = now - 96530 * 60 * 1000;
+  const docs = idleSweepFixture([
+    { code: '7104', updatedAt: old, serverUpdateTime: new Date(old).toISOString() },
+    { code: '7105', updatedAt: old, serverUpdateTime: new Date(old + 1000).toISOString() },
+    { code: '7106', updatedAt: old, serverUpdateTime: new Date(old + 2000).toISOString() },
+    { code: '7107', updatedAt: now, serverUpdateTime: new Date(now - 2 * 60 * 1000).toISOString() }
+  ]);
+  installFirestoreMock(docs);
+  const result = await __test.sweepStaleRooms(env, token, now);
+  assert.equal(result.scanned, 4);
+  assert.equal(result.closed, 3);
+  for (const code of ['7104', '7105', '7106']) {
+    assert.equal(docs.get('GudongOnlineGame/v9_room_' + code).data.closed, true);
+    assert.equal(docs.get('GudongOnlineGame/v9_room_' + code).data.closedReason, 'idle-timeout');
+  }
+  assert.equal(docs.get('GudongOnlineGame/v9_room_7107').data.closed, false);
+  const report = docs.get('GudongRoomActivityMeta/idleSweep').data;
+  assert.equal(report.scanned, 4);
+  assert.equal(report.closed, 3);
+  assert.equal(report.lastSweepAt, now);
+  assert.equal(report.complete, true);
+  assert.equal(report.deferred, 0);
+  assert.equal(report.reportPersisted, true);
+});
+
+test('Worker health reports idle sweep status and configured timeout without exposing room IDs', async () => {
+  const response = await worker.fetch(new Request('https://worker.test/health', {
+    headers: { origin: 'https://kenofkr.github.io' }
+  }), { ALLOWED_ORIGIN: 'https://kenofkr.github.io', ROOM_IDLE_TIMEOUT_MS: '600000' });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.service, 'gudong-room-auth');
+  assert.equal(payload.idleTimeoutMs, 600000);
+  assert.ok(Object.prototype.hasOwnProperty.call(payload, 'idleRoomSweepAt'));
+  assert.ok(Object.prototype.hasOwnProperty.call(payload, 'idleRoomSweep'));
+  assert.equal(JSON.stringify(payload).includes('7101'), false);
+});
+
+test('Worker exposes a scheduled sweep handler for automatic cleanup', () => {
+  assert.equal(typeof worker.scheduled, 'function');
+  assert.equal(typeof __test.sweepStaleRooms, 'function');
+});
+
+
+test('only a verified active seat can refresh the server-owned room activity ledger', async () => {
+  const fixture = makeFixture();
+  installFirestoreMock(fixture.docs);
+  const result = await __test.presenceHeartbeat(env, token, 'uid-host', CODE, '');
+  const activity = fixture.docs.get(__test.roomActivityDocPath(CODE));
+  assert.equal(result.roomCode, CODE);
+  assert.ok(activity.data.lastActivityAt >= Date.now() - 5000);
+  assert.equal(activity.data.lastActivityUid, 'uid-host');
+  assert.equal(activity.data.lastActivityKind, 'authenticated-seat-presence');
+  await assert.rejects(
+    __test.presenceHeartbeat(env, token, 'uid-not-bound', CODE, ''),
+    error => error && error.status === 403 && error.code === 'ROOM_PRESENCE_REQUIRED'
+  );
+});
+
+test('server-closed room rejects presence heartbeat and cannot be kept alive by old tabs', async () => {
+  const fixture = makeFixture();
+  fixture.docs.set(__test.roomActivityDocPath(CODE), {
+    data: { roomId: CODE, lastActivityAt: Date.now() - 11 * 60 * 1000,
+      closedAt: Date.now(), closedReason: 'idle-timeout' },
+    updateTime: 'activity-closed'
+  });
+  installFirestoreMock(fixture.docs);
+  await assert.rejects(
+    __test.presenceHeartbeat(env, token, 'uid-host', CODE, ''),
+    error => error && error.status === 410 && error.code === 'ROOM_IDLE_CLOSED'
+  );
 });
 
 test('duplicate human display name blocks a second identity in a waiting room', () => {
@@ -82,14 +254,14 @@ function makeFixture(overrides = {}) {
   const hostSeat = { roomId: CODE, playerId: 'p_host', authUid: 'uid-host', active: true, pendingUntil: 0, schema: 2, generation: GENERATION };
   const oldSeat = { roomId: CODE, playerId: 'p_old', authUid: 'uid-old', active: true, pendingUntil: 0, schema: 2, generation: GENERATION };
   const docs = new Map([
-    [roomPath, { data: __test.encodeRoomDocument(room), updateTime: 'v1' }],
+    [roomPath, { data: __test.encodeRoomDocument(room), updateTime: new Date().toISOString() }],
     [rootPath, { data: root, updateTime: 'v2' }],
     [seatPath('p_host'), { data: hostSeat, updateTime: 'v3' }],
     [uidPath('uid-host'), { data: hostSeat, updateTime: 'v4' }],
     [seatPath('p_old'), { data: oldSeat, updateTime: 'v5' }],
     [uidPath('uid-old'), { data: oldSeat, updateTime: 'v6' }]
   ]);
-  if (overrides.room) docs.set(roomPath, { data: __test.encodeRoomDocument({ ...room, ...overrides.room }), updateTime: 'v1' });
+  if (overrides.room) docs.set(roomPath, { data: __test.encodeRoomDocument({ ...room, ...overrides.room }), updateTime: new Date().toISOString() });
   if (overrides.root) docs.set(rootPath, { data: { ...root, ...overrides.root }, updateTime: 'v2' });
   return { docs, room, root };
 }
@@ -142,6 +314,17 @@ function installFirestoreMock(docs) {
       }
       return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
     }
+    if (url.pathname.endsWith('/documents/GudongOnlineGame')) {
+      const prefix = 'GudongOnlineGame/';
+      const documents = [...docs.entries()]
+        .filter(([key]) => key.startsWith(prefix) && !key.slice(prefix.length).includes('/'))
+        .map(([key, record]) => ({
+          name: 'projects/gudong-787878/databases/(default)/documents/' + key,
+          fields: __test.encodeFields(record.data),
+          updateTime: record.updateTime
+        }));
+      return new Response(JSON.stringify({ documents }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
     const marker = '/documents/';
     const at = url.pathname.indexOf(marker);
     const key = decodeURIComponent(url.pathname.slice(at + marker.length));
@@ -170,7 +353,7 @@ test('release reads and writes the real _sealed room format without exposing pla
   assert.equal(__test.encodeRoomDocument(malformed).lobbyPlayers.find(player => player.id === 'p_old').seatIndex, null);
   assert.equal(packed.players, undefined);
   assert.ok(packed._sealed);
-  fixture.docs.set(roomPath, { data: packed, updateTime: 'v1' });
+  fixture.docs.set(roomPath, { data: packed, updateTime: new Date().toISOString() });
   const result = await releaseFixture(fixture);
   assert.equal(result.status, 'vacant');
   const raw = fixture.docs.get(roomPath).data;

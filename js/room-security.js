@@ -46,6 +46,8 @@
   const PAGE_OBSERVER_NONCE = (() => { try { return root.crypto && root.crypto.randomUUID ? root.crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } catch (_) { return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } })();
   let pageObserverId = '';
   let legacyObserverId = '';
+  let presenceHeartbeatTimer = null;
+  let presenceHeartbeatRoomId = '';
 
   function getObserverId() {
     if (pageObserverId) return pageObserverId;
@@ -76,9 +78,9 @@
     const snapshot = await service.doc(`${C.ROOM_COLLECTION}/${docId(code)}`).get();
     if (!snapshot.exists) throw new Error('觀戰房間已不存在，請重新整理大廳。');
     const data = snapshot.data() || {};
-    const updatedAt = Number(data.updatedAt || 0);
-    const fresh = updatedAt > 0 && Date.now() - updatedAt <= Number(C.ROOM_STALE_MS || 600000);
-    if (String(data.roomId || '') !== String(code) || data.closed === true || !fresh ||
+    // Worker /v1/seat/ensure has already verified the authoritative activity
+    // ledger. Do not reject a live spectator join using client-writable updatedAt.
+    if (String(data.roomId || '') !== String(code) || data.closed === true ||
         !data.status || data.status === 'waiting' || !Array.isArray(data.playerIds) ||
         !Array.isArray(data.lobbyPlayers)) {
       throw new Error('房間狀態已改變或已逾時，無法以觀戰身分加入。');
@@ -1248,10 +1250,34 @@
     isPreflightCurrent(room, preflight) {
       return isSameStartRoster(room, preflight);
     },
+    startPresenceHeartbeat(room) {
+      if (!room || Net.mode() !== 'online' || !/^\\d{4}$/.test(String(room.roomId || ''))) return false;
+      const roomId = String(room.roomId);
+      if (presenceHeartbeatTimer && presenceHeartbeatRoomId === roomId) return true;
+      if (presenceHeartbeatTimer) root.clearInterval(presenceHeartbeatTimer);
+      presenceHeartbeatTimer = null;
+      presenceHeartbeatRoomId = roomId;
+      const send = () => {
+        const current = Net.room() || Net.bgRoom();
+        if (!current || String(current.roomId || '') !== roomId || Net.mode() !== 'online') {
+          if (presenceHeartbeatTimer) root.clearInterval(presenceHeartbeatTimer);
+          presenceHeartbeatTimer = null;
+          presenceHeartbeatRoomId = '';
+          return;
+        }
+        const observerId = Net.isSpectator && Net.isSpectator(current) ? String(Net.myId || '') : '';
+        void workerRequest('/v1/presence/heartbeat', { roomCode: roomId, observerId })
+          .catch(error => console.warn('[room-security] 房間活動心跳失敗', error && error.message || error));
+      };
+      send();
+      presenceHeartbeatTimer = root.setInterval(send, 60000);
+      return true;
+    },
     async afterJoin(room) {
       if (!room || Net.mode() !== 'online') return true;
       if (Net.isSpectator && Net.isSpectator(room)) {
         this.stop();
+        this.startPresenceHeartbeat(room);
         return true;
       }
       const activeKey = docId(room.roomId);
@@ -1280,6 +1306,7 @@
       watchActiveSeals(room);
       if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
       Net.commit(Net.room() || room); // Re-evaluate vote coordination after the security cache is ready.
+      this.startPresenceHeartbeat(Net.room() || room);
       return true;
     },
     registerOwnSeat,
@@ -1483,6 +1510,9 @@
       return task;
     },
     stop() {
+      if (presenceHeartbeatTimer) root.clearInterval(presenceHeartbeatTimer);
+      presenceHeartbeatTimer = null;
+      presenceHeartbeatRoomId = '';
       authorityWatchers.forEach(off => { try { off(); } catch (_) {} });
       authorityWatchers.clear();
       sealWatchers.forEach(off => { try { off(); } catch (_) {} });
@@ -1505,6 +1535,7 @@
     }
   };
   GD.RoomSecurity = Security;
+  Security.cleanupStaleRooms = async () => workerRequest('/v1/rooms/cleanup', {});
 
   Security.activateOwnSeat = async room => {
     if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) {
@@ -1645,6 +1676,7 @@
           throw new Error('觀戰加入驗證失敗：觀戰者不得取得真人座位。');
         }
         console.info('[room-security] 已以唯讀觀戰身分重新加入房間。', { roomCode: targetRoomCode });
+        Security.startPresenceHeartbeat(observed);
         return observed;
       } catch (observerError) {
         try { Net.leave(true, true); } catch (_) {}
@@ -1678,7 +1710,8 @@
       // Net.join still verifies the Admin-written Root before replacing any public data.
       const joinOptions = {
         ...normalizedOptions,
-        _workerFreshReservation: reservation && reservation.isNewRoom === true
+        _workerFreshReservation: reservation && reservation.isNewRoom === true,
+        _workerGeneration: String(reservation && reservation.generation || '')
       };
       joined = await originalJoin(joinOptions);
       if (!joined || String(joined.roomId || '') !== targetRoomCode ||

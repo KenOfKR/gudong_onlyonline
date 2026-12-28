@@ -7,7 +7,7 @@
   const GD = root.GD || (root.GD = {});
 
   GD.CONFIG = {
-    VERSION: '10.11.70',
+    VERSION: '10.11.71',
     // Set to the deployed gudong-room-auth Worker URL before enabling online rooms.
     ROOM_AUTH_URL: 'https://gudong-room-auth.gjack61112.workers.dev',
     PROXY_URL: 'https://gudong-proxy.gjack61112.workers.dev',
@@ -45,7 +45,8 @@
     GEMINI_CIRCUIT_OPEN_MS: 30000,
     ROOM_COLLECTION: 'GudongOnlineGame',
     ROOM_PREFIX: 'v9_room_',
-    ROOM_STALE_MS: 10 * 60 * 1000,
+    ROOM_IDLE_TIMEOUT_MS: 10 * 60 * 1000, // Worker-authoritative authenticated-presence timeout
+  ROOM_STALE_MS: 10 * 60 * 1000, // Local Solo-room expiry only
     LOBBY_REFRESH_MS: 30 * 1000,
     CHIPS_PER_ROUND: 2,
     WIN_SCORE: 6,

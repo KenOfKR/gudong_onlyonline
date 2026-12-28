@@ -14,6 +14,21 @@ const board = fs.readFileSync(path.join(root, 'js/ui/board.js'), 'utf8');
 const home = fs.readFileSync(path.join(root, 'js/ui/home.js'), 'utf8');
 const style = fs.readFileSync(path.join(root, 'css/style.css'), 'utf8');
 
+function walkJavaScriptFiles(directory) {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const full = path.join(directory, entry.name);
+    return entry.isDirectory() ? walkJavaScriptFiles(full) : (entry.isFile() && entry.name.endsWith('.js') ? [full] : []);
+  });
+}
+const allClientJs = walkJavaScriptFiles(path.join(root, 'js'));
+const danglingSeatIndexRefs = allClientJs.filter(file =>
+  fs.readFileSync(file, 'utf8').includes('seatIndexesComplete'));
+assert.deepStrictEqual(danglingSeatIndexRefs, [],
+  'no reachable browser JavaScript module may reference the removed seatIndexesComplete identifier');
+assert.equal(index.includes('seatIndexesComplete'), false,
+  'the shipped HTML shell must not retain the removed seatIndexesComplete identifier');
+
+
 function body(source, start, end) {
   const a = source.indexOf(start);
   const b = source.indexOf(end, a + start.length);
@@ -167,11 +182,26 @@ assert(takeoverRender.includes("seatStatus === 'vacant'") &&
 assert(board.includes('GD.RoomSecurity.hasAuthority(room)') &&
   board.includes('GD.RoomSecurity.hasAuthority(active)'),
   'online start controls and click handler must require the trusted active host seat');
+assert(board.includes("GD.RoomSecurity.isTrustedActivePlayer(room, me)") &&
+  board.includes('fillButton.hidden = !showStartControl'),
+  'Start must be rendered only for the active trusted host and hidden natively for every non-host');
+assert(style.includes('#board[data-online-lobby="1"] #bFill { display: none !important; }'),
+  'online Start control must default to hidden at the CSS layer');
+assert(style.includes('#board[data-online-lobby="1"][data-online-host="1"] #bFill:not([hidden])'),
+  'only the trusted-host board state may reveal the online Start control');
+assert(security.includes("workerRequest('/v1/presence/heartbeat'") &&
+  security.includes('this.startPresenceHeartbeat(Net.room() || room)'),
+  'every authenticated active player must maintain server-verified room presence');
+assert(security.includes("workerRequest('/v1/rooms/cleanup'") &&
+  net.includes('GD.RoomSecurity.cleanupStaleRooms()'),
+  'opening the lobby must invoke authoritative Worker backlog cleanup');
+assert(!net.includes('staleOnline.forEach') && !net.includes('staleOnline.push'),
+  'clients must not authoritatively close rooms based on client-writable updatedAt');
 assert(board.includes('activeIndexesValid') && board.includes('暫離：') &&
   board.includes('readySeatIndexes') && board.includes('dataset.onlineHost') &&
   board.includes('dataset.onlineLobby'),
   'online lobby counts must use unique ready seat indexes and visibly label away players');
-assert.match(style, /#board\[data-online-host="1"\] #bFill:not\(\[hidden\]\)/,
+assert(style.includes('#board[data-online-lobby="1"][data-online-host="1"] #bFill:not([hidden])'),
   'mobile Start control must be visible only when the trusted host state is true');
 assert.match(style, /#board\[data-online-lobby="1"\] #bPhase/,
   'mobile online rooms must retain the phase and waiting reason/count display');
@@ -212,8 +242,8 @@ for (const file of ['js/net.js', 'js/room-security.js', 'js/bot/memory.js', 'js/
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
 assert(sw.includes('gudong-v' + assetVersion(index, 'js/room-security.js') + '-shell'), 'sw cache name must match the current app-shell asset version');
-assert.match(net, /staleEligible = status === 'waiting' \|\| status === 'gameover'/,
-  'only idle or completed rooms may expire by inactivity');
+assert.match(net, /return !!\(target && target\.closed === true\)/,
+  'client room expiry must depend only on the Worker-closed marker');
 assert.match(net, /Legacy observer rows without a heartbeat are stale, not immortal/,
   'legacy observer rows without lastSeen must be reclaimed');
 assert.match(net, /seatStatus: p\.seatStatus \|\| 'active'/,
@@ -252,10 +282,13 @@ assert.match(net, /own\.uid = uid/,
   'real observer heartbeat must carry the authenticated UID for approval and cleanup');
 assert.match(net, /addEventListener\('pagehide'/,
   'closing an observer tab must attempt immediate presence cleanup');
-assert.match(net, /return !!\(target && staleEligible/,
-  'a closed flag must not make an active match eligible for replacement');
-assert.match(net, /data\.closed && staleEligible/,
-  'a legacy closed flag must not hide an active match from the lobby');
+assert.match(net, /return !!\(target && target\.closed === true\)/,
+  'every Worker-closed room ID is terminal, including formerly active matches');
+assert(net.includes('if (data.closed === true) return;'),
+  'only a server-closed room is hidden; client updatedAt must not expire rooms');
+assert(net.includes("remote.closedReason || '') !== 'idle-timeout'") &&
+  net.includes("remote.closed === true && isClosedOrStaleRoom(remote)"),
+  'legacy active-game closed flags may be repaired, but Worker idle-timeout closure is terminal');
 assert.match(net, /activeGameRoom && r\.closed === true\) r\.closed = false/,
   'joining a legacy active room must clear its stale closed flag without replacing the game');
 assert.match(net, /throwOnFinalError: true/,
@@ -289,7 +322,7 @@ assert.match(board, /房主已拒絕你的接任申請/,
 
 assert.match(index, /VERSION\.txt\?check=/,
   'the client must compare its loaded version with an uncached release marker');
-assert.match(index, /v10\.11\.70/);
+assert.match(index, /v10\.11\.71/);
 assert.match(home, /enterInFlight/,
   'duplicate join clicks must be serialized in the UI');
 assert.match(home, /replace\(\/\\D\/g/,
@@ -362,7 +395,7 @@ const transactionRunner = body(net, '  async function run(fn,', '  function subs
 assert(transactionRunner.includes('getRoomTransactionBase(snap, active, activeMode, options)'),
   'online room transaction must select its base through the guarded replacement helper');
 const joinFlow = body(net, '    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, requireExistingRoom = false, _workerFreshReservation = false }) {', '    leave(silent, hardStop = false, markLobbyWander = true) {');
-assert(joinFlow.includes('const startFreshRoom = !existing || isClosedOrStaleRoom(existing) || workerFreshReservation;'),
+assert(joinFlow.includes("const startFreshRoom = !existing || (mode === 'solo' && isClosedOrStaleRoom(existing)) || workerFreshReservation;"),
   'join must honor a Worker fresh-lifecycle reservation even if a stale tab refreshed updatedAt');
 assert(joinFlow.includes('requireFreshRoomReservation: workerFreshReservation'),
   'fresh-lifecycle replacement must require a transaction-time trusted Root check');
@@ -372,8 +405,8 @@ assert(joinFlow.includes('if (requireExistingRoom && !existing)') &&
 assert(joinFlow.includes("if (mode === 'online' && requireExistingRoom)") &&
   joinFlow.includes('擅自更換房主'),
   'an existing online room with an unresolved host identity must reject the join rather than promote the joining player');
-assert(joinFlow.includes("replaceClosedOrStale: mode === 'online' && startFreshRoom"),
-  'only fresh online joins may request closed-room replacement');
+assert(joinFlow.includes("replaceClosedOrStale: mode === 'online' ? workerFreshReservation : isClosedOrStaleRoom(existing)"),
+  'only a Worker-issued fresh-room reservation may replace an online room document');
 const secureJoinFlow = body(security, '  Net.join = async options => {', '  // Read-only, runs once after /v1/seat/activate');
 assert(secureJoinFlow.indexOf('joined = await originalJoin(joinOptions)') <
   secureJoinFlow.indexOf('await Security.activateOwnSeat(joined)'),
@@ -382,6 +415,20 @@ assert(secureJoinFlow.includes('waitForFirebaseUser(timeoutMs = 20000)') === fal
   'Firebase auth wait belongs to the shared helper, not the join wrapper');
 assert(secureJoinFlow.includes('ownsCommittedSeat') && secureJoinFlow.includes('Net.leave(true, false, false)'),
   'failed join must roll back only its exact committed player ID without creating lobby presence');
+assert(secureJoinFlow.includes('await Security.afterJoin(Net.room() || joined)'),
+  'the host join path must complete the same trusted post-join verification as every seated player');
+const hostAfterJoin = body(security, '    async afterJoin(room) {', '    registerOwnSeat,');
+assert(hostAfterJoin.includes('await syncTrustedGame(room)') &&
+  hostAfterJoin.includes('refreshOwnSeatAuthorization(room, 6, true)') &&
+  hostAfterJoin.includes('await registerOwnSeat(room)') &&
+  hostAfterJoin.includes('!authority || !this.hasAuthority(room)'),
+  'a host cannot be treated as joined until the Worker Root, Seat and UID binding are verified');
+const startHandler = body(board, "  UI.on('fill', async () => {", "  UI.on('color'");
+assert(startHandler.includes('GD.RoomSecurity.isCoordinator(active)') &&
+  startHandler.includes('GD.RoomSecurity.hasAuthority(active)') &&
+  startHandler.includes("String(active.hostId || '') !== String(Net.myId || '')") &&
+  startHandler.includes('requireTrustedSeatAuthorization: true'),
+  'clicking Start must independently revalidate the current trusted host, not trust visibility alone');
 assert(security.includes('async function waitForFirebaseUser(timeoutMs = 20000)'),
   'Firebase Auth state initialization must have a bounded 20-second join window');
 
@@ -567,60 +614,46 @@ function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
   const now = Date.now();
 
   const closedResult = await joinCloudRoom(oldFullRoom(true, now));
-  assert.ifError(closedResult.error);
-  assert.strictEqual(closedResult.joined.closed, false,
-    'a closed room must be recreated as an open waiting room');
-  assert.deepStrictEqual(closedResult.joined.players.map(p => p.id), [newPlayerId],
-    'a closed room recreation must not carry old players into the new lifecycle');
-  assert.deepStrictEqual(closedResult.joined.spectators, [],
-    'a closed room recreation must not carry old spectators into the new lifecycle');
-  assert.strictEqual(closedResult.stored.closed, false,
-    'the Firestore document must be overwritten with the fresh open room');
-  assert.strictEqual(closedResult.stored.hostId, newPlayerId,
-    'the replacement room must publish the newly authorized host ID');
-  assert.strictEqual(closedResult.stored.hostAuthUid, 'uid-regression-current',
-    'the replacement room host must publish the matching authenticated UID');
-  assert.deepStrictEqual(closedResult.stored.playerAuth, [
-    { id: newPlayerId, uid: 'uid-regression-current' }
-  ], 'the replacement room must publish the new player-to-UID binding');
-  assert.strictEqual(closedResult.joined.players[0].authUid, 'uid-regression-current',
-    'the committed human player must carry the same Firebase UID as the public binding');
-  assert.deepStrictEqual(closedResult.stored.playerIds, [newPlayerId],
-    'the new host must be present in the public playerIds list');
-  assert.deepStrictEqual(closedResult.stored.lobbyPlayers.map(p => p.id), [newPlayerId],
-    'the new host must be present in the public lobbyPlayers list');
-  assert.deepStrictEqual(closedResult.stored.spectators, [],
-    'old public spectator entries must be removed by the replacement write');
+  assert(closedResult.error && /已由伺服器關閉/.test(closedResult.error.message),
+    'a closed room ID must be rejected instead of silently recreated');
+  assert.strictEqual(closedResult.joined, null);
+  assert.strictEqual(closedResult.stored.closed, true,
+    'a client join must not clear a server-closed room flag');
+  assert.deepStrictEqual(closedResult.stored.playerIds, oldFullRoom(true, now).playerIds,
+    'a rejected closed-room join must leave the original player roster untouched');
+  assert.strictEqual(closedResult.roomAfterError, null,
+    'a rejected closed-room join must not leave a local replacement room active');
 
   const staleResult = await joinCloudRoom(oldFullRoom(false, now - 10 * 60 * 1000 - 1000));
-  assert.strictEqual(staleResult.joined.closed, false,
-    'a stale waiting room may be recreated as an open lobby');
-  assert.deepStrictEqual(staleResult.joined.players.map(p => p.id), [newPlayerId],
-    'a stale waiting room recreation must not reuse the old player list');
-  assert.deepStrictEqual(staleResult.joined.spectators, [],
-    'a stale waiting room recreation must not reuse old spectators');
+  assert.ifError(staleResult.error);
+  assert.strictEqual(staleResult.joined.closed, false);
+  assert.deepStrictEqual(staleResult.joined.players.map(p => p.id),
+    oldFullRoom(false, now, 'waiting').playerIds,
+    'a stale public updatedAt must not cause the client to recreate or erase an unclosed room');
+  assert.ok(staleResult.joined.spectators.some(person => person.id === newPlayerId),
+    'without a Worker idle-close marker, a full waiting room must preserve its seats and add the newcomer as a spectator');
+  assert.strictEqual(staleResult.stored.hostId, 'p_old_0',
+    'a stale client timestamp must never replace the existing room host');
 
   const staleLive = await joinCloudRoom(oldFullRoom(false, now - 10 * 60 * 1000 - 1000, 'playing'));
   assert.ifError(staleLive.error);
   assert.strictEqual(staleLive.joined.status, 'playing',
-    'an inactive timestamp must never reset a game already in progress');
+    'an inactive public timestamp must never reset a game already in progress');
   assert.deepStrictEqual(staleLive.joined.players.map(p => p.id), oldFullRoom(false, now, 'playing').playerIds,
     'a stale active game must retain all original seats and player identities');
   assert.strictEqual(staleLive.stored.hostId, 'p_old_0',
     'a stale active game must not silently replace its host');
   assert.ok(staleLive.joined.spectators.some(person => person.id === newPlayerId),
-    'a new account entering a stale active game may only appear as a spectator');
+    'a new account entering an unclosed active game may only appear as a spectator');
 
   const closedLive = await joinCloudRoom(oldFullRoom(true, now - 11 * 60 * 1000, 'playing'), null,
     { spectatorOnly: true });
-  assert.ifError(closedLive.error);
-  assert.strictEqual(closedLive.joined.closed, false,
-    'a legacy active room incorrectly marked closed must be reopened, not replaced');
-  assert.strictEqual(closedLive.joined.status, 'playing',
-    'reopening a legacy active room must preserve its live status');
-  assert.deepStrictEqual(closedLive.joined.players.map(p => p.id), oldFullRoom(false, now, 'playing').playerIds,
-    'reopening a legacy active room must preserve every original player ID');
-
+  assert(closedLive.error && /已由伺服器關閉/.test(closedLive.error.message),
+    'even spectator-only joins must be rejected for a server-closed room');
+  assert.strictEqual(closedLive.joined, null);
+  assert.strictEqual(closedLive.stored.closed, true);
+  assert.strictEqual(closedLive.stored.spectators.some(person => person.id === newPlayerId), false,
+    'a closed room must not be resurrected by adding a spectator');
   const throwingJoin = await joinCloudRoom(oldFullRoom(false, now, 'waiting', 7), null,
     { addPlayerError: '原始加入錯誤' });
   assert.strictEqual(throwingJoin.error && throwingJoin.error.message, '原始加入錯誤',
@@ -641,13 +674,12 @@ function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
   const refreshedOldRoom = await joinCloudRoom(oldFullRoom(false, now), null, {
     workerFreshReservation: true, root: freshRoot
   });
-  assert.ifError(refreshedOldRoom.error);
-  assert.deepStrictEqual(refreshedOldRoom.joined.players.map(p => p.id), [newPlayerId],
-    'a Worker-authorized new generation must replace a recently refreshed stale public room');
-  assert.deepStrictEqual(refreshedOldRoom.stored.playerIds, [newPlayerId],
-    'the refreshed stale room must publish only the new generation host');
-  assert.strictEqual(refreshedOldRoom.stored.hostId, newPlayerId,
-    'the generation-bound replacement must not preserve the retired host');
+  assert(refreshedOldRoom.error,
+    'a Worker fresh reservation must not overwrite an existing public room document from another lifecycle');
+  assert.deepStrictEqual(refreshedOldRoom.stored.playerIds, oldFullRoom(false, now).playerIds,
+    'an existing room roster must remain untouched when a mismatched fresh reservation is presented');
+  assert.strictEqual(refreshedOldRoom.stored.hostId, 'p_old_0',
+    'a fresh reservation cannot silently replace the host of an existing room');
 
   // A stale/mismatched Root must never authorize overwriting the public room.
   const mismatchedRoot = { ...freshRoot, hostPlayerId: 'p_someone_else', reservationPlayerId: 'p_someone_else' };
@@ -677,7 +709,10 @@ function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
     rev: 1,
     hostId: concurrentHost.id
   });
-  const raceResult = await joinCloudRoom(oldFullRoom(true, now), concurrentRoom);
+  const raceRoot = { ...freshRoot, reservationExpiresAt: Date.now() + 120000 };
+  const raceResult = await joinCloudRoom(oldFullRoom(true, now), concurrentRoom, {
+    workerFreshReservation: true, root: raceRoot
+  });
   const racePlayerIds = raceResult.stored.playerIds.slice().sort();
   assert.deepStrictEqual(racePlayerIds, [newPlayerId],
     'a transaction retry for the same Worker reservation must reuse one player ID, not duplicate it');
