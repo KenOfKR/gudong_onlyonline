@@ -276,10 +276,11 @@ test('Worker reinitializes a closed room without Root, keeps old generation data
       },
       body: JSON.stringify({ roomCode: activeCode })
     }), env);
-    assert.equal(activeRequest.status, 409,
-      'a stale timestamp must not rotate the generation of a game already in progress');
-    assert.equal(docs.has('GudongRoomSecurity/v9_room_6666'), false,
-      'an active match must not be silently recreated when its Root is absent');
+    assert.equal(activeRequest.status, 410,
+      'an active game with no Worker-owned presence marker must be force-closed after the idle limit');
+    assert.equal(docs.get('GudongOnlineGame/v9_room_6666').data.forcedClosed, true);
+    assert.equal(docs.get('GudongRoomSecurity/v9_room_6666').data.forcedClosed, true,
+      'force-close must create a permanent Root tombstone even when an old Root is missing');
 
     const missingActiveRootPath = 'GudongRoomSecurity/v9_room_5555';
     const activeGeneration = 'a'.repeat(32);
