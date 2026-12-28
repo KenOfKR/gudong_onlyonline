@@ -244,7 +244,7 @@ test('reject applies a 30-second UID cooldown but leaves the vacancy open to ano
   const request = await __test.requestSeatTakeover(env, token, 'uid-rejected', CODE, 'p_old', 'p_rejected', '被拒者', GAME);
   const result = await __test.rejectSeatTakeover(env, token, 'uid-host', CODE, 'p_old', request.requestId, GAME);
   assert.equal(result.cooldownMs, 30000);
-  const room = fixture.docs.get(roomPath).data;
+  const room = readRoomRecord(fixture);
   const root = fixture.docs.get(rootPath).data;
   assert.equal(room.seatTakeoverRequests.p_old, undefined);
   assert.ok(room.seatTakeoverCooldowns.p_rejected > Date.now());
@@ -314,7 +314,7 @@ test('legacy Bot vacancy can be registered only after trusted Seat/UID ownership
   oldPlayer.legacyBotVacancy = true;
   oldPlayer.vacatedPlayerId = 'p_old';
   oldPlayer.authUid = '';
-  roomRecord.playerAuth = roomRecord.data.playerAuth.filter(row => row.id !== 'p_old');
+  roomRecord.playerAuth = roomRecord.playerAuth.filter(row => row.id !== 'p_old');
   writeRoomRecord(fixture, roomRecord);
   const rootRecord = fixture.docs.get(rootPath);
   rootRecord.data.activeSeats = 1;
