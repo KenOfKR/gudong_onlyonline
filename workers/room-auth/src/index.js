@@ -423,7 +423,7 @@ function assertRoomJoinable(room, root) {
 async function forceCloseRoom(env, token, code, roomSnap, rootSnap, now = Date.now(), reason = 'idle-timeout') {
   const room = roomSnap && roomSnap.data || {};
   const root = rootSnap && rootSnap.data || {};
-  const lastActivityAt = roomLastActivityMs(room, root);
+  const lastActivityAt = roomLastActivityMs(room, root, roomSnap && roomSnap.updateTime || '');
   const closedAt = Number(now);
   const rootPatch = {
     roomDocId: ROOM_PREFIX + code,
