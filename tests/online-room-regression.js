@@ -70,7 +70,7 @@ assert(lobby.includes('console.warn(\'[net] 無法驗證本機房間來源'),
   'lobby must fail closed if source verification fails');
 assert.strictEqual(net.indexOf('seatIndexesComplete'), -1,
   'the v10.11.68 ReferenceError identifier must not exist anywhere in the network client');
-assert(lobby.includes('const away = online && hasSeatIndexData'),
+assert(net.includes('const away = online && hasSeatIndexData'),
   'the online away-player summary must use the declared seat-index availability flag');
 assert(net.includes('if (lobbyInFlight) return lobbyInFlight'),
   'concurrent lobby refreshes must share one in-flight Firestore read');
