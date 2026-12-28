@@ -176,7 +176,7 @@ function makeFixture(overrides = {}) {
   };
   const root = {
     schema: 2, generation: GENERATION, gameId: GAME,
-    hostPlayerId: 'p_host', hostUid: 'uid-host',
+    hostPlayerId: 'p_host', hostUid: 'uid-host', lastActivityAt: Date.now(),
     activeSeats: 2, pendingSeats: 0, activePlayerIds: ['p_host', 'p_old'],
     activeBindings: { p_host: 'uid-host', p_old: 'uid-old' }, vacantSeats: {}
   };
