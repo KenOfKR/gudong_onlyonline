@@ -17,6 +17,7 @@
   // 離開進行中賽局時先完成座位接管交易；重新加入前等待，避免立即回房時讀到舊快照。
   let pendingSeatTakeover = Promise.resolve();
   let spectatorHeartbeatTimer = null;
+  let lobbyInFlight = null, lobbyCache = null, lobbyCacheAt = 0;
   // A live room client reaps observer sessions after 90s without heartbeat;
   // the 20s sweep bounds the normal stale-presence cleanup delay to ~110s.
   const SPECTATOR_HEARTBEAT_MS = 20 * 1000;
@@ -53,6 +54,24 @@
       new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); })
     ]).finally(() => { if (timer) clearTimeout(timer); });
   };
+
+  // Firestore reads are idempotent. Retry one transient timeout/network failure
+  // with the same document/query; never convert a failed read into a new room.
+  async function readWithRetry(read, timeoutMs, label, attempts = 2) {
+    let lastError = null;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        return await withTimeout(Promise.resolve().then(read), timeoutMs);
+      } catch (error) {
+        lastError = error;
+        if (attempt + 1 >= attempts || isFinalFirestoreError(error)) break;
+        console.warn(`[net] ${label}讀取重試 (${attempt + 1}/${attempts - 1})：`,
+          error && (error.code || error.message) || error);
+        await sleep(350 * (attempt + 1));
+      }
+    }
+    throw lastError || new Error(`${label}讀取失敗`);
+  }
 
   // A spectator is deliberately not a player identity. Keep this predicate
   // based on the room's two authoritative lists so it also works after sync.
@@ -1363,6 +1382,34 @@
 
   const localPlayerId = persistentPlayerId();
 
+  function summarizeLobbyRoster(data, source) {
+    const pList = Array.isArray(data && data.lobbyPlayers)
+      ? data.lobbyPlayers
+      : (Array.isArray(data && data.players) ? data.players : []);
+    const activeSeats = pList.filter(player => player && player.seatStatus !== 'vacant');
+    const online = source === 'online';
+    const validIndex = player => player && player.seatIndex !== null && player.seatIndex !== undefined &&
+      Number.isInteger(Number(player.seatIndex)) && Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8;
+    const seatHolders = activeSeats.filter(player => !player.isBot);
+    const hasSeatIndexData = online && pList.some(validIndex);
+    const occupiedIndexes = new Set(seatHolders.filter(validIndex).map(player => Number(player.seatIndex)));
+    const readyPlayers = seatHolders.filter(player => String(player.seatStatus || 'active') === 'active');
+    const readyIndexes = new Set(readyPlayers.filter(validIndex).map(player => Number(player.seatIndex)));
+    const humans = online && hasSeatIndexData
+      ? [...readyPlayers.reduce((map, player) => map.set(Number(player.seatIndex), player), new Map()).values()].map(player => player.name)
+      : readyPlayers.map(player => player.name);
+    const awayPlayers = seatHolders.filter(player => player.seatStatus === 'away');
+    const away = online && hasSeatIndexData
+      ? [...awayPlayers.filter(validIndex).reduce((map, player) => map.set(Number(player.seatIndex), player), new Map()).values()].map(player => player.name)
+      : awayPlayers.map(player => player.name);
+    const vacancies = online
+      ? (hasSeatIndexData ? Math.max(0, 8 - occupiedIndexes.size) : Math.max(0, 8 - activeSeats.length))
+      : pList.filter(player => player && player.seatStatus === 'vacant').length;
+    const total = online && hasSeatIndexData ? readyIndexes.size : (online ? readyPlayers.length : activeSeats.length);
+    const bots = activeSeats.filter(player => player.isBot).length;
+    return { humans, away, bots, total, vacancies };
+  }
+
   const Net = {
     myId: localPlayerId,
     localPlayerId: () => localPlayerId,
@@ -1515,7 +1562,7 @@
       return Net.act(r => Engine.recordVoiceTranscript && Engine.recordVoiceTranscript(r, Net.myId, clean, messageId));
     },
 
-    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, _workerFreshReservation = false }) {
+    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, requireExistingRoom = false, _workerFreshReservation = false }) {
       // 若剛從進行中的賽局離開，必須先確定 AI 接管已寫入；否則快速重入可能讀到舊的人類座位。
       try { await pendingSeatTakeover; } catch (error) { console.warn('[net] 等待座位接管完成時發生錯誤', error); }
       roomLifecycleToken += 1;
@@ -1534,11 +1581,18 @@
       if (mode === 'online') {
         await waitForAuth();
         try {
-          const snap = await withTimeout(db.doc(`${C.ROOM_COLLECTION}/${key}`).get(), 7000);
+          const snap = await readWithRetry(() => db.doc(`${C.ROOM_COLLECTION}/${key}`).get(), 15000, '房間');
           existing = snap.exists ? unpackRoom(snap.data()) : null;
         } catch (e) {
           console.error('[net] 線上房間讀取失敗，拒絕降級為單機模式', e);
-          throw new Error('無法讀取雲端房間；為避免誤開本機房間，線上加入已取消。請檢查網路後重試。');
+          const cause = String(e && e.message || e || '未知錯誤');
+          throw new Error(`無法讀取雲端房間：${cause}；為避免誤開本機房間，線上加入已取消。請檢查網路後重試。`);
+        }
+        if (requireExistingRoom && !existing) {
+          throw new Error(`房間 ${String(code)} 尚未取得有效雲端資料；為避免建立錯誤房間，已取消加入。請重新整理大廳後再試。`);
+        }
+        if (requireExistingRoom && existing && isClosedOrStaleRoom(existing)) {
+          throw new Error(`房間 ${String(code)} 已關閉或過期，未建立替代房間。請重新整理大廳。`);
         }
       } else {
         existing = unpackRoom(GD.store.get(C.STORAGE.room + code, null));
@@ -1634,6 +1688,10 @@
           r.spectators.some(s => s.id === r.hostId)
         );
         if (!hostValid) {
+          if (mode === 'online' && requireExistingRoom) {
+            joinFailureReason = '房間的可信房主身分尚未同步，已停止加入以避免擅自更換房主。請稍後重新整理大廳再試。';
+            return false;
+          }
           const nextHost = r.players.find(p => !p.isBot);
           // A read-only spectator must never become the fallback host when a
           // room has no remaining human seat.
@@ -1913,7 +1971,21 @@
       }
     },
 
-    async lobby() {
+    lobby() {
+      if (lobbyInFlight) return lobbyInFlight;
+      if (lobbyCache && Date.now() - lobbyCacheAt < 4000) {
+        Net.lobbyError = '';
+        return Promise.resolve(lobbyCache.map(item => ({ ...item, humans: [...item.humans], away: [...item.away] })));
+      }
+      const task = Net._readLobby();
+      lobbyInFlight = task.finally(() => {
+        if (lobbyInFlight === wrapped) lobbyInFlight = null;
+      });
+      const wrapped = lobbyInFlight;
+      return wrapped;
+    },
+
+    async _readLobby() {
       const now = Date.now(), out = [];
       let candidateToAdopt = null;
       Net.lobbyError = '';
@@ -1924,28 +1996,7 @@
         const stale = staleEligible && now - (data.updatedAt || 0) > C.ROOM_STALE_MS;
         if (stale || (data.closed && staleEligible)) return;
 
-        const pList = data.lobbyPlayers || data.players || [];
-        const activeSeats = pList.filter(p => p && p.seatStatus !== 'vacant');
-        const online = source === 'online';
-        const validIndex = p => p && p.seatIndex !== null && p.seatIndex !== undefined &&
-          Number.isInteger(Number(p.seatIndex)) && Number(p.seatIndex) >= 0 && Number(p.seatIndex) < 8;
-        const seatHolders = activeSeats.filter(p => !p.isBot);
-        const hasSeatIndexData = online && pList.some(validIndex);
-        const occupiedIndexes = new Set(seatHolders.filter(validIndex).map(p => Number(p.seatIndex)));
-        const readyPlayers = seatHolders.filter(p => String(p.seatStatus || 'active') === 'active');
-        const readyIndexes = new Set(readyPlayers.filter(validIndex).map(p => Number(p.seatIndex)));
-        const humans = online && hasSeatIndexData
-          ? [...readyPlayers.reduce((map, p) => map.set(Number(p.seatIndex), p), new Map()).values()].map(p => p.name)
-          : readyPlayers.map(p => p.name);
-        const awayPlayers = seatHolders.filter(p => p.seatStatus === 'away');
-        const away = online && seatIndexesComplete
-          ? [...awayPlayers.filter(validIndex).reduce((map, p) => map.set(Number(p.seatIndex), p), new Map()).values()].map(p => p.name)
-          : awayPlayers.map(p => p.name);
-        const vacancies = online
-          ? (hasSeatIndexData ? Math.max(0, 8 - occupiedIndexes.size) : Math.max(0, 8 - activeSeats.length))
-          : pList.filter(p => p && p.seatStatus === 'vacant').length;
-        const total = online && hasSeatIndexData ? readyIndexes.size : (online ? readyPlayers.length : activeSeats.length);
-        const bots = activeSeats.filter(p => p.isBot).length;
+        const { humans, away, bots, total, vacancies } = summarizeLobbyRoster(data, source);
 
         out.push({
           code: data.roomId, source, status: data.status, round: (data.currentRoundIdx || 0) + 1,
@@ -2008,7 +2059,7 @@
             throw new Error('Firebase Auth has no current user');
           }
 
-          const snap = await withTimeout(db.collection(C.ROOM_COLLECTION).orderBy('updatedAt', 'desc').limit(40).get(), 6000);
+          const snap = await readWithRetry(() => db.collection(C.ROOM_COLLECTION).orderBy('updatedAt', 'desc').limit(30).get(), 15000, '大廳');
           snap.forEach(d => {
             if (!d.id.startsWith(C.ROOM_PREFIX)) return;
             cloudRoomDocIds.add(d.id);
@@ -2067,7 +2118,12 @@
         Net.adoptInBackground(candidateToAdopt.data, candidateToAdopt.source);
       }
 
-      return out.sort((a, b) => b.updatedAt - a.updatedAt);
+      const sorted = out.sort((a, b) => b.updatedAt - a.updatedAt);
+      if (!Net.lobbyError) {
+        lobbyCache = sorted.map(item => ({ ...item, humans: [...item.humans], away: [...item.away] }));
+        lobbyCacheAt = Date.now();
+      }
+      return sorted;
     }
   };
 

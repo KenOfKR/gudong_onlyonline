@@ -490,7 +490,7 @@
 
   /* ---------------- 開局（進入房間時自動停止大廳音樂並隱藏漂浮視窗） ---------------- */
   let enterInFlight = false;
-  async function enter(asMode, fillBots) {
+  async function enter(asMode, fillBots, requireExistingRoom = false) {
     if (enterInFlight) {
       UI.toast('加入流程仍在處理中，請勿重複點擊。', 'warn');
       return;
@@ -502,7 +502,7 @@
     if (/^\d{4}$/.test(roomCode)) GD.store.set(ROOM_CODE_STORAGE_KEY, roomCode);
     try {
       stopAllLobbyMedia();
-      const joined = await Net.join({ code: roomCode, name: n, asMode, fillBots });
+      const joined = await Net.join({ code: roomCode, name: n, asMode, fillBots, requireExistingRoom });
       if (asMode === 'online' && Net.mode() === 'solo') UI.toast('無法連線至雲端，已改用單人本機模式', 'warn');
       GD.UI.showBoard();
       if (fillBots) {
@@ -545,7 +545,7 @@
       return;
     }
     UI.byId('inRoom').value = c;
-    enter(el.dataset.mode === 'solo' ? 'solo' : 'online', false);
+    enter(el.dataset.mode === 'solo' ? 'solo' : 'online', false, el.dataset.mode !== 'solo');
   });
 
   /* ---------------- 進行中房間列表（30 分鐘自動清理）---------------- */

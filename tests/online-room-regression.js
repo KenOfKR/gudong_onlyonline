@@ -2,6 +2,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const root = path.join(__dirname, '..');
 const net = fs.readFileSync(path.join(root, 'js/net.js'), 'utf8');
@@ -56,7 +57,7 @@ assert(refresh.indexOf('watchActiveSeals(room)') > refresh.indexOf('watchOwnBind
   'refresh must attach/prune seal listener after local binding validation');
 
 // A closed cloud room must never be presented as a local Solo fallback.
-const lobby = body(net, '    async lobby() {', '\n  };');
+const lobby = body(net, '    async _readLobby() {', '\n  };');
 assert(lobby.includes('cloudRoomDocIds.add(d.id);'),
   'lobby must remember cloud documents even when they are closed');
 assert(lobby.includes("if (String(data.mode || '') !== 'solo') continue;"),
@@ -67,6 +68,32 @@ assert(lobby.includes('if (cloudSnap.exists) continue;'),
   'an existing cloud room must suppress the local cache fallback');
 assert(lobby.includes('console.warn(\'[net] 無法驗證本機房間來源'),
   'lobby must fail closed if source verification fails');
+assert.strictEqual(net.indexOf('seatIndexesComplete'), -1,
+  'the v10.11.68 ReferenceError identifier must not exist anywhere in the network client');
+assert(net.includes('const away = online && hasSeatIndexData'),
+  'the online away-player summary must use the declared seat-index availability flag');
+assert(net.includes('if (lobbyInFlight) return lobbyInFlight'),
+  'concurrent lobby refreshes must share one in-flight Firestore read');
+assert(net.includes('lobbyCacheAt < 4000'),
+  'rapid lobby refreshes must reuse a short-lived successful snapshot');
+assert(lobby.includes("orderBy('updatedAt', 'desc').limit(30).get(), 15000"),
+  'the lobby query must use a bounded page and tolerate normal Firestore latency');
+assert(net.includes('async join({ code, name, asMode, fillBots = false, spectatorOnly = false, requireExistingRoom = false'),
+  'join must support an explicit existing-room requirement');
+assert(net.includes('尚未取得有效雲端資料；為避免建立錯誤房間'),
+  'a lobby join must fail clearly rather than create a phantom room when the room read is empty');
+assert(net.includes('get(), 15000'),
+  'the intended room document read must not use the previous seven-second timeout');
+assert(net.includes('async function readWithRetry(read, timeoutMs, label, attempts = 2)'),
+  'room and lobby reads must retry transient failures through one idempotent read helper');
+assert(net.includes("readWithRetry(() => db.doc(`${C.ROOM_COLLECTION}/${key}`).get(), 15000, '房間')"),
+  'the room document read must retry a transient timeout without changing the target room');
+assert(lobby.includes('readWithRetry(() => db.collection(C.ROOM_COLLECTION)'),
+  'the lobby query must retry transient failures rather than return a false empty room list');
+assert(net.includes('if (requireExistingRoom && !existing)'),
+  'a lobby join must not create a replacement room if the intended cloud room was not read');
+assert(net.includes('無法讀取雲端房間：${cause}'),
+  'a failed room read must preserve the underlying timeout/network cause for the user');
 
 // Normal human leave must stop binding listeners before Room.playerIds changes.
 const leaveSection = body(net, '    leave(silent, hardStop = false, markLobbyWander = true) {', '    adoptInBackground(data, srcMode) {');
@@ -195,9 +222,9 @@ assert.match(net, /seatIndex: Number\.isInteger\(Number\(p\.seatIndex\)\)/,
   'new public lobby summaries must include physical seat indexes');
 assert.match(net, /hasSeatIndexData/,
   'legacy lobby summaries without seat indexes must retain a safe count fallback, while partial index data fails closed');
-assert.match(net, /const activeSeats = pList\.filter\(p => p && p\.seatStatus !== 'vacant'\)/,
+assert.match(net, /const activeSeats = pList\.filter\(player => player && player\.seatStatus !== 'vacant'\)/,
   'the lobby must not count a released seat as an occupied human');
-assert.match(net, /const readyIndexes = new Set\(readyPlayers\.filter\(validIndex\)\.map\(p => Number\(p\.seatIndex\)\)\)/,
+assert.match(net, /const readyIndexes = new Set\(readyPlayers\.filter\(validIndex\)\.map\(player => Number\(player\.seatIndex\)\)\)/,
   'the online lobby must count unique ready human seats rather than raw player records');
 assert.match(net, /Net\.lobbyError = String/,
   'failed lobby reads must be distinguished from a genuinely empty room list');
@@ -239,6 +266,12 @@ assert.match(net, /catch \(error\) \{\s*room = null;\s*throw error;/,
   'a failed join must clear the local room reference before showing the error');
 assert.match(home, /catch \(e\) \{[\s\S]{0,180}加入失敗：/,
   'the join UI must display the original error message to the user');
+assert.match(home, /enter\(el\.dataset\.mode === 'solo' \? 'solo' : 'online', false, el\.dataset\.mode !== 'solo'\)/,
+  'joining from the lobby must require the existing room instead of silently creating a new host room');
+assert.match(board, /else if \(room\.status === 'waiting'\)[\s\S]*?空席/,
+  'ordinary empty slots in a waiting room must render as indexed joinable vacancies, not data anomalies');
+assert.match(board, /During an active game, a missing physical seat must have a trusted/,
+  'active-game missing seats must retain the integrity warning unless a trusted seatBackup exists');
 assert.match(board, /room\.currentTurnPlayerId/,
   'the active first player must not be marked complete before acting');
 assert.match(board, /String\(active\.hostId \|\| ''\) !== String\(Net\.myId \|\| ''\)/,
@@ -256,7 +289,7 @@ assert.match(board, /房主已拒絕你的接任申請/,
 
 assert.match(index, /VERSION\.txt\?check=/,
   'the client must compare its loaded version with an uncached release marker');
-assert.match(index, /v10\.11\.68/);
+assert.match(index, /v10\.11\.69/);
 assert.match(home, /enterInFlight/,
   'duplicate join clicks must be serialized in the UI');
 assert.match(home, /replace\(\/\\D\/g/,
@@ -328,11 +361,17 @@ assert.notStrictEqual(movedGuest.seatIndex, 1,
 const transactionRunner = body(net, '  async function run(fn,', '  function subscribe(key) {');
 assert(transactionRunner.includes('getRoomTransactionBase(snap, active, activeMode, options)'),
   'online room transaction must select its base through the guarded replacement helper');
-const joinFlow = body(net, '    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, _workerFreshReservation = false }) {', '    leave(silent, hardStop = false, markLobbyWander = true) {');
+const joinFlow = body(net, '    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, requireExistingRoom = false, _workerFreshReservation = false }) {', '    leave(silent, hardStop = false, markLobbyWander = true) {');
 assert(joinFlow.includes('const startFreshRoom = !existing || isClosedOrStaleRoom(existing) || workerFreshReservation;'),
   'join must honor a Worker fresh-lifecycle reservation even if a stale tab refreshed updatedAt');
 assert(joinFlow.includes('requireFreshRoomReservation: workerFreshReservation'),
   'fresh-lifecycle replacement must require a transaction-time trusted Root check');
+assert(joinFlow.includes('if (requireExistingRoom && !existing)') &&
+  joinFlow.includes('if (requireExistingRoom && existing && isClosedOrStaleRoom(existing))'),
+  'lobby joins must preserve the requested room and never create a replacement host room');
+assert(joinFlow.includes("if (mode === 'online' && requireExistingRoom)") &&
+  joinFlow.includes('擅自更換房主'),
+  'an existing online room with an unresolved host identity must reject the join rather than promote the joining player');
 assert(joinFlow.includes("replaceClosedOrStale: mode === 'online' && startFreshRoom"),
   'only fresh online joins may request closed-room replacement');
 const secureJoinFlow = body(security, '  Net.join = async options => {', '  // Read-only, runs once after /v1/seat/activate');
@@ -720,6 +759,48 @@ function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
   assert.strictEqual(queuedFake.documents.get(queuedFake.roomPath).hostId, newPlayerId,
     'the fresh room host must not revert to the retired host after a queued action');
   queuedGD.Net.leave(true, true);
+
+  // Execute the exact production roster helper so the v68 away-count
+  // ReferenceError cannot regress behind a source-only assertion.
+  const rosterSource = body(net, '  function summarizeLobbyRoster(data, source) {', '\n  const Net = {');
+  const summarizeLobbyRoster = vm.runInNewContext('(' + rosterSource + ')');
+  const rosterSummary = summarizeLobbyRoster({ players: [
+    { id: 'a', name: 'A', seatIndex: 0, seatStatus: 'active' },
+    { id: 'a2', name: 'A2', seatIndex: 0, seatStatus: 'active' },
+    { id: 'b', name: 'B', seatIndex: 1, seatStatus: 'away' },
+    { id: 'bot', name: 'Bot', seatIndex: 2, seatStatus: 'active', isBot: true },
+    { id: 'vacant', name: '', seatIndex: 3, seatStatus: 'vacant' }
+  ] }, 'online');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(rosterSummary)), {
+    humans: ['A2'], away: ['B'], bots: 1, total: 1, vacancies: 6
+  }, 'the live online roster path must calculate ready, away, bot and vacant counts without ReferenceError');
+
+  const readRetrySource = body(net, '  async function readWithRetry(', '\n\n  // A spectator');
+  const readWithRetry = vm.runInNewContext('(' + readRetrySource + ')', {
+    withTimeout: promise => promise,
+    isFinalFirestoreError: error => String(error && error.code || '') === 'permission-denied',
+    sleep: async () => {},
+    console: { warn() {} }
+  });
+  let transientReadAttempts = 0;
+  const recoveredRoom = await readWithRetry(() => {
+    transientReadAttempts += 1;
+    if (transientReadAttempts === 1) throw new Error('timeout');
+    return Promise.resolve({ roomId: '6337' });
+  }, 15000, '房間');
+  assert.strictEqual(transientReadAttempts, 2,
+    'a transient room-read timeout must retry exactly once');
+  assert.strictEqual(recoveredRoom.roomId, '6337',
+    'a retried room read must keep the originally requested room identity');
+  let deniedReadAttempts = 0;
+  await assert.rejects(() => readWithRetry(() => {
+    deniedReadAttempts += 1;
+    const error = new Error('permission denied');
+    error.code = 'permission-denied';
+    throw error;
+  }, 15000, '房間'), /permission denied/);
+  assert.strictEqual(deniedReadAttempts, 1,
+    'a permanent permission failure must not be retried');
 
   console.log('online room listener/lobby/leave-seat/closed-room-replacement/queued-action regression PASS');
   // The loaded game modules leave timers open; exit explicitly so CI cannot hang after PASS.
