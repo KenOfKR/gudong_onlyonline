@@ -7,7 +7,7 @@
 
 - 所有端點均為 POST，沿用現有 `Authorization: Bearer <Firebase ID token>` 與 JSON 回應格式 `{ ok: true, data: {...} }`。
 - 房間識別同時驗證 roomCode、gameId、Root schema=2、generation、可信 hostUid/hostPlayerId。
-- 使用 Firestore Admin SDK transaction，在同一筆 transaction 內檢查並更新 Root 與公開房間文件；不得依賴前端先後寫入來模擬原子性。
+- 使用現有 Worker 的 Firestore REST API 單次 commit/transaction，在同一筆 transaction 內檢查並更新 Root 與公開房間文件；不得依賴前端先後寫入來模擬原子性。
 - 以 Firebase UID 作申請者與冷卻鍵，不可用暱稱、IP 或前端 playerId 代替。
 - 不能將角色、查驗、票型、籌碼、技能、回合紀錄清空或重新發牌。接手是同一個實體座位的身分轉移。
 - 不新增輪詢；透過既有房間 snapshot 與 Root authority watcher 推送狀態。
@@ -59,7 +59,7 @@ Worker 必須：
 Worker 必須：
 1. 驗證可信房主及 requestId，確認申請仍是該空位唯一 pending request。
 2. 驗證申請者 UID 與 request 中 UID 一致，且空位仍存在。
-3. 在 Admin SDK transaction 中完成 Root 綁定轉移及公開房間資料更新；不得先只更新 Root 或只更新房間。
+3. 在 Firestore REST API 單次原子 commit/transaction 中完成 Root 綁定轉移及公開房間資料更新；不得先只更新 Root 或只更新房間。
 4. 保留原座位完整 player object（role、查驗、cards/chips、技能狀態等），將新 playerId/name/authUid 綁到同一物件，並以等價於前端 `migratePlayerIdInRoom` 的方式遷移所有玩家 ID 參照：回合順序、turnLogs、votes、voteAudit、mind、personVotes、speech/pass order、籌碼投票紀錄等。
 5. 更新 playerAuth、playerIds、humanPlayerIds、Root activePlayerIds/activeBindings，以及 generation Seat/UID 文件；移除 vacancy/pending request。
 6. 設定 `seatTakenAt`（Unix milliseconds 的伺服器時間）供前端顯示「已接手」2 秒。
