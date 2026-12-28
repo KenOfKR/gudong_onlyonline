@@ -80,8 +80,10 @@
     const snapshot = await service.doc(`${C.ROOM_COLLECTION}/${docId(code)}`).get();
     if (!snapshot.exists) throw new Error('觀戰房間已不存在，請重新整理大廳。');
     const data = snapshot.data() || {};
-    const updatedAt = Number(data.updatedAt || 0);
-    const fresh = updatedAt > 0 && Date.now() - updatedAt <= Number(C.ROOM_STALE_MS || 600000);
+    // Online spectator entry is valid only while a Worker-verified activity
+    // mirror exists; a client-written updatedAt alone is not presence evidence.
+    const lastActivityAt = Number(data.lastActivityAt || 0);
+    const fresh = lastActivityAt > 0 && Date.now() - lastActivityAt <= Number(C.ROOM_STALE_MS || 600000);
     if (String(data.roomId || '') !== String(code) || data.closed === true || data.forcedClosed === true || !fresh ||
         !data.status || data.status === 'waiting' || !Array.isArray(data.playerIds) ||
         !Array.isArray(data.lobbyPlayers)) {
