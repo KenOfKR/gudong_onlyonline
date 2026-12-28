@@ -710,8 +710,9 @@ function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
     rev: 1,
     hostId: concurrentHost.id
   });
+  const raceRoot = { ...freshRoot, reservationExpiresAt: Date.now() + 120000 };
   const raceResult = await joinCloudRoom(oldFullRoom(true, now), concurrentRoom, {
-    workerFreshReservation: true, root: freshRoot
+    workerFreshReservation: true, root: raceRoot
   });
   const racePlayerIds = raceResult.stored.playerIds.slice().sort();
   assert.deepStrictEqual(racePlayerIds, [newPlayerId],
