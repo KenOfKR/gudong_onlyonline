@@ -17,6 +17,7 @@
   // 離開進行中賽局時先完成座位接管交易；重新加入前等待，避免立即回房時讀到舊快照。
   let pendingSeatTakeover = Promise.resolve();
   let spectatorHeartbeatTimer = null;
+  let lobbyInFlight = null, lobbyCache = null, lobbyCacheAt = 0;
   // A live room client reaps observer sessions after 90s without heartbeat;
   // the 20s sweep bounds the normal stale-presence cleanup delay to ~110s.
   const SPECTATOR_HEARTBEAT_MS = 20 * 1000;
@@ -1515,7 +1516,7 @@
       return Net.act(r => Engine.recordVoiceTranscript && Engine.recordVoiceTranscript(r, Net.myId, clean, messageId));
     },
 
-    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, _workerFreshReservation = false }) {
+    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, requireExistingRoom = false, _workerFreshReservation = false }) {
       // 若剛從進行中的賽局離開，必須先確定 AI 接管已寫入；否則快速重入可能讀到舊的人類座位。
       try { await pendingSeatTakeover; } catch (error) { console.warn('[net] 等待座位接管完成時發生錯誤', error); }
       roomLifecycleToken += 1;
@@ -1534,8 +1535,14 @@
       if (mode === 'online') {
         await waitForAuth();
         try {
-          const snap = await withTimeout(db.doc(`${C.ROOM_COLLECTION}/${key}`).get(), 7000);
+          const snap = await withTimeout(db.doc(`${C.ROOM_COLLECTION}/${key}`).get(), 15000);
           existing = snap.exists ? unpackRoom(snap.data()) : null;
+          if (requireExistingRoom && !existing) {
+            throw new Error(`房間 ${String(code)} 尚未取得有效雲端資料；為避免建立錯誤房間，已取消加入。請重新整理大廳後再試。`);
+          }
+          if (requireExistingRoom && existing && isClosedOrStaleRoom(existing)) {
+            throw new Error(`房間 ${String(code)} 已關閉或過期，未建立替代房間。請重新整理大廳。`);
+          }
         } catch (e) {
           console.error('[net] 線上房間讀取失敗，拒絕降級為單機模式', e);
           throw new Error('無法讀取雲端房間；為避免誤開本機房間，線上加入已取消。請檢查網路後重試。');
@@ -1913,7 +1920,21 @@
       }
     },
 
-    async lobby() {
+    lobby() {
+      if (lobbyInFlight) return lobbyInFlight;
+      if (lobbyCache && Date.now() - lobbyCacheAt < 4000) {
+        Net.lobbyError = '';
+        return Promise.resolve(lobbyCache.map(item => ({ ...item, humans: [...item.humans], away: [...item.away] })));
+      }
+      const task = Net._readLobby();
+      lobbyInFlight = task.finally(() => {
+        if (lobbyInFlight === wrapped) lobbyInFlight = null;
+      });
+      const wrapped = lobbyInFlight;
+      return wrapped;
+    },
+
+    async _readLobby() {
       const now = Date.now(), out = [];
       let candidateToAdopt = null;
       Net.lobbyError = '';
@@ -1924,7 +1945,7 @@
         const stale = staleEligible && now - (data.updatedAt || 0) > C.ROOM_STALE_MS;
         if (stale || (data.closed && staleEligible)) return;
 
-        const pList = data.lobbyPlayers || data.players || [];
+        const pList = Array.isArray(data.lobbyPlayers) ? data.lobbyPlayers : (Array.isArray(data.players) ? data.players : []);
         const activeSeats = pList.filter(p => p && p.seatStatus !== 'vacant');
         const online = source === 'online';
         const validIndex = p => p && p.seatIndex !== null && p.seatIndex !== undefined &&
@@ -1938,7 +1959,7 @@
           ? [...readyPlayers.reduce((map, p) => map.set(Number(p.seatIndex), p), new Map()).values()].map(p => p.name)
           : readyPlayers.map(p => p.name);
         const awayPlayers = seatHolders.filter(p => p.seatStatus === 'away');
-        const away = online && seatIndexesComplete
+        const away = online && hasSeatIndexData
           ? [...awayPlayers.filter(validIndex).reduce((map, p) => map.set(Number(p.seatIndex), p), new Map()).values()].map(p => p.name)
           : awayPlayers.map(p => p.name);
         const vacancies = online
@@ -2008,7 +2029,7 @@
             throw new Error('Firebase Auth has no current user');
           }
 
-          const snap = await withTimeout(db.collection(C.ROOM_COLLECTION).orderBy('updatedAt', 'desc').limit(40).get(), 6000);
+          const snap = await withTimeout(db.collection(C.ROOM_COLLECTION).orderBy('updatedAt', 'desc').limit(30).get(), 15000);
           snap.forEach(d => {
             if (!d.id.startsWith(C.ROOM_PREFIX)) return;
             cloudRoomDocIds.add(d.id);
@@ -2067,7 +2088,12 @@
         Net.adoptInBackground(candidateToAdopt.data, candidateToAdopt.source);
       }
 
-      return out.sort((a, b) => b.updatedAt - a.updatedAt);
+      const sorted = out.sort((a, b) => b.updatedAt - a.updatedAt);
+      if (!Net.lobbyError) {
+        lobbyCache = sorted.map(item => ({ ...item, humans: [...item.humans], away: [...item.away] }));
+        lobbyCacheAt = Date.now();
+      }
+      return sorted;
     }
   };
 
