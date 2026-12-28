@@ -277,6 +277,36 @@ test('Worker reinitializes a closed room without Root, keeps old generation data
       'a stale timestamp must not rotate the generation of a game already in progress');
     assert.equal(docs.has('GudongRoomSecurity/v9_room_6666'), false,
       'an active match must not be silently recreated when its Root is absent');
+
+    const missingActiveRootPath = 'GudongRoomSecurity/v9_room_5555';
+    const activeGeneration = 'a'.repeat(32);
+    docs.set(missingActiveRootPath, firestoreDocument({
+      roomId: '5555',
+      schema: 2,
+      generation: activeGeneration,
+      activeSeats: 1,
+      activePlayerIds: ['p_active'],
+      activeBindings: { p_active: 'uid-active' },
+      hostPlayerId: 'p_active',
+      hostUid: 'uid-active',
+      reservationUid: 'uid-active',
+      reservationPlayerId: 'p_active',
+      reservationExpiresAt: Date.now() - 60000,
+      gameId: 'game-in-progress'
+    }));
+    const missingActiveRoomRequest = await worker.fetch(new Request('https://worker.test/v1/seat/ensure', {
+      method: 'POST',
+      headers: {
+        origin: 'https://kenofkr.github.io',
+        authorization: 'Bearer host-id-token',
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ roomCode: '5555' })
+    }), env);
+    assert.equal(missingActiveRoomRequest.status, 409,
+      'a missing public room document with active trusted bindings must fail closed');
+    assert.equal(docs.get(missingActiveRootPath).data.generation, activeGeneration,
+      'an active Root generation must never rotate just because its room document is missing');
   } finally {
     globalThis.fetch = originalFetch;
   }
