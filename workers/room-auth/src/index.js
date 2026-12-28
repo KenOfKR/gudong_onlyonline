@@ -1726,6 +1726,7 @@ export const __test = Object.freeze({
   decodeRoomDocument,
   encodeRoomDocument,
   releaseSeat,
+  transferAuthority,
   requestSeatTakeover,
   stableApplicantPlayerId,
   removeSpectatorPresenceForUid,
