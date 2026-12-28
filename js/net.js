@@ -1590,12 +1590,18 @@
         if (requireExistingRoom && existing && isClosedOrStaleRoom(existing)) {
           throw new Error(`房間 ${String(code)} 已關閉或過期，未建立替代房間。請重新整理大廳。`);
         }
+        if (existing && existing.closed === true) {
+          throw new Error(`房間 ${String(code)} 已由伺服器關閉，不能重新加入或重建。`);
+        }
+        if (!existing && _workerFreshReservation !== true) {
+          throw new Error('建立線上房間前必須先取得 Worker 的可信房號預約；已拒絕直接建立或重建。');
+        }
       } else {
         existing = unpackRoom(GD.store.get(C.STORAGE.room + code, null));
       }
 
       const workerFreshReservation = mode === 'online' && _workerFreshReservation === true;
-      const startFreshRoom = !existing || isClosedOrStaleRoom(existing) || workerFreshReservation;
+      const startFreshRoom = !existing || (mode === 'solo' && isClosedOrStaleRoom(existing)) || workerFreshReservation;
       if (existing && startFreshRoom) existing = null;
       room = existing || Engine.newRoom(code, Net.myId);
       room.mode = mode;
@@ -1700,7 +1706,7 @@
         if (fillBots && r.status === 'waiting' && r.players.length < 8) { Engine.fillBots(r); }
         return true;
       }, {
-        replaceClosedOrStale: mode === 'online' && startFreshRoom,
+        replaceClosedOrStale: mode === 'online' ? workerFreshReservation : isClosedOrStaleRoom(existing),
         requireFreshRoomReservation: workerFreshReservation,
           throwOnFinalError: true
         });
