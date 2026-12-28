@@ -1272,20 +1272,23 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
  const vacancy=ensureRootVacancyMap(ctx.root)[seatId],request=vacancy&&vacancy.pendingRequest;
  if(!request||String(request.requestId||'')!==String(requestId))throw new HttpError(409,'申請已失效或已由其他操作處理。',false,'REQUEST_EXPIRED');
  const oldId=String(vacancy.oldPlayerId||seatId),newId=normalizePlayerId(request.playerId),applicantUid=String(request.uid||''),name=String(request.displayName||'玩家').trim().normalize('NFKC').slice(0,40)||'玩家';
- if(!applicantUid||applicantUid===callerUid||String(ctx.root.hostPlayerId||'')===seatId||Object.values(ctx.root.activeBindings||{}).some(v=>String(v||'')===applicantUid))
+ if(!applicantUid||applicantUid===callerUid||String(ctx.root.hostPlayerId||'')===seatId||Object.entries(ctx.root.activeBindings||{}).some(([boundSeat,boundUid])=>String(boundUid||'')===applicantUid&&String(boundSeat)!==seatId))
   throw new HttpError(409,'申請者身分或空位狀態已變更。',false,'REQUEST_EXPIRED');
  const target=roomVacancy(ctx.room,seatId);
  if(!target||target.seatStatus!=='vacant'||target.isBot===true)throw new HttpError(409,'這個座位已不再是空位。',false,'SEAT_NOT_VACANT');
- if((ctx.room.players||[]).some(p=>p&&String(p.id||'')===newId))throw new HttpError(409,'申請者玩家 ID 已經被使用。',false,'REQUEST_EXPIRED');
- const oldUid=String(vacancy.oldUid||'');if(oldUid&&oldUid===applicantUid)throw new HttpError(403,'原座位持有人不能接手自己的舊座位。',false,'REQUEST_EXPIRED');
+ if((ctx.room.players||[]).some(p=>p&&String(p.id||'')===newId&&String(p.id||'')!==seatId))throw new HttpError(409,'申請者玩家 ID 已經被使用。',false,'REQUEST_EXPIRED');
+ const oldUid=String(vacancy.oldUid||'');
  const [newUid,newSeat,oldSeat,oldUidSnap]=await Promise.all([
   firestoreGet(env,token,uidDocPath(code,applicantUid,ctx.generation)),firestoreGet(env,token,seatDocPath(code,newId,ctx.generation)),
   oldUid?firestoreGet(env,token,seatDocPath(code,oldId,ctx.generation)):Promise.resolve(null),
   oldUid?firestoreGet(env,token,uidDocPath(code,oldUid,ctx.generation)):Promise.resolve(null)]);
  if(newUid){
-  if(String(newUid.data.playerId||'')!==newId||String(newUid.data.authUid||'')!==applicantUid||String(newUid.data.roomId||'')!==code||newUid.data.active===true||!generationMatches(newUid.data,ctx.generation)||
-   !newSeat||newSeat.data.active===true||newSeat.data.revokedByHost===true||newSeat.data.revokedByTakeover===true||String(newSeat.data.authUid||'')!==applicantUid||String(newSeat.data.playerId||'')!==newId||String(newSeat.data.roomId||'')!==code||!generationMatches(newSeat.data,ctx.generation))
-   throw new HttpError(409,'申請者的既有座位授權與申請資料不一致。',false,'REQUEST_EXPIRED');
+  const uidMatches=String(newUid.data.authUid||'')===applicantUid&&String(newUid.data.roomId||'')===code&&generationMatches(newUid.data,ctx.generation);
+  if(newUid.data.active===true||!uidMatches||
+   (String(newUid.data.playerId||'')!==newId&&String(newUid.data.playerId||'')!==oldId)||
+   (newSeat&&(newSeat.data.active===true||String(newSeat.data.authUid||'')!==applicantUid||
+    String(newSeat.data.playerId||'')!==newId||String(newSeat.data.roomId||'')!==code||!generationMatches(newSeat.data,ctx.generation))))
+   throw new HttpError(409,'申請者的既有座位授權仍有效或資料無法安全重建。',false,'REQUEST_EXPIRED');
  }else if(newSeat)throw new HttpError(409,'申請者座位 ID 已被其他授權占用。',false,'REQUEST_EXPIRED');
  if(oldUid&&(!oldSeat||!oldUidSnap||!generationMatches(oldSeat.data,ctx.generation)||!generationMatches(oldUidSnap.data,ctx.generation)||Number(oldSeat.data.schema)!==2||Number(oldUidSnap.data.schema)!==2||
   String(oldSeat.data.roomId||'')!==code||String(oldSeat.data.playerId||'')!==oldId||String(oldSeat.data.authUid||'')!==oldUid||
@@ -1299,7 +1302,7 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
  room.playerAuth=(Array.isArray(room.playerAuth)?room.playerAuth:[]).filter(r=>r&&String(r.id||'')!==seatId&&String(r.id||'')!==newId&&String(r.uid||'')!==applicantUid);
  room.playerAuth.push({id:newId,uid:applicantUid});
  ['playerIds','humanPlayerIds'].forEach(k=>{if(Array.isArray(room[k])){room[k]=room[k].map(String).filter(id=>id!==seatId&&id!==newId);room[k].push(newId);}});
- room.spectators=(Array.isArray(room.spectators)?room.spectators:[]).filter(sp=>sp&&String(sp.id||'')!==newId&&String(sp.id||'')!==seatId);
+ room.spectators=(Array.isArray(room.spectators)?room.spectators:[]).filter(sp=>sp&&String(sp.id||'')!==newId&&String(sp.id||'')!==seatId&&String(sp.uid||'')!==applicantUid&&String(sp.id||'')!==String(request.observerId||''));
  const requests=Object.assign({},room.seatTakeoverRequests||{});delete requests[seatId];room.seatTakeoverRequests=requests;
  const pubCooldowns=Object.assign({},room.seatTakeoverCooldowns||{});delete pubCooldowns[newId];room.seatTakeoverCooldowns=pubCooldowns;
  if(!Array.isArray(room.seatTakeoverAudit))room.seatTakeoverAudit=[];
@@ -1315,8 +1318,8 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
   patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,activeSeats:Math.max(0,Number(ctx.root.activeSeats||0)+1),activePlayerIds:ids,activeBindings:bindings,takeoverCooldowns:cooldowns},ctx.rootSnap.updateTime)];
  if(newSeat){writes.push(patchWrite(env,seatDocPath(code,newId,ctx.generation),seatData,newSeat.updateTime));writes.push(patchWrite(env,uidDocPath(code,applicantUid,ctx.generation),Object.assign({},seatData),newUid.updateTime));}
  else{writes.push(createWrite(env,seatDocPath(code,newId,ctx.generation),seatData));writes.push(createWrite(env,uidDocPath(code,applicantUid,ctx.generation),Object.assign({},seatData)));}
- if(oldSeat)writes.push(deleteWrite(env,seatDocPath(code,oldId,ctx.generation),oldSeat.updateTime));
- if(oldUidSnap)writes.push(patchWrite(env,uidDocPath(code,oldUid,ctx.generation),Object.assign({},oldUidSnap.data,{active:false,pendingUntil:0,revokedByTakeover:true,transferredTo:newId}),oldUidSnap.updateTime));
+ if(oldSeat&&!(oldUid===applicantUid&&oldId===newId))writes.push(deleteWrite(env,seatDocPath(code,oldId,ctx.generation),oldSeat.updateTime));
+ if(oldUidSnap&&oldUid!==applicantUid)writes.push(patchWrite(env,uidDocPath(code,oldUid,ctx.generation),Object.assign({},oldUidSnap.data,{active:false,pendingUntil:0,revokedByTakeover:true,transferredTo:newId}),oldUidSnap.updateTime));
  await firestoreCommit(env,token,writes);
  return {roomCode:code,playerId:newId,previousPlayerId:seatId,seatIndex:Number(player.seatIndex),status:'active',seatTakenAt:now};
 }
