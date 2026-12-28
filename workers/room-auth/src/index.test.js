@@ -61,6 +61,18 @@ test('active room with authenticated recent activity remains open during server 
   assert.equal(docs.get('GudongRoomActivity/v9_room_7101').data.lastActivityAt, now - 2 * 60 * 1000);
 });
 
+test('legacy room without Firestore server updateTime never trusts client-writable updatedAt', async () => {
+  const now = Date.now();
+  const docs = idleSweepFixture([{
+    code: '7108', updatedAt: now, serverUpdateTime: undefined
+  }]);
+  installFirestoreMock(docs);
+  const result = await __test.sweepStaleRooms(env, token, now);
+  assert.equal(result.closed, 1);
+  assert.equal(docs.get('GudongOnlineGame/v9_room_7108').data.closed, true);
+  assert.equal(docs.get('GudongRoomActivity/v9_room_7108').data.lastActivityAt, 0);
+});
+
 test('room idle beyond ten minutes is force-closed and removed from lobby eligibility', async () => {
   const now = Date.now();
   const docs = idleSweepFixture([{
