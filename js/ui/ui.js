@@ -65,7 +65,50 @@
     m.innerHTML = `<div class="panel">${markup}</div>`;
     m.hidden = false;
   };
-  UI.closeModal = () => { UI.byId('modal').hidden = true; };
+  let pendingConfirm = null;
+  UI.closeModal = () => {
+    if (pendingConfirm) {
+      const finish = pendingConfirm;
+      pendingConfirm = null;
+      finish(false);
+    }
+    UI.byId('modal').hidden = true;
+  };
+  UI.confirm = message => new Promise(resolve => {
+    if (pendingConfirm) {
+      const previous = pendingConfirm;
+      pendingConfirm = null;
+      previous(false);
+    }
+    let settled = false;
+    const modal = UI.byId('modal');
+    const onKeyDown = event => {
+      if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+      else if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+    };
+    const onBackdrop = event => { if (event.target === modal) finish(false); };
+    const finish = value => {
+      if (settled) return;
+      settled = true;
+      if (pendingConfirm === finish) pendingConfirm = null;
+      document.removeEventListener('keydown', onKeyDown);
+      modal.removeEventListener('click', onBackdrop);
+      modal.hidden = true;
+      resolve(!!value);
+    };
+    pendingConfirm = finish;
+    UI.modal(`<div class="panel-h"><b>請確認操作</b><button type="button" class="btn" data-confirm-cancel>✕</button></div>
+      <div class="col sm"><div class="note">${U.esc(String(message || '確定要繼續嗎？'))}</div>
+      <div class="row" style="justify-content:flex-end;gap:8px">
+        <button type="button" class="btn" data-confirm-cancel>取消</button>
+        <button type="button" class="btn red" data-confirm-accept>確定</button>
+      </div></div>`);
+    modal.querySelectorAll('[data-confirm-cancel]').forEach(button =>
+      button.addEventListener('click', () => finish(false)));
+    modal.querySelector('[data-confirm-accept]').addEventListener('click', () => finish(true));
+    modal.addEventListener('click', onBackdrop);
+    document.addEventListener('keydown', onKeyDown);
+  });
   UI.on('close', UI.closeModal);
   UI.byId('modal').addEventListener('click', e => { if (e.target.id === 'modal') UI.closeModal(); });
 

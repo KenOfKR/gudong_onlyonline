@@ -28,6 +28,7 @@ function createHarness(options = {}) {
   const state = {
     toasts: [],
     actCalls: 0,
+    confirmCalls: 0,
     releaseCalls: 0,
     driverResets: 0,
     driverSchedules: 0,
@@ -65,6 +66,7 @@ function createHarness(options = {}) {
     }
   };
   const UI = {
+    async confirm(message) { state.confirmCalls++; state.confirmMessage = String(message); return options.confirm !== false; },
     toast(message, type) { state.toasts.push({ message: String(message), type }); }
   };
   const U = {
@@ -106,6 +108,8 @@ function createHarness(options = {}) {
   {
     const h = createHarness();
     await h.handleKickAction('target-player');
+    assert.strictEqual(h.state.confirmCalls, 1, 'kick action must use the in-app confirmation instead of browser confirm');
+    assert.strictEqual(h.state.confirmMessage.includes('待踢玩家'), true, 'confirmation must identify the exact target');
     assert.strictEqual(h.state.releaseCalls, 1, 'online active-game kick must use the Worker seat-release endpoint');
     assert.strictEqual(h.state.actCalls, 0, 'online active-game kick must not race a separate client room write');
     assert.deepStrictEqual(h.state.released, { roomId: '8888', targetId: 'target-player' });

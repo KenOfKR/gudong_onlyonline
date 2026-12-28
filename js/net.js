@@ -1629,7 +1629,7 @@
       return room;
     },
 
-    leave(silent, hardStop = false) {
+    leave(silent, hardStop = false, markLobbyWander = true) {
       if (!hardStop && room && isSpectatorSeat(room, Net.myId)) {
         const leavingRoom = room;
         const leavingMode = mode;
@@ -1784,8 +1784,18 @@
             };
           }
           r.players.splice(index, 1);
-          if (Array.isArray(r.spectators)) {
-            r.spectators = r.spectators.filter(s => String(s.id) !== String(leavingPlayerId));
+          if (!Array.isArray(r.spectators)) r.spectators = [];
+          r.spectators = r.spectators.filter(s => String(s.id) !== String(leavingPlayerId));
+          // Waiting-room departures free the seat but remain visible to players
+          // in this room as a lobby wanderer until the same identity rejoins.
+          if (markLobbyWander && leavingMode === 'online') {
+            r.spectators.push({
+              id: String(leavingPlayerId),
+              name: String(leavingPlayer && leavingPlayer.name || '玩家'),
+              lobbyWander: true,
+              lobbyWanderAt: Date.now()
+            });
+            if (r.spectators.length > 20) r.spectators.shift();
           }
           if (wasHost) {
             const nextHost = r.players.find(p => p && !p.isBot);

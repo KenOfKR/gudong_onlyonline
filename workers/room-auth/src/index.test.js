@@ -69,16 +69,24 @@ function makeFixture(overrides = {}) {
   const hostSeat = { roomId: CODE, playerId: 'p_host', authUid: 'uid-host', active: true, pendingUntil: 0, schema: 2, generation: GENERATION };
   const oldSeat = { roomId: CODE, playerId: 'p_old', authUid: 'uid-old', active: true, pendingUntil: 0, schema: 2, generation: GENERATION };
   const docs = new Map([
-    [roomPath, { data: room, updateTime: 'v1' }],
+    [roomPath, { data: __test.encodeRoomDocument(room), updateTime: 'v1' }],
     [rootPath, { data: root, updateTime: 'v2' }],
     [seatPath('p_host'), { data: hostSeat, updateTime: 'v3' }],
     [uidPath('uid-host'), { data: hostSeat, updateTime: 'v4' }],
     [seatPath('p_old'), { data: oldSeat, updateTime: 'v5' }],
     [uidPath('uid-old'), { data: oldSeat, updateTime: 'v6' }]
   ]);
-  if (overrides.room) docs.set(roomPath, { data: { ...room, ...overrides.room }, updateTime: 'v1' });
+  if (overrides.room) docs.set(roomPath, { data: __test.encodeRoomDocument({ ...room, ...overrides.room }), updateTime: 'v1' });
   if (overrides.root) docs.set(rootPath, { data: { ...root, ...overrides.root }, updateTime: 'v2' });
   return { docs, room, root };
+}
+
+function readRoomRecord(fixture) {
+  return __test.decodeRoomDocument(fixture.docs.get(roomPath).data);
+}
+function writeRoomRecord(fixture, room) {
+  const current = fixture.docs.get(roomPath);
+  fixture.docs.set(roomPath, { data: __test.encodeRoomDocument(room), updateTime: current.updateTime });
 }
 
 function installFirestoreMock(docs) {
@@ -141,10 +149,29 @@ async function releaseFixture(fixture) {
   return __test.releaseSeat(env, token, 'uid-host', CODE, 'p_old', GAME);
 }
 
+test('release reads and writes the real _sealed room format without exposing plaintext players', async () => {
+  const fixture = makeFixture();
+  const packed = __test.encodeRoomDocument(fixture.room);
+  assert.equal(packed.players, undefined);
+  assert.ok(packed._sealed);
+  fixture.docs.set(roomPath, { data: packed, updateTime: 'v1' });
+  const result = await releaseFixture(fixture);
+  assert.equal(result.status, 'vacant');
+  const raw = fixture.docs.get(roomPath).data;
+  assert.equal(raw.players, undefined, 'Worker must not add a plaintext players field');
+  assert.ok(raw._sealed, 'Worker must preserve the sealed payload');
+  const decoded = __test.decodeRoomDocument(raw);
+  const released = decoded.players.find(player => player.id === 'p_old');
+  assert.equal(released.seatStatus, 'vacant');
+  assert.equal(released.authUid, '');
+  assert.equal(decoded.playerAuth.some(row => row.id === 'p_old'), false);
+  assert.equal(raw.lobbyPlayers.find(player => player.id === 'p_old').name, '原玩家');
+});
+
 test('release atomically turns a kicked active/away human seat into a vacancy and revokes its UID', async () => {
   const fixture = makeFixture();
   const result = await releaseFixture(fixture);
-  const room = fixture.docs.get(roomPath).data;
+  const room = readRoomRecord(fixture);
   const root = fixture.docs.get(rootPath).data;
   assert.equal(result.status, 'vacant');
   assert.equal(room.players.find(p => p.id === 'p_old').seatStatus, 'vacant');
@@ -167,7 +194,7 @@ test('two simultaneous applicants cannot overwrite the first pending request', a
   assert.equal(attempts.filter(x => x.status === 'fulfilled').length, 1);
   assert.equal(attempts.filter(x => x.status === 'rejected').length, 1);
   const rootRequest = fixture.docs.get(rootPath).data.vacantSeats.p_old.pendingRequest;
-  const publicRequest = fixture.docs.get(roomPath).data.seatTakeoverRequests.p_old;
+  const publicRequest = readRoomRecord(fixture).seatTakeoverRequests.p_old;
   assert.ok(rootRequest.requestId);
   assert.equal(publicRequest.requestId, rootRequest.requestId);
   assert.equal(publicRequest.uid, undefined);
@@ -178,7 +205,7 @@ test('approved takeover preserves game state and atomically transfers UID bindin
   await releaseFixture(fixture);
   const request = await __test.requestSeatTakeover(env, token, 'uid-new', CODE, 'p_old', 'p_new', '接手者', GAME);
   const result = await __test.approveSeatTakeover(env, token, 'uid-host', CODE, 'p_old', request.requestId, GAME);
-  const room = fixture.docs.get(roomPath).data;
+  const room = readRoomRecord(fixture);
   const root = fixture.docs.get(rootPath).data;
   const player = room.players.find(p => p.id === 'p_new');
   assert.equal(result.status, 'active');
@@ -217,7 +244,7 @@ test('reject applies a 30-second UID cooldown but leaves the vacancy open to ano
   const request = await __test.requestSeatTakeover(env, token, 'uid-rejected', CODE, 'p_old', 'p_rejected', '被拒者', GAME);
   const result = await __test.rejectSeatTakeover(env, token, 'uid-host', CODE, 'p_old', request.requestId, GAME);
   assert.equal(result.cooldownMs, 30000);
-  const room = fixture.docs.get(roomPath).data;
+  const room = readRoomRecord(fixture);
   const root = fixture.docs.get(rootPath).data;
   assert.equal(room.seatTakeoverRequests.p_old, undefined);
   assert.ok(room.seatTakeoverCooldowns.p_rejected > Date.now());
@@ -266,14 +293,14 @@ test('revoked host-kicked identities cannot be reactivated by ensure-seat activa
 test('client-writable public request hints cannot lock a vacancy without a Root pending request', async () => {
   const fixture = makeFixture();
   await releaseFixture(fixture);
-  const roomRecord = fixture.docs.get(roomPath);
-  roomRecord.data.seatTakeoverRequests = {
+  const roomRecord = readRoomRecord(fixture);
+  roomRecord.seatTakeoverRequests = {
     p_old: { requestId: 'forged-public-request', playerId: 'p_forged', displayName: '假申請' }
   };
-  fixture.docs.set(roomPath, roomRecord);
+  writeRoomRecord(fixture, roomRecord);
   const request = await __test.requestSeatTakeover(env, token, 'uid-real', CODE, 'p_old', 'p_real', '真正申請者', GAME);
   assert.ok(request.requestId);
-  const publicRequest = fixture.docs.get(roomPath).data.seatTakeoverRequests.p_old;
+  const publicRequest = readRoomRecord(fixture).seatTakeoverRequests.p_old;
   assert.equal(publicRequest.requestId, request.requestId);
   assert.equal(publicRequest.playerId, 'p_real');
 });
@@ -281,14 +308,14 @@ test('client-writable public request hints cannot lock a vacancy without a Root 
 
 test('legacy Bot vacancy can be registered only after trusted Seat/UID ownership is inactive', async () => {
   const fixture = makeFixture();
-  const roomRecord = fixture.docs.get(roomPath);
-  const oldPlayer = roomRecord.data.players.find(p => p.id === 'p_old');
+  const roomRecord = readRoomRecord(fixture);
+  const oldPlayer = roomRecord.players.find(p => p.id === 'p_old');
   oldPlayer.seatStatus = 'vacant';
   oldPlayer.legacyBotVacancy = true;
   oldPlayer.vacatedPlayerId = 'p_old';
   oldPlayer.authUid = '';
-  roomRecord.data.playerAuth = roomRecord.data.playerAuth.filter(row => row.id !== 'p_old');
-  fixture.docs.set(roomPath, roomRecord);
+  roomRecord.playerAuth = roomRecord.playerAuth.filter(row => row.id !== 'p_old');
+  writeRoomRecord(fixture, roomRecord);
   const rootRecord = fixture.docs.get(rootPath);
   rootRecord.data.activeSeats = 1;
   rootRecord.data.activePlayerIds = ['p_host'];
@@ -310,12 +337,12 @@ test('legacy Bot vacancy can be registered only after trusted Seat/UID ownership
 test('a revoked former UID cannot reuse its old player ID to request a different vacancy', async () => {
   const fixture = makeFixture();
   await releaseFixture(fixture);
-  const roomRecord = fixture.docs.get(roomPath);
-  roomRecord.data.players = roomRecord.data.players.filter(p => p.id !== 'p_old');
-  roomRecord.data.players.push({
+  const roomRecord = readRoomRecord(fixture);
+  roomRecord.players = roomRecord.players.filter(p => p.id !== 'p_old');
+  roomRecord.players.push({
     id: 'p_other_vacancy', name: '另一個空位', isBot: false, seatStatus: 'vacant', seatIndex: 1
   });
-  fixture.docs.set(roomPath, roomRecord);
+  writeRoomRecord(fixture, roomRecord);
   const rootRecord = fixture.docs.get(rootPath);
   rootRecord.data.vacantSeats.p_other_vacancy = {
     seatId: 'p_other_vacancy', oldPlayerId: 'p_other_vacancy', oldUid: 'uid-other',

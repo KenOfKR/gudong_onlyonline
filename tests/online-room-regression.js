@@ -67,7 +67,7 @@ assert(lobby.includes('console.warn(\'[net] 無法驗證本機房間來源'),
   'lobby must fail closed if source verification fails');
 
 // Normal human leave must stop binding listeners before Room.playerIds changes.
-const leaveSection = body(net, '    leave(silent, hardStop = false) {', '    adoptInBackground(data, srcMode) {');
+const leaveSection = body(net, '    leave(silent, hardStop = false, markLobbyWander = true) {', '    adoptInBackground(data, srcMode) {');
 const activeLeaveBranch = leaveSection.slice(leaveSection.indexOf("if (!hardStop && room && room.status !== 'waiting' && room.status !== 'gameover')"));
 assert(activeLeaveBranch.indexOf('prepareOwnSeatLeave(leavingRoom)') >= 0,
   'active-game leave must stop Seat/UID listeners');
@@ -105,6 +105,8 @@ assert(addPlayer.includes('delete room.seatReservations[String(id)];'),
 const waitingLeaveTx = waitingLeaveBranch.slice(waitingLeaveBranch.indexOf('const task = Net.actOnRoom(leavingRoom, r => {'));
 assert(waitingLeaveTx.includes('r.seatReservations[String(leavingPlayerId)]'),
   'waiting-room leave must persist the departing player seat');
+assert(waitingLeaveTx.includes('lobbyWander: true') && waitingLeaveTx.includes('markLobbyWander && leavingMode === \'online\''),
+  'online waiting-room departures must remain visible as lobby wanderers without retaining a player seat');
 
 // Host approval must remain aligned with the Admin-written trusted Root.
 const reconcileHost = body(security, '  async function reconcileJoinedHostAuthority(room) {', '  const Security = {');
@@ -175,7 +177,7 @@ assert.notStrictEqual(movedGuest.seatIndex, 1,
 const transactionRunner = body(net, '  async function run(fn,', '  function subscribe(key) {');
 assert(transactionRunner.includes('getRoomTransactionBase(snap, active, activeMode, options)'),
   'online room transaction must select its base through the guarded replacement helper');
-const joinFlow = body(net, '    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, _workerFreshReservation = false }) {', '    leave(silent, hardStop = false) {');
+const joinFlow = body(net, '    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, _workerFreshReservation = false }) {', '    leave(silent, hardStop = false, markLobbyWander = true) {');
 assert(joinFlow.includes('const startFreshRoom = !existing || isClosedOrStaleRoom(existing) || workerFreshReservation;'),
   'join must honor a Worker fresh-lifecycle reservation even if a stale tab refreshed updatedAt');
 assert(joinFlow.includes('requireFreshRoomReservation: workerFreshReservation'),
@@ -186,6 +188,12 @@ const secureJoinFlow = body(security, '  Net.join = async options => {', '  // R
 assert(secureJoinFlow.indexOf('joined = await originalJoin(joinOptions)') <
   secureJoinFlow.indexOf('await Security.activateOwnSeat(joined)'),
   'seat activation must remain after the room write/join completes');
+assert(secureJoinFlow.includes('waitForFirebaseUser(timeoutMs = 20000)') === false,
+  'Firebase auth wait belongs to the shared helper, not the join wrapper');
+assert(secureJoinFlow.includes('ownsCommittedSeat') && secureJoinFlow.includes('Net.leave(true, false, false)'),
+  'failed join must roll back only its exact committed player ID without creating lobby presence');
+assert(security.includes('async function waitForFirebaseUser(timeoutMs = 20000)'),
+  'Firebase Auth state initialization must have a bounded 20-second join window');
 
 function cloneJson(value) {
   return JSON.parse(JSON.stringify(value));

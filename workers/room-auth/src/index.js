@@ -1067,6 +1067,67 @@ async function deactivatePlayerWithRetry(env, token, callerUid, code, targetPlay
 
 const ACTIVE_GAME_STATUSES=['playing','discussion','voting','person_voting'];
 function cloneRoomData(room){return JSON.parse(JSON.stringify(room||{}));}
+
+// Keep Worker room I/O byte-for-byte compatible with js/net.js packRoom().
+// Full player/game state lives in _sealed; writing a plaintext "players" field
+// is ignored by the client unpacker and can expose private game state.
+const ROOM_PUBLIC_KEYS = [
+ 'roomId','gameId','status','mode','closed','rev','updatedAt','hostId','hostAuthUid',
+ 'playerAuth','currentRoundIdx','voteSealRound','personVoteSealGameId','playerIds',
+ 'turnStartTime','spectators','voteProgress'
+];
+function xorRoomText(value,key){
+ const input=String(value||''),salt=String(key||'');
+ if(!salt||!input)return input;
+ let output='';
+ for(let i=0;i<input.length;i++)output+=String.fromCharCode(input.charCodeAt(i)^salt.charCodeAt(i%salt.length));
+ return output;
+}
+function decodeRoomDocument(document){
+ const raw=cloneRoomData(document);
+ if(!raw._sealed)return raw;
+ try{
+  const binary=atob(String(raw._sealed));
+  const bytes=new Uint8Array(binary.length);
+  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+  const encoded=new TextDecoder().decode(bytes);
+  const json=xorRoomText(encoded,String(raw.roomId||'')+String(raw.gameId||'v9'));
+  const secret=JSON.parse(json);
+  const full=Object.assign({},secret);
+  ROOM_PUBLIC_KEYS.forEach(key=>{if(raw[key]!==undefined)full[key]=raw[key];});
+  if(!full.players&&Array.isArray(raw.lobbyPlayers))full.players=raw.lobbyPlayers;
+  return full;
+ }catch(error){
+  throw new HttpError(409,'房間密封資料無法解碼，為避免破壞對局已停止座位操作。',false,'ROOM_SEALED_DATA_INVALID');
+ }
+}
+function encodeRoomDocument(room){
+ const full=cloneRoomData(room),secret=Object.assign({},full);
+ ROOM_PUBLIC_KEYS.forEach(key=>{delete secret[key];});
+ delete secret.hostBeat;delete secret.humanActivityAt;delete secret.afkRescue;
+ const salt=String(full.roomId||'')+String(full.gameId||'v9');
+ const encoded=xorRoomText(JSON.stringify(secret),salt);
+ const bytes=new TextEncoder().encode(encoded);
+ let binary='';
+ for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);
+ const packed={
+  roomId:full.roomId,gameId:full.gameId,status:full.status,mode:full.mode,
+  closed:!!full.closed,rev:full.rev||0,updatedAt:full.updatedAt||Date.now(),
+  hostId:full.hostId,
+  hostAuthUid:((full.players||[]).find(p=>p&&!p.isBot&&String(p.id)===String(full.hostId))||{}).authUid||'',
+  playerAuth:(full.players||[]).filter(p=>p&&!p.isBot&&p.authUid).map(p=>({id:p.id,uid:p.authUid})),
+  currentRoundIdx:full.currentRoundIdx||0,voteSealRound:Number(full.voteSealRound)||0,
+  personVoteSealGameId:String(full.personVoteSealGameId||''),
+  playerIds:(full.players||[]).map(p=>p&&p.id).filter(Boolean),
+  turnStartTime:full.turnStartTime||Date.now(),spectators:full.spectators||[],
+  voteProgress:full.voteProgress||null,
+  lobbyPlayers:(full.players||[]).map(p=>({id:p.id,name:p.name,isBot:p.isBot,
+   replacedHumanId:p.replacedHumanId||'',reclaimable:p.reclaimable===true})),
+  _sealed:btoa(binary)
+ };
+ return Object.fromEntries(Object.entries(packed).filter(([,value])=>value!==undefined));
+}
+function packRoomPatch(room){return encodeRoomDocument(room);}
 function requireActiveGame(room,root,requestedGameId){
  const gameId=String(room&&room.gameId||'');
  if(!room||!root||Number(root.schema)!==2||!ACTIVE_GAME_STATUSES.includes(String(room.status||''))||
@@ -1077,7 +1138,7 @@ function requireActiveGame(room,root,requestedGameId){
 async function loadActiveGame(env,token,code,requestedGameId){
  const [roomSnap,rootSnap]=await Promise.all([firestoreGet(env,token,roomDocPath(code)),firestoreGet(env,token,rootDocPath(code))]);
  if(!roomSnap||!rootSnap)throw new HttpError(404,'找不到房間或新版座位授權。',false,'ROOM_GAME_MISMATCH');
- const room=roomSnap.data||{},root=rootSnap.data||{},gameId=requireActiveGame(room,root,requestedGameId);
+ const room=decodeRoomDocument(roomSnap.data||{}),root=rootSnap.data||{},gameId=requireActiveGame(room,root,requestedGameId);
  return {roomSnap,rootSnap,room,root,gameId,generation:rootGeneration(root)};
 }
 async function assertTrustedHost(env,token,uid,code,ctx){
@@ -1132,7 +1193,6 @@ function migratePlayerIdInRoom(room,oldId,newId){
 function normalizePlayerId(v){const id=String(v||'');if(!/^p_[A-Za-z0-9_-]{1,100}$/.test(id))throw new HttpError(400,'申請玩家 ID 格式錯誤。',false,'INVALID_PLAYER_ID');return id;}
 function roomVacancy(room,id){return(Array.isArray(room&&room.players)?room.players:[]).find(p=>p&&String(p.id||'')===String(id||''))||null;}
 function ensureRootVacancyMap(root){return root.vacantSeats&&typeof root.vacantSeats==='object'&&!Array.isArray(root.vacantSeats)?Object.assign({},root.vacantSeats):{};}
-function selectRoomPatch(room,keys){const patch={};keys.forEach(key=>{if(Object.prototype.hasOwnProperty.call(room,key))patch[key]=room[key];});return patch;}
 async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
  if(!/^p_[A-Za-z0-9_-]{1,100}$/.test(String(targetId||'')))throw new HttpError(400,'目標座位 ID 格式錯誤。',false,'INVALID_PLAYER_ID');
  const ctx=await loadActiveGame(env,token,code,requestedGameId),host=await assertTrustedHost(env,token,callerUid,code,ctx);
@@ -1155,7 +1215,7 @@ async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
  vacancies[targetId]={seatId:targetId,oldPlayerId:targetId,oldPlayerName:oldName,oldUid,seatIndex:Number.isInteger(Number(target.seatIndex))?Number(target.seatIndex):-1,gameId:ctx.gameId,vacatedAt:now};
  delete bindings[targetId];
  await firestoreCommit(env,token,[
-  patchWrite(env,roomDocPath(code),selectRoomPatch(room,['players','playerAuth','seatTakeoverRequests','updatedAt','rev']),ctx.roomSnap.updateTime),
+  patchWrite(env,roomDocPath(code),packRoomPatch(room),ctx.roomSnap.updateTime),
   patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,activeSeats:Math.max(0,Number(ctx.root.activeSeats||0)-1),activePlayerIds:ids.filter(id=>id!==targetId),activeBindings:bindings},ctx.rootSnap.updateTime),
   patchWrite(env,seatDocPath(code,targetId,ctx.generation),Object.assign({},ss.data,{active:false,pendingUntil:0,rejoinAllowed:false,reclaimable:false,revokedByHost:true,vacatedAt:now}),ss.updateTime),
   patchWrite(env,uidDocPath(code,oldUid,ctx.generation),Object.assign({},us.data,{active:false,pendingUntil:0,revokedByHost:true,vacatedAt:now}),us.updateTime)
@@ -1208,7 +1268,8 @@ async function requestSeatTakeover(env,token,uid,code,seatId,playerId,displayNam
  const requestId=crypto.randomUUID(),request={requestId,uid,playerId:newId,displayName:name,createdAt:now};
  vacancy=Object.assign({},vacancy,{pendingRequest:request});vacancies[seatId]=vacancy;
  const next=Object.assign({},publicRequests,{[seatId]:{requestId,playerId:newId,displayName:name,createdAt:now}});
- await firestoreCommit(env,token,[patchWrite(env,rootDocPath(code),{vacantSeats:vacancies},ctx.rootSnap.updateTime),patchWrite(env,roomDocPath(code),{seatTakeoverRequests:next},ctx.roomSnap.updateTime)]);
+ room.seatTakeoverRequests=next;room.updatedAt=now;room.rev=Math.max(0,Number(room.rev||0))+1;
+ await firestoreCommit(env,token,[patchWrite(env,rootDocPath(code),{vacantSeats:vacancies},ctx.rootSnap.updateTime),patchWrite(env,roomDocPath(code),packRoomPatch(room),ctx.roomSnap.updateTime)]);
  return {roomCode:code,requestId,playerId:newId,seatId:String(seatId),seatIndex:Number(vacancy.seatIndex),status:'pending'};
 }
 async function requestSeatTakeoverWithRetry(env,token,uid,code,seatId,pid,name,gid){return withConflictRetry(()=>requestSeatTakeover(env,token,uid,code,seatId,pid,name,gid),5);}
@@ -1257,7 +1318,7 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
  const bindings=Object.assign({},ctx.root.activeBindings||{});delete bindings[seatId];delete bindings[newId];bindings[newId]=applicantUid;
  const cooldowns=Object.assign({},ctx.root.takeoverCooldowns||{});delete cooldowns[applicantUid];
  const seatData={roomId:code,playerId:newId,authUid:applicantUid,active:true,pendingUntil:0,rejoinAllowed:false,schema:2};if(ctx.generation)seatData.generation=ctx.generation;
- const writes=[patchWrite(env,roomDocPath(code),selectRoomPatch(room,['players','playerAuth','playerIds','humanPlayerIds','spectators','seatTakeoverRequests','seatTakeoverCooldowns','seatTakeoverAudit','hostId','currentTurnPlayerId','currentSpeakerId','rounds','personVotes','updatedAt','rev']),ctx.roomSnap.updateTime),
+ const writes=[patchWrite(env,roomDocPath(code),packRoomPatch(room),ctx.roomSnap.updateTime),
   patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,activeSeats:Math.max(0,Number(ctx.root.activeSeats||0)+1),activePlayerIds:ids,activeBindings:bindings,takeoverCooldowns:cooldowns},ctx.rootSnap.updateTime)];
  if(newSeat){writes.push(patchWrite(env,seatDocPath(code,newId,ctx.generation),seatData,newSeat.updateTime));writes.push(patchWrite(env,uidDocPath(code,applicantUid,ctx.generation),Object.assign({},seatData),newUid.updateTime));}
  else{writes.push(createWrite(env,seatDocPath(code,newId,ctx.generation),seatData));writes.push(createWrite(env,uidDocPath(code,applicantUid,ctx.generation),Object.assign({},seatData)));}
@@ -1280,7 +1341,7 @@ async function rejectSeatTakeover(env,token,callerUid,code,seatId,requestId,requ
  const pub=Object.assign({},room.seatTakeoverCooldowns||{});pub[String(request.playerId)]=retryAfter;room.seatTakeoverCooldowns=pub;
  room.updatedAt=now;room.rev=Math.max(0,Number(room.rev||0))+1;
  await firestoreCommit(env,token,[patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,takeoverCooldowns:cooldowns},ctx.rootSnap.updateTime),
-  patchWrite(env,roomDocPath(code),selectRoomPatch(room,['seatTakeoverRequests','seatTakeoverCooldowns','updatedAt','rev']),ctx.roomSnap.updateTime)]);
+  patchWrite(env,roomDocPath(code),packRoomPatch(room),ctx.roomSnap.updateTime)]);
  return {roomCode:code,seatId:String(seatId),playerId:String(request.playerId),status:'vacant',retryAfter,cooldownMs:30000};
 }
 async function rejectSeatTakeoverWithRetry(env,token,uid,code,seatId,rid,gid){return withConflictRetry(()=>rejectSeatTakeover(env,token,uid,code,seatId,rid,gid),5);}
@@ -1628,6 +1689,8 @@ export const __test = Object.freeze({
   makeGenerationId,
   remapIdentityReferences,
   migratePlayerIdInRoom,
+  decodeRoomDocument,
+  encodeRoomDocument,
   releaseSeat,
   requestSeatTakeover,
   approveSeatTakeover,

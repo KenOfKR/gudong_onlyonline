@@ -321,7 +321,7 @@
     const msg = waitingRemoval
       ? `確定要將【${targetName}】踢出座位嗎？`
       : `確定將【${targetName}】的座位釋出為空位嗎？原有遊戲資料會保留，並等待真人接手。`;
-    if (!confirm(msg)) return;
+    if (!(await UI.confirm(msg))) return;
 
     try {
       if (!waitingRemoval && Net.mode() === 'online') {
@@ -505,7 +505,9 @@
     const currentHost = (room.players || []).find(player =>
       player && !player.isBot && String(player.id || '') === String(room.hostId || ''));
     const hostNameText = currentHost ? `・房主：${U.esc(currentHost.name || '未命名')}` : '';
-    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${specHtml}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}`);
+    const lobbyWanderText = (room.spectators || []).filter(spectator => spectator && spectator.lobbyWander === true)
+      .map(spectator => `・${U.esc(spectator.name || '玩家')}在大廳遊蕩`).join('');
+    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${lobbyWanderText}${specHtml}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}`);
 
     UI.text('bRound', rd ? `第 ${rd.roundNum} 回合` : '大廳準備中');
     const vacancyPaused = !!(Engine.hasVacantOnlineSeats && Engine.hasVacantOnlineSeats(room));
