@@ -25,7 +25,7 @@ Worker 必須：
 1. 驗證呼叫者是 Root 指定的可信房主。
 2. 確認目標是本局真人座位，且不是呼叫者本人。
 3. 確認目標目前為 `active` 或 `away`；不得重複釋出已空位。
-4. 在 transaction 中將該玩家標記 `seatStatus: "vacant"`，保留其原 player object 與所有遊戲資料，記錄 `vacatedPlayerId`、`vacatedPlayerName`、`vacatedAt`。
+4. 在 transaction 中將該玩家標記 `seatStatus: "vacant"`，保留其原 player object 與所有遊戲資料，記錄 `vacatedPlayerId`、`vacatedPlayerName`、`vacatedAt`；清空公開 player object 的 `authUid`，並從 `playerAuth` 移除該 playerId 的 UID row。
 5. 從 Root 的 activePlayerIds/activeBindings 與 generation Seat/UID 綁定撤銷舊 UID；Root 保留 vacancy 對應關係供接手。
 6. 對外公開空位狀態，不公開舊 UID。
 7. 回傳 `{ playerId, seatIndex, status: "vacant" }`。
