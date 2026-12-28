@@ -1512,7 +1512,8 @@
     await waitForFirebaseUser();
     const result = await workerRequest('/v1/seat/request-takeover', {
       roomCode: String(room.roomId), gameId: String(room.gameId || ''),
-      seatId: String(playerId || ''), playerId: String(Net.myId || ''),
+      seatId: String(playerId || ''), playerId: '',
+      observerId: /^obs_/.test(String(Net.myId || '')) ? String(Net.myId || '') : '',
       displayName: String(((Net.me() ||
         (room.spectators || []).find(spectator => spectator && String(spectator.id || '') === String(Net.myId || ''))) || {}).name || '玩家')
     });
