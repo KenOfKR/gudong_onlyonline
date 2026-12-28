@@ -1223,14 +1223,22 @@ async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
  return {roomCode:code,playerId:targetId,seatIndex:vacancies[targetId].seatIndex,status:'vacant'};
 }
 async function releaseSeatWithRetry(env,token,uid,code,pid,gid){return withConflictRetry(()=>releaseSeat(env,token,uid,code,pid,gid),5);}
-async function requestSeatTakeover(env,token,uid,code,seatId,playerId,displayName,requestedGameId){
+function stableApplicantPlayerId(uid) {
+ const value=String(uid||'');
+ let h1=2166136261,h2=0x9e3779b9;
+ for(let i=0;i<value.length;i++){const c=value.charCodeAt(i);h1=Math.imul(h1^c,16777619);h2=Math.imul(h2^c,2246822519);}
+ return 'p_'+(h1>>>0).toString(36)+(h2>>>0).toString(36);
+}
+async function requestSeatTakeover(env,token,uid,code,seatId,playerId,displayName,requestedGameId,observerId){
  if(!/^[A-Za-z0-9_-]{1,120}$/.test(String(seatId||'')))throw new HttpError(400,'空位 ID 格式錯誤。',false,'INVALID_PLAYER_ID');
- const newId=normalizePlayerId(playerId),name=String(displayName||'').trim().normalize('NFKC').slice(0,40)||'玩家';
  const ctx=await loadActiveGame(env,token,code,requestedGameId),room=ctx.room,root=ctx.root,seat=roomVacancy(room,seatId);
  if(!seat||seat.seatStatus!=='vacant'||seat.isBot===true)throw new HttpError(409,'這個座位不是空位；暫離座位不能申請接手。',false,'SEAT_NOT_VACANT');
  if(String(root.hostPlayerId||'')===String(seatId))throw new HttpError(409,'房主座位不可透過空位申請接手。',false,'SEAT_NOT_VACANT');
- if(newId===String(seatId)||(room.players||[]).some(p=>p&&String(p.id||'')===newId))throw new HttpError(409,'申請者 ID 已經存在於房間座位中。',false,'REQUESTER_ALREADY_SEATED');
- if(Object.values(root.activeBindings||{}).some(v=>String(v||'')===uid))throw new HttpError(403,'目前帳號已持有本房間有效真人座位，不能重複申請。',false,'REQUESTER_ALREADY_ACTIVE');
+ const uidPath=uidDocPath(code,uid,ctx.generation),priorUid=await firestoreGet(env,token,uidPath);
+ const priorId=String(priorUid&&priorUid.data&&priorUid.data.playerId||'');
+ const newId=/^p_[A-Za-z0-9_-]{1,100}$/.test(priorId)?priorId:stableApplicantPlayerId(uid);
+ if((room.players||[]).some(p=>p&&String(p.id||'')===newId&&String(p.id||'')!==String(seatId)))
+  throw new HttpError(409,'此帳號對應的玩家身分仍在本房另一個座位，不能重複占座。',false,'REQUESTER_ALREADY_SEATED');
  const now=Date.now(),cooldowns=root.takeoverCooldowns&&typeof root.takeoverCooldowns==='object'?root.takeoverCooldowns:{},until=Number(cooldowns[uid]||0);
  if(until>now)throw new HttpError(429,'你剛才的接手申請遭拒，請等待冷卻結束。',false,'TAKEOVER_COOLDOWN',until-now);
  let vacancies=ensureRootVacancyMap(root),vacancy=vacancies[seatId];
@@ -1239,40 +1247,25 @@ async function requestSeatTakeover(env,token,uid,code,seatId,playerId,displayNam
   const legacy=await firestoreGet(env,token,seatDocPath(code,seatId,ctx.generation)),legacyUid=String(legacy&&legacy.data&&legacy.data.authUid||'');
   const legacyUidSnap=legacyUid?await firestoreGet(env,token,uidDocPath(code,legacyUid,ctx.generation)):null;
   const activeIds=Array.isArray(root.activePlayerIds)?root.activePlayerIds.map(String):[];
-  if(activeIds.includes(String(seatId))||(root.activeBindings&&root.activeBindings[seatId])||(legacy&&legacy.data.active===true)||(legacyUidSnap&&legacyUidSnap.data.active===true)||legacyUid===uid)
+  if(activeIds.includes(String(seatId))||(root.activeBindings&&root.activeBindings[seatId])||(legacy&&legacy.data.active===true)||(legacyUidSnap&&legacyUidSnap.data.active===true))
    throw new HttpError(409,'舊電腦座位仍有有效真人授權，拒絕建立空位。',false,'SEAT_NOT_VACANT');
   if(legacy&&(!generationMatches(legacy.data,ctx.generation)||Number(legacy.data.schema)!==2||
     String(legacy.data.playerId||'')!==String(seatId)||String(legacy.data.roomId||'')!==code))
    throw new HttpError(409,'舊座位授權資料不一致，拒絕接手。',false,'SEAT_NOT_VACANT');
-  if(legacyUid&&(!legacy||!legacyUidSnap||!generationMatches(legacyUidSnap.data,ctx.generation)||
-    Number(legacyUidSnap.data.schema)!==2||String(legacyUidSnap.data.authUid||'')!==legacyUid||
-    String(legacyUidSnap.data.playerId||'')!==String(seatId)||String(legacyUidSnap.data.roomId||'')!==code))
-   throw new HttpError(409,'舊真人 UID 綁定資料不完整，拒絕接手。',false,'SEAT_NOT_VACANT');
   vacancy={seatId:String(seatId),oldPlayerId:String(seat.vacatedPlayerId||seatId),oldPlayerName:String(seat.vacatedPlayerName||seat.name||'空位'),oldUid:legacyUid,
    seatIndex:Number.isInteger(Number(seat.seatIndex))?Number(seat.seatIndex):-1,gameId:ctx.gameId,vacatedAt:Number(seat.vacatedAt||now),legacyBotVacancy:true};
  }
  if(String(vacancy.gameId||ctx.gameId)!==ctx.gameId)throw new HttpError(409,'空位屬於不同對局，請重新整理。',false,'ROOM_GAME_MISMATCH');
- if(String(vacancy.oldUid||'')===uid)throw new HttpError(403,'原座位持有人不能透過接手流程重新申請自己的座位。',false,'REQUESTER_OLD_OWNER');
  if(vacancy.pendingRequest&&vacancy.pendingRequest.requestId)throw new HttpError(409,'已有其他玩家申請這個空位，請等待房主處理。',false,'SEAT_REQUEST_PENDING');
- const publicRequests=room.seatTakeoverRequests||{};
- // Root is the only authoritative lock; ignore client-writable public request hints.
- const applicant=await firestoreGet(env,token,uidDocPath(code,uid,ctx.generation));
- if(applicant){
-  if(String(applicant.data.playerId||'')!==newId||applicant.data.active===true||String(applicant.data.authUid||'')!==uid||String(applicant.data.roomId||'')!==code||!generationMatches(applicant.data,ctx.generation))
-   throw new HttpError(409,'此 Firebase UID 已有其他座位綁定，不能改用另一個玩家 ID 申請。',false,'REQUESTER_IDENTITY_CONFLICT');
-  const ownSeat=await firestoreGet(env,token,seatDocPath(code,newId,ctx.generation));
-  if(!ownSeat||ownSeat.data.active===true||ownSeat.data.revokedByHost===true||ownSeat.data.revokedByTakeover===true||
-    String(ownSeat.data.authUid||'')!==uid||String(ownSeat.data.playerId||'')!==newId||String(ownSeat.data.roomId||'')!==code||!generationMatches(ownSeat.data,ctx.generation))
-   throw new HttpError(409,'申請者原座位授權資料不一致。',false,'REQUESTER_IDENTITY_CONFLICT');
- }
- const requestId=crypto.randomUUID(),request={requestId,uid,playerId:newId,displayName:name,createdAt:now};
+ const name=String(displayName||'').trim().normalize('NFKC').slice(0,40)||'玩家';
+ const requestId=crypto.randomUUID(),request={requestId,uid,playerId:newId,observerId:String(observerId||''),displayName:name,createdAt:now};
  vacancy=Object.assign({},vacancy,{pendingRequest:request});vacancies[seatId]=vacancy;
- const next=Object.assign({},publicRequests,{[seatId]:{requestId,playerId:newId,displayName:name,createdAt:now}});
+ const next=Object.assign({},room.seatTakeoverRequests||{},{[seatId]:{requestId,playerId:newId,displayName:name,createdAt:now}});
  room.seatTakeoverRequests=next;room.updatedAt=now;room.rev=Math.max(0,Number(room.rev||0))+1;
  await firestoreCommit(env,token,[patchWrite(env,rootDocPath(code),{vacantSeats:vacancies},ctx.rootSnap.updateTime),patchWrite(env,roomDocPath(code),packRoomPatch(room),ctx.roomSnap.updateTime)]);
  return {roomCode:code,requestId,playerId:newId,seatId:String(seatId),seatIndex:Number(vacancy.seatIndex),status:'pending'};
 }
-async function requestSeatTakeoverWithRetry(env,token,uid,code,seatId,pid,name,gid){return withConflictRetry(()=>requestSeatTakeover(env,token,uid,code,seatId,pid,name,gid),5);}
+async function requestSeatTakeoverWithRetry(env,token,uid,code,seatId,pid,name,gid,observerId){return withConflictRetry(()=>requestSeatTakeover(env,token,uid,code,seatId,pid,name,gid,observerId),5);}
 async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,requestedGameId){
  if(!/^[A-Za-z0-9_-]{1,120}$/.test(String(seatId||''))||!String(requestId||'').trim())throw new HttpError(400,'空位或申請識別碼格式錯誤。',false,'INVALID_REQUEST');
  const ctx=await loadActiveGame(env,token,code,requestedGameId);await assertTrustedHost(env,token,callerUid,code,ctx);
@@ -1633,7 +1626,7 @@ async function handleRequest(request, env) {
     } else if (route === '/v1/seat/release') {
       result = await releaseSeatWithRetry(env, token, uid, code, String(body.playerId || ''), body.gameId);
     } else if (route === '/v1/seat/request-takeover') {
-      result = await requestSeatTakeoverWithRetry(env, token, uid, code, String(body.seatId || ''), String(body.playerId || ''), String(body.displayName || ''), body.gameId);
+      result = await requestSeatTakeoverWithRetry(env, token, uid, code, String(body.seatId || ''), String(body.playerId || ''), String(body.displayName || ''), body.gameId, String(body.observerId || ''));
     } else if (route === '/v1/seat/approve-takeover') {
       result = await approveSeatTakeoverWithRetry(env, token, uid, code, String(body.playerId || ''), String(body.requestId || ''), body.gameId);
     } else if (route === '/v1/seat/reject-takeover') {
