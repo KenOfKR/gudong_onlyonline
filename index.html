@@ -178,10 +178,9 @@
           <div class="panel-h"><span>掌眼陳詞（語音）</span><span class="xs red" id="thinking"></span></div>
           <div class="note" id="turnHint"></div>
           <button class="mic" id="mic" disabled><svg class="icon"><use href="#icon-record"/></svg>語音輸入陳詞</button>
-          <textarea class="input mt" id="publicSubtitleInput" rows="2" maxlength="260" placeholder="輸入要公開給全場玩家的字幕（最多 260 字）" aria-label="公開字幕內容" disabled></textarea>
-          <div class="grid g2 mt">
-            <button class="btn" id="publicSubtitleBtn" type="button" disabled>公開字幕</button>
-            <button class="btn gold" id="voiceCommandBtn" type="button">語音操作</button>
+          <div class="col mt" id="publicSubtitleComposer">
+            <textarea class="input" id="publicSubtitleInput" rows="2" maxlength="260" placeholder="輸入要公開給全場玩家的字幕（最多 260 字）" aria-label="公開字幕內容" disabled></textarea>
+            <button class="btn block" id="publicSubtitleBtn" type="button" disabled>公開字幕</button>
           </div>
           <div class="live-text" id="liveText" hidden></div>
           <div class="voice-command-panel" id="voiceCommandPanel" hidden></div>
