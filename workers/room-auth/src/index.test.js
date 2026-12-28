@@ -141,6 +141,25 @@ async function releaseFixture(fixture) {
   return __test.releaseSeat(env, token, 'uid-host', CODE, 'p_old', GAME);
 }
 
+test('release reads and writes the real _sealed room format without exposing plaintext players', async () => {
+  const fixture = makeFixture();
+  const packed = __test.encodeRoomDocument(fixture.room);
+  assert.equal(packed.players, undefined);
+  assert.ok(packed._sealed);
+  fixture.docs.set(roomPath, { data: packed, updateTime: 'v1' });
+  const result = await releaseFixture(fixture);
+  assert.equal(result.status, 'vacant');
+  const raw = fixture.docs.get(roomPath).data;
+  assert.equal(raw.players, undefined, 'Worker must not add a plaintext players field');
+  assert.ok(raw._sealed, 'Worker must preserve the sealed payload');
+  const decoded = __test.decodeRoomDocument(raw);
+  const released = decoded.players.find(player => player.id === 'p_old');
+  assert.equal(released.seatStatus, 'vacant');
+  assert.equal(released.authUid, '');
+  assert.equal(decoded.playerAuth.some(row => row.id === 'p_old'), false);
+  assert.equal(raw.lobbyPlayers.find(player => player.id === 'p_old').name, '原玩家');
+});
+
 test('release atomically turns a kicked active/away human seat into a vacancy and revokes its UID', async () => {
   const fixture = makeFixture();
   const result = await releaseFixture(fixture);
