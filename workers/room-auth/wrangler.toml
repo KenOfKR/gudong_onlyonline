@@ -10,4 +10,4 @@ ALLOWED_ORIGIN = "http://localhost:8000,http://127.0.0.1:8000,https://kenofkr.gi
 ROOM_IDLE_TIMEOUT_MS = "600000"
 
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["*/2 * * * *"]
