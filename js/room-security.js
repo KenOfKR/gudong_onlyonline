@@ -78,9 +78,9 @@
     const snapshot = await service.doc(`${C.ROOM_COLLECTION}/${docId(code)}`).get();
     if (!snapshot.exists) throw new Error('觀戰房間已不存在，請重新整理大廳。');
     const data = snapshot.data() || {};
-    const updatedAt = Number(data.updatedAt || 0);
-    const fresh = updatedAt > 0 && Date.now() - updatedAt <= Number(C.ROOM_STALE_MS || 600000);
-    if (String(data.roomId || '') !== String(code) || data.closed === true || !fresh ||
+    // Worker /v1/seat/ensure has already verified the authoritative activity
+    // ledger. Do not reject a live spectator join using client-writable updatedAt.
+    if (String(data.roomId || '') !== String(code) || data.closed === true ||
         !data.status || data.status === 'waiting' || !Array.isArray(data.playerIds) ||
         !Array.isArray(data.lobbyPlayers)) {
       throw new Error('房間狀態已改變或已逾時，無法以觀戰身分加入。');
