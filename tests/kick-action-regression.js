@@ -28,6 +28,7 @@ function createHarness(options = {}) {
   const state = {
     toasts: [],
     actCalls: 0,
+    confirmCalls: 0,
     releaseCalls: 0,
     driverResets: 0,
     driverSchedules: 0,
@@ -65,6 +66,7 @@ function createHarness(options = {}) {
     }
   };
   const UI = {
+    async confirm(message) { state.confirmCalls++; state.confirmMessage = String(message); return options.confirm !== false; },
     toast(message, type) { state.toasts.push({ message: String(message), type }); }
   };
   const U = {
