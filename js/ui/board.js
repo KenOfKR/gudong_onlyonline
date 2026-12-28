@@ -8,6 +8,7 @@
   const seatTakenFlashTimers = new Map();
   const seatRequestCooldowns = new Map();
   const seatRequestInFlight = new Set();
+  const pendingSeatApplications = new Map();
 
   const PHASE = {
     waiting: '等待掌眼人入座（滿 8 人發牌）',
@@ -391,8 +392,14 @@
     seatRequestInFlight.add(requestKey);
     try {
       const result = await GD.RoomSecurity.requestSeatTakeover(room, seatId);
-      if (!result || result.status !== 'pending' || !result.requestId) throw new Error('伺服器未確認收到申請，請重新整理後查看空位狀態。');
-      UI.toast('已送出接手申請，等待房主同意。', 'ok');
+      if (!result || result.status !== 'pending' || !result.requestId || !result.playerId) {
+        throw new Error('伺服器未確認收到申請，請重新整理後查看空位狀態。');
+      }
+      pendingSeatApplications.set(String(room.roomId) + '|' + String(result.playerId), {
+        roomId: String(room.roomId), playerId: String(result.playerId),
+        requestId: String(result.requestId), state: 'pending'
+      });
+      UI.toast('已送出接手申請，等待房主審核。', 'ok');
     } catch (error) {
       const retryAfterMs = Math.max(0, Number(error && error.retryAfterMs) || 0);
       const seconds = retryAfterMs > 0 ? Math.ceil(retryAfterMs / 1000) : 0;
@@ -406,6 +413,33 @@
       seatRequestInFlight.delete(requestKey);
     }
   }
+
+  // The requester receives the result from the shared room snapshot,
+  // even when another player is the one pressing Approve/Reject.
+  GD.bus.on('room', updatedRoom => {
+    if (!updatedRoom || !updatedRoom.roomId) return;
+    for (const [key, application] of pendingSeatApplications) {
+      if (application.roomId !== String(updatedRoom.roomId) || application.state !== 'pending') continue;
+      const approvedSeat = (updatedRoom.players || []).find(player =>
+        player && !player.isBot && player.seatStatus !== 'vacant' &&
+        String(player.id || '') === application.playerId);
+      if (approvedSeat) {
+        application.state = 'approved';
+        pendingSeatApplications.delete(key);
+        UI.toast('房主已批准你的接手申請，已取得座位。', 'ok');
+        continue;
+      }
+      const retryAfter = Number((updatedRoom.seatTakeoverCooldowns || {})[application.playerId] || 0);
+      if (retryAfter > Date.now()) {
+        application.state = 'rejected';
+        pendingSeatApplications.delete(key);
+        const remaining = retryAfter - Date.now();
+        seatRequestCooldowns.set(String(Net.myId || ''), retryAfter);
+        UI.render();
+        UI.toast('房主已拒絕申請，冷卻剩餘 ' + Math.ceil(remaining / 1000) + ' 秒。', 'warn');
+      }
+    }
+  });
 
   async function handleSeatReview(approve, seatId, requestId) {
     const room = Net.room();
