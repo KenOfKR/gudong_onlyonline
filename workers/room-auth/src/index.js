@@ -739,7 +739,7 @@ async function reserveExistingWaitingSeat(env, token, code, generation, uid, pla
     rootPath, rootSnap, root, seatSnap, uidSnap, room, now) {
   const pendingUntilBefore = Number(seatSnap.data.pendingUntil || 0);
   if (seatSnap.data.active !== true && uidSnap.data.active !== true && pendingUntilBefore > now) {
-    return { roomCode: code, playerId, active: false, reservation: true, isNewRoom: false };
+    return { roomCode: code, playerId, generation, active: false, reservation: true, isNewRoom: false };
   }
 
   const activeIdsBefore = Array.isArray(root.activePlayerIds) ? root.activePlayerIds.map(String) : [];
@@ -808,7 +808,7 @@ async function ensureSeat(request, env, uid, body) {
         createWrite(env, uidDocPath(code, uid, generation), seat),
         createWrite(env, roomActivityDocPath(code), { roomId: code, lastActivityAt: now, createdAt: now, source: 'worker-room-reservation', closedAt: 0, closedReason: '' })
       ]);
-      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
+      return { roomCode: code, playerId: playerId, generation, active: false, reservation: true, isNewRoom: true };
     }
 
     const old = rootSnap.data || {};
@@ -843,7 +843,7 @@ async function ensureSeat(request, env, uid, body) {
           !generationMatches(reservedSeat.data, oldGeneration)) {
         throw new HttpError(409, '房間建立預約資料不完整，請重新選擇房號。');
       }
-      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
+      return { roomCode: code, playerId: playerId, generation: oldGeneration, active: false, reservation: true, isNewRoom: true };
     }
     if (!old.reservationUid || !old.reservationPlayerId) {
       throw new HttpError(409, '房間授權資料與房間文件不一致，拒絕重新分配。');
@@ -862,7 +862,7 @@ async function ensureSeat(request, env, uid, body) {
       await firestoreCommit(env, token, [
         patchWrite(env, rootPath, { reservationExpiresAt: extendedUntil }, rootSnap.updateTime)
       ]);
-      return { roomCode: code, playerId: String(old.reservationPlayerId), active: false, reservation: true, isNewRoom: true };
+      return { roomCode: code, playerId: String(old.reservationPlayerId), generation: oldGeneration, active: false, reservation: true, isNewRoom: true };
     }
 
     // The previous creator's reservation expired. Rotate to a new generation;
@@ -961,7 +961,7 @@ async function ensureSeat(request, env, uid, body) {
       const bindingBefore = root.activeBindings && String(root.activeBindings[playerId] || '') === uid;
       if (wasAlreadyActive && Number(seat.data.pendingUntil || 0) === 0 &&
           Number(mapped.data.pendingUntil || 0) === 0 && activeIdsBefore.map(String).includes(playerId) && bindingBefore) {
-        return { roomCode: code, playerId: playerId, active: true, reservation: false, isNewRoom: false, alreadyActive: true };
+        return { roomCode: code, playerId: playerId, generation, active: true, reservation: false, isNewRoom: false, alreadyActive: true };
       }
       const wasPending = Number(seat.data.pendingUntil || 0) > now;
       const activeIds = Array.from(new Set([...activeIdsBefore, playerId]));
@@ -978,7 +978,7 @@ async function ensureSeat(request, env, uid, body) {
         patchWrite(env, seatDocPath(code, playerId, generation), activeSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid, generation), activeUid, mapped.updateTime)
       ]);
-      return { roomCode: code, playerId: playerId, active: true, reservation: false, isNewRoom: false };
+      return { roomCode: code, playerId: playerId, generation, active: true, reservation: false, isNewRoom: false };
     }
 
     if (ownedBotReplacement && room.status !== 'waiting' && room.status !== 'gameover') {
@@ -1002,7 +1002,7 @@ async function ensureSeat(request, env, uid, body) {
         patchWrite(env, seatDocPath(code, playerId, generation), pendingSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid, generation), pendingUid, mapped.updateTime)
       ]);
-      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
+      return { roomCode: code, playerId: playerId, generation, active: false, reservation: true, isNewRoom: false };
     }
 
     if (ownedBotReplacement && room.status === 'waiting') {
