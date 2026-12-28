@@ -56,7 +56,7 @@ assert(refresh.indexOf('watchActiveSeals(room)') > refresh.indexOf('watchOwnBind
   'refresh must attach/prune seal listener after local binding validation');
 
 // A closed cloud room must never be presented as a local Solo fallback.
-const lobby = body(net, '    async lobby() {', '\n  };');
+const lobby = body(net, '    async _readLobby() {', '\n  };');
 assert(lobby.includes('cloudRoomDocIds.add(d.id);'),
   'lobby must remember cloud documents even when they are closed');
 assert(lobby.includes("if (String(data.mode || '') !== 'solo') continue;"),
@@ -67,6 +67,22 @@ assert(lobby.includes('if (cloudSnap.exists) continue;'),
   'an existing cloud room must suppress the local cache fallback');
 assert(lobby.includes('console.warn(\'[net] 無法驗證本機房間來源'),
   'lobby must fail closed if source verification fails');
+assert.doesNotMatch(net, /\\bseatIndexesComplete\\b/,
+  'the v10.11.68 ReferenceError identifier must not exist anywhere in the network client');
+assert.match(lobby, /const away = online && hasSeatIndexData/,
+  'the online away-player summary must use the declared seat-index availability flag');
+assert.match(net, /if \\(lobbyInFlight\\) return lobbyInFlight/,
+  'concurrent lobby refreshes must share one in-flight Firestore read');
+assert.match(net, /lobbyCacheAt < 4000/,
+  'rapid lobby refreshes must reuse a short-lived successful snapshot');
+assert.match(lobby, /orderBy\\('updatedAt', 'desc'\\)\\.limit\\(30\\)\\.get\\(\\), 15000/,
+  'the lobby query must use a bounded page and tolerate normal Firestore latency');
+assert.match(net, /async join\\(\\{[\\s\\S]*?requireExistingRoom = false/,
+  'join must support an explicit existing-room requirement');
+assert.match(net, /尚未取得有效雲端資料；為避免建立錯誤房間/,
+  'a lobby join must fail clearly rather than create a phantom room when the room read is empty');
+assert.match(net, /get\\(\\), 15000\\)/,
+  'the intended room document read must not use the previous seven-second timeout');
 
 // Normal human leave must stop binding listeners before Room.playerIds changes.
 const leaveSection = body(net, '    leave(silent, hardStop = false, markLobbyWander = true) {', '    adoptInBackground(data, srcMode) {');
@@ -239,6 +255,8 @@ assert.match(net, /catch \(error\) \{\s*room = null;\s*throw error;/,
   'a failed join must clear the local room reference before showing the error');
 assert.match(home, /catch \(e\) \{[\s\S]{0,180}加入失敗：/,
   'the join UI must display the original error message to the user');
+assert.match(home, /enter\(el\.dataset\.mode === 'solo' \? 'solo' : 'online', false, el\.dataset\.mode !== 'solo'\)/,
+  'joining from the lobby must require the existing room instead of silently creating a new host room');
 assert.match(board, /room\.currentTurnPlayerId/,
   'the active first player must not be marked complete before acting');
 assert.match(board, /String\(active\.hostId \|\| ''\) !== String\(Net\.myId \|\| ''\)/,
