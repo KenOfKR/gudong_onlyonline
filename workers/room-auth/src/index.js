@@ -446,6 +446,7 @@ async function forceCloseRoom(env, token, code, roomSnap, rootSnap, now = Date.n
   const writes = [];
   if (roomSnap) {
     writes.push(patchWrite(env, roomDocPath(code), {
+      status: 'gameover',
       closed: true,
       forcedClosed: true,
       forceClosedAt: closedAt,
