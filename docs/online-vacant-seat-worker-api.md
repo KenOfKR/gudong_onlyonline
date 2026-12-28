@@ -66,22 +66,18 @@ Worker 必須：
 7. 清除 Root `vacantSeats` 中對應空位與 pending request；只有在 Root 和公開房間都沒有其他空位時，才恢復遊戲操作。
 7. 回傳 `{ playerId, seatIndex, status: "active", seatTakenAt }`。
 
-## 4. 舊線上房間 Bot 遷移
+## 舊線上房間 Bot 遷移
 
-`POST /v1/seat/normalize-legacy-bots`
-
-請求：
-```json
-{ "roomCode": "6039", "gameId": "game-id" }
-```
-
-由 Worker 以 Admin SDK transaction 完成，不能只由客戶端改公開房間：
-- 驗證可信房主、Root 與 gameId。
+前端會在玩家加入時將舊線上房間的 Bot 正規化：
 - waiting 房間：移除舊 Bot，釋出其實體 seatIndex 供真人加入。
-- 進行中房間：將 Bot seat 轉成 `seatStatus: "vacant"`，保留角色、查驗、票型、籌碼、技能及所有回合資料；若 Bot 有 `replacedHumanId`，沿用該 ID 作為待接手 seat ID，否則產生穩定 vacancy ID。
-- 遷移所有 room 內 playerId 參照，清除 Bot 欄位及任何舊 UID 綁定；Root `vacantSeats` 同步建立紀錄。
-- 同一 room/gameId 重複呼叫必須冪等。
-- 如果房間已有空位，保留原有空位，不得覆蓋 pending request。
+- 進行中房間：把 Bot seat 標記為 `seatStatus: "vacant"` 與 `legacyBotVacancy: true`，保留角色、查驗、票型、籌碼、技能及所有回合資料；若 Bot 有 `replacedHumanId`，沿用該 ID 作為待接手 seat ID，否則使用穩定 vacancy ID。
+- 遷移所有 room 內 playerId 參照，清除 Bot 欄位與舊 UID 欄位。
+
+對於這種舊房間，`request-takeover` 可在同一個 Root transaction 中補建 `vacantSeats` 紀錄，但必須同時驗證：
+1. 公開房間的該座位確實有 `legacyBotVacancy: true` 且 `seatStatus: "vacant"`。
+2. Root activePlayerIds/activeBindings 與 generation Seat/UID 中都沒有該 seat ID 的有效 UID。
+3. room/gameId、seatIndex 與原本的 Bot seat 資料一致。
+4. 若任一檢查不符，拒絕申請，不可只相信客戶端標記。
 
 ## 5. 房主拒絕接手
 
