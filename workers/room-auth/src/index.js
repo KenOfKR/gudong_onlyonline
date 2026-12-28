@@ -1847,9 +1847,13 @@ async function handleRequest(request, env) {
     const uid = await verifyFirebaseToken(request, env);
     const body = await request.json().catch(() => ({}));
     const route = url.pathname;
-    const code = validateRoomCode(body.roomCode);
     const token = await getAdminToken(env);
     let result;
+    if (route === '/v1/rooms/cleanup') {
+      result = await sweepStaleRooms(env, token);
+      return json({ ok: true, data: result }, 200, origin);
+    }
+    const code = validateRoomCode(body.roomCode);
 
     if (route === '/v1/seat/ensure') {
       result = await ensureSeatWithRetry(request, env, uid, body);
@@ -1870,6 +1874,8 @@ async function handleRequest(request, env) {
       result = await approveSeatTakeoverWithRetry(env, token, uid, code, String(body.playerId || ''), String(body.requestId || ''), body.gameId);
     } else if (route === '/v1/seat/reject-takeover') {
       result = await rejectSeatTakeoverWithRetry(env, token, uid, code, String(body.playerId || ''), String(body.requestId || ''), body.gameId);
+    } else if (route === '/v1/presence/heartbeat') {
+      result = await presenceHeartbeat(env, token, uid, code, String(body.observerId || ''));
     } else if (route === '/v1/authority/heartbeat') {
       result = await heartbeat(env, token, uid, code);
     } else if (route === '/v1/authority/transfer') {
@@ -1878,6 +1884,10 @@ async function handleRequest(request, env) {
       result = await syncGame(env, token, uid, code, body.gameId);
     } else {
       throw new HttpError(404, 'Unknown endpoint.');
+    }
+    if (route !== '/v1/presence/heartbeat' && route !== '/v1/authority/heartbeat') {
+      const publicRoom = await firestoreGet(env, token, roomDocPath(code));
+      if (publicRoom) await touchRoomActivity(env, token, code, uid, route);
     }
     return json({ ok: true, data: result }, 200, origin);
   } catch (error) {
