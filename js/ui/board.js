@@ -485,20 +485,16 @@
     const canStartRoom = !onlineLobby ||
       !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
     const fillButton = UI.byId('bFill');
-    UI.show('bFill', room.status === 'waiting' && isPlayer && canStartRoom);
+    // Online rooms no longer expose the Bot-fill/start control; offline fill remains available.
+    UI.show('bFill', !onlineLobby && room.status === 'waiting' && isPlayer && canStartRoom);
     if (fillButton) {
       fillButton.disabled = onlineLobby && (lobbyHumans !== 8 || lobbyBots !== 0);
       fillButton.title = onlineLobby
         ? '多人連線開局條件：必須 8 位真人，電腦玩家 0 位。'
         : '';
     }
-    if (room.status === 'waiting') {
-      let fillLabel = room.players.length >= 8 ? '🎮 立即開始遊戲' : '🤖 補電腦開局';
-      if (onlineLobby && (lobbyHumans !== 8 || lobbyBots !== 0)) {
-        fillLabel = `🔒 等待 8 位真人（目前真人 ${lobbyHumans}・電腦 ${lobbyBots}）`;
-      } else if (onlineLobby) {
-        fillLabel = '🎮 立即開始（8 位真人）';
-      }
+    if (room.status === 'waiting' && !onlineLobby) {
+      const fillLabel = room.players.length >= 8 ? '🎮 立即開始遊戲' : '🤖 補電腦開局';
       UI.text('bFill', fillLabel);
     }
     UI.show('seatShift', room.status === 'waiting' && isPlayer);
