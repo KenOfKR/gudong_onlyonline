@@ -273,6 +273,7 @@
       player.name = vacantName;
       player.isBot = false;
       player.seatStatus = 'vacant';
+      player.authUid = '';
       player.vacatedPlayerId = previousHumanId;
       player.vacatedPlayerName = vacantName;
       player.vacatedAt = Number(player.replacedAt || Date.now());
