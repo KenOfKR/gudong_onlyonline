@@ -231,7 +231,8 @@ test('Worker reinitializes a closed room without Root, keeps old generation data
     const otherBody = await otherHost.json();
     assert.match(otherBody.error, /重新建立|請稍後/);
 
-    // A non-closed, fresh room with no trusted Root must remain fail-closed.
+    // A non-closed legacy room with no Worker-owned activity markers is stale
+    // immediately; generic updatedAt and Firestore updateTime cannot keep it alive.
     const liveCode = '7777';
     docs.set('GudongOnlineGame/v9_room_7777', firestoreDocument({
       roomId: liveCode,
@@ -250,9 +251,11 @@ test('Worker reinitializes a closed room without Root, keeps old generation data
       },
       body: JSON.stringify({ roomCode: liveCode })
     }), env);
-    assert.equal(liveRequest.status, 409);
-    assert.equal(docs.has('GudongRoomSecurity/v9_room_7777'), false,
-      'an active room with a missing Root must never be silently claimed');
+    assert.equal(liveRequest.status, 410);
+    assert.equal(docs.get('GudongOnlineGame/v9_room_7777').data.forcedClosed, true,
+      'a legacy room with no Worker-owned activity is permanently force-closed');
+    assert.equal(docs.get('GudongRoomSecurity/v9_room_7777').data.forcedClosed, true,
+      'the server must create a permanent Root tombstone, not claim the markerless room');
 
     const activeCode = '6666';
     docs.set('GudongOnlineGame/v9_room_6666', firestoreDocument({
