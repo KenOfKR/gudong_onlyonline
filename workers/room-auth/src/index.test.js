@@ -36,32 +36,32 @@ test('all room statuses expire after ten minutes without Worker-verified human p
   assert.equal(__test.isRoomClosedOrStale({ status: 'playing', forcedClosed: true }, now), true);
 });
 
-test('room activity trusts Root markers and freezes legacy server updateTime, never client updatedAt', () => {
+test('room activity trusts only Worker Root/Room markers, not generic server updateTime', () => {
   const now = Date.now();
   const stale = now - 900_000;
   const recent = now - 30_000;
   assert.equal(__test.roomLastActivityMs({
     updatedAt: recent,
     lastActivityAt: stale
-  }, { lastActivityAt: recent }, new Date(now).toISOString()), recent,
+  }, { lastActivityAt: recent }), recent,
     'trusted Root activity is the source of truth, even when public timestamps disagree');
   assert.equal(__test.roomLastActivityMs({
     updatedAt: recent,
     lastActivityAt: recent
-  }, {}, ''), recent,
-    'a protected Worker-written Room marker is valid when no Root exists');
+  }, {}), recent,
+    'a Rules-protected Worker-written Room marker remains valid without a Root document');
   assert.equal(__test.roomLastActivityMs({
     updatedAt: recent
-  }, {}, ''), 0,
+  }, {}), 0,
     'client-provided updatedAt alone is not presence evidence');
   assert.equal(__test.roomLastActivityMs({
     updatedAt: stale
-  }, {}, new Date(recent).toISOString()), recent,
-    'a legacy room can be migrated from Firestore server updateTime');
+  }, {}), 0,
+    'a Firestore server updateTime supplied by any generic document write is not presence evidence');
   assert.equal(__test.roomLastActivityMs({
     updatedAt: recent
-  }, { heartbeatAt: new Date(stale).toISOString() }, new Date(now).toISOString()), stale,
-    'an old trusted Root heartbeat must not be extended by later public document writes');
+  }, { heartbeatAt: new Date(stale).toISOString() }), stale,
+    'an old trusted Root heartbeat cannot be extended by later public document writes');
 });
 
 test('force-closed tombstone rejects joining from either room or trusted Root', () => {
