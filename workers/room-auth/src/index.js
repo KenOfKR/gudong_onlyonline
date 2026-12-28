@@ -1251,7 +1251,7 @@ async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
   restoredRoom.players.sort((a,b)=>Number(a&&a.seatIndex)-Number(b&&b.seatIndex));
   restoredRoom.updatedAt=now;restoredRoom.rev=Math.max(0,Number(restoredRoom.rev||0))+1;
   await firestoreCommit(env,token,[patchWrite(env,roomDocPath(code),packRoomPatch(restoredRoom),ctx.roomSnap.updateTime)]);
-  return {roomCode:code,playerId:targetId,seatIndex:backupIndex,status:'vacant',restored:true};
+  return {roomCode:code,playerId:targetId,seatIndex:Number(backupPlayer.seatIndex),status:'vacant',restored:true};
  }
  const ss=await firestoreGet(env,token,seatDocPath(code,targetId,ctx.generation)),oldUid=String(ss&&ss.data&&ss.data.authUid||'');
  const us=oldUid?await firestoreGet(env,token,uidDocPath(code,oldUid,ctx.generation)):null;
