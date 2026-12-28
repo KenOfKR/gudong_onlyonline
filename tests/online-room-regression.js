@@ -395,7 +395,7 @@ const transactionRunner = body(net, '  async function run(fn,', '  function subs
 assert(transactionRunner.includes('getRoomTransactionBase(snap, active, activeMode, options)'),
   'online room transaction must select its base through the guarded replacement helper');
 const joinFlow = body(net, '    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, requireExistingRoom = false, _workerFreshReservation = false }) {', '    leave(silent, hardStop = false, markLobbyWander = true) {');
-assert(joinFlow.includes('const startFreshRoom = !existing || isClosedOrStaleRoom(existing) || workerFreshReservation;'),
+assert(joinFlow.includes("const startFreshRoom = !existing || (mode === 'solo' && isClosedOrStaleRoom(existing)) || workerFreshReservation;"),
   'join must honor a Worker fresh-lifecycle reservation even if a stale tab refreshed updatedAt');
 assert(joinFlow.includes('requireFreshRoomReservation: workerFreshReservation'),
   'fresh-lifecycle replacement must require a transaction-time trusted Root check');
