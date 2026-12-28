@@ -982,7 +982,7 @@ async function activateSeat(env, token, uid, code) {
   const root = rootSnap.data || {};
   const room = roomSnap.data || {};
   assertRoomJoinable(room, root);
-  if (isRoomIdle(room, root, Date.now())) {
+  if (isRoomIdle(room, root, Date.now(), roomSnap.updateTime || '')) {
     await forceCloseRoom(env, token, code, roomSnap, rootSnap, Date.now(), 'idle-timeout');
     throw forceClosedError();
   }
