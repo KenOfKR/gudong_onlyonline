@@ -294,7 +294,9 @@
       changed = true;
     });
     if (changed && Array.isArray(room.playerAuth)) {
-      const validIds = new Set(room.players.filter(player => player && !player.isBot).map(player => String(player.id || '')));
+      const validIds = new Set(room.players.filter(player =>
+        player && !player.isBot && player.seatStatus !== 'vacant'
+      ).map(player => String(player.id || '')));
       room.playerAuth = room.playerAuth.filter(row => row && validIds.has(String(row.id || '')));
     }
     return changed;
