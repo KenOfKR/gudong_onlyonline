@@ -187,13 +187,18 @@
     const active = Net.room();
     if (!active) return;
     const onlineRoom = Net.mode() === 'online';
-    const activeHumans = (active.players || []).filter(player => player && !player.isBot).length;
+    const activeHumans = (active.players || []).filter(player =>
+      player && !player.isBot && player.seatStatus !== 'vacant').length;
     const activeBots = (active.players || []).filter(player => player && player.isBot).length;
-    if (onlineRoom && (activeHumans !== 8 || activeBots !== 0)) {
-      UI.toast(`線上房間必須剛好 8 位真人、0 位電腦才能開局（目前真人 ${activeHumans}、電腦 ${activeBots}）。`, 'warn');
+    const activeVacancies = (active.players || []).filter(player =>
+      player && player.seatStatus === 'vacant').length;
+    if (onlineRoom && (activeHumans !== 8 || activeBots !== 0 ||
+        active.players.length !== 8 || activeVacancies > 0)) {
+      UI.toast(`線上房間必須剛好 8 位真人、0 位電腦且沒有空席（目前真人 ${activeHumans}/8、空位 ${activeVacancies}、電腦 ${activeBots}）。`, 'warn');
       return;
     }
-    if (onlineRoom && (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(active))) {
+    if (onlineRoom && (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(active) ||
+        String(active.hostId || '') !== String(Net.myId || ''))) {
       UI.toast('線上房間只能由已完成可信授權的房主開始對局。', 'warn');
       return;
     }
@@ -228,7 +233,14 @@
         requireTrustedSeatAuthorization: true,
         seatAuthorizationPreflight: preflight
       } : {});
-      if (!started) UI.toast('開局前房間名單或授權狀態已變動，請重新確認後再開始。', 'warn');
+      if (!started) {
+        const latest = Net.room();
+        if (latest && latest.gameId && !['waiting', 'gameover'].includes(String(latest.status || ''))) {
+          UI.toast('房間已由房主開始，已同步最新局面。', 'ok');
+          return;
+        }
+        UI.toast('開局前房間名單或授權狀態已變動，請重新確認後再開始。', 'warn');
+      }
     } catch (error) {
       UI.toast('開局前座位授權檢查失敗，已阻止開局：' + String(error && error.message || error), 'warn');
     }
