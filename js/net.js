@@ -1493,7 +1493,8 @@
     },
 
     act(fn, options = {}) {
-      const p = chain.then(() => run(fn, null, undefined, false, options));
+      const p = chain.then(() => run(fn, null, undefined,
+        !!(options && options.throwOnFinalError === true), options));
       chain = p.catch(() => {});
       return p;
     },
@@ -1548,9 +1549,15 @@
       room = existing || Engine.newRoom(code, Net.myId);
       room.mode = mode;
 
+      let joinFailureReason = '';
       const ok = await Net.act(r => {
+        joinFailureReason = '';
         if (!r.spectators) r.spectators = [];
         if (mode === 'online' && Engine.normalizeOnlineSeats) Engine.normalizeOnlineSeats(r);
+        // v10.11.65 could mark a quiet active match closed. v10.11.66 prevents
+        // new false closures; clear the legacy flag without replacing its game.
+        const activeGameRoom = !['waiting', 'gameover'].includes(String(r.status || ''));
+        if (mode === 'online' && activeGameRoom && r.closed === true) r.closed = false;
 
         const byIdPlayer = r.players.find(p => p && p.id === Net.myId &&
           !(mode === 'online' && p.seatStatus === 'vacant'));
@@ -1572,7 +1579,7 @@
         if (forceSpectator) {
           // A spectator-only join never occupies a player slot. Presence is
           // per-tab and UID-tagged so seat approval can remove every session.
-          if (r.closed) return false;
+          if (r.closed) { joinFailureReason = '此房間已被關閉，無法加入觀戰。'; return false; }
           const spectatorUid = auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
           const spec = r.spectators.find(s => String(s.id) === String(Net.myId));
           if (spec) Object.assign(spec, { name: cleanName, uid: spectatorUid, lastSeen: Date.now() });
@@ -1581,7 +1588,10 @@
             if (r.spectators.length > 20) r.spectators.shift();
           }
         } else if (ownedBotSeat) {
-          if (!Engine.reclaimBotSeat(r, Net.myId, cleanName, mode !== 'online')) return false;
+          if (!Engine.reclaimBotSeat(r, Net.myId, cleanName, mode !== 'online')) {
+            joinFailureReason = '原電腦託管座位已無法取回，請重新整理後確認座位狀態。';
+            return false;
+          }
         } else if (mine) {
           if (Engine.reclaimPlayer) {
             Engine.reclaimPlayer(r, mine.id, Net.myId, cleanName, mode !== 'online');
@@ -1595,10 +1605,16 @@
           }
         } else if (r.status === 'waiting' && r.players.length < 8) {
           r.spectators = r.spectators.filter(s => s.id !== Net.myId && (mode === 'solo' ? s.name !== cleanName : true));
-          if (!Engine.addPlayer(r, { id: Net.myId, name: cleanName, matchByName: mode !== 'online' })) return false;
+          if (!Engine.addPlayer(r, { id: Net.myId, name: cleanName, matchByName: mode !== 'online' })) {
+            joinFailureReason = '加入失敗：房間沒有可用座位，或名單已被其他玩家更新。';
+            return false;
+          }
         } else if (r.status === 'waiting' && r.players.length >= 8 && r.players.some(p => p.isBot)) {
           r.spectators = r.spectators.filter(s => s.id !== Net.myId && (mode === 'solo' ? s.name !== cleanName : true));
-          if (!Engine.addPlayer(r, { id: Net.myId, name: cleanName, matchByName: mode !== 'online' })) return false;
+          if (!Engine.addPlayer(r, { id: Net.myId, name: cleanName, matchByName: mode !== 'online' })) {
+            joinFailureReason = '加入失敗：房間沒有可用座位，或名單已被其他玩家更新。';
+            return false;
+          }
         } else {
           const spec = r.spectators.find(s => s.id === Net.myId) ||
             (mode === 'solo' ? r.spectators.find(s => s.name === cleanName) : null);
@@ -1628,9 +1644,14 @@
         return true;
       }, {
         replaceClosedOrStale: mode === 'online' && startFreshRoom,
-        requireFreshRoomReservation: workerFreshReservation
+        requireFreshRoomReservation: workerFreshReservation,
+        throwOnFinalError: true
       });
-      if (!ok) { room = null; throw new Error('房間處理失敗，無法加入'); }
+      if (!ok) {
+        room = null;
+        throw new Error(joinFailureReason ||
+          '加入交易未提交：房間狀態可能已變動、權限遭拒或網路逾時。請重新整理後再試。');
+      }
       if (!room || String(room.roomId || '') !== String(code) ||
           !Array.isArray(room.players)) {
         room = null;
@@ -1897,7 +1918,7 @@
         if (!data || !data.roomId) return;
         const staleEligible = ['waiting', 'gameover'].includes(String(data.status || ''));
         const stale = staleEligible && now - (data.updatedAt || 0) > C.ROOM_STALE_MS;
-        if (stale || data.closed) return;
+        if (stale || (data.closed && staleEligible)) return;
 
         const pList = data.lobbyPlayers || data.players || [];
         const activeSeats = pList.filter(p => p && p.seatStatus !== 'vacant');
@@ -2059,6 +2080,7 @@
       // Firestore SDK already retries transaction conflicts internally. Keep only one
       // outer retry for a transient transport failure; nested 3x3 retries multiply
       // Commit/GetDocument traffic under the shared-room write contention.
+      let lastTransactionError = null;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const result = await db.runTransaction(async tx => {
@@ -2147,6 +2169,7 @@
             const draft = clone(base);
             let ok = false;
             try { ok = fn(draft); } catch (e) {
+              if (throwFinalError && !e.code) throw e;
               console.error('[act]', e);
               logFreshRoom('join-callback-threw', {
                 errorName: String(e && e.name || 'Error'),
@@ -2220,6 +2243,7 @@
           }
           return true;
         } catch (e) {
+          lastTransactionError = e;
           logFreshRoom('transaction-error', {
             code: String(e && e.code || ''),
             message: String(e && e.message || e || '').slice(0, 240),
@@ -2236,12 +2260,16 @@
         }
       }
       if (room) GD.bus.emit('netwarn', '網路延遲過高，請再點擊一次確認動作');
+      if (throwFinalError && lastTransactionError) throw lastTransactionError;
       return false;
     }
 
     const draft = clone(active);
     let ok = false;
-    try { ok = fn(draft); } catch (e) { console.error('[act]', e); }
+    try { ok = fn(draft); } catch (e) {
+      if (throwFinalError) throw e;
+      console.error('[act]', e);
+    }
     if (!ok) return false;
     draft.rev = (active.rev || 0) + 1;
     draft.updatedAt = Date.now();
