@@ -1982,11 +1982,29 @@ async function sweepStaleRooms(env, options = {}) {
     scanned += 1;
     const roomSnap = item;
     const room = roomSnap.data || {};
-    const rootSnap = await firestoreGet(env, token, rootDocPath(code));
-    const root = rootSnap && rootSnap.data || {};
-    if (room.forcedClosed === true && root.forcedClosed === true) continue;
-    const tombstoned = room.forcedClosed === true || root.forcedClosed === true;
-    const idle = !tombstoned && isRoomIdle(room, root, now);
+
+    // forceCloseRoom commits the public Room tombstone and trusted Root tombstone
+    // in one Firestore commit. A completed Room tombstone therefore needs no Root
+    // read on every subsequent minute sweep.
+    if (room.forcedClosed === true) continue;
+
+    // New Worker presence writes mirror this Rules-protected timestamp into both
+    // Room and Root atomically. When the Room marker is fresh, avoid a redundant
+    // Root document read. Legacy rooms and stale/missing markers still fall back
+    // to the Root's Worker-owned lastActivityAt/heartbeatAt before being closed.
+    const roomActivityAt = timestampMs(room.lastActivityAt);
+    let rootSnap = null;
+    let root = {};
+    let tombstoned = false;
+    let idle = false;
+    if (roomActivityAt > 0 && now - roomActivityAt <= ROOM_IDLE_TIMEOUT_MS) {
+      idle = false;
+    } else {
+      rootSnap = await firestoreGet(env, token, rootDocPath(code));
+      root = rootSnap && rootSnap.data || {};
+      tombstoned = root.forcedClosed === true;
+      idle = !tombstoned && isRoomIdle(room, root, now);
+    }
     if (tombstoned || idle) {
       try {
         await forceCloseRoom(env, token, code, roomSnap, rootSnap, now,
