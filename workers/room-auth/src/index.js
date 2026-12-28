@@ -456,12 +456,13 @@ async function sweepStaleRooms(env, token, now = Date.now()) {
 
 async function persistIdleSweepReport(env, token, report) {
   const path = 'GudongRoomActivityMeta/idleSweep';
+  const durableReport = Object.assign({}, report, { reportPersisted: true });
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const snapshot = await firestoreGet(env, token, path);
     try {
       await firestoreCommit(env, token, [snapshot
-        ? patchWrite(env, path, report, snapshot.updateTime)
-        : createWrite(env, path, report)]);
+        ? patchWrite(env, path, durableReport, snapshot.updateTime)
+        : createWrite(env, path, durableReport)]);
       return true;
     } catch (error) {
       if (!(error instanceof HttpError) || error.retryable !== true || attempt === 2) throw error;
