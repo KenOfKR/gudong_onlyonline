@@ -420,7 +420,7 @@ async function sweepStaleRooms(env, token, now = Date.now()) {
         continue;
       }
       const lastActivityAt = Number(activity.lastActivityAt || 0);
-      if (!lastActivityAt || now - lastActivityAt >= ROOM_IDLE_TIMEOUT_MS) {
+      if (!lastActivityAt || now - lastActivityAt >= roomIdleTimeoutMs(env)) {
         await forceCloseIdleRoom(env, token, code, roomSnap, activitySnap, now);
         closed += 1;
       }
