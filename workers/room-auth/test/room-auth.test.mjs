@@ -2,6 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { __test } from '../src/index.js';
 
+
+test('vacant-seat applicant identity is generated from verified Firebase UID, not observer ID', () => {
+  const first = __test.stableApplicantPlayerId('firebase_uid_new_account');
+  const again = __test.stableApplicantPlayerId('firebase_uid_new_account');
+  const other = __test.stableApplicantPlayerId('firebase_uid_other');
+  assert.match(first, /^p_[A-Za-z0-9_-]{1,100}$/);
+  assert.equal(first, again, 'retries and duplicate clicks resolve to the same player identity');
+  assert.notEqual(first, other, 'different verified UIDs resolve to different player identities');
+  assert.equal(first.startsWith('obs_'), false);
+});
+
 test('room code accepts exactly four numeric digits after normalization', () => {
   assert.equal(__test.validateRoomCode('4536'), '4536');
   assert.equal(__test.validateRoomCode('45a36'), '4536');
