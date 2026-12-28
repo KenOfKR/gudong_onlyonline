@@ -1807,6 +1807,7 @@
           if (markLobbyWander && leavingMode === 'online') {
             r.spectators.push({
               id: String(leavingPlayerId),
+              uid: String(auth && auth.currentUser && auth.currentUser.uid || ''),
               name: String(leavingPlayer && leavingPlayer.name || '玩家'),
               lobbyWander: true,
               lobbyWanderAt: Date.now()
