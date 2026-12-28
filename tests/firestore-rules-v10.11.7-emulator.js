@@ -64,6 +64,18 @@ async function main() {
         activePlayerIds: allPlayers.map(p => p.playerId),
         activeBindings: Object.fromEntries(allPlayers.map(p => [p.playerId, p.uid]))
       });
+      // Current generation-scoped seat and UID documents are part of the
+      // Rules contract; a Root's public active arrays alone are insufficient.
+      for (const player of allPlayers) {
+        const binding = {
+          schema: 2, generation, roomId,
+          playerId: player.playerId, authUid: player.uid, active: true
+        };
+        await setDoc(doc(db, 'GudongRoomSecurity', roomDocId,
+          'generations', generation, 'seats', player.playerId), binding);
+        await setDoc(doc(db, 'GudongRoomSecurity', roomDocId,
+          'generations', generation, 'uids', player.uid), binding);
+      }
     });
 
     const guestDb = env.authenticatedContext(guestUid).firestore();
