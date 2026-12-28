@@ -222,8 +222,15 @@ assert.match(net, /source === 'online'[\s\S]*Number\(data\.lastActivityAt\) \|\|
 assert.doesNotMatch(net, /staleOnline\.forEach\(ref => ref\.set\(\{ closed: true \}/,
   'only the Worker may force-close cloud rooms; the client must not fake closure');
 assert.match(worker, /const ROOM_IDLE_TIMEOUT_MS = 10 \* 60 \* 1000/);
-assert.match(worker, /function roomLastActivityMs\(room, root = null, roomUpdateTime = ''\)/,
-  'the Worker must prefer trusted Root activity over the public updatedAt field');
+assert.match(worker, /function roomLastActivityMs\(room, root = null\)/,
+  'room activity must be resolved only from Worker-owned Root or Rules-protected Room markers');
+assert.match(worker, /return Math\.max\(rootActivity, timestampMs\(room && room\.lastActivityAt\)\)/,
+  'the newest trusted Worker activity marker must prevent premature room closure');
+assert.doesNotMatch(worker.slice(
+  worker.indexOf('function roomLastActivityMs('),
+  worker.indexOf('function isRoomIdle(', worker.indexOf('function roomLastActivityMs('))
+), /updatedAt|updateTime/,
+  'browser-updated timestamps and Firestore updateTime must never keep a room alive');
 assert.match(worker, /async function sweepStaleRooms/);
 assert.match(worker, /async scheduled\(controller, env, ctx\)/,
   'the Worker must run the paginated room sweep on a scheduled trigger');
