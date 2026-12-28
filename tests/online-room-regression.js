@@ -210,8 +210,8 @@ assert.match(board, /seatedUids/,
   'a seated UID must be excluded from the spectator list');
 assert.match(board, /seatedIds/,
   'legacy observer rows matching an existing player ID must be excluded');
-assert.match(net, /uid: String\(auth && auth\.currentUser && auth\.currentUser\.uid \|\| ''\)/,
-  'lobby wanderer presence must carry its UID so seat approval can clear it');
+assert.match(net, /own\.uid = uid/,
+  'real observer heartbeat must carry the authenticated UID for approval and cleanup');
 assert.match(net, /addEventListener\('pagehide'/,
   'closing an observer tab must attempt immediate presence cleanup');
 assert.match(net, /return !!\(target && staleEligible/,
