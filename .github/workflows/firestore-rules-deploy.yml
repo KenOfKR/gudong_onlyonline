@@ -51,7 +51,7 @@ jobs:
 
       - name: Deploy Firestore Rules
         if: steps.firebase_credentials.outputs.available == 'true'
-        run: firebase deploy --only firestore:rules --project gudong-787878 --non-interactive
+        run: firebase deploy --only firestore:rules,firestore:indexes --project gudong-787878 --non-interactive
 
       - name: Report deployment skipped
         if: steps.firebase_credentials.outputs.available != 'true'
