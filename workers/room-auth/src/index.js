@@ -260,6 +260,60 @@ async function firestoreList(env, token, path, limit) {
   return page.documents;
 }
 
+async function firestoreRunQuery(env, token, structuredQuery) {
+  const response = await fetch(docsBase(env) + ':runQuery', {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer ' + token,
+      'content-type': 'application/json'
+    },
+    body: JSON.stringify({ structuredQuery })
+  });
+  const payload = await response.json().catch(() => []);
+  if (!response.ok) {
+    throw new HttpError(response.status >= 500 ? 503 : response.status,
+      firestoreErrorMessage(payload, 'Firestore 查詢失敗。'));
+  }
+  return (Array.isArray(payload) ? payload : [])
+    .filter(item => item && item.document && item.document.name)
+    .map(item => ({
+      data: decodeFields(item.document.fields || {}),
+      updateTime: item.document.updateTime || null,
+      name: item.document.name
+    }));
+}
+
+async function firestoreListIdleRoomRoots(env, token, cutoff, limit) {
+  return firestoreRunQuery(env, token, {
+    from: [{ collectionId: 'GudongRoomSecurity' }],
+    where: {
+      compositeFilter: {
+        op: 'AND',
+        filters: [
+          {
+            fieldFilter: {
+              field: { fieldPath: 'forcedClosed' },
+              op: 'EQUAL',
+              value: { booleanValue: false }
+            }
+          },
+          {
+            fieldFilter: {
+              field: { fieldPath: 'lastActivityAt' },
+              op: 'LESS_THAN_OR_EQUAL',
+              value: { integerValue: String(Math.floor(cutoff)) }
+            }
+          }
+        ]
+      }
+    },
+    orderBy: [
+      { field: { fieldPath: 'lastActivityAt' }, direction: 'ASCENDING' }
+    ],
+    limit: Math.max(1, Math.min(1000, Number(limit) || ROOM_SWEEP_PAGE_SIZE))
+  });
+}
+
 function createWrite(env, path, data) {
   return {
     update: { name: documentResourceName(env, path), fields: encodeFields(data) },
