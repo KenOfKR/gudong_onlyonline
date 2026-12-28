@@ -197,7 +197,7 @@ assert.match(net, /hasSeatIndexData/,
   'legacy lobby summaries without seat indexes must retain a safe count fallback, while partial index data fails closed');
 assert.match(net, /const activeSeats = pList\.filter\(p => p && p\.seatStatus !== 'vacant'\)/,
   'the lobby must not count a released seat as an occupied human');
-assert.match(net, /const readyIndexes = new Set\(readyPlayers\.map\(p => Number\(p\.seatIndex\)\)\)/,
+assert.match(net, /const readyIndexes = new Set\(readyPlayers\.filter\(validIndex\)\.map\(p => Number\(p\.seatIndex\)\)\)/,
   'the online lobby must count unique ready human seats rather than raw player records');
 assert.match(net, /Net\.lobbyError = String/,
   'failed lobby reads must be distinguished from a genuinely empty room list');
