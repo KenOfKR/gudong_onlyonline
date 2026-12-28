@@ -181,6 +181,29 @@ test('release reads and writes the real _sealed room format without exposing pla
   assert.equal(raw.lobbyPlayers.find(player => player.id === 'p_old').name, '原玩家');
 });
 
+test('trusted host can restore a missing player row from the last encrypted seat snapshot and release it', async () => {
+  const fixture = makeFixture();
+  const missing = JSON.parse(JSON.stringify(fixture.room.players.find(player => player.id === 'p_old')));
+  fixture.room.seatBackup = [missing];
+  fixture.room.players = fixture.room.players.filter(player => player.id !== 'p_old');
+  writeRoomRecord(fixture, fixture.room);
+
+  const result = await releaseFixture(fixture);
+  const room = readRoomRecord(fixture);
+  const restored = room.players.find(player => player.id === 'p_old');
+  const root = fixture.docs.get(rootPath).data;
+  assert.equal(result.status, 'vacant');
+  assert.ok(restored, 'the missing seat row must be restored from the sealed backup');
+  assert.equal(restored.seatIndex, 1);
+  assert.equal(restored.colorId, 'green');
+  assert.equal(restored.role, '青木');
+  assert.deepEqual(restored.cards, ['A', 'B']);
+  assert.equal(restored.seatStatus, 'vacant');
+  assert.equal(restored.authUid, '');
+  assert.equal(root.activeBindings.p_old, undefined);
+  assert.equal(fixture.docs.get(uidPath('uid-old')).data.active, false);
+});
+
 test('release atomically turns a kicked active/away human seat into a vacancy and revokes its UID', async () => {
   const fixture = makeFixture();
   const result = await releaseFixture(fixture);
