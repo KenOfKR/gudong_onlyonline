@@ -1220,8 +1220,9 @@ async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
  }
  const ss=await firestoreGet(env,token,seatDocPath(code,targetId,ctx.generation)),oldUid=String(ss&&ss.data&&ss.data.authUid||'');
  const us=oldUid?await firestoreGet(env,token,uidDocPath(code,oldUid,ctx.generation)):null;
- if(!currentPlayer&&String(player.authUid||'')!==oldUid)
-  throw new HttpError(409,'安全快照中的 UID 與可信座位授權不一致，拒絕復原。',false,'SEAT_NOT_VACANT');
+ // The Seat/UID documents and trusted Root are authoritative. Legacy player
+ // snapshots may not contain authUid, so do not use that optional field as a
+ // recovery gate; the restored row is immediately cleared and revoked below.
  const ids=Array.isArray(ctx.root.activePlayerIds)?ctx.root.activePlayerIds.map(String):[],bindings=Object.assign({},ctx.root.activeBindings||{});
  if(!ss||!us||!generationMatches(ss.data,ctx.generation)||!generationMatches(us.data,ctx.generation)||Number(ss.data.schema)!==2||Number(us.data.schema)!==2||
  String(ss.data.roomId||'')!==code||String(ss.data.playerId||'')!==targetId||String(ss.data.authUid||'')!==oldUid||
