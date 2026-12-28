@@ -222,7 +222,7 @@ assert.match(net, /source === 'online'[\s\S]*Number\(data\.lastActivityAt\) \|\|
 assert.doesNotMatch(net, /staleOnline\.forEach\(ref => ref\.set\(\{ closed: true \}/,
   'only the Worker may force-close cloud rooms; the client must not fake closure');
 assert.match(worker, /const ROOM_IDLE_TIMEOUT_MS = 10 \* 60 \* 1000/);
-assert.match(worker, /function roomLastActivityMs\(room, root = null\)/,
+assert.match(worker, /function roomLastActivityMs\(room, root = null, roomUpdateTime = ''\)/,
   'the Worker must prefer trusted Root activity over the public updatedAt field');
 assert.match(worker, /async function sweepStaleRooms/);
 assert.match(worker, /async scheduled\(controller, env, ctx\)/,
