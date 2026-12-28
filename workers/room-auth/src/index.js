@@ -396,6 +396,7 @@ async function sweepStaleRooms(env, token, now = Date.now()) {
   let scanned = 0;
   let closed = 0;
   let alreadyClosed = 0;
+  let deferred = 0;
   let pages = 0;
   do {
     const page = await firestoreListPage(env, token, 'GudongOnlineGame', 500, pageToken);
@@ -430,7 +431,7 @@ async function sweepStaleRooms(env, token, now = Date.now()) {
       } catch (error) {
         // A concurrent authenticated heartbeat wins by changing the activity
         // document updateTime; skip this room and let the next cron pass retry.
-        if (error instanceof HttpError && error.retryable === true) continue;
+        if (error instanceof HttpError && error.retryable === true) { deferred += 1; continue; }
         throw error;
       }
     }
@@ -440,9 +441,16 @@ async function sweepStaleRooms(env, token, now = Date.now()) {
     scanned, closed, alreadyClosed, pages,
     idleTimeoutMs: roomIdleTimeoutMs(env),
     complete: !pageToken,
+    deferred,
     lastSweepAt: now
   };
-  await persistIdleSweepReport(env, token, result);
+  try {
+    await persistIdleSweepReport(env, token, result);
+    result.reportPersisted = true;
+  } catch (error) {
+    result.reportPersisted = false;
+    console.error('[room-auth] could not persist idle sweep report', String(error && error.message || error));
+  }
   return result;
 }
 
