@@ -282,8 +282,11 @@ assert.match(net, /addEventListener\('pagehide'/,
   'closing an observer tab must attempt immediate presence cleanup');
 assert.match(net, /return !!\(target && staleEligible/,
   'a closed flag must not make an active match eligible for replacement');
-assert.match(net, /data\.closed && staleEligible/,
-  'a legacy closed flag must not hide an active match from the lobby');
+assert(net.includes('if (data.closed === true) return;'),
+  'only a server-closed room is hidden; client updatedAt must not expire rooms');
+assert(net.includes("remote.closedReason || '') !== 'idle-timeout'") &&
+  net.includes("remote.closed === true && isClosedOrStaleRoom(remote)"),
+  'legacy active-game closed flags may be repaired, but Worker idle-timeout closure is terminal');
 assert.match(net, /activeGameRoom && r\.closed === true\) r\.closed = false/,
   'joining a legacy active room must clear its stale closed flag without replacing the game');
 assert.match(net, /throwOnFinalError: true/,
