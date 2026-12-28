@@ -245,9 +245,6 @@
           UI.toast(preflight && preflight.message || '全體真人座位授權檢查未通過，已阻止開局。', 'warn');
           return;
         }
-        // Worker independently verifies all eight UID-bound human seats and
-        // issues a short-lived permit. The transaction and Firestore Rules require it.
-        await GD.RoomSecurity.authorizeStart(active);
       }
 
       const started = await Net.act(r => {
