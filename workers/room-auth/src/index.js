@@ -390,14 +390,18 @@ function roomUpdatedAtMs(room) {
 // Only Worker-owned Root timestamps count as presence evidence. Never accept
 // a browser-writable room.updatedAt/lastActivityAt as proof that people remain.
 function roomLastActivityMs(room, root = null, roomUpdateTime = '') {
-  // Root markers are Admin-written and take priority. For legacy documents
-  // without Root markers, use Firestore server updateTime, never client updatedAt.
-  return Math.max(
+  // Root markers are Admin-written and authoritative. A browser updateTime
+  // must never override an existing trusted Root activity timestamp.
+  const rootActivity = Math.max(
     timestampMs(root && root.lastActivityAt),
-    timestampMs(root && root.heartbeatAt),
-    timestampMs(room && room.lastActivityAt),
-    timestampMs(roomUpdateTime)
+    timestampMs(root && root.heartbeatAt)
   );
+  if (rootActivity > 0) return rootActivity;
+  const roomActivity = timestampMs(room && room.lastActivityAt);
+  if (roomActivity > 0) return roomActivity;
+  // Legacy documents without Worker markers use Firestore's server updateTime
+  // once, then the scheduled sweep freezes it into protected activity fields.
+  return timestampMs(roomUpdateTime);
 }
 function isRoomIdle(room, root, now = Date.now(), roomUpdateTime = '') {
   const lastActivityAt = roomLastActivityMs(room, root, roomUpdateTime);
