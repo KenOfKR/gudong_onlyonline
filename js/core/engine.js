@@ -203,6 +203,7 @@
   };
 
   Engine.addPlayer = function (room, { id, name, isBot = false, botId = null, matchByName = true }) {
+    if (isBot && isOnlineRoom(room)) return null;
     const cleanName = String(name || '掌眼人').trim();
     const old = room.players.find(p => p.id === id) ||
                 (!isBot && matchByName ? room.players.find(p => !p.isBot && String(p.name).trim() === cleanName) : null);
