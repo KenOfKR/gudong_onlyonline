@@ -982,7 +982,7 @@ async function activateSeat(env, token, uid, code) {
   const root = rootSnap.data || {};
   const room = roomSnap.data || {};
   assertRoomJoinable(room, root);
-  if (isRoomIdle(room, root, Date.now(), roomSnap.updateTime || '')) {
+  if (isRoomIdle(room, root, Date.now())) {
     await forceCloseRoom(env, token, code, roomSnap, rootSnap, Date.now(), 'idle-timeout');
     throw forceClosedError();
   }
@@ -993,7 +993,6 @@ async function activateSeat(env, token, uid, code) {
   }
   const playerId = String(uidSnap.data.playerId || '');
   const seatSnap = await firestoreGet(env, token, seatDocPath(code, playerId, generation));
-  const room = roomSnap.data || {};
   if (!seatSnap || !generationMatches(seatSnap.data, generation) ||
       String(seatSnap.data.authUid || '') !== uid ||
       String(seatSnap.data.playerId || '') !== playerId || String(seatSnap.data.roomId || '') !== code ||
