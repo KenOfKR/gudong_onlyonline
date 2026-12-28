@@ -16,8 +16,8 @@ test('only waiting/gameover rooms expire by inactivity; active matches are durab
     assert.equal(__test.isRoomClosedOrStale({ status, updatedAt: stale }, now), false,
       status + ' must never be reset merely because updatedAt is old');
   }
-  assert.equal(__test.isRoomClosedOrStale({ status: 'playing', closed: true, updatedAt: now }, now), true,
-    'an explicitly closed room remains closed');
+  assert.equal(__test.isRoomClosedOrStale({ status: 'playing', closed: true, updatedAt: now }, now), false,
+    'an active match must never be reinitialized, even if a stale client marked it closed');
 });
 
 test('duplicate human display name blocks a second identity in a waiting room', () => {
