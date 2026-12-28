@@ -174,17 +174,18 @@ service cloud.firestore {
         );
     }
 
-    function allCurrentRoundMarkersPresent(roomDocId, roundKey) {
-      let rootPath = securityPath(roomDocId);
-      let rootExists = exists(rootPath);
-      let authority = rootExists ? get(rootPath).data : {};
-      let room = roomData(roomDocId);
+    // Keep each seal authorization in one evaluation scope: load the trusted
+    // Root and public Room once, then pass both snapshots through all checks.
+    // Repeated roomData()/isRoomCoordinator() calls previously exhausted the
+    // 1,000-expression Rules budget on an eight-player seal.
+    function allCurrentRoundMarkersPresent(roomDocId, roundKey, room, authority) {
       let people = authority.get('activePlayerIds', []);
+      let bindings = authority.get('activeBindings', {});
       let expectedRoundNum = room.get('currentRoundIdx', 0) + 1;
 
-      return rootExists
-        && authority.get('schema', 0) == 2
+      return authority.get('schema', 0) == 2
         && people is list && people.size() <= 8
+        && bindings is map
         && (people.size() < 1 || trustedRoundMarkerMatches(roomDocId, roundKey, people[0], room.get('gameId', ''), expectedRoundNum, authority))
         && (people.size() < 2 || trustedRoundMarkerMatches(roomDocId, roundKey, people[1], room.get('gameId', ''), expectedRoundNum, authority))
         && (people.size() < 3 || trustedRoundMarkerMatches(roomDocId, roundKey, people[2], room.get('gameId', ''), expectedRoundNum, authority))
@@ -195,16 +196,13 @@ service cloud.firestore {
         && (people.size() < 8 || trustedRoundMarkerMatches(roomDocId, roundKey, people[7], room.get('gameId', ''), expectedRoundNum, authority));
     }
 
-    function allCurrentPersonMarkersPresent(roomDocId, gameId) {
-      let rootPath = securityPath(roomDocId);
-      let rootExists = exists(rootPath);
-      let authority = rootExists ? get(rootPath).data : {};
-      let room = roomData(roomDocId);
+    function allCurrentPersonMarkersPresent(roomDocId, gameId, room, authority) {
       let people = authority.get('activePlayerIds', []);
+      let bindings = authority.get('activeBindings', {});
 
-      return rootExists
-        && authority.get('schema', 0) == 2
+      return authority.get('schema', 0) == 2
         && people is list && people.size() <= 8
+        && bindings is map
         && (people.size() < 1 || trustedPersonMarkerMatches(roomDocId, gameId, people[0], room.get('gameId', ''), authority))
         && (people.size() < 2 || trustedPersonMarkerMatches(roomDocId, gameId, people[1], room.get('gameId', ''), authority))
         && (people.size() < 3 || trustedPersonMarkerMatches(roomDocId, gameId, people[2], room.get('gameId', ''), authority))
@@ -213,6 +211,56 @@ service cloud.firestore {
         && (people.size() < 6 || trustedPersonMarkerMatches(roomDocId, gameId, people[5], room.get('gameId', ''), authority))
         && (people.size() < 7 || trustedPersonMarkerMatches(roomDocId, gameId, people[6], room.get('gameId', ''), authority))
         && (people.size() < 8 || trustedPersonMarkerMatches(roomDocId, gameId, people[7], room.get('gameId', ''), authority));
+    }
+
+    function validRoundSealCreate(roomDocId, roundKey) {
+      let rootPath = securityPath(roomDocId);
+      let publicRoomPath = roomPath(roomDocId);
+      let rootExists = exists(rootPath);
+      let roomExists = exists(publicRoomPath);
+      let authority = rootExists ? get(rootPath).data : {};
+      let room = roomExists ? get(publicRoomPath).data : {};
+      return request.auth != null && rootExists && roomExists
+        && authority.get('schema', 0) == 2
+        && authority.get('hostUid', '') == request.auth.uid
+        && authority.get('hostPlayerId', '') == room.get('hostId', '')
+        && authority.get('roomId', '') == room.get('roomId', '')
+        && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]$')
+        && request.resource.data.keys().hasOnly(['roomId', 'gameId', 'roundNum', 'sealedBy', 'sealedAt', 'schema'])
+        && request.resource.data.roomId == room.get('roomId', '')
+        && request.resource.data.gameId == room.get('gameId', '')
+        && request.resource.data.roundNum is int
+        && request.resource.data.roundNum == room.get('currentRoundIdx', 0) + 1
+        && room.get('voteSealRound', 0) == request.resource.data.roundNum
+        && request.resource.data.sealedBy == request.auth.uid
+        && request.resource.data.sealedAt == request.time
+        && room.get('status', '') == 'voting'
+        && allCurrentRoundMarkersPresent(roomDocId, roundKey, room, authority)
+        && request.resource.data.schema == 1;
+    }
+
+    function validPersonSealCreate(roomDocId, gameId) {
+      let rootPath = securityPath(roomDocId);
+      let publicRoomPath = roomPath(roomDocId);
+      let rootExists = exists(rootPath);
+      let roomExists = exists(publicRoomPath);
+      let authority = rootExists ? get(rootPath).data : {};
+      let room = roomExists ? get(publicRoomPath).data : {};
+      return request.auth != null && rootExists && roomExists
+        && authority.get('schema', 0) == 2
+        && authority.get('hostUid', '') == request.auth.uid
+        && authority.get('hostPlayerId', '') == room.get('hostId', '')
+        && authority.get('roomId', '') == room.get('roomId', '')
+        && gameId == room.get('gameId', '')
+        && request.resource.data.keys().hasOnly(['roomId', 'gameId', 'sealedBy', 'sealedAt', 'schema'])
+        && request.resource.data.roomId == room.get('roomId', '')
+        && request.resource.data.gameId == gameId
+        && room.get('personVoteSealGameId', '') == gameId
+        && request.resource.data.sealedBy == request.auth.uid
+        && request.resource.data.sealedAt == request.time
+        && room.get('status', '') == 'person_voting'
+        && allCurrentPersonMarkersPresent(roomDocId, gameId, room, authority)
+        && request.resource.data.schema == 1;
     }
 
     function gameOverSealPath(roomDocId, gameId) {
@@ -372,36 +420,14 @@ service cloud.firestore {
       match /roundSeals/{roundKey} {
         allow get: if isRoomCoordinator(roomDocId) || isBoundRoomUser(roomDocId);
         allow list: if false;
-        allow create: if isRoomCoordinator(roomDocId)
-          && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]$')
-          && request.resource.data.keys().hasOnly(['roomId', 'gameId', 'roundNum', 'sealedBy', 'sealedAt', 'schema'])
-          && request.resource.data.roomId == roomData(roomDocId).roomId
-          && request.resource.data.gameId == roomData(roomDocId).gameId
-          && request.resource.data.roundNum is int
-          && request.resource.data.roundNum == roomData(roomDocId).currentRoundIdx + 1
-          && roomData(roomDocId).voteSealRound == request.resource.data.roundNum
-          && request.resource.data.sealedBy == request.auth.uid
-          && request.resource.data.sealedAt == request.time
-          && roomData(roomDocId).status == 'voting'
-          && allCurrentRoundMarkersPresent(roomDocId, roundKey)
-          && request.resource.data.schema == 1;
+        allow create: if validRoundSealCreate(roomDocId, roundKey);
         allow update, delete: if false;
       }
 
       match /personVoteSeals/{gameId} {
         allow get: if isRoomCoordinator(roomDocId) || isBoundRoomUser(roomDocId);
         allow list: if false;
-        allow create: if isRoomCoordinator(roomDocId)
-          && gameId == roomData(roomDocId).gameId
-          && request.resource.data.keys().hasOnly(['roomId', 'gameId', 'sealedBy', 'sealedAt', 'schema'])
-          && request.resource.data.roomId == roomData(roomDocId).roomId
-          && request.resource.data.gameId == gameId
-          && roomData(roomDocId).personVoteSealGameId == gameId
-          && request.resource.data.sealedBy == request.auth.uid
-          && request.resource.data.sealedAt == request.time
-          && roomData(roomDocId).status == 'person_voting'
-          && allCurrentPersonMarkersPresent(roomDocId, gameId)
-          && request.resource.data.schema == 1;
+        allow create: if validPersonSealCreate(roomDocId, gameId);
         allow update, delete: if false;
       }
 
