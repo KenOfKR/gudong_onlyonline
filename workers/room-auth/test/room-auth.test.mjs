@@ -13,6 +13,17 @@ test('vacant-seat applicant identity is generated from verified Firebase UID, no
   assert.equal(first.startsWith('obs_'), false);
 });
 
+
+test('seat approval removes every observer session for the applicant UID', () => {
+  const remaining = __test.removeSpectatorPresenceForUid([
+    { id: 'obs_tab_a', uid: 'uid_chen', name: '陳其邁' },
+    { id: 'obs_tab_b', uid: 'uid_chen', name: '陳其邁' },
+    { id: 'obs_other', uid: 'uid_other', name: '其他玩家' },
+    { id: 'p_chen', uid: 'uid_chen', name: '陳其邁' }
+  ], 'uid_chen', 'p_chen', 'p_vacant', 'obs_tab_a');
+  assert.deepEqual(remaining, [{ id: 'obs_other', uid: 'uid_other', name: '其他玩家' }]);
+});
+
 test('room code accepts exactly four numeric digits after normalization', () => {
   assert.equal(__test.validateRoomCode('4536'), '4536');
   assert.equal(__test.validateRoomCode('45a36'), '4536');
