@@ -1,4 +1,4 @@
-/* Gudong v10.11.65 lobby presence and join recovery.
+/* Gudong v10.11.66 active-room integrity and observer recovery.
  * Whisper weights are stored by browser-whisper in OPFS; they are not copied
  * into Cache API. This service worker caches the app and runtime JS/WASM only.
  */
