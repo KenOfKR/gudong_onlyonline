@@ -164,6 +164,7 @@ async function releaseFixture(fixture) {
 
 test('release reads and writes the real _sealed room format without exposing plaintext players', async () => {
   const fixture = makeFixture();
+  const originalSeatIndex = fixture.room.players.find(player => player.id === 'p_old').seatIndex;
   const packed = __test.encodeRoomDocument(fixture.room);
   assert.equal(packed.players, undefined);
   assert.ok(packed._sealed);
@@ -179,6 +180,10 @@ test('release reads and writes the real _sealed room format without exposing pla
   assert.equal(released.authUid, '');
   assert.equal(decoded.playerAuth.some(row => row.id === 'p_old'), false);
   assert.equal(raw.lobbyPlayers.find(player => player.id === 'p_old').name, '原玩家');
+  assert.equal(raw.lobbyPlayers.find(player => player.id === 'p_old').seatIndex, originalSeatIndex,
+    'Worker lobby projection must preserve the released seat physical index');
+  assert.equal(raw.lobbyPlayers.find(player => player.id === 'p_old').seatStatus, 'vacant',
+    'Worker lobby projection must preserve the released seat state');
 });
 
 test('host authority transfer requires the current trusted host and an active target seat', async () => {
