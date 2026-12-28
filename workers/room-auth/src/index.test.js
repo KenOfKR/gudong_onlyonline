@@ -277,3 +277,54 @@ test('client-writable public request hints cannot lock a vacancy without a Root 
   assert.equal(publicRequest.requestId, request.requestId);
   assert.equal(publicRequest.playerId, 'p_real');
 });
+
+
+test('legacy Bot vacancy can be registered only after trusted Seat/UID ownership is inactive', async () => {
+  const fixture = makeFixture();
+  const roomRecord = fixture.docs.get(roomPath);
+  const oldPlayer = roomRecord.data.players.find(p => p.id === 'p_old');
+  oldPlayer.seatStatus = 'vacant';
+  oldPlayer.legacyBotVacancy = true;
+  oldPlayer.vacatedPlayerId = 'p_old';
+  oldPlayer.authUid = '';
+  roomRecord.data.playerAuth = roomRecord.data.playerAuth.filter(row => row.id !== 'p_old');
+  fixture.docs.set(roomPath, roomRecord);
+  const rootRecord = fixture.docs.get(rootPath);
+  rootRecord.data.activeSeats = 1;
+  rootRecord.data.activePlayerIds = ['p_host'];
+  delete rootRecord.data.activeBindings.p_old;
+  fixture.docs.set(rootPath, rootRecord);
+  const oldSeat = fixture.docs.get(seatPath('p_old'));
+  oldSeat.data.active = false;
+  fixture.docs.set(seatPath('p_old'), oldSeat);
+  const oldUid = fixture.docs.get(uidPath('uid-old'));
+  oldUid.data.active = false;
+  fixture.docs.set(uidPath('uid-old'), oldUid);
+  installFirestoreMock(fixture.docs);
+  const result = await __test.requestSeatTakeover(env, token, 'uid-legacy-applicant', CODE,
+    'p_old', 'p_legacy_applicant', '舊 Bot 空位申請者', GAME);
+  assert.equal(result.status, 'pending');
+  assert.equal(fixture.docs.get(rootPath).data.vacantSeats.p_old.legacyBotVacancy, true);
+});
+
+test('a revoked former UID cannot reuse its old player ID to request a different vacancy', async () => {
+  const fixture = makeFixture();
+  await releaseFixture(fixture);
+  const roomRecord = fixture.docs.get(roomPath);
+  roomRecord.data.players = roomRecord.data.players.filter(p => p.id !== 'p_old');
+  roomRecord.data.players.push({
+    id: 'p_other_vacancy', name: '另一個空位', isBot: false, seatStatus: 'vacant', seatIndex: 1
+  });
+  fixture.docs.set(roomPath, roomRecord);
+  const rootRecord = fixture.docs.get(rootPath);
+  rootRecord.data.vacantSeats.p_other_vacancy = {
+    seatId: 'p_other_vacancy', oldPlayerId: 'p_other_vacancy', oldUid: 'uid-other',
+    seatIndex: 1, gameId: GAME, vacatedAt: Date.now()
+  };
+  fixture.docs.set(rootPath, rootRecord);
+  installFirestoreMock(fixture.docs);
+  await assert.rejects(
+    __test.requestSeatTakeover(env, token, 'uid-old', CODE, 'p_other_vacancy', 'p_old', '原玩家', GAME),
+    error => error.status === 409 && error.code === 'REQUESTER_IDENTITY_CONFLICT'
+  );
+});
