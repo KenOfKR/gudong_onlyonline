@@ -1877,7 +1877,7 @@ async function handleRequest(request, env) {
   if (request.method === 'OPTIONS') return json({ ok: true }, 204, origin);
   const url = new URL(request.url);
   if (request.method === 'GET' && url.pathname === '/health') {
-    return json({ ok: true, service: 'gudong-room-auth', schema: 2 }, 200, origin);
+    return json({ ok: true, service: 'gudong-room-auth', schema: 2, idleTimeoutMs: roomIdleTimeoutMs(env), idleRoomSweepAt: idleSweepLastAt || null, idleRoomSweep: idleSweepLastResult }, 200, origin);
   }
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405, origin);
 
