@@ -1347,15 +1347,9 @@
     }
   }
 
-  // A join that has already selected a brand-new room may replace a closed or
-  // stale cloud document. Keep this decision inside the transaction: if a
-  // concurrent join writes a live room before a retry, use that newer room
-  // instead of overwriting it with this tab's empty draft.
-  function isClosedOrStaleRoom(target, now = Date.now()) {
-    const status = String(target && target.status || '');
-    const staleEligible = status === 'waiting' || status === 'gameover';
-    // Cloud room expiry is authoritative in the Worker activity ledger.
-    // Client-writable updatedAt must never close or recycle a room lifecycle.
+  // A closed room ID is terminal. Only a Worker-created reservation for a
+  // genuinely new room may initialize an empty cloud document.
+  function isClosedOrStaleRoom(target) {
     return !!(target && target.closed === true);
   }
 
