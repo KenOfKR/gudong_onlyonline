@@ -218,7 +218,7 @@ assert.match(net, /Legacy observer rows without a heartbeat are stale, not immor
   'legacy observer rows without lastSeen must be reclaimed');
 assert.match(net, /seatStatus: p\.seatStatus \|\| 'active'/,
   'public lobby summaries must expose vacant-seat status');
-assert.match(net, /seatIndex: Number\.isInteger\(Number\(p\.seatIndex\)\)/,
+assert.match(net, /seatIndex: p\.seatIndex !== null && p\.seatIndex !== undefined && Number\.isInteger\(Number\(p\.seatIndex\)\)/,
   'new public lobby summaries must include physical seat indexes');
 assert.match(net, /hasSeatIndexData/,
   'legacy lobby summaries without seat indexes must retain a safe count fallback, while partial index data fails closed');
@@ -289,7 +289,7 @@ assert.match(board, /房主已拒絕你的接任申請/,
 
 assert.match(index, /VERSION\.txt\?check=/,
   'the client must compare its loaded version with an uncached release marker');
-assert.match(index, /v10\.11\.69/);
+assert.match(index, /v10\.11\.70/);
 assert.match(home, /enterInFlight/,
   'duplicate join clicks must be serialized in the UI');
 assert.match(home, /replace\(\/\\D\/g/,
