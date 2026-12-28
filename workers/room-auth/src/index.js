@@ -1180,8 +1180,13 @@ async function requestSeatTakeover(env,token,uid,code,seatId,playerId,displayNam
   const activeIds=Array.isArray(root.activePlayerIds)?root.activePlayerIds.map(String):[];
   if(activeIds.includes(String(seatId))||(root.activeBindings&&root.activeBindings[seatId])||(legacy&&legacy.data.active===true)||(legacyUidSnap&&legacyUidSnap.data.active===true)||legacyUid===uid)
    throw new HttpError(409,'舊電腦座位仍有有效真人授權，拒絕建立空位。',false,'SEAT_NOT_VACANT');
-  if(legacy&&(!generationMatches(legacy.data,ctx.generation)||String(legacy.data.playerId||'')!==String(seatId)||String(legacy.data.roomId||'')!==code))
+  if(legacy&&(!generationMatches(legacy.data,ctx.generation)||Number(legacy.data.schema)!==2||
+    String(legacy.data.playerId||'')!==String(seatId)||String(legacy.data.roomId||'')!==code))
    throw new HttpError(409,'舊座位授權資料不一致，拒絕接手。',false,'SEAT_NOT_VACANT');
+  if(legacyUid&&(!legacy||!legacyUidSnap||!generationMatches(legacyUidSnap.data,ctx.generation)||
+    Number(legacyUidSnap.data.schema)!==2||String(legacyUidSnap.data.authUid||'')!==legacyUid||
+    String(legacyUidSnap.data.playerId||'')!==String(seatId)||String(legacyUidSnap.data.roomId||'')!==code))
+   throw new HttpError(409,'舊真人 UID 綁定資料不完整，拒絕接手。',false,'SEAT_NOT_VACANT');
   vacancy={seatId:String(seatId),oldPlayerId:String(seat.vacatedPlayerId||seatId),oldPlayerName:String(seat.vacatedPlayerName||seat.name||'空位'),oldUid:legacyUid,
    seatIndex:Number.isInteger(Number(seat.seatIndex))?Number(seat.seatIndex):-1,gameId:ctx.gameId,vacatedAt:Number(seat.vacatedAt||now),legacyBotVacancy:true};
  }
@@ -1195,7 +1200,8 @@ async function requestSeatTakeover(env,token,uid,code,seatId,playerId,displayNam
   if(String(applicant.data.playerId||'')!==newId||applicant.data.active===true||String(applicant.data.authUid||'')!==uid||String(applicant.data.roomId||'')!==code||!generationMatches(applicant.data,ctx.generation))
    throw new HttpError(409,'此 Firebase UID 已有其他座位綁定，不能改用另一個玩家 ID 申請。',false,'REQUESTER_IDENTITY_CONFLICT');
   const ownSeat=await firestoreGet(env,token,seatDocPath(code,newId,ctx.generation));
-  if(!ownSeat||ownSeat.data.active===true||String(ownSeat.data.authUid||'')!==uid||String(ownSeat.data.playerId||'')!==newId||String(ownSeat.data.roomId||'')!==code||!generationMatches(ownSeat.data,ctx.generation))
+  if(!ownSeat||ownSeat.data.active===true||ownSeat.data.revokedByHost===true||ownSeat.data.revokedByTakeover===true||
+    String(ownSeat.data.authUid||'')!==uid||String(ownSeat.data.playerId||'')!==newId||String(ownSeat.data.roomId||'')!==code||!generationMatches(ownSeat.data,ctx.generation))
    throw new HttpError(409,'申請者原座位授權資料不一致。',false,'REQUESTER_IDENTITY_CONFLICT');
  }
  const requestId=crypto.randomUUID(),request={requestId,uid,playerId:newId,displayName:name,createdAt:now};
@@ -1223,10 +1229,10 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
   oldUid?firestoreGet(env,token,uidDocPath(code,oldUid,ctx.generation)):Promise.resolve(null)]);
  if(newUid){
   if(String(newUid.data.playerId||'')!==newId||String(newUid.data.authUid||'')!==applicantUid||String(newUid.data.roomId||'')!==code||newUid.data.active===true||!generationMatches(newUid.data,ctx.generation)||
-   !newSeat||newSeat.data.active===true||String(newSeat.data.authUid||'')!==applicantUid||String(newSeat.data.playerId||'')!==newId||String(newSeat.data.roomId||'')!==code||!generationMatches(newSeat.data,ctx.generation))
+   !newSeat||newSeat.data.active===true||newSeat.data.revokedByHost===true||newSeat.data.revokedByTakeover===true||String(newSeat.data.authUid||'')!==applicantUid||String(newSeat.data.playerId||'')!==newId||String(newSeat.data.roomId||'')!==code||!generationMatches(newSeat.data,ctx.generation))
    throw new HttpError(409,'申請者的既有座位授權與申請資料不一致。',false,'REQUEST_EXPIRED');
  }else if(newSeat)throw new HttpError(409,'申請者座位 ID 已被其他授權占用。',false,'REQUEST_EXPIRED');
- if(oldUid&&(!oldSeat||!oldUidSnap||!generationMatches(oldSeat.data,ctx.generation)||!generationMatches(oldUidSnap.data,ctx.generation)||
+ if(oldUid&&(!oldSeat||!oldUidSnap||!generationMatches(oldSeat.data,ctx.generation)||!generationMatches(oldUidSnap.data,ctx.generation)||Number(oldSeat.data.schema)!==2||Number(oldUidSnap.data.schema)!==2||
   String(oldSeat.data.roomId||'')!==code||String(oldSeat.data.playerId||'')!==oldId||String(oldSeat.data.authUid||'')!==oldUid||
   String(oldUidSnap.data.roomId||'')!==code||String(oldUidSnap.data.playerId||'')!==oldId||String(oldUidSnap.data.authUid||'')!==oldUid||
   oldSeat.data.active===true||oldUidSnap.data.active===true))throw new HttpError(409,'原座位的舊 UID 授權狀態不一致，拒絕接手。',false,'REQUEST_EXPIRED');
