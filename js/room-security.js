@@ -1503,6 +1503,17 @@
     if (!Security.isCoordinator(room)) throw new Error('目前帳號不是可信房主，無法管理空位。');
   }
 
+  Security.hasOpenVacancies = async room => {
+    if (!room || Net.mode() !== 'online') return false;
+    const snapshot = await rootRef(room).get();
+    if (!snapshot.exists) throw new Error('找不到房間可信授權 Root，無法確認是否有空位。');
+    const authority = snapshot.data() || {};
+    authorityCache.set(docId(room.roomId), authority);
+    const vacancies = authority.vacantSeats && typeof authority.vacantSeats === 'object'
+      ? authority.vacantSeats : {};
+    return Object.keys(vacancies).length > 0;
+  };
+
   Security.releaseSeat = async (room, playerId) => {
     await refreshCoordinator(room);
     return workerRequest('/v1/seat/release', {
@@ -1834,10 +1845,13 @@
   };
   if (typeof Net.retryVoteSettlement === 'function') {
     const originalRetryVoteSettlement = Net.retryVoteSettlement.bind(Net);
-    Net.retryVoteSettlement = phase => {
+    Net.retryVoteSettlement = async phase => {
       const active = Net.room() || Net.bgRoom();
       if (GD.Engine && GD.Engine.hasVacantOnlineSeats && GD.Engine.hasVacantOnlineSeats(active)) {
-        return Promise.resolve({ ok: false, reason: '房間有空位，必須等真人接手並經房主同意後才能結算。' });
+        return { ok: false, reason: '房間有空位，必須等真人接手並經房主同意後才能結算。' };
+      }
+      if (active && Net.mode() === 'online' && await Security.hasOpenVacancies(active)) {
+        return { ok: false, reason: '可信授權紀錄顯示仍有空位，必須等真人接手並經房主同意後才能結算。' };
       }
       return originalRetryVoteSettlement(phase);
     };
