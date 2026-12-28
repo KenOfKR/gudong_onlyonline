@@ -7,6 +7,19 @@ globalThis.crypto ||= webcrypto;
 const originalFetch = globalThis.fetch;
 test.afterEach(() => { globalThis.fetch = originalFetch; });
 
+test('only waiting/gameover rooms expire by inactivity; active matches are durable', () => {
+  const now = Date.now();
+  const stale = now - 11 * 60 * 1000;
+  assert.equal(__test.isRoomClosedOrStale({ status: 'waiting', updatedAt: stale }, now), true);
+  assert.equal(__test.isRoomClosedOrStale({ status: 'gameover', updatedAt: stale }, now), true);
+  for (const status of ['playing', 'discussion', 'voting', 'person_voting']) {
+    assert.equal(__test.isRoomClosedOrStale({ status, updatedAt: stale }, now), false,
+      status + ' must never be reset merely because updatedAt is old');
+  }
+  assert.equal(__test.isRoomClosedOrStale({ status: 'playing', closed: true, updatedAt: now }, now), true,
+    'an explicitly closed room remains closed');
+});
+
 test('duplicate human display name blocks a second identity in a waiting room', () => {
   const room = { lobbyPlayers: [
     { id: 'p_existing', name: '炭治郎', isBot: false },
