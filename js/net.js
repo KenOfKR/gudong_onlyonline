@@ -54,7 +54,8 @@
   function isSpectatorSeat(target, playerId = Net.myId) {
     const id = String(playerId || '');
     if (!target || !id) return false;
-    const isPlayer = (target.players || []).some(player => player && String(player.id) === id);
+    const isPlayer = (target.players || []).some(player =>
+      player && String(player.id) === id && player.seatStatus !== 'vacant' && !player.isBot);
     return !isPlayer && (target.spectators || []).some(spectator => spectator && String(spectator.id) === id);
   }
 
@@ -1346,7 +1347,10 @@
     room: () => room,
     bgRoom: () => bgRoom,
     mode: () => mode,
-    me: () => (room ? U.byId(room, Net.myId) : null),
+    me: () => {
+      const player = room ? U.byId(room, Net.myId) : null;
+      return player && player.seatStatus !== 'vacant' && !player.isBot ? player : null;
+    },
     isSpectator: target => isSpectatorSeat(target || room || bgRoom, Net.myId),
     onlineAvailable: () => !!db,
     submitVote(ballot) { return submitVote(ballot); },
@@ -1525,7 +1529,8 @@
         if (!r.spectators) r.spectators = [];
         if (mode === 'online' && Engine.normalizeOnlineSeats) Engine.normalizeOnlineSeats(r);
 
-        const byIdPlayer = r.players.find(p => p.id === Net.myId);
+        const byIdPlayer = r.players.find(p => p && p.id === Net.myId &&
+          !(mode === 'online' && p.seatStatus === 'vacant'));
         const forceSpectator = mode === 'online' && spectatorOnly === true;
         // 遊戲進行中絕不只憑暱稱冒領真人座位；同名只能在等待大廳協助找回。
         const byNamePlayer = mode === 'solo' && r.status === 'waiting'
@@ -1589,7 +1594,8 @@
           r.hostId = nextHost ? nextHost.id : (forceSpectator ? null : Net.myId);
         }
         const signedInUid = mode === 'online' && auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
-        const seatedMe = r.players.find(p => p && p.id === Net.myId && !p.isBot);
+        const seatedMe = r.players.find(p => p && p.id === Net.myId && !p.isBot &&
+          !(mode === 'online' && p.seatStatus === 'vacant'));
         if (seatedMe && signedInUid) seatedMe.authUid = signedInUid;
         r.mode = mode;
         if (fillBots && r.status === 'waiting' && r.players.length < 8) { Engine.fillBots(r); }
