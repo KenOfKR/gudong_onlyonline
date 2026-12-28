@@ -1223,8 +1223,8 @@ async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
  return {roomCode:code,playerId:targetId,seatIndex:vacancies[targetId].seatIndex,status:'vacant'};
 }
 async function releaseSeatWithRetry(env,token,uid,code,pid,gid){return withConflictRetry(()=>releaseSeat(env,token,uid,code,pid,gid),5);}
-function removeSpectatorPresenceForUid(spectators, uid, playerId, seatId, observerId) {
- const trustedUid=String(uid||''),ids=new Set([String(playerId||''),String(seatId||''),String(observerId||'')].filter(Boolean));
+function removeSpectatorPresenceForUid(spectators, uid, playerId, seatId, observerId, legacyObserverId) {
+ const trustedUid=String(uid||''),ids=new Set([String(playerId||''),String(seatId||''),String(observerId||''),String(legacyObserverId||'')].filter(Boolean));
  return (Array.isArray(spectators)?spectators:[]).filter(sp=>sp&&String(sp.uid||'')!==trustedUid&&!ids.has(String(sp.id||'')));
 }
 function stableApplicantPlayerId(uid) {
@@ -1233,7 +1233,7 @@ function stableApplicantPlayerId(uid) {
  for(let i=0;i<value.length;i++){const c=value.charCodeAt(i);h1=Math.imul(h1^c,16777619);h2=Math.imul(h2^c,2246822519);}
  return 'p_'+(h1>>>0).toString(36)+(h2>>>0).toString(36);
 }
-async function requestSeatTakeover(env,token,uid,code,seatId,playerId,displayName,requestedGameId,observerId){
+async function requestSeatTakeover(env,token,uid,code,seatId,playerId,displayName,requestedGameId,observerId,legacyObserverId){
  if(!/^[A-Za-z0-9_-]{1,120}$/.test(String(seatId||'')))throw new HttpError(400,'空位 ID 格式錯誤。',false,'INVALID_PLAYER_ID');
  const ctx=await loadActiveGame(env,token,code,requestedGameId),room=ctx.room,root=ctx.root,seat=roomVacancy(room,seatId);
  if(!seat||seat.seatStatus!=='vacant'||seat.isBot===true)throw new HttpError(409,'這個座位不是空位；暫離座位不能申請接手。',false,'SEAT_NOT_VACANT');
@@ -1260,14 +1260,14 @@ async function requestSeatTakeover(env,token,uid,code,seatId,playerId,displayNam
  if(String(vacancy.gameId||ctx.gameId)!==ctx.gameId)throw new HttpError(409,'空位屬於不同對局，請重新整理。',false,'ROOM_GAME_MISMATCH');
  if(vacancy.pendingRequest&&vacancy.pendingRequest.requestId)throw new HttpError(409,'已有其他玩家申請這個空位，請等待房主處理。',false,'SEAT_REQUEST_PENDING');
  const name=String(displayName||'').trim().normalize('NFKC').slice(0,40)||'玩家';
- const requestId=crypto.randomUUID(),request={requestId,uid,playerId:newId,observerId:String(observerId||''),displayName:name,createdAt:now};
+ const requestId=crypto.randomUUID(),request={requestId,uid,playerId:newId,observerId:String(observerId||''),legacyObserverId:'',displayName:name,createdAt:now};
  vacancy=Object.assign({},vacancy,{pendingRequest:request});vacancies[seatId]=vacancy;
  const next=Object.assign({},room.seatTakeoverRequests||{},{[seatId]:{requestId,playerId:newId,displayName:name,createdAt:now}});
  room.seatTakeoverRequests=next;room.updatedAt=now;room.rev=Math.max(0,Number(room.rev||0))+1;
  await firestoreCommit(env,token,[patchWrite(env,rootDocPath(code),{vacantSeats:vacancies},ctx.rootSnap.updateTime),patchWrite(env,roomDocPath(code),packRoomPatch(room),ctx.roomSnap.updateTime)]);
  return {roomCode:code,requestId,playerId:newId,seatId:String(seatId),seatIndex:Number(vacancy.seatIndex),status:'pending'};
 }
-async function requestSeatTakeoverWithRetry(env,token,uid,code,seatId,pid,name,gid,observerId){return withConflictRetry(()=>requestSeatTakeover(env,token,uid,code,seatId,pid,name,gid,observerId),5);}
+async function requestSeatTakeoverWithRetry(env,token,uid,code,seatId,pid,name,gid,observerId,legacyObserverId){return withConflictRetry(()=>requestSeatTakeover(env,token,uid,code,seatId,pid,name,gid,observerId,legacyObserverId),5);}
 async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,requestedGameId){
  if(!/^[A-Za-z0-9_-]{1,120}$/.test(String(seatId||''))||!String(requestId||'').trim())throw new HttpError(400,'空位或申請識別碼格式錯誤。',false,'INVALID_REQUEST');
  const ctx=await loadActiveGame(env,token,code,requestedGameId);await assertTrustedHost(env,token,callerUid,code,ctx);
@@ -1300,7 +1300,7 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
  room.playerAuth=(Array.isArray(room.playerAuth)?room.playerAuth:[]).filter(r=>r&&String(r.id||'')!==seatId&&String(r.id||'')!==newId&&String(r.uid||'')!==applicantUid);
  room.playerAuth.push({id:newId,uid:applicantUid});
  ['playerIds','humanPlayerIds'].forEach(k=>{if(Array.isArray(room[k])){room[k]=room[k].map(String).filter(id=>id!==seatId&&id!==newId);room[k].push(newId);}});
- room.spectators=removeSpectatorPresenceForUid(room.spectators,applicantUid,newId,seatId,request.observerId);
+ room.spectators=removeSpectatorPresenceForUid(room.spectators,applicantUid,newId,seatId,request.observerId,request.legacyObserverId);
  const requests=Object.assign({},room.seatTakeoverRequests||{});delete requests[seatId];room.seatTakeoverRequests=requests;
  const pubCooldowns=Object.assign({},room.seatTakeoverCooldowns||{});delete pubCooldowns[newId];room.seatTakeoverCooldowns=pubCooldowns;
  if(!Array.isArray(room.seatTakeoverAudit))room.seatTakeoverAudit=[];
@@ -1627,7 +1627,7 @@ async function handleRequest(request, env) {
     } else if (route === '/v1/seat/release') {
       result = await releaseSeatWithRetry(env, token, uid, code, String(body.playerId || ''), body.gameId);
     } else if (route === '/v1/seat/request-takeover') {
-      result = await requestSeatTakeoverWithRetry(env, token, uid, code, String(body.seatId || ''), String(body.playerId || ''), String(body.displayName || ''), body.gameId, String(body.observerId || ''));
+      result = await requestSeatTakeoverWithRetry(env, token, uid, code, String(body.seatId || ''), String(body.playerId || ''), String(body.displayName || ''), body.gameId, String(body.observerId || ''), String(body.legacyObserverId || ''));
     } else if (route === '/v1/seat/approve-takeover') {
       result = await approveSeatTakeoverWithRetry(env, token, uid, code, String(body.playerId || ''), String(body.requestId || ''), body.gameId);
     } else if (route === '/v1/seat/reject-takeover') {
