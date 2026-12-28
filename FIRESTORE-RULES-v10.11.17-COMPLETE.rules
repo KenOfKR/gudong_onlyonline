@@ -410,9 +410,12 @@ service cloud.firestore {
       function roomSecurityExists() {
         return exists(securityPath(roomId));
       }
+      function trustedRootForceClosed() {
+        return roomSecurityExists()
+          && get(securityPath(roomId)).data.get('forcedClosed', false) == true;
+      }
       function roomForceClosed() {
-        return (resource.data.get('forcedClosed', false) == true)
-          || (roomSecurityExists() && get(securityPath(roomId)).data.get('forcedClosed', false) == true);
+        return (resource.data.get('forcedClosed', false) == true) || trustedRootForceClosed();
       }
       function roomServerFieldsUnchanged() {
         return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
@@ -467,6 +470,7 @@ service cloud.firestore {
 
       allow read: if request.auth != null;
       allow create: if request.auth != null
+        && !trustedRootForceClosed()
         && !request.resource.data.keys().hasAny([
           'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason'
         ]);
