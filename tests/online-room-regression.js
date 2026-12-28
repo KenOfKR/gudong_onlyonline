@@ -218,7 +218,7 @@ assert.match(net, /Legacy observer rows without a heartbeat are stale, not immor
   'legacy observer rows without lastSeen must be reclaimed');
 assert.match(net, /seatStatus: p\.seatStatus \|\| 'active'/,
   'public lobby summaries must expose vacant-seat status');
-assert.match(net, /seatIndex: Number\.isInteger\(Number\(p\.seatIndex\)\)/,
+assert.match(net, /seatIndex: p\.seatIndex !== null && p\.seatIndex !== undefined && Number\.isInteger\(Number\(p\.seatIndex\)\)/,
   'new public lobby summaries must include physical seat indexes');
 assert.match(net, /hasSeatIndexData/,
   'legacy lobby summaries without seat indexes must retain a safe count fallback, while partial index data fails closed');
