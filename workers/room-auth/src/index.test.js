@@ -203,7 +203,7 @@ test('two simultaneous applicants cannot overwrite the first pending request', a
 test('approved takeover preserves game state and atomically transfers UID binding', async () => {
   const fixture = makeFixture();
   await releaseFixture(fixture);
-  const request = await __test.requestSeatTakeover(env, token, 'uid-new', CODE, 'p_old', newPlayerId, '接手者', GAME);
+  const request = await __test.requestSeatTakeover(env, token, 'uid-new', CODE, 'p_old', 'p_new', '接手者', GAME);
   const result = await __test.approveSeatTakeover(env, token, 'uid-host', CODE, 'p_old', request.requestId, GAME);
   const room = readRoomRecord(fixture);
   const newPlayerId = result.playerId;
@@ -219,19 +219,19 @@ test('approved takeover preserves game state and atomically transfers UID bindin
   assert.deepEqual(player.investigationResult, { targetId: 'p_host', result: '真' });
   assert.equal(room.rounds[0].passOrder[1], newPlayerId);
   assert.equal(room.rounds[0].speechOrder[0], newPlayerId);
-  assert.ok(room.rounds[0].turnLogs.p_new);
-  assert.equal(room.rounds[0].votes.p_new, 'p_host');
-  assert.ok(room.rounds[0].voteAudit.p_new);
-  assert.ok(room.rounds[0].mind.p_new);
+  assert.ok(room.rounds[0].turnLogs[newPlayerId]);
+  assert.equal(room.rounds[0].votes[newPlayerId], 'p_host');
+  assert.ok(room.rounds[0].voteAudit[newPlayerId]);
+  assert.ok(room.rounds[0].mind[newPlayerId]);
   assert.equal(room.rounds[0].speeches[0].playerId, newPlayerId);
   assert.equal(room.rounds[0].voiceTranscripts[0].playerId, newPlayerId);
   assert.equal(room.rounds[0].voteResults.chips.green[0].voterId, newPlayerId);
-  assert.equal(room.personVotes.p_new, 'p_host');
+  assert.equal(room.personVotes[newPlayerId], 'p_host');
   assert.equal(room.spectators.some(s => s.id === newPlayerId), false);
   assert.equal(room.seatTakeoverRequests.p_old, undefined);
   assert.equal(root.vacantSeats.p_old, undefined);
   assert.equal(root.activeBindings.p_old, undefined);
-  assert.equal(root.activeBindings.p_new, 'uid-new');
+  assert.equal(root.activeBindings[newPlayerId], 'uid-new');
   assert.equal(root.activePlayerIds.includes(newPlayerId), true);
   assert.equal(fixture.docs.get(seatPath(newPlayerId)).data.active, true);
   assert.equal(fixture.docs.get(uidPath('uid-new')).data.playerId, newPlayerId);
