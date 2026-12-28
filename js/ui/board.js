@@ -211,16 +211,23 @@
     if (!active) return;
     const onlineRoom = Net.mode() === 'online';
     const activeHumans = (active.players || []).filter(player =>
-      player && !player.isBot && player.seatStatus !== 'vacant').length;
+      player && !player.isBot && String(player.seatStatus || 'active') === 'active').length;
     const activeBots = (active.players || []).filter(player => player && player.isBot).length;
     const activeVacancies = (active.players || []).filter(player =>
       player && player.seatStatus === 'vacant').length;
+    const activeIndexes = (active.players || []).map(player => Number(player && player.seatIndex));
+    const activeIndexesValid = activeIndexes.length === 8 &&
+      activeIndexes.every(index => Number.isInteger(index) && index >= 0 && index < 8) &&
+      new Set(activeIndexes).size === 8;
     if (onlineRoom && (activeHumans !== 8 || activeBots !== 0 ||
-        active.players.length !== 8 || activeVacancies > 0)) {
-      UI.toast(`線上房間必須剛好 8 位真人、0 位電腦且沒有空席（目前真人 ${activeHumans}/8、空位 ${activeVacancies}、電腦 ${activeBots}）。`, 'warn');
+        active.players.length !== 8 || activeVacancies > 0 ||
+        (active.players || []).some(player => player && player.seatStatus === 'away') ||
+        !activeIndexesValid)) {
+      UI.toast(`線上房間必須剛好 8 位有效真人、0 位電腦且沒有空席或暫離（真人 ${activeHumans}/8、空位 ${activeVacancies}、電腦 ${activeBots}）。`, 'warn');
       return;
     }
     if (onlineRoom && (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(active) ||
+        !GD.RoomSecurity.hasAuthority(active) ||
         String(active.hostId || '') !== String(Net.myId || ''))) {
       UI.toast('線上房間只能由已完成可信授權的房主開始對局。', 'warn');
       return;
@@ -242,11 +249,15 @@
 
       const started = await Net.act(r => {
         const transactionOnline = onlineRoom || String(r.mode || '') === 'online';
-        const humanCount = (r.players || []).filter(player => player && !player.isBot).length;
+        const humanCount = (r.players || []).filter(player => player && !player.isBot &&
+          String(player.seatStatus || 'active') === 'active').length;
         const botCount = (r.players || []).filter(player => player && player.isBot).length;
+        const seatIndexes = (r.players || []).map(player => Number(player && player.seatIndex));
         if (transactionOnline) {
-          if (humanCount !== 8 || botCount !== 0 || r.players.length !== 8) return false;
-          if ((r.players || []).some(player => player && player.seatStatus === 'vacant')) return false;
+          if (humanCount !== 8 || botCount !== 0 || r.players.length !== 8 ||
+              (r.players || []).some(player => player && ['vacant', 'away'].includes(String(player.seatStatus || 'active'))) ||
+              seatIndexes.some(index => !Number.isInteger(index) || index < 0 || index > 7) ||
+              new Set(seatIndexes).size !== 8) return false;
           if (!GD.RoomSecurity || !GD.RoomSecurity.isPreflightCurrent(r, preflight)) return false;
         } else if (r.players.length < 8 && !Engine.fillBots(r)) {
           return false;
