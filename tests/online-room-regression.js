@@ -139,8 +139,9 @@ assert(takeoverRender.includes("seatStatus === 'vacant'") &&
 assert(board.includes('GD.RoomSecurity.hasAuthority(room)') &&
   board.includes('GD.RoomSecurity.hasAuthority(active)'),
   'online start controls and click handler must require the trusted active host seat');
-assert(board.includes('activeIndexesValid') && board.includes('暫離：'),
-  'online lobby counts must use unique seat indexes and visibly label away players');
+assert(board.includes('activeIndexesValid') && board.includes('暫離：') &&
+  board.includes('readySeatIndexes'),
+  'online lobby counts must use unique ready seat indexes and visibly label away players');
 assert(board.includes('renderSeatDecision') && board.includes('seatDecisionKey') &&
   board.includes('data-act="dismiss-seat-decision"'),
   'seat rejection and cooldown notices must persist until acknowledged or superseded');
