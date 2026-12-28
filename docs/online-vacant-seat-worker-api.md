@@ -36,7 +36,7 @@ Worker 必須：
 
 請求：
 ```json
-{ "roomCode": "6039", "gameId": "game-id", "playerId": "new-player-id", "displayName": "新玩家" }
+{ "roomCode": "6039", "gameId": "game-id", "seatId": "vacated-player-id", "playerId": "new-player-id", "displayName": "新玩家" }
 ```
 
 Worker 必須：
