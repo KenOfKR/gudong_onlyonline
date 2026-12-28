@@ -119,7 +119,8 @@ const after=body(security,'  async function afterCommitted(','  // Only transact
 assert(after.includes('humanMembershipChanged') && after.includes('authorityCache.get(roomKey)'));
 assert(after.includes('if (humanMembershipChanged && Security.isCoordinator(latest))'));
 assert(pkg.scripts.test.includes('node tests/trusted-seal-retry-regression.js'));
-assert(index.includes('js/core/firestore-retry.js?v=10.11.66'));
+const releaseVersion = fs.readFileSync(path.join(__dirname, '../VERSION.txt'), 'utf8').trim();
+assert(index.includes('js/core/firestore-retry.js?v=' + releaseVersion));
 const assetVersion = (text, file) => { const m = text.match(new RegExp(file.replace(/[.]/g, '\\.') + '\\?v=([0-9.]+)')); return m && m[1]; };
 // Script URLs stay aligned between the page and the Service Worker manifest.
 // The app-shell cache revision is independent so HTML-only changes can invalidate
@@ -127,7 +128,6 @@ const assetVersion = (text, file) => { const m = text.match(new RegExp(file.repl
 for (const file of ['js/net.js', 'js/room-security.js', 'js/core/firestore-retry.js', 'js/core/engine.js']) {
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
-const releaseVersion = fs.readFileSync(path.join(__dirname, '../VERSION.txt'), 'utf8').trim();
 assert(sw.includes(`const CACHE_VERSION = 'gudong-v${releaseVersion}-shell';`),
   'Service Worker app-shell cache must match the current VERSION.txt');
 assert(security.includes('const FirestoreRetry = GD.FirestoreRetry || null;'));
