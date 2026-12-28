@@ -44,7 +44,7 @@ Worker 必須：
 - 只接受 `seatStatus === "vacant"` 的座位；`away` 不得申請。
 - 檢查 UID 冷卻，遭拒後 30 秒內回傳 HTTP 429 與 `retryAfterMs`。
 - 對每個空位使用 Root transaction 原子鎖；第一位成功者取得 pending request。其他 UID 回傳 HTTP 409，錯誤碼 `SEAT_REQUEST_PENDING`，不可覆蓋第一位申請。
-- 將 `requestId`、申請者 playerId、displayName、createdAt 寫入 Root 與公開房間的申請狀態；公開資料不得包含 UID。
+- 將 `requestId`、申請者 playerId、displayName、createdAt 寫入 Root 與公開房間的申請狀態（公開欄位至少包含 `requestId`、`playerId`、`displayName`、`createdAt`）；公開資料不得包含 UID。
 - 回傳 `{ requestId, playerId, seatIndex, status: "pending" }`。
 
 ## 3. 房主同意接手
