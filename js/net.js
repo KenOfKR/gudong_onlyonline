@@ -1543,6 +1543,11 @@
           ? r.players.find(p => p && p.isBot && String(p.replacedHumanId || '') === String(Net.myId))
           : null;
         const mine = byIdPlayer || byNamePlayer;
+        const signedInUid = mode === 'online' && auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
+        if (mode === 'online' && signedInUid && !forceSpectator) {
+          r.spectators = r.spectators.filter(spec => String(spec && spec.uid || '') !== signedInUid &&
+            String(spec && spec.id || '') !== String(Net.myId || ''));
+        }
 
         if (forceSpectator) {
           // A spectator-only join never occupies a player slot. Presence is
@@ -1595,7 +1600,6 @@
           // room has no remaining human seat.
           r.hostId = nextHost ? nextHost.id : (forceSpectator ? null : Net.myId);
         }
-        const signedInUid = mode === 'online' && auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
         const seatedMe = r.players.find(p => p && p.id === Net.myId && !p.isBot &&
           !(mode === 'online' && p.seatStatus === 'vacant'));
         if (seatedMe && signedInUid) seatedMe.authUid = signedInUid;
