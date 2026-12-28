@@ -4,6 +4,7 @@ const GD = require('./harness')();
 const { Engine, Net, Driver } = GD;
 function makeRoom() {
   const room = Engine.newRoom('MANUAL1', 'human-a');
+  room.mode = 'solo';
   const specs = [
     ['human-a', '真人甲', false], ['human-b', '真人乙', false],
     ['bot-1', 'BOT1', true], ['bot-2', 'BOT2', true], ['bot-3', 'BOT3', true],
@@ -27,7 +28,7 @@ try {
   assert.strictEqual(Engine.kickPlayer(room, 'human-a', 'human-b'), true);
   const bot = room.players.find(player => player && player.isBot && player.replacedHumanId === 'human-b');
   assert(bot && bot.reclaimable === true, 'manual kick leaves a reclaimable Bot in the physical seat');
-  const hostRoom = makeRoom(); hostRoom.hostBeat = Date.now() - 86400000;
+  const hostRoom = makeRoom(); hostRoom.mode = 'online'; hostRoom.hostBeat = Date.now() - 86400000;
   Net.setMyId('human-b'); Net.mode = () => 'online';
   let takeoverApproved = false;
   GD.RoomSecurity = {
