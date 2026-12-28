@@ -67,29 +67,29 @@ assert(lobby.includes('if (cloudSnap.exists) continue;'),
   'an existing cloud room must suppress the local cache fallback');
 assert(lobby.includes('console.warn(\'[net] 無法驗證本機房間來源'),
   'lobby must fail closed if source verification fails');
-assert.doesNotMatch(net, /\\bseatIndexesComplete\\b/,
+assert.doesNotMatch(net, new RegExp('\\\\bseatIndexesComplete\\\\b'),
   'the v10.11.68 ReferenceError identifier must not exist anywhere in the network client');
-assert.match(lobby, /const away = online && hasSeatIndexData/,
+assert(lobby.includes('const away = online && hasSeatIndexData'),
   'the online away-player summary must use the declared seat-index availability flag');
-assert.match(net, /if \\(lobbyInFlight\\) return lobbyInFlight/,
+assert(net.includes('if (lobbyInFlight) return lobbyInFlight'),
   'concurrent lobby refreshes must share one in-flight Firestore read');
-assert.match(net, /lobbyCacheAt < 4000/,
+assert(net.includes('lobbyCacheAt < 4000'),
   'rapid lobby refreshes must reuse a short-lived successful snapshot');
-assert.match(lobby, /orderBy\\('updatedAt', 'desc'\\)\\.limit\\(30\\)\\.get\\(\\), 15000/,
+assert(lobby.includes("orderBy('updatedAt', 'desc').limit(30).get(), 15000"),
   'the lobby query must use a bounded page and tolerate normal Firestore latency');
-assert.match(net, /async join\\(\\{[\\s\\S]*?requireExistingRoom = false/,
+assert(net.includes('async join({ code, name, asMode, fillBots = false, spectatorOnly = false, requireExistingRoom = false'),
   'join must support an explicit existing-room requirement');
-assert.match(net, /尚未取得有效雲端資料；為避免建立錯誤房間/,
+assert(net.includes('尚未取得有效雲端資料；為避免建立錯誤房間'),
   'a lobby join must fail clearly rather than create a phantom room when the room read is empty');
-assert.match(net, /get\\(\\), 15000\\)/,
+assert(net.includes('get(), 15000'),
   'the intended room document read must not use the previous seven-second timeout');
-assert.match(net, /async function readWithRetry\\(read, timeoutMs, label, attempts = 2\\)/,
+assert(net.includes('async function readWithRetry(read, timeoutMs, label, attempts = 2)'),
   'room and lobby reads must retry transient failures through one idempotent read helper');
-assert.match(net, /readWithRetry\\(\\(\\) => db\\.doc\\(.*?15000, '房間'\\)/,
+assert(net.includes("readWithRetry(() => db.doc(`${C.ROOM_COLLECTION}/${key}`).get(), 15000, '房間')"),
   'the room document read must retry a transient timeout without changing the target room');
-assert.match(lobby, /readWithRetry\\(\\(\\) => db\\.collection\\(C\\.ROOM_COLLECTION\\)/,
+assert(lobby.includes('readWithRetry(() => db.collection(C.ROOM_COLLECTION)'),
   'the lobby query must retry transient failures rather than return a false empty room list');
-assert.match(net, /if \\(requireExistingRoom && !existing\\)/,
+assert(net.includes('if (requireExistingRoom && !existing)'),
   'a lobby join must not create a replacement room if the intended cloud room was not read');
 
 // Normal human leave must stop binding listeners before Room.playerIds changes.
