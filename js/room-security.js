@@ -282,6 +282,13 @@
     if (!/^\d{4}$/.test(roomId)) {
       return { ok: false, message: '開局前座位授權檢查未通過：房號格式無效。', failures: ['房號格式無效'], roster: rosterResult.roster };
     }
+    const botSeats = (room.players || []).filter(player => player && player.isBot).length;
+    const vacantSeats = (room.players || []).filter(player => player && player.seatStatus === 'vacant').length;
+    if (rosterResult.roster.length !== 8 || botSeats !== 0 || vacantSeats > 0) {
+      const failure = '線上開局必須剛好 8 位已授權真人、0 位電腦，且不得有空位。';
+      return { ok: false, message: '開局前座位授權檢查未通過：' + failure,
+        failures: [failure], roster: rosterResult.roster };
+    }
     if (!authority || Number(authority.schema) !== 2) {
       return { ok: false, message: '開局前座位授權檢查未通過：找不到新版可信授權 Root。', failures: ['可信授權 Root 不存在或版本不符'], roster: rosterResult.roster };
     }
