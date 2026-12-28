@@ -423,7 +423,8 @@ function makeRoomRoot(code, playerId, uid, pendingUntil, generation, reinitializ
   const root = {
     roomDocId: ROOM_PREFIX + code, roomId: code, gameId: '',
     hostPlayerId: playerId, hostUid: uid, heartbeatAt: timestampNow(), lastActivityAt: Date.now(),
-    schema: 2, activeSeats: 0, pendingSeats: 1, activePlayerIds: [], activeBindings: {},
+    schema: 2, forcedClosed: false,
+    activeSeats: 0, pendingSeats: 1, activePlayerIds: [], activeBindings: {},
     reservationExpiresAt: pendingUntil, reservationUid: uid, reservationPlayerId: playerId
   };
   if (generation) root.generation = generation;
@@ -451,8 +452,10 @@ function roomLastActivityMs(room, root = null) {
     timestampMs(root && root.lastActivityAt),
     timestampMs(root && root.heartbeatAt)
   );
-  if (rootActivity > 0) return rootActivity;
-  return timestampMs(room && room.lastActivityAt);
+  // Both timestamps are Worker-written: Root is Admin-only, while the
+  // Room mirror is protected by the deployed Firestore Rules. Use the newest
+  // marker so a partially migrated legacy record is not closed prematurely.
+  return Math.max(rootActivity, timestampMs(room && room.lastActivityAt));
 }
 function isRoomIdle(room, root, now = Date.now()) {
   const lastActivityAt = roomLastActivityMs(room, root);
