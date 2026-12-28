@@ -423,8 +423,14 @@ service cloud.firestore {
         ]);
       }
       function isLeavingWaitingLobby() {
+        // Any transition out of a waiting lobby is a start attempt, regardless
+        // of which client or status value is submitted.
         return resource.data.get('status', '') == 'waiting'
           && request.resource.data.get('status', 'waiting') != 'waiting';
+      }
+      function isStartingAgainAfterGameOver() {
+        return resource.data.get('status', '') == 'gameover'
+          && request.resource.data.get('status', 'gameover') == 'playing';
       }
       function hasValidWorkerStartPermit() {
         let authority = get(securityPath(roomId)).data;
@@ -477,7 +483,7 @@ service cloud.firestore {
       allow update: if request.auth != null
         && !roomForceClosed()
         && roomServerFieldsUnchanged()
-        && (!isLeavingWaitingLobby() || hasValidWorkerStartPermit());
+        && (!(isLeavingWaitingLobby() || isStartingAgainAfterGameOver()) || hasValidWorkerStartPermit());
       allow delete: if request.auth != null && !roomForceClosed();
 
       match /private/{playerId} {
