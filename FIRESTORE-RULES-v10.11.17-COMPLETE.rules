@@ -465,6 +465,7 @@ service cloud.firestore {
           && permit.get('hostUid', '') == request.auth.uid
           && permit.get('hostPlayerId', '') == resource.data.hostId
           && permit.get('roomRev', -1) == resource.data.get('rev', 0)
+          && request.resource.data.get('status', '') == 'playing'
           && permit.get('expiresAt', timestamp.date(1970, 1, 1)) is timestamp
           && permit.get('expiresAt', timestamp.date(1970, 1, 1)) > request.time
           && permit.get('playerAuth', []) is list
