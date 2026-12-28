@@ -106,23 +106,31 @@ service cloud.firestore {
     // player's own receipt passes the full seat/UID/game/round Rules. At seal
     // time, re-check the current UID binding plus the small immutable marker
     // identity; do not recursively re-evaluate the whole seat authorization chain.
+    function roundMarkerDataMatches(marker, playerId, expectedUid, expectedGameId, expectedRoundNum) {
+      return marker.playerId == playerId
+        && marker.receiptId == playerId
+        && marker.authUid == expectedUid
+        && marker.gameId == expectedGameId
+        && marker.roundNum == expectedRoundNum;
+    }
+
     function roundMarkerMatches(roomDocId, roundKey, playerId, expectedUid, expectedGameId, expectedRoundNum) {
       let p = /databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(playerId);
       return exists(p)
-        && get(p).data.playerId == playerId
-        && get(p).data.receiptId == playerId
-        && get(p).data.authUid == expectedUid
-        && get(p).data.gameId == expectedGameId
-        && get(p).data.roundNum == expectedRoundNum;
+        && roundMarkerDataMatches(get(p).data, playerId, expectedUid, expectedGameId, expectedRoundNum);
+    }
+
+    function personMarkerDataMatches(marker, playerId, expectedUid, expectedGameId) {
+      return marker.playerId == playerId
+        && marker.receiptId == playerId
+        && marker.authUid == expectedUid
+        && marker.gameId == expectedGameId;
     }
 
     function personMarkerMatches(roomDocId, gameId, playerId, expectedUid, expectedGameId) {
       let p = /databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/personVoteCommitments/$(gameId)/players/$(playerId);
       return exists(p)
-        && get(p).data.playerId == playerId
-        && get(p).data.receiptId == playerId
-        && get(p).data.authUid == expectedUid
-        && get(p).data.gameId == expectedGameId;
+        && personMarkerDataMatches(get(p).data, playerId, expectedUid, expectedGameId);
     }
 
     function allCurrentRoundMarkersPresent(roomDocId, roundKey, room, authority) {
