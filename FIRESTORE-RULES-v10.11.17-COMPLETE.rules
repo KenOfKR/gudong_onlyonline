@@ -38,8 +38,8 @@ service cloud.firestore {
     }
     function isBoundIdentity(roomDocId, playerId, uid) {
       let generation = roomGeneration(roomDocId);
-      let seatRef = seatPathForGeneration(roomDocId, playerId, generation);
-      let uidRef = uidPathForGeneration(roomDocId, uid, generation);
+      let seatRef = seatPath(roomDocId, playerId);
+      let uidRef = uidPath(roomDocId, uid);
       let seatExists = exists(seatRef);
       let uidExists = exists(uidRef);
       let seat = seatExists ? get(seatRef).data : {};
