@@ -298,7 +298,7 @@
   function renderVoiceTranscriptLog(room, rd) {
     const box = UI.byId('voiceTranscriptLog');
     if (!box) return;
-    const rows = (rd && Array.isArray(rd.voiceTranscripts) ? rd.voiceTranscripts : []).slice(-8);
+    const rows = (rd && Array.isArray(rd.voiceTranscripts) ? rd.voiceTranscripts : []).slice(-8).reverse();
     UI.html(box, rows.map(item => {
       const player = U.byId(room, item.playerId) || { name: item.speakerName || '玩家', colorId: item.colorId };
       const tag = U.esc(player.name || '玩家');

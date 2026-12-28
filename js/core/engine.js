@@ -203,6 +203,7 @@
   };
 
   Engine.addPlayer = function (room, { id, name, isBot = false, botId = null, matchByName = true }) {
+    if (isBot && isOnlineRoom(room)) return null;
     const cleanName = String(name || '掌眼人').trim();
     const old = room.players.find(p => p.id === id) ||
                 (!isBot && matchByName ? room.players.find(p => !p.isBot && String(p.name).trim() === cleanName) : null);
@@ -240,7 +241,9 @@
   };
 
   function isOnlineRoom(room) {
-    if (String(room && room.mode || '') === 'online') return true;
+    const explicitMode = String(room && room.mode || '');
+    if (explicitMode === 'online') return true;
+    if (explicitMode === 'solo') return false;
     try {
       return !!(GD.Net && typeof GD.Net.mode === 'function' && GD.Net.mode() === 'online');
     } catch (_) {
@@ -248,17 +251,69 @@
     }
   }
 
+  Engine.normalizeOnlineSeats = function (room) {
+    if (!room || !isOnlineRoom(room) || !Array.isArray(room.players)) return false;
+    let changed = false;
+    const activeGame = !['waiting', 'gameover'].includes(String(room.status || ''));
+    if (!activeGame) {
+      const botIds = new Set(room.players.filter(player => player && player.isBot).map(player => String(player.id || '')));
+      if (botIds.size) {
+        room.players = room.players.filter(player => !player || !player.isBot);
+        if (Array.isArray(room.playerAuth)) {
+          room.playerAuth = room.playerAuth.filter(row => row && !botIds.has(String(row.id || '')));
+        }
+        changed = true;
+      }
+      return changed;
+    }
+
+    (room.players || []).filter(player => player && player.isBot).forEach(player => {
+      const oldBotId = String(player.id || '');
+      const previousHumanId = String(player.replacedHumanId || '');
+      const vacantId = previousHumanId || ('vacant_' + oldBotId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80));
+      const vacantName = String(player.replacedHumanName || player.name || '空位');
+      player.id = vacantId;
+      player.name = vacantName;
+      player.isBot = false;
+      player.seatStatus = 'vacant';
+      player.legacyBotVacancy = true;
+      player.authUid = '';
+      player.vacatedPlayerId = previousHumanId;
+      player.vacatedPlayerName = vacantName;
+      player.vacatedAt = Number(player.replacedAt || Date.now());
+      delete player.botId;
+      delete player.genes;
+      delete player.replacedHumanId;
+      delete player.replacedHumanName;
+      delete player.replacedAt;
+      delete player.replaceReason;
+      delete player.reclaimable;
+      delete player.replacedHumanWasHost;
+      delete player.replacedHostSuccessorId;
+      migratePlayerIdInRoom(room, oldBotId, vacantId, vacantName);
+      if (Array.isArray(room.spectators)) {
+        room.spectators = room.spectators.filter(s => String(s && s.id || '') !== previousHumanId);
+      }
+      changed = true;
+    });
+    if (changed && Array.isArray(room.playerAuth)) {
+      const validIds = new Set(room.players.filter(player =>
+        player && !player.isBot && player.seatStatus !== 'vacant'
+      ).map(player => String(player.id || '')));
+      room.playerAuth = room.playerAuth.filter(row => row && validIds.has(String(row.id || '')));
+    }
+    return changed;
+  };
+
   Engine.fillBots = function (room) {
     if (!room || !Array.isArray(room.players)) return false;
     const onlineRoom = isOnlineRoom(room);
-    const humanCount = room.players.filter(player => player && !player.isBot).length;
+    // Online rooms are human-only. Never add Bots through this action.
+    // Legacy Bot seats require a separate migration path.
+    if (onlineRoom) return false;
+
     let botCount = room.players.filter(player => player && player.isBot).length;
-
-    // Online lobbies require at least five humans; no more than three Bots
-    // may be added to reach the fixed eight-seat table.
-    if (onlineRoom && (humanCount < 5 || botCount > 3)) return false;
-
-    const maxBots = onlineRoom ? 3 : 8;
+    const maxBots = 8;
     const used = new Set(room.players.map(p => p.name));
     const pool = U.shuffle(GD.Roster.list.filter(b => !used.has(b.name)));
     while (room.players.length < 8 && botCount < maxBots && pool.length) {
@@ -267,8 +322,7 @@
         botCount += 1;
       }
     }
-    return room.players.length === 8 &&
-      (!onlineRoom || (humanCount >= 5 && botCount <= 3));
+    return room.players.length === 8;
   };
 
   Engine.setColor = function (room, pid, colorId) {
@@ -312,14 +366,16 @@
     }
     // During an active game, manual seat removal is a host-only room-management action.
     // Non-host players cannot eject others; seat management is an explicit host action.
-    if (!pid || room.hostId !== pid || targetId === pid) return false;
-    if (!target.isBot) {
-      return Engine.replaceWithBot(room, targetId, 'manual-kick');
-    }
-    return false;
+    if (!pid || room.hostId !== pid || targetId === pid || target.isBot) return false;
+    // Online active-game seat release must go through the trusted Worker so
+    // room vacancy and UID revocation are committed atomically.
+    if (isOnlineRoom(room)) return false;
+    return Engine.replaceWithBot(room, targetId, 'manual-kick');
   };
 
   Engine.replaceWithBot = function (room, pid, reason = 'manual-kick') {
+    // Online seats are never delegated to Bots; only offline games retain this path.
+    if (isOnlineRoom(room)) return false;
     const p = U.byId(room, pid);
     if (!p || p.isBot) return false;
     const oldId = p.id;
@@ -367,6 +423,7 @@
   // 只有原本的持久 player ID 可以拿回自己的 bot 座位；不允許只靠暱稱冒領。
   // bot 接管期間已發生的操作全部保留，不回滾票單、技能或已完成的回合行動。
   Engine.reclaimBotSeat = function (room, humanId, name, restorePreviousHost = true) {
+    if (isOnlineRoom(room)) return false;
     const cleanName = String(name || '掌眼人').trim();
     if (!room || !humanId || !['playing', 'discussion', 'voting', 'person_voting'].includes(room.status)) return false;
     if ((room.players || []).some(player => String(player.id) === String(humanId))) return false;
@@ -507,7 +564,8 @@
     if (isOnlineRoom(room)) {
       const humanCount = room.players.filter(player => player && !player.isBot).length;
       const botCount = room.players.filter(player => player && player.isBot).length;
-      if (humanCount < 5 || botCount > 3) return false;
+      if (humanCount !== 8 || botCount !== 0 ||
+          room.players.some(player => player && player.seatStatus === 'vacant')) return false;
     }
     repairSeatIndexes(room);
     if (!Engine.assignRoles(room)) return false;
@@ -934,6 +992,31 @@
       room.turnStartTime = Date.now();
     }
     return true;
+  };
+
+  Engine.hasVacantOnlineSeats = room => isOnlineRoom(room) &&
+    (room.players || []).some(player => player && player.seatStatus === 'vacant');
+
+  // A released online seat pauses every gameplay mutation. Seat management and
+  // read-only helpers remain available; the Worker approval flow is independent.
+  const vacancyBlockedMethods = [
+    'start', 'assignRoles', 'drawRound', 'inspect', 'skill', 'pass',
+    'recordVoiceTranscript', 'speak', 'vote', 'advance', 'personVote'
+  ];
+  vacancyBlockedMethods.forEach(method => {
+    const original = Engine[method];
+    if (typeof original !== 'function') return;
+    Engine[method] = function (room, ...args) {
+      if (Engine.hasVacantOnlineSeats(room)) return false;
+      return original.call(this, room, ...args);
+    };
+  });
+  const originalPrepareVote = Engine.prepareVote;
+  Engine.prepareVote = function (room, ...args) {
+    if (Engine.hasVacantOnlineSeats(room)) {
+      return { ok: false, reason: '房間目前有空位，必須等真人接手並經房主同意後才能繼續。' };
+    }
+    return originalPrepareVote.call(this, room, ...args);
   };
 
   Engine.remainingToAct = room => room.players.filter(p => !U.curRound(room).passOrder.includes(p.id));

@@ -114,6 +114,8 @@
       const error = new Error(message);
       error.status = response.status;
       error.path = String(path || '');
+      error.code = String(result && result.code || '');
+      error.retryAfterMs = Math.max(0, Number(result && result.retryAfterMs) || 0);
       if (isNewMidGameJoinRejection(error)) {
         console.info('[room-security] 新帳號不能取得中途玩家座位，改走唯讀觀戰流程。', {
           path: error.path, status: error.status
@@ -279,6 +281,13 @@
     const roomId = String(room && room.roomId || '');
     if (!/^\d{4}$/.test(roomId)) {
       return { ok: false, message: '開局前座位授權檢查未通過：房號格式無效。', failures: ['房號格式無效'], roster: rosterResult.roster };
+    }
+    const botSeats = (room.players || []).filter(player => player && player.isBot).length;
+    const vacantSeats = (room.players || []).filter(player => player && player.seatStatus === 'vacant').length;
+    if (rosterResult.roster.length !== 8 || botSeats !== 0 || vacantSeats > 0) {
+      const failure = '線上開局必須剛好 8 位已授權真人、0 位電腦，且不得有空位。';
+      return { ok: false, message: '開局前座位授權檢查未通過：' + failure,
+        failures: [failure], roster: rosterResult.roster };
     }
     if (!authority || Number(authority.schema) !== 2) {
       return { ok: false, message: '開局前座位授權檢查未通過：找不到新版可信授權 Root。', failures: ['可信授權 Root 不存在或版本不符'], roster: rosterResult.roster };
@@ -1486,6 +1495,46 @@
     return workerRequest('/v1/seat/deactivate', { roomCode: String(room.roomId) });
   };
 
+  Security.releaseSeat = async (room, playerId) => {
+    if (!room) throw new Error('房間資料不完整。');
+    // Worker validates the trusted host and atomically updates Root + Room.
+    return workerRequest('/v1/seat/release', {
+      roomCode: String(room.roomId), gameId: String(room.gameId || ''),
+      playerId: String(playerId || '')
+    });
+  };
+
+  Security.requestSeatTakeover = async (room, playerId) => {
+    if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) throw new Error('房間資料不完整。');
+    const seat = (room.players || []).find(player =>
+      player && String(player.id || '') === String(playerId || ''));
+    if (!seat || seat.seatStatus !== 'vacant') throw new Error('這個座位不是空位；暫離座位不能申請接手。');
+    await waitForFirebaseUser();
+    const result = await workerRequest('/v1/seat/request-takeover', {
+      roomCode: String(room.roomId), gameId: String(room.gameId || ''),
+      seatId: String(playerId || ''), playerId: String(Net.myId || ''),
+      displayName: String(((Net.me() ||
+        (room.spectators || []).find(spectator => spectator && String(spectator.id || '') === String(Net.myId || ''))) || {}).name || '玩家')
+    });
+    return result;
+  };
+
+  Security.approveSeatTakeover = async (room, playerId, requestId) => {
+    if (!room) throw new Error('房間資料不完整。');
+    return workerRequest('/v1/seat/approve-takeover', {
+      roomCode: String(room.roomId), gameId: String(room.gameId || ''),
+      playerId: String(playerId || ''), requestId: String(requestId || '')
+    });
+  };
+
+  Security.rejectSeatTakeover = async (room, playerId, requestId) => {
+    if (!room) throw new Error('房間資料不完整。');
+    return workerRequest('/v1/seat/reject-takeover', {
+      roomCode: String(room.roomId), gameId: String(room.gameId || ''),
+      playerId: String(playerId || ''), requestId: String(requestId || '')
+    });
+  };
+
   const originalJoin = Net.join.bind(Net);
   Net.join = async options => {
     if (!options || options.asMode !== 'online') {
@@ -1777,6 +1826,17 @@
     }
     return ok;
   };
+  if (typeof Net.retryVoteSettlement === 'function') {
+    const originalRetryVoteSettlement = Net.retryVoteSettlement.bind(Net);
+    Net.retryVoteSettlement = async phase => {
+      const active = Net.room() || Net.bgRoom();
+      if (GD.Engine && GD.Engine.hasVacantOnlineSeats && GD.Engine.hasVacantOnlineSeats(active)) {
+        return { ok: false, reason: '房間有空位，必須等真人接手並經房主同意後才能結算。' };
+      }
+      return originalRetryVoteSettlement(phase);
+    };
+  }
+
   const originalAct = Net.act.bind(Net);
   Net.act = async (fn, options = {}) => {
     const active = Net.room() || Net.bgRoom();

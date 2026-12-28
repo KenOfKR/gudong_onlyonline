@@ -5,6 +5,8 @@
   'use strict';
   const { U, UI, Net, Engine, Rules } = GD;
   const S = UI.state;
+  const seatTakenFlashTimers = new Map();
+  const seatRequestCooldowns = new Map();
 
   const PHASE = {
     waiting: '等待掌眼人入座（滿 8 人發牌）',
@@ -185,12 +187,8 @@
     const onlineRoom = Net.mode() === 'online';
     const activeHumans = (active.players || []).filter(player => player && !player.isBot).length;
     const activeBots = (active.players || []).filter(player => player && player.isBot).length;
-    if (onlineRoom && activeHumans < 5) {
-      UI.toast(`多人連線至少需要 5 位真人才能開局（目前 ${activeHumans} 位）；電腦最多補 3 位。`, 'warn');
-      return;
-    }
-    if (onlineRoom && activeBots > 3) {
-      UI.toast(`多人連線最多只能有 3 位電腦（目前 ${activeBots} 位），無法開局。`, 'warn');
+    if (onlineRoom && (activeHumans !== 8 || activeBots !== 0)) {
+      UI.toast(`線上房間必須剛好 8 位真人、0 位電腦才能開局（目前真人 ${activeHumans}、電腦 ${activeBots}）。`, 'warn');
       return;
     }
     if (onlineRoom && (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(active))) {
@@ -217,10 +215,12 @@
         const humanCount = (r.players || []).filter(player => player && !player.isBot).length;
         const botCount = (r.players || []).filter(player => player && player.isBot).length;
         if (transactionOnline) {
-          if (humanCount < 5 || botCount > 3) return false;
+          if (humanCount !== 8 || botCount !== 0 || r.players.length !== 8) return false;
+          if ((r.players || []).some(player => player && player.seatStatus === 'vacant')) return false;
           if (!GD.RoomSecurity || !GD.RoomSecurity.isPreflightCurrent(r, preflight)) return false;
+        } else if (r.players.length < 8 && !Engine.fillBots(r)) {
+          return false;
         }
-        if (r.players.length < 8 && !Engine.fillBots(r)) return false;
         return r.players.length === 8 && Engine.start(r);
       }, onlineRoom ? {
         requireTrustedSeatAuthorization: true,
@@ -265,23 +265,6 @@
     }
     if (UI.insertDraft) UI.insertDraft(U.tag(p));
   });
-
-  async function handleApproveBotTakeover(botId) {
-    const room = Net.room(), me = UI.me();
-    if (!room || !me || !GD.RoomSecurity ||
-        !GD.RoomSecurity.isCoordinator(room)) {
-      UI.toast('房主權限正在同步，管理功能暫時無法使用，請稍後再試。', 'warn');
-      return;
-    }
-    try {
-      // RoomSecurity refreshes the Admin-written Root before checking whether
-      // this account is the trusted coordinator; do not reject on stale UI cache.
-      await GD.RoomSecurity.approveBotTakeover(room, String(botId || ''));
-      UI.toast('已同意電腦託管；電腦現在可以操作這個座位。', 'ok');
-    } catch (error) {
-      UI.toast('授權失敗：' + String(error && error.message || error), 'warn');
-    }
-  }
 
   UI.on('retry-settlement', async phase => {
     const result = await Net.retryVoteSettlement(phase);
@@ -337,10 +320,18 @@
     const waitingRemoval = room.status === 'waiting' || room.status === 'gameover';
     const msg = waitingRemoval
       ? `確定要將【${targetName}】踢出座位嗎？`
-      : `確定要將【${targetName}】移至觀戰席，並交由隨機電腦接管嗎？`;
+      : `確定將【${targetName}】的座位釋出為空位嗎？原有遊戲資料會保留，並等待真人接手。`;
     if (!confirm(msg)) return;
 
     try {
+      if (!waitingRemoval && Net.mode() === 'online') {
+        if (!GD.RoomSecurity || typeof GD.RoomSecurity.releaseSeat !== 'function') {
+          throw new Error('座位釋出 API 尚未載入。');
+        }
+        await GD.RoomSecurity.releaseSeat(room, targetId);
+        UI.toast(`已將【${targetName}】釋出為空位；等待真人申請並由房主審核。`, 'ok');
+        return;
+      }
       const ok = await Net.act(r => {
         // Re-check the trusted coordinator against the transaction's latest
         // room snapshot; a stale local host label must not authorize a kick.
@@ -355,8 +346,7 @@
         if (r.status === 'waiting' || r.status === 'gameover') {
           return !(r.players || []).some(player => String(player && player.id || '') === String(targetId));
         }
-        return (r.players || []).some(player => player && player.isBot === true &&
-          String(player.replacedHumanId || '') === String(targetId));
+        return false;
       });
 
       if (!ok) {
@@ -367,9 +357,7 @@
         GD.Driver.reset();
         GD.Driver.schedule();
       }
-      UI.toast(waitingRemoval
-        ? `已將【${targetName}】踢出座位。`
-        : `已將【${targetName}】移至觀戰席，並交由電腦接管。`, 'ok');
+      UI.toast(`已將【${targetName}】踢出座位。`, 'ok');
     } catch (error) {
       UI.toast(`房主踢人失敗：${String(error && error.message || error || '未知錯誤')}`, 'warn');
     }
@@ -390,14 +378,49 @@
     if (targetId) handleKickAction(targetId);
   }, true);
 
+  async function handleSeatRequest(seatId) {
+    const room = Net.room();
+    if (!room || !GD.RoomSecurity || !GD.RoomSecurity.requestSeatTakeover) return;
+    try {
+      await GD.RoomSecurity.requestSeatTakeover(room, seatId);
+      UI.toast('已送出接手申請，等待房主同意。', 'ok');
+    } catch (error) {
+      const retryAfterMs = Math.max(0, Number(error && error.retryAfterMs) || 0);
+      const seconds = retryAfterMs > 0 ? Math.ceil(retryAfterMs / 1000) : 0;
+      if (retryAfterMs > 0) {
+        seatRequestCooldowns.set(String(Net.myId || ''), Date.now() + retryAfterMs);
+        UI.render();
+      }
+      UI.toast(seconds ? `請等待 ${seconds} 秒後再申請。` :
+        String(error && error.message || '接手申請失敗。'), 'warn');
+    }
+  }
+
+  async function handleSeatReview(approve, seatId, requestId) {
+    const room = Net.room();
+    if (!room || !GD.RoomSecurity) return;
+    try {
+      if (approve) await GD.RoomSecurity.approveSeatTakeover(room, seatId, requestId);
+      else await GD.RoomSecurity.rejectSeatTakeover(room, seatId, requestId);
+      UI.toast(approve ? '已同意接手申請。' : '已拒絕申請；該申請者 30 秒內不能再次申請。', 'ok');
+    } catch (error) {
+      UI.toast('處理接手申請失敗：' + String(error && error.message || error), 'warn');
+    }
+  }
+
   document.addEventListener('click', e => {
-    const approveBtn = e.target && e.target.closest && e.target.closest('.gd-takeover-btn');
-    if (!approveBtn) return;
-    e.preventDefault();
-    e.stopPropagation();
-    e.stopImmediatePropagation();
-    const botId = approveBtn.getAttribute('data-takeover-id');
-    if (botId) handleApproveBotTakeover(botId);
+    const request = e.target && e.target.closest && e.target.closest('.gd-seat-request-btn');
+    if (request) {
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      handleSeatRequest(request.getAttribute('data-seat-request-id'));
+      return;
+    }
+    const approve = e.target && e.target.closest && e.target.closest('.gd-seat-approve-btn');
+    const reject = e.target && e.target.closest && e.target.closest('.gd-seat-reject-btn');
+    const control = approve || reject;
+    if (!control) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    handleSeatReview(!!approve, control.getAttribute('data-seat-id'), control.getAttribute('data-request-id'));
   }, true);
 
   UI.render = function () {
@@ -479,34 +502,31 @@
     const ownRequestHtml = ownTransferRequest && !isTrustedCoordinator
       ? ' <span class="xs" style="margin-left:8px;color:#92400e">接任申請已送出，等待房主確認</span>'
       : '';
-    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${specHtml}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}`);
+    const currentHost = (room.players || []).find(player =>
+      player && !player.isBot && String(player.id || '') === String(room.hostId || ''));
+    const hostNameText = currentHost ? `・房主：${U.esc(currentHost.name || '未命名')}` : '';
+    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${specHtml}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}`);
 
     UI.text('bRound', rd ? `第 ${rd.roundNum} 回合` : '大廳準備中');
-    UI.text('bPhase', PHASE[room.status] || '');
+    const vacancyPaused = !!(Engine.hasVacantOnlineSeats && Engine.hasVacantOnlineSeats(room));
+    UI.text('bPhase', vacancyPaused ? '⛔ 空位待真人接手，整局暫停' : (PHASE[room.status] || ''));
     const onlineLobby = Net.mode() === 'online';
     const lobbyHumans = (room.players || []).filter(player => player && !player.isBot).length;
     const lobbyBots = (room.players || []).filter(player => player && player.isBot).length;
     const canStartRoom = !onlineLobby ||
       !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
+    const onlineRosterReady = lobbyHumans === 8 && lobbyBots === 0 && room.players.length === 8 &&
+      !(room.players || []).some(player => player && player.seatStatus === 'vacant');
     const fillButton = UI.byId('bFill');
     UI.show('bFill', room.status === 'waiting' && isPlayer && canStartRoom);
     if (fillButton) {
-      fillButton.disabled = onlineLobby && (lobbyHumans < 5 || lobbyBots > 3);
-      fillButton.title = onlineLobby
-        ? '多人連線開局條件：至少 5 位真人，電腦最多 3 位。'
-        : '';
+      fillButton.disabled = onlineLobby && !onlineRosterReady;
+      fillButton.title = onlineLobby ? '線上房間只允許 8 位真人、0 位電腦；由房主手動開始。' : '';
     }
     if (room.status === 'waiting') {
       let fillLabel = room.players.length >= 8 ? '🎮 立即開始遊戲' : '🤖 補電腦開局';
-      if (onlineLobby && lobbyHumans < 5) {
-        fillLabel = `🔒 至少需要 5 位真人（目前 ${lobbyHumans} 位）`;
-      } else if (onlineLobby && lobbyBots > 3) {
-        fillLabel = `🔒 電腦最多 3 位（目前 ${lobbyBots} 位）`;
-      } else if (onlineLobby) {
-        fillLabel = room.players.length >= 8
-          ? `🎮 立即開始（真人 ${lobbyHumans}・電腦 ${lobbyBots}）`
-          : `🤖 補電腦並開局（真人 ${lobbyHumans}・電腦 ${lobbyBots}）`;
-      }
+      if (onlineLobby) fillLabel = onlineRosterReady ? '🎮 手動開始遊戲' :
+        `等待真人入座（真人 ${lobbyHumans}/8・電腦 ${lobbyBots}）`;
       UI.text('bFill', fillLabel);
     }
     UI.show('seatShift', room.status === 'waiting' && isPlayer);
@@ -663,20 +683,51 @@
       const kickBtn = canShowKick
         ? `<button type="button" class="btn red gd-kick-btn" data-kick-id="${p.id}" title="${room.status === 'waiting' ? '踢除此座位玩家' : '經真人確認後交由電腦接管'}" style="position:absolute;top:-10px;right:-10px;width:22px;height:22px;padding:0;line-height:20px;text-align:center;border-radius:50%;z-index:30;font-size:11px;font-weight:900;box-shadow:0 2px 5px rgba(0,0,0,0.45);cursor:pointer">✕</button>`
         : '';
-      const needsTakeoverApproval = Net.mode() === 'online' &&
-        !['waiting', 'gameover'].includes(String(room.status || '')) &&
-        p.isBot === true && p.reclaimable === true && !!String(p.replacedHumanId || '');
-      const takeoverApproved = needsTakeoverApproval && !!(GD.RoomSecurity &&
-        GD.RoomSecurity.isBotTakeoverApproved && GD.RoomSecurity.isBotTakeoverApproved(room, p));
-      // Only expose takeover approval after the trusted Root and public host
-      // identity agree. A public hostId update alone is not coordinator authority.
-      const canRequestTakeoverApproval = needsTakeoverApproval && !takeoverApproved &&
-        !!me && onlineCoordinator && String(room.hostId || '') === String(me.id || '');
-      const takeoverControl = !needsTakeoverApproval ? '' : takeoverApproved
-        ? '<span class="xs" style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#14532d;color:#dcfce7;border-radius:8px;padding:2px 6px;z-index:31;font-weight:800">🤖 代操中</span>'
-        : canRequestTakeoverApproval
-          ? `<button type="button" class="btn gd-takeover-btn" data-takeover-id="${U.esc(p.id)}" title="向可信房間授權服務申請同意電腦託管；真人回來時會自動交還" style="position:absolute;bottom:-16px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 7px;font-size:10px;line-height:1.3;z-index:31;background:#a16207;color:#fff;border:1px solid #facc15">同意電腦託管</button>`
-          : '<span class="xs" style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#374151;color:#f9fafb;border-radius:8px;padding:2px 6px;z-index:31">等待房主同意電腦託管</span>';
+      const seatRequest = room.seatTakeoverRequests && room.seatTakeoverRequests[String(p.id)];
+      const seatStatus = String(p.seatStatus || 'active');
+      const takenAt = Number(p.seatTakenAt || 0);
+      const takenKey = `${room.roomId}|${p.id}|${takenAt}`;
+      const showTaken = takenAt > 0 && Date.now() - takenAt < 2000;
+      if (showTaken && !seatTakenFlashTimers.has(takenKey)) {
+        const timer = setTimeout(() => {
+          seatTakenFlashTimers.delete(takenKey);
+          UI.render();
+        }, Math.max(0, 2000 - (Date.now() - takenAt)) + 20);
+        seatTakenFlashTimers.set(takenKey, timer);
+      }
+      const seatStatusStamp = seatStatus === 'away'
+        ? '<span style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#fff;color:#1d4ed8;border:2px solid #2563eb;padding:2px 8px;font-size:10px;font-weight:900;z-index:31">暫離</span>'
+        : seatStatus === 'vacant'
+          ? '<span style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#fff;color:#dc2626;border:2px solid #dc2626;border-radius:50%;padding:3px 7px;font-size:10px;font-weight:900;z-index:31">空</span>'
+          : showTaken
+            ? '<span style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#166534;color:#fff;border:1px solid #86efac;border-radius:8px;padding:2px 7px;font-size:10px;font-weight:900;z-index:31">已接手</span>'
+            : '';
+      const publicCooldownUntil = Number((room.seatTakeoverCooldowns || {})[String(Net.myId || '')] || 0);
+      const localCooldownUntil = Number(seatRequestCooldowns.get(String(Net.myId || '')) || 0);
+      const cooldownUntil = Math.max(publicCooldownUntil, localCooldownUntil);
+      const cooldownMs = Math.max(0, cooldownUntil - Date.now());
+      const cooldownTimerKey = `cooldown:${room.roomId}:${Net.myId}:${cooldownUntil}`;
+      if (cooldownMs > 0 && !seatTakenFlashTimers.has(cooldownTimerKey)) {
+        const timer = setTimeout(() => {
+          seatTakenFlashTimers.delete(cooldownTimerKey);
+          seatRequestCooldowns.delete(String(Net.myId || ''));
+          UI.render();
+        }, cooldownMs + 30);
+        seatTakenFlashTimers.set(cooldownTimerKey, timer);
+      }
+      const takeoverWindow = ['playing', 'discussion', 'voting', 'person_voting'].includes(String(room.status || ''));
+      const requestSeatControl = Net.mode() === 'online' && takeoverWindow && seatStatus === 'vacant' && !isPlayer
+        ? cooldownMs > 0
+          ? `<span style="position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 8px;font-size:10px;z-index:32;background:#fff;color:#6b7280;border:1px solid #9ca3af">冷卻中 ${Math.ceil(cooldownMs / 1000)} 秒</span>`
+          : `<button type="button" class="btn gd-seat-request-btn" data-seat-request-id="${U.esc(p.id)}" style="position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 8px;font-size:10px;z-index:32;background:#fff;color:#dc2626;border:1px solid #dc2626">坐下</button>`
+        : '';
+      const hostCanReview = Net.mode() === 'online' && takeoverWindow && onlineCoordinator && !!me &&
+        String(room.hostId || '') === String(me.id || '') && seatRequest && seatStatus === 'vacant';
+      const hostReviewControl = hostCanReview
+        ? `<span style="position:absolute;bottom:-24px;left:50%;transform:translateX(-50%);white-space:nowrap;z-index:33;display:flex;align-items:center;gap:3px;background:#fff;padding:2px 4px;border:1px solid #d97706;border-radius:6px"><b style="font-size:10px;color:#92400e">${U.esc(seatRequest.displayName || seatRequest.name || '玩家')} 申請</b><button type="button" class="btn gd-seat-approve-btn" data-seat-id="${U.esc(p.id)}" data-request-id="${U.esc(seatRequest.requestId || '')}" style="padding:2px 5px;font-size:10px">同意</button><button type="button" class="btn red gd-seat-reject-btn" data-seat-id="${U.esc(p.id)}" data-request-id="${U.esc(seatRequest.requestId || '')}" style="padding:2px 5px;font-size:10px">不同意</button></span>`
+        : seatRequest
+          ? '<span style="position:absolute;bottom:-15px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#fff;color:#92400e;border:1px solid #d97706;padding:2px 6px;font-size:10px;z-index:31">申請中</span>'
+          : '';
 
 
 
@@ -686,7 +737,9 @@
           : tail ? '<span class="seat-footer tail">尾家</span>' : '';
       seats += `<div class="seat ${acting ? 'act' : ''}" style="left:${left}%;top:${top}%;z-index:2;${winnerSeatHalo}" data-act="seat" data-arg="${p.id}" title="點擊插入：${U.esc(U.tag(p))}">
         ${kickBtn}
-        ${takeoverControl}
+        ${seatStatusStamp}
+        ${requestSeatControl}
+        ${hostReviewControl}
         ${seatFooter}
         <div class="chip" style="background:${c.hex};color:${c.text};${winnerChipGlow}"><small>${c.short}${isMe ? '（我）' : ''}${p.isBot ? '' : ' 👤'}</small><span>${U.esc(p.name)}</span>${done ? '<div class="done">✓</div>' : ''}</div>
         </div>`;

@@ -1,14 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
 import { __test } from './index.js';
 
+globalThis.crypto ||= webcrypto;
+const originalFetch = globalThis.fetch;
+test.afterEach(() => { globalThis.fetch = originalFetch; });
+
 test('duplicate human display name blocks a second identity in a waiting room', () => {
-  const room = {
-    lobbyPlayers: [
-      { id: 'p_existing', name: '炭治郎', isBot: false },
-      { id: 'bot_1', name: '善逸', isBot: true }
-    ]
-  };
+  const room = { lobbyPlayers: [
+    { id: 'p_existing', name: '炭治郎', isBot: false },
+    { id: 'bot_1', name: '善逸', isBot: true }
+  ] };
   assert.equal(__test.hasConflictingHumanName(room, '炭治郎'), true);
   assert.equal(__test.hasConflictingHumanName(room, '  炭治郎  '), true);
   assert.equal(__test.hasConflictingHumanName(room, '禰豆子'), false);
@@ -24,4 +27,304 @@ test('bot names and empty names do not block a new human seat', () => {
   assert.equal(__test.hasConflictingHumanName(room, '炭治郎'), false);
   assert.equal(__test.hasConflictingHumanName(room, ''), false);
   assert.equal(__test.hasConflictingHumanName(null, '炭治郎'), false);
+});
+
+const CODE = '6039';
+const GAME = 'game-2030';
+const GENERATION = 'generation_12345678901234567890';
+const roomPath = 'GudongOnlineGame/v9_room_' + CODE;
+const rootPath = 'GudongRoomSecurity/v9_room_' + CODE;
+const seatPath = id => rootPath + '/generations/' + GENERATION + '/seats/' + id;
+const uidPath = uid => rootPath + '/generations/' + GENERATION + '/uids/' + uid;
+
+function makeFixture(overrides = {}) {
+  const room = {
+    roomId: CODE, gameId: GAME, status: 'playing', hostId: 'p_host',
+    players: [
+      { id: 'p_host', name: '房主', isBot: false, seatStatus: 'active', seatIndex: 0, role: '鑑定師' },
+      { id: 'p_old', name: '原玩家', isBot: false, seatStatus: 'active', seatIndex: 1,
+        role: '青木', colorId: 'green', cards: ['A', 'B'], chips: 4, skillUsed: true,
+        investigationResult: { targetId: 'p_host', result: '真' } }
+    ],
+    playerAuth: [{ id: 'p_host', uid: 'uid-host' }, { id: 'p_old', uid: 'uid-old' }],
+    playerIds: ['p_host', 'p_old'], humanPlayerIds: ['p_host', 'p_old'],
+    spectators: [{ id: 'p_new', name: '新玩家' }],
+    rounds: [{
+      passOrder: ['p_host', 'p_old'], speechOrder: ['p_old', 'p_host'],
+      turnLogs: { p_old: { fangTargetId: 'p_host', nextPlayerId: 'p_old' } },
+      votes: { p_old: 'p_host' }, voteAudit: { p_old: [{ voterId: 'p_old', targetId: 'p_host' }] },
+      mind: { p_old: { targetIds: ['p_old', 'p_host'] } },
+      speeches: [{ playerId: 'p_old', speakerName: '原玩家', p: { sourcePlayerId: 'p_old' } }],
+      voiceTranscripts: [{ playerId: 'p_old', speakerName: '原玩家', source: 'human' }],
+      voteResults: { chips: { green: [{ voterId: 'p_old', voterName: '原玩家' }] } }
+    }],
+    personVotes: { p_old: 'p_host' }, rev: 7, updatedAt: Date.now()
+  };
+  const root = {
+    schema: 2, generation: GENERATION, gameId: GAME,
+    hostPlayerId: 'p_host', hostUid: 'uid-host',
+    activeSeats: 2, pendingSeats: 0, activePlayerIds: ['p_host', 'p_old'],
+    activeBindings: { p_host: 'uid-host', p_old: 'uid-old' }, vacantSeats: {}
+  };
+  const hostSeat = { roomId: CODE, playerId: 'p_host', authUid: 'uid-host', active: true, pendingUntil: 0, schema: 2, generation: GENERATION };
+  const oldSeat = { roomId: CODE, playerId: 'p_old', authUid: 'uid-old', active: true, pendingUntil: 0, schema: 2, generation: GENERATION };
+  const docs = new Map([
+    [roomPath, { data: room, updateTime: 'v1' }],
+    [rootPath, { data: root, updateTime: 'v2' }],
+    [seatPath('p_host'), { data: hostSeat, updateTime: 'v3' }],
+    [uidPath('uid-host'), { data: hostSeat, updateTime: 'v4' }],
+    [seatPath('p_old'), { data: oldSeat, updateTime: 'v5' }],
+    [uidPath('uid-old'), { data: oldSeat, updateTime: 'v6' }]
+  ]);
+  if (overrides.room) docs.set(roomPath, { data: { ...room, ...overrides.room }, updateTime: 'v1' });
+  if (overrides.root) docs.set(rootPath, { data: { ...root, ...overrides.root }, updateTime: 'v2' });
+  return { docs, room, root };
+}
+
+function installFirestoreMock(docs) {
+  let version = 10;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith(':commit')) {
+      const payload = JSON.parse(init.body || '{}');
+      const writes = payload.writes || [];
+      const keyFor = resource => decodeURIComponent(resource.split('/documents/')[1]);
+      for (const write of writes) {
+        const resource = write.update ? write.update.name : write.delete;
+        const key = keyFor(resource);
+        const current = docs.get(key);
+        const condition = write.currentDocument || {};
+        if (condition.exists === false && current) {
+          return new Response(JSON.stringify({ error: { message: 'ALREADY_EXISTS' } }), { status: 409 });
+        }
+        if (condition.exists === true && !current) {
+          return new Response(JSON.stringify({ error: { message: 'FAILED_PRECONDITION' } }), { status: 409 });
+        }
+        if (condition.updateTime && (!current || current.updateTime !== condition.updateTime)) {
+          return new Response(JSON.stringify({ error: { message: 'FAILED_PRECONDITION updateTime mismatch' } }), { status: 409 });
+        }
+      }
+      for (const write of writes) {
+        const resource = write.update ? write.update.name : write.delete;
+        const key = keyFor(resource);
+        if (write.delete) {
+          docs.delete(key);
+          continue;
+        }
+        const decoded = __test.decodeFields(write.update.fields || {});
+        const current = docs.get(key);
+        const next = current ? { ...current.data } : {};
+        const fields = write.updateMask && write.updateMask.fieldPaths
+          ? write.updateMask.fieldPaths : Object.keys(decoded);
+        for (const field of fields) next[field] = decoded[field];
+        docs.set(key, { data: next, updateTime: 'v' + (++version) });
+      }
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    const marker = '/documents/';
+    const at = url.pathname.indexOf(marker);
+    const key = decodeURIComponent(url.pathname.slice(at + marker.length));
+    const record = docs.get(key);
+    if (!record) return new Response('{}', { status: 404 });
+    return new Response(JSON.stringify({
+      fields: __test.encodeFields(record.data), updateTime: record.updateTime,
+      name: 'projects/gudong-787878/databases/(default)/documents/' + key
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+}
+
+const env = { FIREBASE_PROJECT_ID: 'gudong-787878' };
+const token = 'mock-admin-token';
+
+async function releaseFixture(fixture) {
+  installFirestoreMock(fixture.docs);
+  return __test.releaseSeat(env, token, 'uid-host', CODE, 'p_old', GAME);
+}
+
+test('release atomically turns a kicked active/away human seat into a vacancy and revokes its UID', async () => {
+  const fixture = makeFixture();
+  const result = await releaseFixture(fixture);
+  const room = fixture.docs.get(roomPath).data;
+  const root = fixture.docs.get(rootPath).data;
+  assert.equal(result.status, 'vacant');
+  assert.equal(room.players.find(p => p.id === 'p_old').seatStatus, 'vacant');
+  assert.equal(room.players.find(p => p.id === 'p_old').authUid, '');
+  assert.equal(room.playerAuth.some(row => row.id === 'p_old'), false);
+  assert.equal(root.activeBindings.p_old, undefined);
+  assert.equal(root.activePlayerIds.includes('p_old'), false);
+  assert.equal(root.vacantSeats.p_old.oldUid, 'uid-old');
+  assert.equal(fixture.docs.get(uidPath('uid-old')).data.active, false);
+  assert.equal(fixture.docs.get(seatPath('p_old')).data.active, false);
+});
+
+test('two simultaneous applicants cannot overwrite the first pending request', async () => {
+  const fixture = makeFixture();
+  await releaseFixture(fixture);
+  const attempts = await Promise.allSettled([
+    __test.requestSeatTakeoverWithRetry(env, token, 'uid-a', CODE, 'p_old', 'p_applicant_a', '申請者 A', GAME),
+    __test.requestSeatTakeoverWithRetry(env, token, 'uid-b', CODE, 'p_old', 'p_applicant_b', '申請者 B', GAME)
+  ]);
+  assert.equal(attempts.filter(x => x.status === 'fulfilled').length, 1);
+  assert.equal(attempts.filter(x => x.status === 'rejected').length, 1);
+  const rootRequest = fixture.docs.get(rootPath).data.vacantSeats.p_old.pendingRequest;
+  const publicRequest = fixture.docs.get(roomPath).data.seatTakeoverRequests.p_old;
+  assert.ok(rootRequest.requestId);
+  assert.equal(publicRequest.requestId, rootRequest.requestId);
+  assert.equal(publicRequest.uid, undefined);
+});
+
+test('approved takeover preserves game state and atomically transfers UID binding', async () => {
+  const fixture = makeFixture();
+  await releaseFixture(fixture);
+  const request = await __test.requestSeatTakeover(env, token, 'uid-new', CODE, 'p_old', 'p_new', '接手者', GAME);
+  const result = await __test.approveSeatTakeover(env, token, 'uid-host', CODE, 'p_old', request.requestId, GAME);
+  const room = fixture.docs.get(roomPath).data;
+  const root = fixture.docs.get(rootPath).data;
+  const player = room.players.find(p => p.id === 'p_new');
+  assert.equal(result.status, 'active');
+  assert.equal(player.name, '接手者');
+  assert.equal(player.seatIndex, 1);
+  assert.equal(player.role, '青木');
+  assert.deepEqual(player.cards, ['A', 'B']);
+  assert.equal(player.chips, 4);
+  assert.equal(player.skillUsed, true);
+  assert.deepEqual(player.investigationResult, { targetId: 'p_host', result: '真' });
+  assert.equal(room.rounds[0].passOrder[1], 'p_new');
+  assert.equal(room.rounds[0].speechOrder[0], 'p_new');
+  assert.ok(room.rounds[0].turnLogs.p_new);
+  assert.equal(room.rounds[0].votes.p_new, 'p_host');
+  assert.ok(room.rounds[0].voteAudit.p_new);
+  assert.ok(room.rounds[0].mind.p_new);
+  assert.equal(room.rounds[0].speeches[0].playerId, 'p_new');
+  assert.equal(room.rounds[0].voiceTranscripts[0].playerId, 'p_new');
+  assert.equal(room.rounds[0].voteResults.chips.green[0].voterId, 'p_new');
+  assert.equal(room.personVotes.p_new, 'p_host');
+  assert.equal(room.spectators.some(s => s.id === 'p_new'), false);
+  assert.equal(room.seatTakeoverRequests.p_old, undefined);
+  assert.equal(root.vacantSeats.p_old, undefined);
+  assert.equal(root.activeBindings.p_old, undefined);
+  assert.equal(root.activeBindings.p_new, 'uid-new');
+  assert.equal(root.activePlayerIds.includes('p_new'), true);
+  assert.equal(fixture.docs.get(seatPath('p_new')).data.active, true);
+  assert.equal(fixture.docs.get(uidPath('uid-new')).data.playerId, 'p_new');
+  assert.equal(fixture.docs.has(seatPath('p_old')), false);
+  assert.equal(fixture.docs.get(uidPath('uid-old')).data.active, false);
+});
+
+test('reject applies a 30-second UID cooldown but leaves the vacancy open to another UID', async () => {
+  const fixture = makeFixture();
+  await releaseFixture(fixture);
+  const request = await __test.requestSeatTakeover(env, token, 'uid-rejected', CODE, 'p_old', 'p_rejected', '被拒者', GAME);
+  const result = await __test.rejectSeatTakeover(env, token, 'uid-host', CODE, 'p_old', request.requestId, GAME);
+  assert.equal(result.cooldownMs, 30000);
+  const room = fixture.docs.get(roomPath).data;
+  const root = fixture.docs.get(rootPath).data;
+  assert.equal(room.seatTakeoverRequests.p_old, undefined);
+  assert.ok(room.seatTakeoverCooldowns.p_rejected > Date.now());
+  assert.ok(root.takeoverCooldowns['uid-rejected'] > Date.now());
+  await assert.rejects(
+    __test.requestSeatTakeover(env, token, 'uid-rejected', CODE, 'p_old', 'p_rejected', '被拒者', GAME),
+    error => error.status === 429 && error.code === 'TAKEOVER_COOLDOWN'
+  );
+  const second = await __test.requestSeatTakeover(env, token, 'uid-other', CODE, 'p_old', 'p_other', '另一位玩家', GAME);
+  assert.equal(second.status, 'pending');
+});
+
+test('away seats cannot be requested; only a released vacant seat can be taken over', async () => {
+  const fixture = makeFixture({ room: { players: [
+    { id: 'p_host', name: '房主', isBot: false, seatStatus: 'active', seatIndex: 0 },
+    { id: 'p_old', name: '暫離者', isBot: false, seatStatus: 'away', seatIndex: 1 }
+  ] } });
+  installFirestoreMock(fixture.docs);
+  await assert.rejects(
+    __test.requestSeatTakeover(env, token, 'uid-new', CODE, 'p_old', 'p_new', '申請者', GAME),
+    error => error.status === 409 && error.code === 'SEAT_NOT_VACANT'
+  );
+});
+
+test('the original revoked UID cannot apply to reclaim the released seat', async () => {
+  const fixture = makeFixture();
+  await releaseFixture(fixture);
+  await assert.rejects(
+    __test.requestSeatTakeover(env, token, 'uid-old', CODE, 'p_old', 'p_rejoin', '原玩家', GAME),
+    error => error.status === 403 && error.code === 'REQUESTER_OLD_OWNER'
+  );
+});
+
+
+test('revoked host-kicked identities cannot be reactivated by ensure-seat activation rules', () => {
+  const room = { players: [{ id: 'p_old', isBot: false, seatStatus: 'vacant' }] };
+  const revokedSeat = {
+    playerId: 'p_old', authUid: 'uid-old', active: false,
+    revokedByHost: true, rejoinAllowed: false
+  };
+  assert.equal(__test.canActivateSeat(revokedSeat, false, room, 'p_old'), false);
+  // Even inconsistent stale active flags must not override an explicit revocation.
+  assert.equal(__test.canActivateSeat({ ...revokedSeat, active: true }, true, room, 'p_old'), false);
+});
+
+test('client-writable public request hints cannot lock a vacancy without a Root pending request', async () => {
+  const fixture = makeFixture();
+  await releaseFixture(fixture);
+  const roomRecord = fixture.docs.get(roomPath);
+  roomRecord.data.seatTakeoverRequests = {
+    p_old: { requestId: 'forged-public-request', playerId: 'p_forged', displayName: '假申請' }
+  };
+  fixture.docs.set(roomPath, roomRecord);
+  const request = await __test.requestSeatTakeover(env, token, 'uid-real', CODE, 'p_old', 'p_real', '真正申請者', GAME);
+  assert.ok(request.requestId);
+  const publicRequest = fixture.docs.get(roomPath).data.seatTakeoverRequests.p_old;
+  assert.equal(publicRequest.requestId, request.requestId);
+  assert.equal(publicRequest.playerId, 'p_real');
+});
+
+
+test('legacy Bot vacancy can be registered only after trusted Seat/UID ownership is inactive', async () => {
+  const fixture = makeFixture();
+  const roomRecord = fixture.docs.get(roomPath);
+  const oldPlayer = roomRecord.data.players.find(p => p.id === 'p_old');
+  oldPlayer.seatStatus = 'vacant';
+  oldPlayer.legacyBotVacancy = true;
+  oldPlayer.vacatedPlayerId = 'p_old';
+  oldPlayer.authUid = '';
+  roomRecord.data.playerAuth = roomRecord.data.playerAuth.filter(row => row.id !== 'p_old');
+  fixture.docs.set(roomPath, roomRecord);
+  const rootRecord = fixture.docs.get(rootPath);
+  rootRecord.data.activeSeats = 1;
+  rootRecord.data.activePlayerIds = ['p_host'];
+  delete rootRecord.data.activeBindings.p_old;
+  fixture.docs.set(rootPath, rootRecord);
+  const oldSeat = fixture.docs.get(seatPath('p_old'));
+  oldSeat.data.active = false;
+  fixture.docs.set(seatPath('p_old'), oldSeat);
+  const oldUid = fixture.docs.get(uidPath('uid-old'));
+  oldUid.data.active = false;
+  fixture.docs.set(uidPath('uid-old'), oldUid);
+  installFirestoreMock(fixture.docs);
+  const result = await __test.requestSeatTakeover(env, token, 'uid-legacy-applicant', CODE,
+    'p_old', 'p_legacy_applicant', '舊 Bot 空位申請者', GAME);
+  assert.equal(result.status, 'pending');
+  assert.equal(fixture.docs.get(rootPath).data.vacantSeats.p_old.legacyBotVacancy, true);
+});
+
+test('a revoked former UID cannot reuse its old player ID to request a different vacancy', async () => {
+  const fixture = makeFixture();
+  await releaseFixture(fixture);
+  const roomRecord = fixture.docs.get(roomPath);
+  roomRecord.data.players = roomRecord.data.players.filter(p => p.id !== 'p_old');
+  roomRecord.data.players.push({
+    id: 'p_other_vacancy', name: '另一個空位', isBot: false, seatStatus: 'vacant', seatIndex: 1
+  });
+  fixture.docs.set(roomPath, roomRecord);
+  const rootRecord = fixture.docs.get(rootPath);
+  rootRecord.data.vacantSeats.p_other_vacancy = {
+    seatId: 'p_other_vacancy', oldPlayerId: 'p_other_vacancy', oldUid: 'uid-other',
+    seatIndex: 1, gameId: GAME, vacatedAt: Date.now()
+  };
+  fixture.docs.set(rootPath, rootRecord);
+  installFirestoreMock(fixture.docs);
+  await assert.rejects(
+    __test.requestSeatTakeover(env, token, 'uid-old', CODE, 'p_other_vacancy', 'p_old', '原玩家', GAME),
+    error => error.status === 409 && error.code === 'REQUESTER_IDENTITY_CONFLICT'
+  );
 });

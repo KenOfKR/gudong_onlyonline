@@ -113,19 +113,28 @@ assert(reconcileHost.includes('trustedHostIsActive') &&
   reconcileHost.includes('public-host-restored-to-trusted-host'),
   'a returning player must not leave room.hostId pointing away from the active trusted coordinator');
 
-const approveBot = body(security, '    async approveBotTakeover(room, botId) {', '    async claimAuthority(room) {');
-assert(approveBot.indexOf('rootRef(active).get()') >= 0 &&
-  approveBot.indexOf('rootRef(active).get()') < approveBot.indexOf('this.isCoordinator(active)'),
-  'Bot approval must refresh the trusted Root before testing coordinator identity');
-assert(!approveBot.includes('if (!this.isBotTakeoverReady(active, bot))'),
-  'a stale local roster cache must not hide/block approval before the Worker checks Seat/UID state');
+assert(security.includes("workerRequest('/v1/seat/release'"),
+  'active-game host kick must delegate vacancy creation and UID revocation to the Worker');
+assert(security.includes("workerRequest('/v1/seat/request-takeover'"),
+  'spectator takeover requests must be arbitrated by the Worker');
+assert(security.includes("workerRequest('/v1/seat/approve-takeover'") &&
+  security.includes("workerRequest('/v1/seat/reject-takeover'"),
+  'host approval and rejection must be authorized by the Worker');
 
-const takeoverRender = body(board, '      const needsTakeoverApproval =', '      seats +=');
-assert(takeoverRender.includes('canRequestTakeoverApproval') &&
-  !takeoverRender.includes('isBotTakeoverReady'),
-  'the public host must be able to request approval while the authoritative Worker validates readiness');
-assert(board.includes('RoomSecurity.approveBotTakeover(room, String(botId || \'\'))'),
-  'the approval click must reach the trusted Root refresh and Worker authorization path');
+const takeoverRender = body(board, '      const seatRequest =', '      const seatFooter =');
+assert(takeoverRender.includes("seatStatus === 'vacant'") &&
+  takeoverRender.includes('gd-seat-request-btn') &&
+  takeoverRender.includes('gd-seat-approve-btn') &&
+  takeoverRender.includes('gd-seat-reject-btn'),
+  'vacant seats must expose request controls to spectators and approve/reject controls to the host');
+assert(board.includes('RoomSecurity.approveSeatTakeover(room, seatId, requestId)') &&
+  board.includes('RoomSecurity.rejectSeatTakeover(room, seatId, requestId)'),
+  'host review controls must call the Worker-backed approval/rejection APIs');
+assert(board.includes('Date.now() - takenAt < 2000') && board.includes('已接手'),
+  'the successful takeover label must be transient for two seconds');
+assert(engine.includes('Engine.hasVacantOnlineSeats') &&
+  engine.includes('房間目前有空位，必須等真人接手'),
+  'online game actions must be blocked while any seat is vacant');
 
 // A remote close event must invalidate local copies and active listeners.
 const subscribe = body(net, '  function subscribe(key) {', '  GD.Net = Net;');

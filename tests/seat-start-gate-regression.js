@@ -42,17 +42,12 @@ const auditSeatAuthorization = sandbox.auditSeatAuthorization;
 const isSameStartRoster = sandbox.isSameStartRoster;
 
 function makeRoom() {
-  const players = Array.from({ length: 5 }, (_, index) => ({
+  const players = Array.from({ length: 8 }, (_, index) => ({
     id: 'player-' + (index + 1),
     name: '真人玩家' + (index + 1),
     isBot: false,
     authUid: 'firebase-uid-' + (index + 1)
   }));
-  players.push(
-    { id: 'bot-1', name: '電腦一', isBot: true },
-    { id: 'bot-2', name: '電腦二', isBot: true },
-    { id: 'bot-3', name: '電腦三', isBot: true }
-  );
   const room = {
     roomId: '1234',
     gameId: '',
@@ -79,7 +74,7 @@ function makeRoom() {
   const { room, authority } = makeRoom();
   const result = auditSeatAuthorization(room, authority);
   assert.strictEqual(result.ok, true, 'all five active human seats plus three bots should pass');
-  assert.strictEqual(result.roster.length, 5, 'bots must not be included in the human authorization roster');
+  assert.strictEqual(result.roster.length, 8, 'the online start roster must contain exactly eight authorized humans');
 }
 
 {
@@ -144,8 +139,8 @@ function makeRoom() {
   room.playerAuth = [];
   authority.activePlayerIds = [];
   authority.activeBindings = {};
-  assert.strictEqual(auditSeatAuthorization(room, authority).ok, true,
-    'an intentionally bot-only continuation may proceed when the trusted Root has no active human seats');
+  assert.strictEqual(auditSeatAuthorization(room, authority).ok, false,
+    'online rooms may never start with Bot-only seats, even when the trusted Root has no active human seats');
 }
 
 {
@@ -232,4 +227,4 @@ for (const required of [
   assert(workerActivate.includes(required), 'Worker must preserve activation identity check: ' + required);
 }
 
-console.log('PASS seat-start-gate regression: roomId regex, trusted all-human binding, UID conflicts, roster races, all four start paths, Worker cross-room checks');
+console.log('PASS seat-start-gate regression: roomId regex, eight-human trusted binding, UID conflicts, roster races, all four start paths, Worker cross-room checks');

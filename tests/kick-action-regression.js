@@ -28,6 +28,7 @@ function createHarness(options = {}) {
   const state = {
     toasts: [],
     actCalls: 0,
+    releaseCalls: 0,
     driverResets: 0,
     driverSchedules: 0,
     committedRoom: null
@@ -50,7 +51,13 @@ function createHarness(options = {}) {
     RoomSecurity: {
       isCoordinator: options.coordinator === false
         ? () => false
-        : candidate => String(candidate && candidate.hostId || '') === Net.myId
+        : candidate => String(candidate && candidate.hostId || '') === Net.myId,
+      async releaseSeat(candidate, targetId) {
+        state.releaseCalls++;
+        if (options.rejectRelease) throw new Error('simulated Worker release failure');
+        state.released = { roomId: candidate.roomId, targetId };
+        return { status: 'vacant' };
+      }
     },
     Driver: {
       reset() { state.driverResets++; },
@@ -99,15 +106,12 @@ function createHarness(options = {}) {
   {
     const h = createHarness();
     await h.handleKickAction('target-player');
-    assert.strictEqual(h.state.actCalls, 1, 'kick must run through the room transaction');
-    assert(h.state.committedRoom, 'successful kick must produce a committed room draft');
-    assert(h.state.committedRoom.players.some(player =>
-      player.isBot && player.replacedHumanId === 'target-player'
-    ), 'active-game kick must replace the exact human with a Bot linked to that human ID');
-    assert(h.state.toasts.some(toast => toast.type === 'ok' && toast.message.includes('移至觀戰席')),
-      'successful active-game kick must show a success message');
-    assert.strictEqual(h.state.driverResets, 1, 'successful kick must reset the bot driver');
-    assert.strictEqual(h.state.driverSchedules, 1, 'successful kick must reschedule the bot driver');
+    assert.strictEqual(h.state.releaseCalls, 1, 'online active-game kick must use the Worker seat-release endpoint');
+    assert.strictEqual(h.state.actCalls, 0, 'online active-game kick must not race a separate client room write');
+    assert.deepStrictEqual(h.state.released, { roomId: '8888', targetId: 'target-player' });
+    assert(h.state.toasts.some(toast => toast.type === 'ok' && toast.message.includes('釋出為空位')),
+      'successful active-game kick must announce the vacancy');
+    assert.strictEqual(h.state.driverResets, 0, 'a vacancy must not restart the Bot driver');
   }
 
   {
@@ -121,7 +125,7 @@ function createHarness(options = {}) {
   }
 
   {
-    const aborted = createHarness({ forceFalseResult: true });
+    const aborted = createHarness({ status: 'waiting', forceFalseResult: true });
     await aborted.handleKickAction('target-player');
     assert.strictEqual(aborted.state.committedRoom, null, 'an aborted transaction must not be treated as committed');
     assert(aborted.state.toasts.some(toast =>
@@ -136,7 +140,7 @@ function createHarness(options = {}) {
   }
 
   {
-    const h = createHarness({ rejectTransaction: true });
+    const h = createHarness({ status: 'waiting', rejectTransaction: true });
     await h.handleKickAction('target-player');
     assert(h.state.toasts.some(toast =>
       toast.type === 'warn' && toast.message.includes('simulated Firestore transaction failure')
@@ -151,7 +155,15 @@ function createHarness(options = {}) {
       'a missing target must show an actionable stale-list message');
   }
 
-  console.log('PASS kick-action regression: active Bot takeover, waiting-room removal, coordinator guard, missing target, transaction error feedback');
+  {
+    const failedWorker = createHarness({ rejectRelease: true });
+    await failedWorker.handleKickAction('target-player');
+    assert(failedWorker.state.toasts.some(toast =>
+      toast.type === 'warn' && toast.message.includes('simulated Worker release failure')
+    ), 'Worker release errors must be surfaced');
+  }
+
+  console.log('PASS kick-action regression: Worker vacancy release, waiting-room removal, coordinator guard, missing target, transaction error feedback');
 })().catch(error => {
   console.error(error && error.stack || error);
   process.exitCode = 1;
