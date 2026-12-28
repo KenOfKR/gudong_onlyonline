@@ -574,6 +574,15 @@ async function ensureSeat(request, env, uid, body) {
     }
 
     const old = rootSnap.data || {};
+    const oldActiveIds = Array.isArray(old.activePlayerIds) ? old.activePlayerIds.map(String) : [];
+    const oldActiveBindings = old.activeBindings && typeof old.activeBindings === 'object'
+      ? old.activeBindings : {};
+    if (Number(old.activeSeats || 0) > 0 || oldActiveIds.length > 0 ||
+        Object.keys(oldActiveBindings).length > 0) {
+      throw new HttpError(409,
+        '可信授權仍記錄有人占用此房間，但房間資料不存在；為保護進行中對局，已停止重建。',
+        false, 'ROOM_STATE_MISSING');
+    }
     if (Number(old.schema) !== 2) {
       throw new HttpError(409, '此房間使用舊版授權格式，不能安全自動接管。請使用新房號建立房間。');
     }
