@@ -49,7 +49,7 @@ function idleSweepFixture(entries) {
 test('active room with authenticated recent activity remains open during server sweep', async () => {
   const now = Date.now();
   const docs = idleSweepFixture([{
-    code: '7101',
+    code: '7101', status: 'playing',
     updatedAt: now - 20 * 60 * 1000,
     serverUpdateTime: new Date(now - 2 * 60 * 1000).toISOString()
   }]);
@@ -76,6 +76,8 @@ test('room idle beyond ten minutes is force-closed and removed from lobby eligib
   assert.equal(result.closed, 1);
   assert.equal(room.closed, true);
   assert.equal(room.closedReason, 'idle-timeout');
+  assert.equal(__test.decodeRoomDocument(room).closedReason, 'idle-timeout',
+    'idle-close reason must survive the sealed room codec for clients to honor terminal closure');
   assert.equal(activity.closedReason, 'idle-timeout');
   assert.ok(activity.closedAt > 0);
 });
@@ -83,7 +85,7 @@ test('room idle beyond ten minutes is force-closed and removed from lobby eligib
 test('a force-closed idle room rejects rejoin with an explicit ROOM_IDLE_CLOSED error', async () => {
   const now = Date.now();
   const docs = idleSweepFixture([{
-    code: '7103',
+    code: '7103', status: 'playing',
     updatedAt: now,
     serverUpdateTime: new Date(now - 60 * 1000).toISOString(),
     lastActivityAt: now - 12 * 60 * 1000
