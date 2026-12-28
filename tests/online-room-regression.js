@@ -232,7 +232,7 @@ assert.match(workerConfig, /crons = \["\* \* \* \* \*"\]/,
   'the cleanup job must run once per minute');
 assert.match(rules, /function hasValidWorkerStartPermit\(\)/);
 assert.match(rules, /function roomForceClosed\(\)/);
-assert.match(rules, /!roomServerFieldsUnchanged\(\)/,
+assert.match(rules, /&& roomServerFieldsUnchanged\(\)/,
   'clients cannot alter the Worker-owned activity or force-close fields');
 assert.match(net, /exactlyEightHumans/);
 assert.match(net, /permitMatchesRoster/);
