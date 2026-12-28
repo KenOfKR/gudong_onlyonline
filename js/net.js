@@ -1523,6 +1523,7 @@
 
       const ok = await Net.act(r => {
         if (!r.spectators) r.spectators = [];
+        if (mode === 'online' && Engine.normalizeOnlineSeats) Engine.normalizeOnlineSeats(r);
 
         const byIdPlayer = r.players.find(p => p.id === Net.myId);
         const forceSpectator = mode === 'online' && spectatorOnly === true;
@@ -1530,7 +1531,7 @@
         const byNamePlayer = mode === 'solo' && r.status === 'waiting'
           ? r.players.find(p => !p.isBot && String(p.name).trim() === cleanName)
           : null;
-        const ownedBotSeat = !byIdPlayer && Engine.reclaimBotSeat
+        const ownedBotSeat = mode !== 'online' && !byIdPlayer && Engine.reclaimBotSeat
           ? r.players.find(p => p && p.isBot && String(p.replacedHumanId || '') === String(Net.myId))
           : null;
         const mine = byIdPlayer || byNamePlayer;
