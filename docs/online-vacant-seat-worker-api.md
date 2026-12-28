@@ -62,10 +62,28 @@ Worker 必須：
 3. 在 Admin SDK transaction 中完成 Root 綁定轉移及公開房間資料更新；不得先只更新 Root 或只更新房間。
 4. 保留原座位完整 player object（role、查驗、cards/chips、技能狀態等），將新 playerId/name/authUid 綁到同一物件，並以等價於前端 `migratePlayerIdInRoom` 的方式遷移所有玩家 ID 參照：回合順序、turnLogs、votes、voteAudit、mind、personVotes、speech/pass order、籌碼投票紀錄等。
 5. 更新 playerAuth、playerIds、humanPlayerIds、Root activePlayerIds/activeBindings，以及 generation Seat/UID 文件；移除 vacancy/pending request。
-6. 設定 `seatTakenAt`（伺服器時間）供前端顯示「已接手」2 秒。
+6. 設定 `seatTakenAt`（Unix milliseconds 的伺服器時間）供前端顯示「已接手」2 秒。
+7. 清除 Root `vacantSeats` 中對應空位與 pending request；只有在 Root 和公開房間都沒有其他空位時，才恢復遊戲操作。
 7. 回傳 `{ playerId, seatIndex, status: "active", seatTakenAt }`。
 
-## 4. 房主拒絕接手
+## 4. 舊線上房間 Bot 遷移
+
+`POST /v1/seat/normalize-legacy-bots`
+
+請求：
+```json
+{ "roomCode": "6039", "gameId": "game-id" }
+```
+
+由 Worker 以 Admin SDK transaction 完成，不能只由客戶端改公開房間：
+- 驗證可信房主、Root 與 gameId。
+- waiting 房間：移除舊 Bot，釋出其實體 seatIndex 供真人加入。
+- 進行中房間：將 Bot seat 轉成 `seatStatus: "vacant"`，保留角色、查驗、票型、籌碼、技能及所有回合資料；若 Bot 有 `replacedHumanId`，沿用該 ID 作為待接手 seat ID，否則產生穩定 vacancy ID。
+- 遷移所有 room 內 playerId 參照，清除 Bot 欄位及任何舊 UID 綁定；Root `vacantSeats` 同步建立紀錄。
+- 同一 room/gameId 重複呼叫必須冪等。
+- 如果房間已有空位，保留原有空位，不得覆蓋 pending request。
+
+## 5. 房主拒絕接手
 
 `POST /v1/seat/reject-takeover`
 
@@ -76,7 +94,7 @@ Worker 必須：
 
 Worker 必須驗證可信房主與 requestId，在 transaction 中清除 pending request，保留 `seatStatus: "vacant"`，並對申請 UID 設定 `retryAfter = serverNow + 30000`。該 UID 30 秒內不可重新申請；其他 UID 可申請。
 
-## 錯誤碼
+## 6. 錯誤碼
 
 | HTTP | code | 前端行為 |
 |---|---|---|
@@ -87,7 +105,7 @@ Worker 必須驗證可信房主與 requestId，在 transaction 中清除 pending
 | 403 | `HOST_AUTHORITY_REQUIRED` | 拒絕房主管理操作 |
 | 409 | `ROOM_GAME_MISMATCH` | 拒絕過期賽局操作 |
 
-## 必須通過的併發測試
+## 7. 必須通過的併發測試
 
 - 兩個不同 UID 同時申請同一空位：只能一個成功，另一個必須收到 409。
 - 房主同時處理兩個過期/重複 requestId：只能完成一次。
