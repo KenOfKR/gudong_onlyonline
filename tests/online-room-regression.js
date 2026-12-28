@@ -106,8 +106,14 @@ assert(addPlayer.includes('delete room.seatReservations[String(id)];'),
 const waitingLeaveTx = waitingLeaveBranch.slice(waitingLeaveBranch.indexOf('const task = Net.actOnRoom(leavingRoom, r => {'));
 assert(waitingLeaveTx.includes('r.seatReservations[String(leavingPlayerId)]'),
   'waiting-room leave must persist the departing player seat');
-assert(waitingLeaveTx.includes('lobbyWander: true') && waitingLeaveTx.includes('markLobbyWander && leavingMode === \'online\''),
-  'online waiting-room departures must remain visible as lobby wanderers without retaining a player seat');
+assert(!waitingLeaveTx.includes('lobbyWander: true'),
+  'pre-start departures must release their seat without creating a lobby-wanderer record');
+const startOnline = body(engine, '  Engine.start = function (room) {', '    const deck = U.shuffle');
+assert(startOnline.includes("String(player.seatStatus || 'active') === 'active'") &&
+  startOnline.includes('new Set(indexes).size !== 8'),
+  'online start must require eight active humans with unique physical seat indexes');
+assert(startOnline.includes('spectator.lobbyWander !== true'),
+  'starting a match must clear stale pre-start lobby-wanderer records while retaining real spectators');
 
 // Host approval must remain aligned with the Admin-written trusted Root.
 const reconcileHost = body(security, '  async function reconcileJoinedHostAuthority(room) {', '  const Security = {');
@@ -130,6 +136,16 @@ assert(takeoverRender.includes("seatStatus === 'vacant'") &&
   takeoverRender.includes('gd-seat-approve-btn') &&
   takeoverRender.includes('gd-seat-reject-btn'),
   'vacant seats must expose request controls to spectators and approve/reject controls to the host');
+assert(board.includes('GD.RoomSecurity.hasAuthority(room)') &&
+  board.includes('GD.RoomSecurity.hasAuthority(active)'),
+  'online start controls and click handler must require the trusted active host seat');
+assert(board.includes('activeIndexesValid') && board.includes('暫離：'),
+  'online lobby counts must use unique seat indexes and visibly label away players');
+assert(board.includes('renderSeatDecision') && board.includes('seatDecisionKey') &&
+  board.includes('data-act="dismiss-seat-decision"'),
+  'seat rejection and cooldown notices must persist until acknowledged or superseded');
+assert(board.includes('retryAfterAt'),
+  'the persistent rejection notice must retain the cooldown deadline');
 assert(board.includes('RoomSecurity.approveSeatTakeover(room, seatId, requestId)') &&
   board.includes('RoomSecurity.rejectSeatTakeover(room, seatId, requestId)'),
   'host review controls must call the Worker-backed approval/rejection APIs');
@@ -147,6 +163,10 @@ assert(subscribe.includes('if (room && String(room.roomId) === closedRoomId) roo
   'a cloud close must clear the foreground room');
 assert(subscribe.includes('if (bgRoom && String(bgRoom.roomId) === closedRoomId) bgRoom = null;'),
   'a cloud close must clear the background room');
+assert(subscribe.includes('remoteIsActiveGame') && subscribe.includes('remote.closed === true && remoteIsActiveGame'),
+  'a stale closed flag must never discard an active game or its local state');
+assert(subscribe.includes('remote.closed === true && isClosedOrStaleRoom(remote)'),
+  'only terminal/idle rooms may be discarded as closed');
 
 // Both the regular page and the Service Worker must fetch every patched asset, including remote-memory read cap.
 const assetVersion = (text, file) => { const m = text.match(new RegExp(file.replace(/[.]/g, '\\.') + '\\?v=([0-9.]+)')); return m && m[1]; };
@@ -211,7 +231,19 @@ assert.match(board, /房主已拒絕你的接任申請/,
 
 assert.match(index, /VERSION\.txt\?check=/,
   'the client must compare its loaded version with an uncached release marker');
-assert.match(index, /v10\.11\.67/);
+assert.match(index, /v10\.11\.68/);
+assert.match(home, /enterInFlight/,
+  'duplicate join clicks must be serialized in the UI');
+assert.match(home, /gudong:last-online-room-code:v1/,
+  'the selected room code must survive reload instead of reverting to 8888');
+assert.match(net, /active-room closed flag repair failed/,
+  'legacy closed flags on active matches must be repaired without resetting the game');
+assert.match(net, /pre-start departure releases its waiting seat completely/,
+  'waiting-room leave must not leak a lobby-wanderer status');
+assert.match(net, /pagehide spectator cleanup failed/,
+  'window-close cleanup must attempt to remove that tab observer presence');
+assert.match(net, /String\(spec && spec\.id \|\| ''\) !== String\(leavingObserverId\)/,
+  'closing one observer tab must not remove other observer sessions');
 
 
 const GD = require('./harness')();
