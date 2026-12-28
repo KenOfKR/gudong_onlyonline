@@ -1725,6 +1725,32 @@
     }
   };
 
+  // A takeover approval can seat a spectator while this tab is still using
+  // its obs_* session ID. Promote that tab to the trusted UID-bound player ID
+  // as soon as the room snapshot exposes the approved seat.
+  let observerPromotionKey = '';
+  GD.bus.on('room', target => {
+    if (!target || !/^obs_/.test(String(Net.myId || ''))) return;
+    const uid = nowUid();
+    if (!uid) return;
+    const seated = (target.players || []).find(player => player && !player.isBot &&
+      player.seatStatus !== 'vacant' && String(player.authUid || '') === uid);
+    if (!seated || !/^p_[A-Za-z0-9_-]{1,100}$/.test(String(seated.id || ''))) return;
+    const oldObserverId = String(Net.myId || '');
+    const key = String(target.roomId || '') + ':' + uid + ':' + String(seated.id);
+    if (observerPromotionKey === key) return;
+    observerPromotionKey = key;
+    Net.setMyId(String(seated.id));
+    Net.act(draft => {
+      const before = Array.isArray(draft.spectators) ? draft.spectators : [];
+      draft.spectators = before.filter(spec => spec &&
+        String(spec.uid || '') !== uid && String(spec.id || '') !== oldObserverId);
+      return draft.spectators.length !== before.length;
+    }).catch(error => console.warn('[room-security] approved seat observer cleanup failed', error));
+    Security.afterJoin(target).catch(error =>
+      console.warn('[room-security] approved seat security refresh deferred', error));
+  });
+
   // Read-only, runs once after /v1/seat/activate is refused (the 403 text is shared by
   // several causes). Logs only non-secret facts; UIDs are masked.
   async function diagnoseActivateDenial(code, playerId) {
