@@ -1841,17 +1841,13 @@
           r.players.splice(index, 1);
           if (!Array.isArray(r.spectators)) r.spectators = [];
           r.spectators = r.spectators.filter(s => String(s.id) !== String(leavingPlayerId));
-          // Waiting-room departures free the seat but remain visible to players
-          // in this room as a lobby wanderer until the same identity rejoins.
-          if (markLobbyWander && leavingMode === 'online') {
-            r.spectators.push({
-              id: String(leavingPlayerId),
-              uid: String(auth && auth.currentUser && auth.currentUser.uid || ''),
-              name: String(leavingPlayer && leavingPlayer.name || '玩家'),
-              lobbyWander: true,
-              lobbyWanderAt: Date.now()
-            });
-            if (r.spectators.length > 20) r.spectators.shift();
+          // A pre-start departure releases its waiting seat completely.
+          // It must not create a spectator/lobby-wanderer row that can survive
+          // into the started match and contradict the seven/eight seat count.
+          if (leavingMode === 'online') {
+            r.spectators = r.spectators.filter(spec =>
+              String(spec && spec.id || '') !== String(leavingPlayerId) &&
+              String(spec && spec.uid || '') !== String(auth && auth.currentUser && auth.currentUser.uid || ''));
           }
           if (wasHost) {
             const nextHost = r.players.find(p => p && !p.isBot);
@@ -2339,7 +2335,21 @@
       const raw = snap.data();
       
       const remote = unpackRoom(raw);
-      if (remote.closed) {
+      const remoteStatus = String(remote.status || '');
+      const remoteIsActiveGame = !['waiting', 'gameover'].includes(remoteStatus);
+      if (remote.closed === true && remoteIsActiveGame) {
+        // Legacy clients could leave a stale closed flag on an active game.
+        // Never discard an in-progress match or its local state because of it.
+        remote.closed = false;
+        if (Number(remote.rev || 0) > Number(active.rev || 0)) Net.commit(remote);
+        void Net.actOnRoom(active, draft => {
+          if (['waiting', 'gameover'].includes(String(draft.status || '')) || draft.closed !== true) return false;
+          draft.closed = false;
+          return true;
+        }, mode).catch(error => console.warn('[net] active-room closed flag repair failed', error));
+        return;
+      }
+      if (remote.closed === true && isClosedOrStaleRoom(remote)) {
         const closedRoomId = String(remote.roomId || active.roomId);
         const wasForeground = !!(room && String(room.roomId) === closedRoomId);
 
