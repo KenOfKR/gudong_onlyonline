@@ -2239,13 +2239,12 @@
   function startSpectatorHeartbeat() {
     stopSpectatorHeartbeat();
     const active = room;
-    if (!active || mode !== 'online' || !isSpectatorSeat(active, Net.myId)) return;
-    const observerId = String(Net.myId || '');
+    if (!active || mode !== 'online') return;
+    const observerId = isSpectatorSeat(active, Net.myId) ? String(Net.myId || '') : '';
     const uid = auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
     spectatorHeartbeatTimer = setInterval(() => {
       const current = room;
-      if (!current || String(current.roomId) !== String(active.roomId) ||
-          !isSpectatorSeat(current, observerId)) { stopSpectatorHeartbeat(); return; }
+      if (!current || String(current.roomId) !== String(active.roomId)) { stopSpectatorHeartbeat(); return; }
       Net.act(draft => {
         const now = Date.now();
         const before = Array.isArray(draft.spectators) ? draft.spectators : [];
@@ -2253,12 +2252,10 @@
           const seen = Number(spec && spec.lastSeen || 0);
           return !seen || now - seen <= SPECTATOR_EXPIRE_MS || String(spec.id || '') === observerId;
         });
-        const own = draft.spectators.find(spec => String(spec.id || '') === observerId);
-        if (!own) return false;
-        own.uid = uid;
-        own.lastSeen = now;
-        return true;
-      }).catch(error => console.warn('[net] 觀戰心跳更新失敗', error && error.message || error));
+        const own = observerId ? draft.spectators.find(spec => String(spec.id || '') === observerId) : null;
+        if (own) { own.uid = uid; own.lastSeen = now; }
+        return draft.spectators.length !== before.length || !!own;
+      }).catch(error => console.warn('[net] 觀戰 presence 回收/心跳失敗', error && error.message || error));
     }, SPECTATOR_HEARTBEAT_MS);
   }
 
