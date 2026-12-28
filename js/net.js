@@ -1927,8 +1927,9 @@
         const online = source === 'online';
         const validIndex = p => Number.isInteger(Number(p && p.seatIndex)) &&
           Number(p.seatIndex) >= 0 && Number(p.seatIndex) < 8;
-        const occupiedIndexes = new Set(activeSeats.filter(validIndex).map(p => Number(p.seatIndex)));
-        const readyPlayers = activeSeats.filter(p => !p.isBot &&
+        const seatHolders = activeSeats.filter(p => !p.isBot);
+        const occupiedIndexes = new Set(seatHolders.filter(validIndex).map(p => Number(p.seatIndex)));
+        const readyPlayers = seatHolders.filter(p =>
           String(p.seatStatus || 'active') === 'active' && validIndex(p));
         const readyIndexes = new Set(readyPlayers.map(p => Number(p.seatIndex)));
         const humans = online
@@ -1942,10 +1943,11 @@
           ? Math.max(0, 8 - occupiedIndexes.size)
           : pList.filter(p => p && p.seatStatus === 'vacant').length;
         const total = online ? readyIndexes.size : activeSeats.length;
+        const bots = activeSeats.filter(p => p.isBot).length;
 
         out.push({
           code: data.roomId, source, status: data.status, round: (data.currentRoundIdx || 0) + 1,
-          humans, away, total, vacancies,
+          humans, away, bots, total, vacancies,
           updatedAt: data.updatedAt || 0, mode: data.mode || source
         });
 
