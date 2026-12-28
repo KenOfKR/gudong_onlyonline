@@ -469,7 +469,7 @@
     b.textContent = gem ? 'Gemini 雲端大腦' : 'Gemini 等待模式';
     b.className = 'stamp ' + (gem ? 'blue' : '');
     UI.text('modeHint', Net.onlineAvailable()
-      ? '單人推演請使用「古董局中局小幫手」；多人連線需至少 5 位真人，最多補 3 位電腦。'
+      ? '單人推演請使用「古董局中局小幫手」；多人連線必須 8 位真人，線上不補電腦。'
       : '目前無法連線 Firebase，多人連線暫不可用；單人推演請使用「古董局中局小幫手」。');
     UI.byId('btnOnline').disabled = false;
     UI.text('authHint', Net.user ? `已登入：${Net.user.name}` : '');
