@@ -1269,7 +1269,7 @@
       voteProgress: r.voteProgress || null,
       lobbyPlayers: (r.players || []).map(p => ({
         id: p.id, name: p.name, isBot: p.isBot,
-        seatStatus: p.seatStatus || 'active', seatIndex: Number(p.seatIndex),
+        seatStatus: p.seatStatus || 'active',
         replacedHumanId: p.replacedHumanId || '', reclaimable: p.reclaimable === true
       }))
     };
