@@ -369,6 +369,9 @@ assert(joinFlow.includes('requireFreshRoomReservation: workerFreshReservation'),
 assert(joinFlow.includes('if (requireExistingRoom && !existing)') &&
   joinFlow.includes('if (requireExistingRoom && existing && isClosedOrStaleRoom(existing))'),
   'lobby joins must preserve the requested room and never create a replacement host room');
+assert(joinFlow.includes("if (mode === 'online' && requireExistingRoom)") &&
+  joinFlow.includes('擅自更換房主'),
+  'an existing online room with an unresolved host identity must reject the join rather than promote the joining player');
 assert(joinFlow.includes("replaceClosedOrStale: mode === 'online' && startFreshRoom"),
   'only fresh online joins may request closed-room replacement');
 const secureJoinFlow = body(security, '  Net.join = async options => {', '  // Read-only, runs once after /v1/seat/activate');
