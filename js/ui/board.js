@@ -30,7 +30,7 @@
     const cooldown = notice.status === 'rejected'
       ? (remaining > 0 ? `・冷卻剩餘 ${Math.ceil(remaining / 1000)} 秒` : '・冷卻已結束，可重新申請')
       : '';
-    return ` <span class="xs" style="display:inline-flex;align-items:center;gap:6px;color:${notice.status === 'rejected' ? '#b91c1c' : '#166534'};font-weight:800">${U.esc(notice.message || '')}${cooldown}<button type="button" class="btn" data-act="dismiss-seat-decision" data-room-id="${U.esc(roomId)}" style="padding:1px 6px;font-size:10px">知道了</button></span>`;
+    return ` <span class="xs" style="display:inline-flex;align-items:center;gap:6px;color:${notice.status === 'rejected' ? '#b91c1c' : '#166534'};font-weight:800">${U.esc(notice.message || '')}${cooldown}<button type="button" class="btn" data-act="dismiss-seat-decision" data-arg="${U.esc(roomId)}" style="padding:1px 6px;font-size:10px">知道了</button></span>`;
   }
 
   const PHASE = {
