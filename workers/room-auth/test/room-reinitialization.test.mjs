@@ -37,7 +37,9 @@ test('closed or stale room can be reserved in a fresh generation without reusing
   assert.equal(__test.generationMatches({ generation }, ''), false);
 
   const now = Date.now();
-  assert.equal(__test.isRoomClosedOrStale({ closed: true, updatedAt: now }, now), true);
+  assert.equal(__test.isRoomClosedOrStale({ closed: true, status: 'waiting', updatedAt: now }, now), true);
+  assert.equal(__test.isRoomClosedOrStale({ closed: true, status: 'playing', updatedAt: now }, now), false,
+    'even an explicitly closed active game must not be silently replaced');
   assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'waiting', updatedAt: now - 600001 }, now), true);
   assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'gameover', updatedAt: now - 600001 }, now), true);
   for (const status of ['playing', 'discussion', 'voting', 'person_voting']) {
