@@ -734,11 +734,10 @@
     const players = Array(8).fill(null);
     U.seated(room).forEach(p => {
       const index = Number(p.seatIndex);
+      // Never shift a duplicate/malformed seat into another player's physical
+      // position. The encrypted seatBackup below will preserve the true color
+      // and let the trusted host repair the missing index.
       if (Number.isInteger(index) && index >= 0 && index < 8 && !players[index]) players[index] = p;
-      else {
-        const free = players.findIndex(slot => !slot);
-        if (free >= 0) players[free] = p; // visual fallback only for malformed legacy room data
-      }
     });
     const backupBySeat = new Map((Array.isArray(room.seatBackup) ? room.seatBackup : [])
       .filter(player => player && Number.isInteger(Number(player.seatIndex)))
