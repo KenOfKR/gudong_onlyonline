@@ -190,6 +190,8 @@ assert.match(net, /throwOnFinalError: true/,
   'join transactions must surface their original Firebase errors');
 assert.match(net, /joinFailureReason \|\|/,
   'join callback failures must expose a specific reason instead of a silent generic failure');
+assert.match(net, /catch \(error\) \{\s*room = null;\s*throw error;/,
+  'a failed join must clear the local room reference before showing the error');
 assert.match(home, /catch \(e\) \{ UI\.toast\('加入失敗：' \+ String\(e && e\.message/,
   'the join UI must display the original error message to the user');
 assert.match(board, /room\.currentTurnPlayerId/,
@@ -400,6 +402,7 @@ async function joinCloudRoom(initialRoom, concurrentRoom = null, joinOptions = {
     joined,
     error,
     stored: fake.documents.get(fake.roomPath),
+    roomAfterError: testGD.Net.room(),
     hadRace: !!concurrentRoom
   };
 }
@@ -492,6 +495,8 @@ function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
     { addPlayerError: '原始加入錯誤' });
   assert.strictEqual(throwingJoin.error && throwingJoin.error.message, '原始加入錯誤',
     'the exact original join callback error must reach the caller');
+  assert.strictEqual(throwingJoin.roomAfterError, null,
+    'a failed join must not leave a stale local room active');
 
   // Worker rotates the trusted generation after deciding the old room is stale.
   // A stale tab can refresh the public updatedAt before Net.join starts; the
