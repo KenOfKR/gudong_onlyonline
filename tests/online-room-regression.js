@@ -248,6 +248,37 @@ assert.match(net, /String\(s\.id\) !== leavingObserverId/,
 
 
 const GD = require('./harness')();
+
+function makeOnlineStartRoom(code) {
+  const room = GD.Engine.newRoom(code, 'online-host');
+  room.mode = 'online';
+  for (let i = 0; i < 8; i++) {
+    const player = GD.Engine.addPlayer(room, { id: 'online-player-' + i, name: '真人' + i, isBot: false });
+    player.seatStatus = 'active';
+  }
+  return room;
+}
+const onlineStartRoom = makeOnlineStartRoom('ONLINESTART');
+onlineStartRoom.spectators = [
+  { id: 'old-lobby-player', name: '已離席者', lobbyWander: true },
+  { id: 'real-observer', name: '觀戰者', lastSeen: Date.now() }
+];
+assert.strictEqual(GD.Engine.start(onlineStartRoom), true,
+  'eight active humans with stable physical indexes should start');
+assert.strictEqual(onlineStartRoom.spectators.some(person => person.lobbyWander === true), false,
+  'legacy pre-start lobby wanderers must not leak into the started match');
+assert.strictEqual(onlineStartRoom.spectators.some(person => person.id === 'real-observer'), true,
+  'real spectator sessions must remain visible after the match starts');
+
+const awayStartRoom = makeOnlineStartRoom('ONLINEAWAY');
+awayStartRoom.players[3].seatStatus = 'away';
+assert.strictEqual(GD.Engine.start(awayStartRoom), false,
+  'an away seat must prevent an online game from starting');
+const duplicateIndexRoom = makeOnlineStartRoom('ONLINEDUPINDEX');
+duplicateIndexRoom.players[7].seatIndex = duplicateIndexRoom.players[0].seatIndex;
+assert.strictEqual(GD.Engine.start(duplicateIndexRoom), false,
+  'duplicate physical seat indexes must block online start instead of being silently reindexed');
+
 const seatRoom = GD.Engine.newRoom('SEATRETURN', 'host-player');
 GD.Engine.addPlayer(seatRoom, { id: 'host-player', name: '房主', isBot: false });
 seatRoom.seatReservations['guest-player'] = { seatIndex: 6, updatedAt: Date.now() };
