@@ -1535,6 +1535,7 @@
     }
   };
   GD.RoomSecurity = Security;
+  Security.cleanupStaleRooms = async () => workerRequest('/v1/rooms/cleanup', {});
 
   Security.activateOwnSeat = async room => {
     if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) {
