@@ -41,8 +41,8 @@ service cloud.firestore {
       return get(roomPath(roomDocId)).data;
     }
     function isBoundIdentity(roomDocId, playerId, uid) {
-      let root = get(securityPath(roomDocId)).data;
-      let room = roomData(roomDocId);
+      let root = exists(securityPath(roomDocId)) ? get(securityPath(roomDocId)).data : {};
+      let room = exists(roomPath(roomDocId)) ? roomData(roomDocId) : {};
       let seatRef = seatPathForGeneration(roomDocId, playerId, root.get('generation', ''));
       let uidRef = uidPathForGeneration(roomDocId, uid, root.get('generation', ''));
       let seatExists = exists(seatRef);
@@ -74,8 +74,8 @@ service cloud.firestore {
       return request.auth != null && isBoundIdentity(roomDocId, playerId, request.auth.uid);
     }
     function isBoundRoomUser(roomDocId) {
-      let root = get(securityPath(roomDocId)).data;
-      let room = roomData(roomDocId);
+      let root = exists(securityPath(roomDocId)) ? get(securityPath(roomDocId)).data : {};
+      let room = exists(roomPath(roomDocId)) ? roomData(roomDocId) : {};
       let uid = request.auth != null ? request.auth.uid : '';
       let uidRef = uidPathForGeneration(roomDocId, uid, root.get('generation', ''));
       let uidExists = request.auth != null && exists(uidRef);
