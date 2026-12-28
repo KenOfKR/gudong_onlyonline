@@ -10,6 +10,7 @@ const engine = fs.readFileSync(path.join(root, 'js/core/engine.js'), 'utf8');
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 const board = fs.readFileSync(path.join(root, 'js/ui/board.js'), 'utf8');
+const home = fs.readFileSync(path.join(root, 'js/ui/home.js'), 'utf8');
 
 function body(source, start, end) {
   const a = source.indexOf(start);
@@ -181,6 +182,18 @@ assert.match(net, /addEventListener\('pagehide'/,
   'closing an observer tab must attempt immediate presence cleanup');
 assert.match(net, /return !!\(target && staleEligible/,
   'a closed flag must not make an active match eligible for replacement');
+assert.match(net, /data\.closed && staleEligible/,
+  'a legacy closed flag must not hide an active match from the lobby');
+assert.match(net, /activeGameRoom && r\.closed === true\) r\.closed = false/,
+  'joining a legacy active room must clear its stale closed flag without replacing the game');
+assert.match(net, /throwOnFinalError: true/,
+  'join transactions must surface their original Firebase errors');
+assert.match(net, /joinFailureReason \|\|/,
+  'join callback failures must expose a specific reason instead of a silent generic failure');
+assert.match(net, /catch \(error\) \{\s*room = null;\s*throw error;/,
+  'a failed join must clear the local room reference before showing the error');
+assert.match(home, /catch \(e\) \{ UI\.toast\('加入失敗：' \+ String\(e && e\.message/,
+  'the join UI must display the original error message to the user');
 assert.match(board, /room\.currentTurnPlayerId/,
   'the active first player must not be marked complete before acting');
 assert.match(board, /String\(active\.hostId \|\| ''\) !== String\(Net\.myId \|\| ''\)/,
@@ -198,7 +211,7 @@ assert.match(board, /房主已拒絕你的接任申請/,
 
 assert.match(index, /VERSION\.txt\?check=/,
   'the client must compare its loaded version with an uncached release marker');
-assert.match(index, /v10\.11\.66/);
+assert.match(index, /v10\.11\.67/);
 
 
 const GD = require('./harness')();
@@ -365,6 +378,9 @@ async function joinCloudRoom(initialRoom, concurrentRoom = null, joinOptions = {
     firestore: () => fake.db,
     auth: () => auth
   };
+  if (joinOptions.addPlayerError) {
+    testGD.Engine.addPlayer = () => { throw new Error(String(joinOptions.addPlayerError)); };
+  }
   testGD.Net.init();
   testGD.Net.setMyId('p_regression_new_host');
   let joined = null;
@@ -375,6 +391,7 @@ async function joinCloudRoom(initialRoom, concurrentRoom = null, joinOptions = {
       name: '新房主',
       asMode: 'online',
       fillBots: false,
+      spectatorOnly: joinOptions.spectatorOnly === true,
       _workerFreshReservation: joinOptions.workerFreshReservation === true
     });
   } catch (caught) {
@@ -385,12 +402,13 @@ async function joinCloudRoom(initialRoom, concurrentRoom = null, joinOptions = {
     joined,
     error,
     stored: fake.documents.get(fake.roomPath),
+    roomAfterError: testGD.Net.room(),
     hadRace: !!concurrentRoom
   };
 }
 
-function oldFullRoom(closed, updatedAt, status = 'waiting') {
-  const players = Array.from({ length: 8 }, (_, index) => ({
+function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
+  const players = Array.from({ length: playerCount }, (_, index) => ({
     id: 'p_old_' + index,
     name: '舊玩家' + index,
     isBot: false,
@@ -462,6 +480,23 @@ function oldFullRoom(closed, updatedAt, status = 'waiting') {
     'a stale active game must not silently replace its host');
   assert.ok(staleLive.joined.spectators.some(person => person.id === newPlayerId),
     'a new account entering a stale active game may only appear as a spectator');
+
+  const closedLive = await joinCloudRoom(oldFullRoom(true, now - 11 * 60 * 1000, 'playing'), null,
+    { spectatorOnly: true });
+  assert.ifError(closedLive.error);
+  assert.strictEqual(closedLive.joined.closed, false,
+    'a legacy active room incorrectly marked closed must be reopened, not replaced');
+  assert.strictEqual(closedLive.joined.status, 'playing',
+    'reopening a legacy active room must preserve its live status');
+  assert.deepStrictEqual(closedLive.joined.players.map(p => p.id), oldFullRoom(false, now, 'playing').playerIds,
+    'reopening a legacy active room must preserve every original player ID');
+
+  const throwingJoin = await joinCloudRoom(oldFullRoom(false, now, 'waiting', 7), null,
+    { addPlayerError: '原始加入錯誤' });
+  assert.strictEqual(throwingJoin.error && throwingJoin.error.message, '原始加入錯誤',
+    'the exact original join callback error must reach the caller');
+  assert.strictEqual(throwingJoin.roomAfterError, null,
+    'a failed join must not leave a stale local room active');
 
   // Worker rotates the trusted generation after deciding the old room is stale.
   // A stale tab can refresh the public updatedAt before Net.join starts; the
