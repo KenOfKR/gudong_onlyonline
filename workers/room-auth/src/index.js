@@ -389,30 +389,27 @@ function roomUpdatedAtMs(room) {
 }
 // Only Worker-owned Root timestamps count as presence evidence. Never accept
 // a browser-writable room.updatedAt/lastActivityAt as proof that people remain.
-function roomLastActivityMs(room, root = null, roomUpdateTime = '') {
-  // Root markers are Admin-written and authoritative. A browser updateTime
-  // must never override an existing trusted Root activity timestamp.
+function roomLastActivityMs(room, root = null) {
+  // Only Worker-owned Root markers or the Rules-protected Worker Room marker
+  // count as presence. A generic Firestore document updateTime is not proof
+  // that a human is still in the room and cannot extend the idle deadline.
   const rootActivity = Math.max(
     timestampMs(root && root.lastActivityAt),
     timestampMs(root && root.heartbeatAt)
   );
   if (rootActivity > 0) return rootActivity;
-  const roomActivity = timestampMs(room && room.lastActivityAt);
-  if (roomActivity > 0) return roomActivity;
-  // Legacy documents without Worker markers use Firestore's server updateTime
-  // once, then the scheduled sweep freezes it into protected activity fields.
-  return timestampMs(roomUpdateTime);
+  return timestampMs(room && room.lastActivityAt);
 }
-function isRoomIdle(room, root, now = Date.now(), roomUpdateTime = '') {
-  const lastActivityAt = roomLastActivityMs(room, root, roomUpdateTime);
+function isRoomIdle(room, root, now = Date.now()) {
+  const lastActivityAt = roomLastActivityMs(room, root);
   return !lastActivityAt || now - lastActivityAt > ROOM_IDLE_TIMEOUT_MS;
 }
-function isRoomClosedOrStale(room, now, root = null, roomUpdateTime = '') {
+function isRoomClosedOrStale(room, now, root = null) {
   if ((room && room.forcedClosed === true) || (root && root.forcedClosed === true)) return true;
   const status = String(room && room.status || '');
   const manuallyClosedLobby = room && room.closed === true &&
     (status === 'waiting' || status === 'gameover');
-  return !!manuallyClosedLobby || isRoomIdle(room, root, now, roomUpdateTime);
+  return !!manuallyClosedLobby || isRoomIdle(room, root, now);
 }
 function forceClosedError() {
   return new HttpError(410, '此房間已因長時間沒有真人活動而強制關閉，不能重新加入或恢復。請建立新房間。', false, 'ROOM_FORCE_CLOSED');
@@ -423,7 +420,7 @@ function assertRoomJoinable(room, root) {
 async function forceCloseRoom(env, token, code, roomSnap, rootSnap, now = Date.now(), reason = 'idle-timeout') {
   const room = roomSnap && roomSnap.data || {};
   const root = rootSnap && rootSnap.data || {};
-  const lastActivityAt = roomLastActivityMs(room, root, roomSnap && roomSnap.updateTime || '');
+  const lastActivityAt = roomLastActivityMs(room, root);
   const closedAt = Number(now);
   const rootPatch = {
     roomDocId: ROOM_PREFIX + code,
@@ -641,7 +638,7 @@ async function ensureSeat(request, env, uid, body) {
   // The idle limit applies to every room state, not only waiting/gameover.
   // A valid active-human presence ping is the only way to refresh this clock.
   if (roomSnap && roomSnap.data && roomSnap.data.closed !== true &&
-      isRoomIdle(roomSnap.data || {}, rootSnap && rootSnap.data || {}, now, roomSnap.updateTime || '')) {
+      isRoomIdle(roomSnap.data || {}, rootSnap && rootSnap.data || {}, now)) {
     await forceCloseRoom(env, token, code, roomSnap, rootSnap, now, 'idle-timeout');
     throw forceClosedError();
   }
@@ -1541,7 +1538,7 @@ async function heartbeat(env, token, uid, code) {
   }
   const playerId = String(uidSnap.data.playerId || '');
   const seatSnap = await firestoreGet(env, token, seatDocPath(code, playerId, generation));
-  if (isRoomIdle(roomSnap.data || {}, root, Date.now(), roomSnap.updateTime || '')) {
+  if (isRoomIdle(roomSnap.data || {}, root, Date.now())) {
     await forceCloseRoom(env, token, code, roomSnap, rootSnap, Date.now(), 'idle-timeout');
     throw forceClosedError();
   }
@@ -1877,7 +1874,7 @@ async function authorizeRoomStart(env, token, uid, code) {
   }
   const root = rootSnap.data || {};
   assertRoomJoinable(roomSnap.data || {}, root);
-  if (isRoomIdle(roomSnap.data || {}, root, Date.now(), roomSnap.updateTime || '')) {
+  if (isRoomIdle(roomSnap.data || {}, root, Date.now())) {
     await forceCloseRoom(env, token, code, roomSnap, rootSnap, Date.now(), 'idle-timeout');
     throw forceClosedError();
   }
@@ -1923,7 +1920,7 @@ async function recordRoomPresence(env, token, uid, code) {
   const root = rootSnap.data || {};
   assertRoomJoinable(publicRoom, root);
   const activityNow = Date.now();
-  if (isRoomIdle(publicRoom, root, activityNow, roomSnap.updateTime || '')) {
+  if (isRoomIdle(publicRoom, root, activityNow)) {
     await forceCloseRoom(env, token, code, roomSnap, rootSnap, activityNow, 'idle-timeout');
     throw forceClosedError();
   }
@@ -1989,7 +1986,7 @@ async function sweepStaleRooms(env, options = {}) {
     const root = rootSnap && rootSnap.data || {};
     if (room.forcedClosed === true && root.forcedClosed === true) continue;
     const tombstoned = room.forcedClosed === true || root.forcedClosed === true;
-    const idle = !tombstoned && isRoomIdle(room, root, now, roomSnap.updateTime || '');
+    const idle = !tombstoned && isRoomIdle(room, root, now);
     if (tombstoned || idle) {
       try {
         await forceCloseRoom(env, token, code, roomSnap, rootSnap, now,
@@ -2009,7 +2006,7 @@ async function sweepStaleRooms(env, options = {}) {
     // New client writes to public updatedAt cannot extend this baseline.
     const hasRootActivity = timestampMs(root.lastActivityAt) > 0;
     const hasRoomActivity = timestampMs(room.lastActivityAt) > 0;
-    const baseline = roomLastActivityMs(room, root, roomSnap.updateTime || '');
+    const baseline = roomLastActivityMs(room, root);
     const migrationWrites = [];
     if (baseline > 0 && !hasRoomActivity) {
       migrationWrites.push(patchWrite(env, roomDocPath(code),
