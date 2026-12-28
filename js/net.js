@@ -1270,6 +1270,7 @@
       lobbyPlayers: (r.players || []).map(p => ({
         id: p.id, name: p.name, isBot: p.isBot,
         seatStatus: p.seatStatus || 'active',
+        seatIndex: Number.isInteger(Number(p.seatIndex)) ? Number(p.seatIndex) : null,
         replacedHumanId: p.replacedHumanId || '', reclaimable: p.reclaimable === true
       }))
     };
@@ -1841,17 +1842,13 @@
           r.players.splice(index, 1);
           if (!Array.isArray(r.spectators)) r.spectators = [];
           r.spectators = r.spectators.filter(s => String(s.id) !== String(leavingPlayerId));
-          // Waiting-room departures free the seat but remain visible to players
-          // in this room as a lobby wanderer until the same identity rejoins.
-          if (markLobbyWander && leavingMode === 'online') {
-            r.spectators.push({
-              id: String(leavingPlayerId),
-              uid: String(auth && auth.currentUser && auth.currentUser.uid || ''),
-              name: String(leavingPlayer && leavingPlayer.name || '玩家'),
-              lobbyWander: true,
-              lobbyWanderAt: Date.now()
-            });
-            if (r.spectators.length > 20) r.spectators.shift();
+          // A pre-start departure releases its waiting seat completely.
+          // It must not create a spectator/lobby-wanderer row that can survive
+          // into the started match and contradict the seven/eight seat count.
+          if (leavingMode === 'online') {
+            r.spectators = r.spectators.filter(spec =>
+              String(spec && spec.id || '') !== String(leavingPlayerId) &&
+              String(spec && spec.uid || '') !== String(auth && auth.currentUser && auth.currentUser.uid || ''));
           }
           if (wasHost) {
             const nextHost = r.players.find(p => p && !p.isBot);
@@ -1919,6 +1916,7 @@
     async lobby() {
       const now = Date.now(), out = [];
       let candidateToAdopt = null;
+      Net.lobbyError = '';
 
       const consider = (data, source) => {
         if (!data || !data.roomId) return;
@@ -1928,12 +1926,30 @@
 
         const pList = data.lobbyPlayers || data.players || [];
         const activeSeats = pList.filter(p => p && p.seatStatus !== 'vacant');
-        const humans = activeSeats.filter(p => !p.isBot).map(p => p.name);
-        const vacancies = pList.filter(p => p && p.seatStatus === 'vacant').length;
+        const online = source === 'online';
+        const validIndex = p => p && p.seatIndex !== null && p.seatIndex !== undefined &&
+          Number.isInteger(Number(p.seatIndex)) && Number(p.seatIndex) >= 0 && Number(p.seatIndex) < 8;
+        const seatHolders = activeSeats.filter(p => !p.isBot);
+        const hasSeatIndexData = online && pList.some(validIndex);
+        const occupiedIndexes = new Set(seatHolders.filter(validIndex).map(p => Number(p.seatIndex)));
+        const readyPlayers = seatHolders.filter(p => String(p.seatStatus || 'active') === 'active');
+        const readyIndexes = new Set(readyPlayers.filter(validIndex).map(p => Number(p.seatIndex)));
+        const humans = online && hasSeatIndexData
+          ? [...readyPlayers.reduce((map, p) => map.set(Number(p.seatIndex), p), new Map()).values()].map(p => p.name)
+          : readyPlayers.map(p => p.name);
+        const awayPlayers = seatHolders.filter(p => p.seatStatus === 'away');
+        const away = online && seatIndexesComplete
+          ? [...awayPlayers.filter(validIndex).reduce((map, p) => map.set(Number(p.seatIndex), p), new Map()).values()].map(p => p.name)
+          : awayPlayers.map(p => p.name);
+        const vacancies = online
+          ? (hasSeatIndexData ? Math.max(0, 8 - occupiedIndexes.size) : Math.max(0, 8 - activeSeats.length))
+          : pList.filter(p => p && p.seatStatus === 'vacant').length;
+        const total = online && hasSeatIndexData ? readyIndexes.size : (online ? readyPlayers.length : activeSeats.length);
+        const bots = activeSeats.filter(p => p.isBot).length;
 
         out.push({
           code: data.roomId, source, status: data.status, round: (data.currentRoundIdx || 0) + 1,
-          humans, total: activeSeats.length, vacancies,
+          humans, away, bots, total, vacancies,
           updatedAt: data.updatedAt || 0, mode: data.mode || source
         });
 
@@ -2001,7 +2017,10 @@
                 now - (data.updatedAt || 0) > C.ROOM_STALE_MS) staleOnline.push(d.ref);
             consider(data, 'online');
           });
-        } catch (e) { console.warn('[net] 大廳讀取失敗', e && e.message); }
+        } catch (e) {
+          Net.lobbyError = String(e && e.message || e || '未知錯誤');
+          console.warn('[net] 大廳讀取失敗', Net.lobbyError);
+        }
       }
       const localCandidates = [];
       GD.store.keys(C.STORAGE.room).forEach(k => {
@@ -2339,7 +2358,21 @@
       const raw = snap.data();
       
       const remote = unpackRoom(raw);
-      if (remote.closed) {
+      const remoteStatus = String(remote.status || '');
+      const remoteIsActiveGame = !['waiting', 'gameover'].includes(remoteStatus);
+      if (remote.closed === true && remoteIsActiveGame) {
+        // Legacy clients could leave a stale closed flag on an active game.
+        // Never discard an in-progress match or its local state because of it.
+        remote.closed = false;
+        if (Number(remote.rev || 0) > Number(active.rev || 0)) Net.commit(remote);
+        void Net.actOnRoom(active, draft => {
+          if (['waiting', 'gameover'].includes(String(draft.status || '')) || draft.closed !== true) return false;
+          draft.closed = false;
+          return true;
+        }, mode).catch(error => console.warn('[net] active-room closed flag repair failed', error));
+        return;
+      }
+      if (remote.closed === true && isClosedOrStaleRoom(remote)) {
         const closedRoomId = String(remote.roomId || active.roomId);
         const wasForeground = !!(room && String(room.roomId) === closedRoomId);
 

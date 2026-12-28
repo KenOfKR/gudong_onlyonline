@@ -562,12 +562,23 @@
     if (!room || !Array.isArray(room.players) ||
         room.players.length !== 8 || (room.status !== 'waiting' && room.status !== 'gameover')) return false;
     if (isOnlineRoom(room)) {
-      const humanCount = room.players.filter(player => player && !player.isBot).length;
+      const humanCount = room.players.filter(player => player && !player.isBot &&
+        String(player.seatStatus || 'active') === 'active').length;
       const botCount = room.players.filter(player => player && player.isBot).length;
-      if (humanCount !== 8 || botCount !== 0 ||
-          room.players.some(player => player && player.seatStatus === 'vacant')) return false;
+      const indexes = room.players.map(player => Number(player && player.seatIndex));
+      // Online physical seats are immutable at start. Do not silently repair or
+      // compact duplicate/missing indexes: pause and require the roster to be fixed.
+      if (humanCount !== 8 || botCount !== 0 || room.players.length !== 8 ||
+          room.players.some(player => !player || player.seatStatus === 'vacant' || player.seatStatus === 'away') ||
+          indexes.some(index => !Number.isInteger(index) || index < 0 || index > 7) ||
+          new Set(indexes).size !== 8) return false;
+      // A player who left the waiting lobby no longer owns a seat in this match.
+      // Clear legacy wanderer markers at the transition; true spectator sessions stay.
+      room.spectators = (room.spectators || []).filter(spectator =>
+        !spectator || spectator.lobbyWander !== true);
+    } else {
+      repairSeatIndexes(room);
     }
-    repairSeatIndexes(room);
     if (!Engine.assignRoles(room)) return false;
 
     const deck = U.shuffle([...GD.ZODIAC]);

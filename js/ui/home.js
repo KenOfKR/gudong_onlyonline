@@ -461,7 +461,18 @@
   /* ---------------- 輸入與狀態提示 ---------------- */
   const name = () => (UI.byId('inName').value.trim() || '掌眼人').slice(0, 10);
   const code = () => (UI.byId('inRoom').value.replace(/\D/g, '').padStart(4, '0').slice(-4));
-  UI.on('roll', () => { UI.byId('inRoom').value = String(1000 + Math.floor(Math.random() * 9000)); });
+  const ROOM_CODE_STORAGE_KEY = 'gudong:last-online-room-code:v1';
+  const savedRoomCode = String(GD.store.get(ROOM_CODE_STORAGE_KEY, '') || '');
+  if (/^\d{4}$/.test(savedRoomCode)) UI.byId('inRoom').value = savedRoomCode;
+  UI.byId('inRoom').addEventListener('input', () => {
+    const value = code();
+    if (/^\d{4}$/.test(value)) GD.store.set(ROOM_CODE_STORAGE_KEY, value);
+  });
+  UI.on('roll', () => {
+    const value = String(1000 + Math.floor(Math.random() * 9000));
+    UI.byId('inRoom').value = value;
+    GD.store.set(ROOM_CODE_STORAGE_KEY, value);
+  });
 
   function renderHints() {
     const gem = GD.Gemini.enabled();
@@ -478,12 +489,20 @@
   GD.bus.on('auth', u => { if (u && !UI.byId('inName').value.trim()) UI.byId('inName').value = u.name; renderHints(); });
 
   /* ---------------- 開局（進入房間時自動停止大廳音樂並隱藏漂浮視窗） ---------------- */
+  let enterInFlight = false;
   async function enter(asMode, fillBots) {
+    if (enterInFlight) {
+      UI.toast('加入流程仍在處理中，請勿重複點擊。', 'warn');
+      return;
+    }
+    enterInFlight = true;
     const n = name();
+    const roomCode = code();
     GD.store.set(C.STORAGE.name, n);
+    if (/^\d{4}$/.test(roomCode)) GD.store.set(ROOM_CODE_STORAGE_KEY, roomCode);
     try {
       stopAllLobbyMedia();
-      const joined = await Net.join({ code: code(), name: n, asMode, fillBots });
+      const joined = await Net.join({ code: roomCode, name: n, asMode, fillBots });
       if (asMode === 'online' && Net.mode() === 'solo') UI.toast('無法連線至雲端，已改用單人本機模式', 'warn');
       GD.UI.showBoard();
       if (fillBots) {
@@ -513,22 +532,36 @@
           if (!started) UI.toast('開局前房間名單或授權狀態已變動，請重新確認後再開始。', 'warn');
         }
       }
-    } catch (e) { UI.toast('加入失敗：' + String(e && e.message || e || '未知錯誤'), 'warn'); }
+    } catch (e) {
+      UI.toast('加入失敗：' + String(e && e.message || e || '未知錯誤'), 'warn');
+    } finally {
+      enterInFlight = false;
+    }
   }
   UI.on('online', () => enter('online', false));
-  UI.on('join', (c, el) => { UI.byId('inRoom').value = c; enter(el.dataset.mode === 'solo' ? 'solo' : 'online', false); });
+  UI.on('join', (c, el) => {
+    if (enterInFlight) {
+      UI.toast('加入流程仍在處理中，請勿重複點擊。', 'warn');
+      return;
+    }
+    UI.byId('inRoom').value = c;
+    enter(el.dataset.mode === 'solo' ? 'solo' : 'online', false);
+  });
 
   /* ---------------- 進行中房間列表（30 分鐘自動清理）---------------- */
   const PH = { waiting: '等待入座', playing: '查驗中', discussion: '發言中', voting: '投票中', person_voting: '鑑人中', gameover: '已結束' };
   async function renderLobby() {
     UI.html('lobbyList', '<div class="xs mute">載入中…</div>');
     const list = await Net.lobby();
+    const emptyMessage = Net.lobbyError
+      ? `<div class="xs mute">大廳讀取失敗：${U.esc(Net.lobbyError)}。請稍後重試。</div>`
+      : '<div class="xs mute">目前沒有進行中的房間。</div>';
     UI.html('lobbyList', list.length ? list.map(r => `
       <div class="lobby-item">
         <div><span class="code">${r.code}</span> <span class="tag" style="background:#fdf8ee">${r.source === 'online' ? '🌐 連線' : '💻 本機'}</span>
-          <div class="xs mute">${PH[r.status] || r.status}・第 ${r.round} 回合・${r.total}/8 人${r.vacancies ? '・空位 ' + r.vacancies : ''}・${U.esc(r.humans.join('、') || '全電腦')}・${U.ago(Date.now() - r.updatedAt)}</div></div>
+          <div class="xs mute">${PH[r.status] || r.status}・第 ${r.round} 回合・${r.source === 'online' ? '真人 ' + r.total + '/8' : r.total + '/8 人'}${r.vacancies ? '・空位 ' + r.vacancies : ''}${r.away && r.away.length ? '・暫離 ' + U.esc(r.away.join('、')) : ''}${r.bots ? '・電腦 ' + r.bots : ''}・${U.esc(r.humans.join('、') || '尚無真人')}・${U.ago(Date.now() - r.updatedAt)}</div></div>
         <button class="btn ${r.status === 'waiting' ? 'jade' : ''}" data-act="join" data-arg="${r.code}" data-mode="${r.source}">${r.status === 'waiting' ? '加入' : '回到牌桌'}</button>
-      </div>`).join('') : '<div class="xs mute">目前沒有進行中的房間。</div>');
+      </div>`).join('') : emptyMessage);
   }
   UI.on('lobby', renderLobby);
   setInterval(() => { if (!UI.byId('home').hidden) renderLobby(); }, C.LOBBY_REFRESH_MS);

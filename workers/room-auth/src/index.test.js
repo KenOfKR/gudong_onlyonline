@@ -323,6 +323,8 @@ test('approved takeover preserves game state and atomically transfers UID bindin
   assert.equal(room.personVotes[newPlayerId], 'p_host');
   assert.equal(room.spectators.some(s => s.id === newPlayerId), false);
   assert.equal(room.seatTakeoverRequests.p_old, undefined);
+  assert.equal(room.seatTakeoverDecisions[newPlayerId].status, 'approved');
+  assert.equal(room.seatTakeoverDecisions[newPlayerId].requestId, request.requestId);
   assert.equal(root.vacantSeats.p_old, undefined);
   assert.equal(root.activeBindings.p_old, undefined);
   assert.equal(root.activeBindings[newPlayerId], 'uid-new');
@@ -342,6 +344,10 @@ test('reject applies a 30-second UID cooldown but leaves the vacancy open to ano
   const room = readRoomRecord(fixture);
   const root = fixture.docs.get(rootPath).data;
   assert.equal(room.seatTakeoverRequests.p_old, undefined);
+  assert.equal(room.seatTakeoverDecisions[request.playerId].status, 'rejected',
+    'the rejection must remain in the room after the 30-second cooldown expires');
+  assert.equal(room.seatTakeoverDecisions[request.playerId].requestId, request.requestId);
+  assert.equal(room.seatTakeoverDecisions[request.playerId].retryAfterAt, result.retryAfter);
   assert.ok(room.seatTakeoverCooldowns[request.playerId] > Date.now());
   assert.ok(root.takeoverCooldowns['uid-rejected'] > Date.now());
   await assert.rejects(
