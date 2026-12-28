@@ -162,8 +162,10 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
 
     const second = await __test.sweepStaleRooms(env, { now, pageSize: 2 });
     assert.equal(second.scanned, 2);
-    assert.equal(second.forceClosed, 1);
-    assert.equal(second.migrated, 1);
+    assert.equal(second.forceClosed, 2,
+      'both the old active game and legacy room without a Worker activity marker must be closed');
+    assert.equal(second.migrated, 0,
+      'generic Firestore updateTime is not promoted into a human-presence marker');
     assert.equal(second.hasNextPage, false);
 
     const activeAfter = documents.get('GudongOnlineGame/v9_room_2001').data;
@@ -182,9 +184,9 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
     assert.equal(activeStaleAfter.forcedClosed, true,
       'a live-game status does not exempt a room after ten minutes without active human presence');
     assert.equal(documents.get('GudongRoomSecurity/v9_room_2003').data.forcedClosed, true);
-    const migratedLegacy = documents.get('GudongOnlineGame/v9_room_2004').data;
-    assert.equal(migratedLegacy.lastActivityAt, recentLegacyUpdate,
-      'the legacy server updateTime is frozen into a protected activity timestamp');
+    const markerlessLegacy = documents.get('GudongOnlineGame/v9_room_2004').data;
+    assert.equal(markerlessLegacy.forcedClosed, true,
+      'a legacy room with no Worker-owned activity marker is force-closed even if a generic server updateTime exists');
     assert.throws(
       () => __test.assertRoomJoinable(oldRoomAfter, oldRootAfter),
       error => error.status === 410 && error.code === 'ROOM_FORCE_CLOSED'
