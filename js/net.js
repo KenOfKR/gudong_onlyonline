@@ -2190,6 +2190,16 @@
               const rootSnap = await tx.get(rootRef);
               const rootData = rootSnap && rootSnap.exists ? (rootSnap.data() || {}) : {};
               const uid = auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
+              const latestRoom = snap && snap.exists ? unpackRoom(snap.data()) : null;
+              const reservationAlreadyCommitted = !!(latestRoom &&
+                String(latestRoom.roomId || '') === String(active.roomId || '') &&
+                String(latestRoom.gameId || '') === String(rootData.gameId || '') &&
+                String(latestRoom.hostId || '') === String(Net.myId || '') &&
+                String(latestRoom.hostAuthUid || '') === uid &&
+                Array.isArray(latestRoom.players) && latestRoom.players.some(player =>
+                  player && !player.isBot && String(player.id || '') === String(Net.myId || '') &&
+                  String(player.authUid || '') === uid));
+              const publicRoomCompatible = !snap || !snap.exists || reservationAlreadyCommitted;
               const activePristine = String(active.hostId || '') === String(Net.myId || '') &&
                 active.status === 'waiting' && active.closed !== true &&
                 Number(active.rev || 0) === 0 &&
@@ -2198,6 +2208,8 @@
               const freshChecks = {
                 activePristine,
                 rootExists: !!(rootSnap && rootSnap.exists),
+                publicRoomCompatible,
+                reservationAlreadyCommitted,
                 schemaV2: Number(rootData.schema) === 2,
                 roomMatches: String(rootData.roomId || '') === String(active.roomId),
                 generationPresent: String(rootData.generation || '') !== '',
@@ -2231,7 +2243,8 @@
                 return { aborted: true, latest: snap && snap.exists ? unpackRoom(snap.data()) : active };
               }
             }
-            const base = verifiedFreshReservation ? active : getRoomTransactionBase(snap, active, activeMode, options);
+            const base = verifiedFreshReservation && (!snap || !snap.exists)
+              ? active : getRoomTransactionBase(snap, active, activeMode, options);
 
             // For game-start operations, read the trusted authorization Root in
             // the same Firestore transaction as the public room. This makes a
