@@ -411,7 +411,7 @@ async function sweepStaleRooms(env, token, now = Date.now()) {
         const activity = activitySnap.data || {};
         if (Number(activity.closedAt || 0) > 0) {
           alreadyClosed += 1;
-          if (item.data.closed !== true) {
+          if (item.data.closed !== true || String(item.data.closedReason || '') !== String(activity.closedReason || 'idle-timeout')) {
             await firestoreCommit(env, token, [patchWrite(env, roomDocPath(code), {
               closed: true,
               closedReason: String(activity.closedReason || 'idle-timeout'),
