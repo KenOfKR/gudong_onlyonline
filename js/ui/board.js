@@ -591,9 +591,9 @@
       });
     };
     const lobbyWanderers = dedupePresence(specs.filter(s =>
-      s && (s.lobbyWander === true || s.seatOwner === true)));
+      s && s.lobbyWander === true));
     const actualSpectators = dedupePresence(specs.filter(s =>
-      s && s.lobbyWander !== true && s.seatOwner !== true));
+      s && s.lobbyWander !== true));
     const renderPeopleTag = (icon, label, people) => people.length
       ? `<span class="xs" style="margin-left:8px;color:#e5e7eb;font-weight:700;background:#6b7280;padding:2px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px">${icon} ${label}：${people.map(s => U.esc(s.name)).join('、')}</span>`
       : '';
