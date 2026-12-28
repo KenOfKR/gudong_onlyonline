@@ -576,13 +576,19 @@
     const vacancyPaused = !!(Engine.hasVacantOnlineSeats && Engine.hasVacantOnlineSeats(room));
     UI.text('bPhase', vacancyPaused ? '⛔ 空位待真人接手，整局暫停' : (PHASE[room.status] || ''));
     const onlineLobby = Net.mode() === 'online';
-    const lobbyHumans = (room.players || []).filter(player => player && !player.isBot).length;
+    const lobbyHumans = (room.players || []).filter(player =>
+      player && !player.isBot && player.seatStatus !== 'vacant').length;
     const lobbyBots = (room.players || []).filter(player => player && player.isBot).length;
+    const lobbyVacancies = (room.players || []).filter(player =>
+      player && player.seatStatus === 'vacant').length;
     const canStartRoom = !onlineLobby ||
       (!!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room)) &&
        !!me && String(room.hostId || '') === String(me.id || ''));
+    const onlineSeatIndexes = new Set((room.players || []).map(player => Number(player && player.seatIndex)));
     const onlineRosterReady = lobbyHumans === 8 && lobbyBots === 0 && room.players.length === 8 &&
-      !(room.players || []).some(player => player && player.seatStatus === 'vacant');
+      lobbyVacancies === 0 && onlineSeatIndexes.size === 8 &&
+      (room.players || []).every(player => player && Number.isInteger(Number(player.seatIndex)) &&
+        Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8);
     const fillButton = UI.byId('bFill');
     UI.show('bFill', room.status === 'waiting' && isPlayer && canStartRoom);
     if (fillButton) {
@@ -592,7 +598,7 @@
     if (room.status === 'waiting') {
       let fillLabel = room.players.length >= 8 ? '🎮 立即開始遊戲' : '🤖 補電腦開局';
       if (onlineLobby) fillLabel = onlineRosterReady ? '🎮 手動開始遊戲' :
-        `等待真人入座（真人 ${lobbyHumans}/8・電腦 ${lobbyBots}）`;
+        `等待真人入座（真人 ${lobbyHumans}/8・空位 ${lobbyVacancies}・電腦 ${lobbyBots}）`;
       UI.text('bFill', fillLabel);
     }
     UI.show('seatShift', room.status === 'waiting' && isPlayer);
