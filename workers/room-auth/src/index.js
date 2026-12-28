@@ -1327,7 +1327,9 @@ async function requestSeatTakeover(env,token,uid,code,seatId,playerId,displayNam
  const requestId=crypto.randomUUID(),request={requestId,uid,playerId:newId,observerId:String(observerId||''),legacyObserverId:String(legacyObserverId||''),displayName:name,createdAt:now};
  vacancy=Object.assign({},vacancy,{pendingRequest:request});vacancies[seatId]=vacancy;
  const next=Object.assign({},room.seatTakeoverRequests||{},{[seatId]:{requestId,playerId:newId,displayName:name,createdAt:now}});
- room.seatTakeoverRequests=next;room.updatedAt=now;room.rev=Math.max(0,Number(room.rev||0))+1;
+ room.seatTakeoverRequests=next;
+ const decisions=Object.assign({},room.seatTakeoverDecisions||{});delete decisions[newId];room.seatTakeoverDecisions=decisions;
+ room.updatedAt=now;room.rev=Math.max(0,Number(room.rev||0))+1;
  await firestoreCommit(env,token,[patchWrite(env,rootDocPath(code),{vacantSeats:vacancies},ctx.rootSnap.updateTime),patchWrite(env,roomDocPath(code),packRoomPatch(room),ctx.roomSnap.updateTime)]);
  return {roomCode:code,requestId,playerId:newId,seatId:String(seatId),seatIndex:Number(vacancy.seatIndex),status:'pending'};
 }
@@ -1366,6 +1368,10 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
  ['playerIds','humanPlayerIds'].forEach(k=>{if(Array.isArray(room[k])){room[k]=room[k].map(String).filter(id=>id!==seatId&&id!==newId);room[k].push(newId);}});
  room.spectators=removeSpectatorPresenceForUid(room.spectators,applicantUid,newId,seatId,request.observerId,request.legacyObserverId);
  const requests=Object.assign({},room.seatTakeoverRequests||{});delete requests[seatId];room.seatTakeoverRequests=requests;
+ const decisions=Object.assign({},room.seatTakeoverDecisions||{});
+ decisions[newId]={requestId:String(request.requestId),seatId:String(seatId),status:'approved',decidedAt:now,retryAfterAt:0};
+ const decisionKeys=Object.keys(decisions);if(decisionKeys.length>40)decisionKeys.slice(0,decisionKeys.length-40).forEach(key=>delete decisions[key]);
+ room.seatTakeoverDecisions=decisions;
  const pubCooldowns=Object.assign({},room.seatTakeoverCooldowns||{});delete pubCooldowns[newId];room.seatTakeoverCooldowns=pubCooldowns;
  if(!Array.isArray(room.seatTakeoverAudit))room.seatTakeoverAudit=[];
  room.seatTakeoverAudit.push({action:'approved',oldPlayerId:seatId,playerId:newId,displayName:name,at:now});
@@ -1399,6 +1405,11 @@ async function rejectSeatTakeover(env,token,callerUid,code,seatId,requestId,requ
  if(requests[seatId]&&String(requests[seatId].requestId||'')!==String(requestId))throw new HttpError(409,'公開申請狀態已變更，請重新整理。',false,'REQUEST_EXPIRED');
  delete requests[seatId];room.seatTakeoverRequests=requests;
  const pub=Object.assign({},room.seatTakeoverCooldowns||{});pub[String(request.playerId)]=retryAfter;room.seatTakeoverCooldowns=pub;
+ const decisions=Object.assign({},room.seatTakeoverDecisions||{});
+ decisions[String(request.playerId)]={requestId:String(request.requestId),seatId:String(seatId),
+  status:'rejected',decidedAt:now,retryAfterAt:retryAfter};
+ const decisionKeys=Object.keys(decisions);if(decisionKeys.length>40)decisionKeys.slice(0,decisionKeys.length-40).forEach(key=>delete decisions[key]);
+ room.seatTakeoverDecisions=decisions;
  room.updatedAt=now;room.rev=Math.max(0,Number(room.rev||0))+1;
  await firestoreCommit(env,token,[patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,takeoverCooldowns:cooldowns},ctx.rootSnap.updateTime),
   patchWrite(env,roomDocPath(code),packRoomPatch(room),ctx.roomSnap.updateTime)]);
