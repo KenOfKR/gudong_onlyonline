@@ -361,16 +361,9 @@
     // During an active game, manual seat removal is a host-only room-management action.
     // Non-host players cannot eject others; seat management is an explicit host action.
     if (!pid || room.hostId !== pid || targetId === pid || target.isBot) return false;
-    if (isOnlineRoom(room)) {
-      // Preserve the physical seat and all game state. Worker authorization
-      // must revoke the old UID before this vacancy can be claimed.
-      target.seatStatus = 'vacant';
-      target.vacatedPlayerId = String(target.id || '');
-      target.vacatedPlayerName = String(target.name || '玩家');
-      target.vacatedAt = Date.now();
-      delete target.seatAwayAt;
-      return true;
-    }
+    // Online active-game seat release must go through the trusted Worker so
+    // room vacancy and UID revocation are committed atomically.
+    if (isOnlineRoom(room)) return false;
     return Engine.replaceWithBot(room, targetId, 'manual-kick');
   };
 
