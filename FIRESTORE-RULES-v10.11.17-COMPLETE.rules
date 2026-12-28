@@ -428,9 +428,11 @@ service cloud.firestore {
         return resource.data.get('status', '') == 'waiting'
           && request.resource.data.get('status', 'waiting') != 'waiting';
       }
-      function isStartingAgainAfterGameOver() {
-        return resource.data.get('status', '') == 'gameover'
-          && request.resource.data.get('status', 'gameover') == 'playing';
+      function isStartingGameplay() {
+        // Every transition into the actual Engine.start status requires a
+        // fresh Worker permit, even if a client first forged another status.
+        return resource.data.get('status', '') != 'playing'
+          && request.resource.data.get('status', '') == 'playing';
       }
       function hasValidWorkerStartPermit() {
         let authority = get(securityPath(roomId)).data;
@@ -459,6 +461,7 @@ service cloud.firestore {
           && activeIds.toSet() == ids.toSet()
           && permit.get('schema', 0) == 1
           && permit.get('roomId', '') == resource.data.roomId
+          && request.resource.data.get('status', '') == 'playing'
           && permit.get('hostUid', '') == request.auth.uid
           && permit.get('hostPlayerId', '') == resource.data.hostId
           && permit.get('roomRev', -1) == resource.data.get('rev', 0)
@@ -483,7 +486,7 @@ service cloud.firestore {
       allow update: if request.auth != null
         && !roomForceClosed()
         && roomServerFieldsUnchanged()
-        && (!(isLeavingWaitingLobby() || isStartingAgainAfterGameOver()) || hasValidWorkerStartPermit());
+        && (!(isLeavingWaitingLobby() || isStartingGameplay()) || hasValidWorkerStartPermit());
       allow delete: if request.auth != null && !roomForceClosed();
 
       match /private/{playerId} {
