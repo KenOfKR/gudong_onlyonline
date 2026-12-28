@@ -46,6 +46,8 @@
   const PAGE_OBSERVER_NONCE = (() => { try { return root.crypto && root.crypto.randomUUID ? root.crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } catch (_) { return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } })();
   let pageObserverId = '';
   let legacyObserverId = '';
+  let presenceHeartbeatTimer = null;
+  let presenceHeartbeatRoomId = '';
 
   function getObserverId() {
     if (pageObserverId) return pageObserverId;
@@ -1248,10 +1250,34 @@
     isPreflightCurrent(room, preflight) {
       return isSameStartRoster(room, preflight);
     },
+    startPresenceHeartbeat(room) {
+      if (!room || Net.mode() !== 'online' || !/^\\d{4}$/.test(String(room.roomId || ''))) return false;
+      const roomId = String(room.roomId);
+      if (presenceHeartbeatTimer && presenceHeartbeatRoomId === roomId) return true;
+      if (presenceHeartbeatTimer) root.clearInterval(presenceHeartbeatTimer);
+      presenceHeartbeatTimer = null;
+      presenceHeartbeatRoomId = roomId;
+      const send = () => {
+        const current = Net.room() || Net.bgRoom();
+        if (!current || String(current.roomId || '') !== roomId || Net.mode() !== 'online') {
+          if (presenceHeartbeatTimer) root.clearInterval(presenceHeartbeatTimer);
+          presenceHeartbeatTimer = null;
+          presenceHeartbeatRoomId = '';
+          return;
+        }
+        const observerId = Net.isSpectator && Net.isSpectator(current) ? String(Net.myId || '') : '';
+        void workerRequest('/v1/presence/heartbeat', { roomCode: roomId, observerId })
+          .catch(error => console.warn('[room-security] 房間活動心跳失敗', error && error.message || error));
+      };
+      send();
+      presenceHeartbeatTimer = root.setInterval(send, 60000);
+      return true;
+    },
     async afterJoin(room) {
       if (!room || Net.mode() !== 'online') return true;
       if (Net.isSpectator && Net.isSpectator(room)) {
         this.stop();
+        this.startPresenceHeartbeat(room);
         return true;
       }
       const activeKey = docId(room.roomId);
@@ -1280,6 +1306,7 @@
       watchActiveSeals(room);
       if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
       Net.commit(Net.room() || room); // Re-evaluate vote coordination after the security cache is ready.
+      this.startPresenceHeartbeat(Net.room() || room);
       return true;
     },
     registerOwnSeat,
@@ -1483,6 +1510,9 @@
       return task;
     },
     stop() {
+      if (presenceHeartbeatTimer) root.clearInterval(presenceHeartbeatTimer);
+      presenceHeartbeatTimer = null;
+      presenceHeartbeatRoomId = '';
       authorityWatchers.forEach(off => { try { off(); } catch (_) {} });
       authorityWatchers.clear();
       sealWatchers.forEach(off => { try { off(); } catch (_) {} });
@@ -1645,6 +1675,7 @@
           throw new Error('觀戰加入驗證失敗：觀戰者不得取得真人座位。');
         }
         console.info('[room-security] 已以唯讀觀戰身分重新加入房間。', { roomCode: targetRoomCode });
+        Security.startPresenceHeartbeat(observed);
         return observed;
       } catch (observerError) {
         try { Net.leave(true, true); } catch (_) {}
