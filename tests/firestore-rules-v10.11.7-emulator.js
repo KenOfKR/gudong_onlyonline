@@ -111,6 +111,18 @@ async function main() {
     }));
 
     await assertSucceeds(getDoc(hostReceiptRef));
+
+    // A valid seat must not be able to publish a commitment marker before its
+    // own private receipt exists. The rule checks the matching immutable path.
+    await assertFails(setDoc(doc(
+      guestDb, 'GudongOnlineGame', roomDocId,
+      'roundVoteCommitments', roundKey, 'players', guestPlayerId
+    ), {
+      gameId, roomId, roundNum: 1,
+      playerId: guestPlayerId, receiptId: guestPlayerId,
+      authUid: guestUid, submittedAt: 1796306033051, schema: 1
+    }));
+
     // Full eight-player flow: all private receipts and commitment markers
     // exist before the host creates the trusted round seal.
     for (const player of allPlayers) {
@@ -186,6 +198,15 @@ async function main() {
         personVoteSealGameId: gameId
       });
     });
+
+    // A player cannot claim a final-vote commitment before creating a receipt.
+    await assertFails(setDoc(doc(
+      hostDb, 'GudongOnlineGame', roomDocId,
+      'personVoteCommitments', gameId, 'players', hostPlayerId
+    ), {
+      gameId, roomId, playerId: hostPlayerId, receiptId: hostPlayerId,
+      authUid: hostUid, submittedAt: 1796306033051, schema: 1
+    }));
 
     for (let i = 0; i < allPlayers.length; i++) {
       const player = allPlayers[i];
