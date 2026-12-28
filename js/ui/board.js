@@ -640,7 +640,11 @@
     const hostNameText = currentHost ? `・房主：${U.esc(currentHost.name || '未命名')}` : '';
     const lobbyWanderText = lobbyWanderers
       .map(spectator => `・${U.esc(spectator.name || '玩家')}在大廳遊蕩`).join('');
-    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${lobbyWanderText}${specHtml}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}`);
+    const awayNames = (room.players || []).filter(player =>
+      player && !player.isBot && player.seatStatus === 'away')
+      .map(player => U.esc(player.name || '玩家'));
+    const awayText = awayNames.length ? `・暫離：${awayNames.join('、')}` : '';
+    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${awayText}${lobbyWanderText}${specHtml}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}`);
 
     UI.text('bRound', rd ? `第 ${rd.roundNum} 回合` : '大廳準備中');
     const vacancyPaused = !!(Engine.hasVacantOnlineSeats && Engine.hasVacantOnlineSeats(room));
@@ -652,24 +656,32 @@
     const lobbyVacancies = (room.players || []).filter(player =>
       player && player.seatStatus === 'vacant').length;
     const canStartRoom = !onlineLobby ||
-      (!!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room)) &&
-       !!me && String(room.hostId || '') === String(me.id || ''));
+      (!!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room) &&
+         GD.RoomSecurity.hasAuthority(room)) &&
+       !!me && String(room.hostId || '') === String(me.id || '') &&
+       String(Net.myId || '') === String(room.hostId || ''));
     const onlineSeatIndexes = new Set((room.players || []).map(player => Number(player && player.seatIndex)));
     const onlineRosterReady = lobbyHumans === 8 && lobbyBots === 0 && room.players.length === 8 &&
       lobbyVacancies === 0 && onlineSeatIndexes.size === 8 &&
       (room.players || []).every(player => player && Number.isInteger(Number(player.seatIndex)) &&
         Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8);
     const fillButton = UI.byId('bFill');
+    // Online controls are host-only. There is no Bot-fill action in online rooms.
     UI.show('bFill', room.status === 'waiting' && isPlayer && canStartRoom);
     if (fillButton) {
       fillButton.disabled = onlineLobby && !onlineRosterReady;
-      fillButton.title = onlineLobby ? '線上房間只允許 8 位真人、0 位電腦；由房主手動開始。' : '';
+      fillButton.title = onlineLobby ? '線上房間僅允許 8 位真人、0 位電腦；只有可信房主可開始。' : '';
     }
-    if (room.status === 'waiting') {
-      let fillLabel = room.players.length >= 8 ? '🎮 立即開始遊戲' : '🤖 補電腦開局';
-      if (onlineLobby) fillLabel = onlineRosterReady ? '🎮 手動開始遊戲' :
-        `等待真人入座（真人 ${lobbyHumans}/8・空位 ${lobbyVacancies}・電腦 ${lobbyBots}）`;
+    if (room.status === 'waiting' && fillButton) {
+      const fillLabel = onlineLobby
+        ? (onlineRosterReady ? '🎮 開始對局（8/8 真人）' :
+          `等待真人入座（${lobbyHumans}/8・空位 ${lobbyVacancies}・電腦 ${lobbyBots}）`)
+        : (room.players.length >= 8 ? '🎮 立即開始遊戲' : '🤖 補電腦開局');
       UI.text('bFill', fillLabel);
+    }
+    if (onlineLobby && !canStartRoom && fillButton) {
+      fillButton.hidden = true;
+      fillButton.disabled = true;
     }
     UI.show('seatShift', room.status === 'waiting' && isPlayer);
     UI.show('colorBar', room.status === 'waiting' && isPlayer);
