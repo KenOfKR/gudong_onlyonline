@@ -549,7 +549,7 @@
     UI.html('lobbyList', list.length ? list.map(r => `
       <div class="lobby-item">
         <div><span class="code">${r.code}</span> <span class="tag" style="background:#fdf8ee">${r.source === 'online' ? '🌐 連線' : '💻 本機'}</span>
-          <div class="xs mute">${PH[r.status] || r.status}・第 ${r.round} 回合・${r.total}/8 人${r.vacancies ? '・空位 ' + r.vacancies : ''}・${U.esc(r.humans.join('、') || '全電腦')}・${U.ago(Date.now() - r.updatedAt)}</div></div>
+          <div class="xs mute">${PH[r.status] || r.status}・第 ${r.round} 回合・真人 ${r.total}/8${r.vacancies ? '・空位 ' + r.vacancies : ''}${r.away && r.away.length ? '・暫離 ' + U.esc(r.away.join('、')) : ''}${r.bots ? '・電腦 ' + r.bots : ''}・${U.esc(r.humans.join('、') || '尚無真人')}・${U.ago(Date.now() - r.updatedAt)}</div></div>
         <button class="btn ${r.status === 'waiting' ? 'jade' : ''}" data-act="join" data-arg="${r.code}" data-mode="${r.source}">${r.status === 'waiting' ? '加入' : '回到牌桌'}</button>
       </div>`).join('') : '<div class="xs mute">目前沒有進行中的房間。</div>');
   }
