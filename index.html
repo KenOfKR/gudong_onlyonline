@@ -139,7 +139,7 @@
       <div class="row wrap">
         <span class="tag" id="bChips" style="background:#fdf8ee;color:var(--red)" hidden></span>
         <button class="btn night" id="bRole" data-act="peek" title="點擊顯示/隱藏身分"></button>
-        <button class="btn jade" id="bFill" data-act="fill" hidden>補滿電腦並開局</button>
+        <button class="btn gold" id="bFill" data-act="fill" hidden>補滿電腦並開局</button>
       </div>
     </div>
 
@@ -178,10 +178,9 @@
           <div class="panel-h"><span>掌眼陳詞（語音）</span><span class="xs red" id="thinking"></span></div>
           <div class="note" id="turnHint"></div>
           <button class="mic" id="mic" disabled><svg class="icon"><use href="#icon-record"/></svg>語音輸入陳詞</button>
-          <textarea class="input mt" id="publicSubtitleInput" rows="2" maxlength="260" placeholder="輸入要公開給全場玩家的字幕（最多 260 字）" aria-label="公開字幕內容" disabled></textarea>
           <div class="grid g2 mt">
-            <button class="btn" id="publicSubtitleBtn" type="button" disabled>公開字幕</button>
-            <button class="btn gold" id="voiceCommandBtn" type="button">語音操作</button>
+            <textarea class="input" id="publicSubtitleInput" rows="2" maxlength="260" placeholder="輸入要公開給全場玩家的字幕（最多 260 字）" aria-label="公開字幕內容" disabled></textarea>
+            <button class="btn gold" id="publicSubtitleBtn" type="button" disabled>公開字幕</button>
           </div>
           <div class="live-text" id="liveText" hidden></div>
           <div class="voice-command-panel" id="voiceCommandPanel" hidden></div>
