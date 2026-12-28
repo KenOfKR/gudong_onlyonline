@@ -64,7 +64,12 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
     roomId: '2004', status: 'waiting', mode: 'online', closed: false,
     updatedAt: longAgo, rev: 3, gameId: '', players: []
   }, new Date(recentLegacyUpdate).toISOString());
-  for (const item of [active, legacyStale, staleActive, recentLegacy]) documents.set(item.path, item);
+  const freshRoomMarker = roomDoc('2005', {
+    roomId: '2005', status: 'discussion', mode: 'online', closed: false,
+    updatedAt: longAgo, lastActivityAt: now - 30_000, rev: 4, gameId: 'g_fresh_room_marker',
+    players: []
+  }, new Date(now - 30_000).toISOString());
+  for (const item of [active, legacyStale, staleActive, recentLegacy, freshRoomMarker]) documents.set(item.path, item);
   documents.set('GudongRoomSecurity/v9_room_2001', {
     path: 'GudongRoomSecurity/v9_room_2001',
     data: { roomId: '2001', schema: 2, gameId: 'g_active', lastActivityAt: now - 30_000 },
@@ -82,7 +87,8 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
     updateTime: new Date(staleActiveAgo).toISOString()
   });
 
-  const listDocs = [active, legacyStale, staleActive, recentLegacy];
+  const listDocs = [active, legacyStale, staleActive, recentLegacy, freshRoomMarker];
+  const rootReadPaths = [];
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url);
     const method = String(init.method || 'GET').toUpperCase();
@@ -142,6 +148,7 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
 
     if (url.pathname.includes('/documents/')) {
       const path = decodeURIComponent(url.pathname.slice(url.pathname.indexOf('/documents/') + '/documents/'.length));
+      if (path.startsWith('GudongRoomSecurity/')) rootReadPaths.push(path);
       const item = documents.get(path);
       if (!item) return response({ error: { message: 'NOT_FOUND' } }, 404);
       return response({
@@ -161,7 +168,7 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
     assert.equal(first.hasNextPage, true);
 
     const second = await __test.sweepStaleRooms(env, { now, pageSize: 2 });
-    assert.equal(second.scanned, 2);
+    assert.equal(second.scanned, 3);
     assert.equal(second.forceClosed, 2,
       'both the old active game and legacy room without a Worker activity marker must be closed');
     assert.equal(second.migrated, 0,
@@ -194,7 +201,11 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
 
     const maintenance = documents.get('GudongRoomMaintenance/idle-room-cleanup').data;
     assert.equal(maintenance.idleTimeoutMs, 600_000);
-    assert.equal(maintenance.lastCompletedScanned, 4);
+    assert.equal(maintenance.lastCompletedScanned, 5);
+    assert.equal(rootReadPaths.includes('GudongRoomSecurity/v9_room_2005'), false,
+      'a fresh Worker-owned Room marker avoids an extra Root read');
+    assert.equal(documents.get('GudongOnlineGame/v9_room_2005').data.forcedClosed, undefined,
+      'a fresh Worker-owned Room marker keeps an active room open');
     assert.equal(maintenance.lastCompletedForceClosed, 3);
     assert.equal(maintenance.lastCompletedMigrated, 0);
     assert.ok(maintenance.lastCompletedAt > 0);
