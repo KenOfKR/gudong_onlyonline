@@ -1284,7 +1284,7 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
   oldUid?firestoreGet(env,token,uidDocPath(code,oldUid,ctx.generation)):Promise.resolve(null)]);
  if(newUid&&newUid.data.active===true)
   throw new HttpError(409,'申請者目前仍有有效座位，不能同時取得第二個座位。',false,'REQUEST_EXPIRED');
- if(newSeat&&(newSeat.data.active===true||String(newSeat.data.authUid||'')!==applicantUid))
+ if(newSeat&&(newSeat.data.active===true||(String(newSeat.data.authUid||'')&&String(newSeat.data.authUid||'')!==applicantUid)))
   throw new HttpError(409,'申請者玩家 ID 已由其他有效身分占用。',false,'REQUEST_EXPIRED');
  if(oldUid&&(!oldSeat||!oldUidSnap||!generationMatches(oldSeat.data,ctx.generation)||!generationMatches(oldUidSnap.data,ctx.generation)||Number(oldSeat.data.schema)!==2||Number(oldUidSnap.data.schema)!==2||
   String(oldSeat.data.roomId||'')!==code||String(oldSeat.data.playerId||'')!==oldId||String(oldSeat.data.authUid||'')!==oldUid||
