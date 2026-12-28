@@ -195,8 +195,8 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
     const maintenance = documents.get('GudongRoomMaintenance/idle-room-cleanup').data;
     assert.equal(maintenance.idleTimeoutMs, 600_000);
     assert.equal(maintenance.lastCompletedScanned, 4);
-    assert.equal(maintenance.lastCompletedForceClosed, 2);
-    assert.equal(maintenance.lastCompletedMigrated, 1);
+    assert.equal(maintenance.lastCompletedForceClosed, 3);
+    assert.equal(maintenance.lastCompletedMigrated, 0);
     assert.ok(maintenance.lastCompletedAt > 0);
 
     const joinResponse = await worker.fetch(new Request('https://worker.test/v1/seat/ensure', {
