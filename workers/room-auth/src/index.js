@@ -1125,7 +1125,7 @@ function encodeRoomDocument(room){
    replacedHumanId:p.replacedHumanId||'',reclaimable:p.reclaimable===true})),
   _sealed:btoa(binary)
  };
- return packed;
+ return Object.fromEntries(Object.entries(packed).filter(([,value])=>value!==undefined));
 }
 function packRoomPatch(room){return encodeRoomDocument(room);}
 function requireActiveGame(room,root,requestedGameId){
