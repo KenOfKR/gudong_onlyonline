@@ -975,6 +975,9 @@ header.top .font-btn { white-space:nowrap; }
   width: 20px; height: 20px; right: -8px; bottom: -8px;
   z-index: 8; font-size: 13px; line-height: 1; font-weight: 900;
 }
+/* Online Start stays hidden on every viewport unless the verified host flag is set. */
+#board[data-online-lobby="1"] #bFill { display: none !important; }
+#board[data-online-lobby="1"][data-online-host="1"] #bFill:not([hidden]) { display: inline-flex !important; }
 @media (max-width: 520px) {
   #board[data-online-lobby="1"] #bFill { display: none !important; }
   #board[data-online-lobby="1"][data-online-host="1"] #bFill:not([hidden]) { display: inline-flex !important; }
