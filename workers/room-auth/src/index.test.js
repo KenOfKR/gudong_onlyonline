@@ -7,22 +7,32 @@ globalThis.crypto ||= webcrypto;
 const originalFetch = globalThis.fetch;
 test.afterEach(() => { globalThis.fetch = originalFetch; });
 
-test('all room statuses expire after ten minutes without verified human presence', () => {
+test('all room statuses expire after ten minutes without Worker-verified human presence', () => {
   const now = Date.now();
   const stale = now - (10 * 60 * 1000 + 1);
   for (const status of ['waiting', 'playing', 'discussion', 'voting', 'person_voting', 'gameover']) {
-    assert.equal(__test.isRoomIdle({ status, updatedAt: stale }, {}, now), true,
-      status + ' must expire when there has been no verified human activity');
-    assert.equal(__test.isRoomClosedOrStale({ status, updatedAt: stale }, now), true);
+    assert.equal(__test.isRoomIdle({ status, updatedAt: now }, { lastActivityAt: stale }, now), true,
+      status + ' must expire when Root has no recent verified human activity');
+    assert.equal(__test.isRoomClosedOrStale({ status, updatedAt: now }, now,
+      { lastActivityAt: stale }), true);
   }
-  assert.equal(__test.isRoomIdle({ status: 'discussion', updatedAt: now - 599999 }, {}, now), false);
-  assert.equal(__test.isRoomIdle({ status: 'discussion', updatedAt: now - 600000 }, {}, now), false,
-    'the exact ten-minute boundary is not past the limit');
-  assert.equal(__test.isRoomIdle({ status: 'discussion', updatedAt: stale }, {
+  assert.equal(__test.isRoomIdle({ status: 'discussion' }, {
+    lastActivityAt: now - 599999
+  }, now), false);
+  assert.equal(__test.isRoomIdle({ status: 'discussion' }, {
+    lastActivityAt: now - 600000
+  }, now), false, 'the exact ten-minute boundary is not past the limit');
+  assert.equal(__test.isRoomIdle({ status: 'discussion', updatedAt: now - 6000000 }, {
     lastActivityAt: now - 60_000
-  }, now), false, 'the Root activity timestamp overrides an old public updatedAt mirror');
+  }, now), false, 'the trusted Root activity timestamp wins over stale public room timestamps');
+  assert.equal(__test.isRoomIdle({ status: 'waiting', updatedAt: now }, {
+    heartbeatAt: new Date(now - 30_000).toISOString()
+  }, now), false, 'legacy trusted Root heartbeat is a valid migration fallback');
+  assert.equal(__test.isRoomIdle({
+    status: 'waiting', updatedAt: now, lastActivityAt: now
+  }, {}, now), true, 'a client cannot keep a legacy room alive by forging public timestamps');
   assert.equal(__test.isRoomIdle({ status: 'waiting' }, {}, now), true,
-    'legacy rooms with no reliable timestamp fail closed');
+    'legacy rooms with no trusted timestamp are force-closed');
   assert.equal(__test.isRoomClosedOrStale({ status: 'playing', forcedClosed: true }, now), true);
 });
 
