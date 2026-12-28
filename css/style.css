@@ -982,3 +982,11 @@ header.top .font-btn { white-space:nowrap; }
   .seat .chip span { max-width: 66px; font-size: 11px; }
   .seat .done { width: 20px; height: 20px; right: -8px; bottom: -8px; font-size: 13px; }
 }
+
+@media (max-width: 520px) {
+  #board[data-online-lobby="1"] #bRound,
+  #board[data-online-lobby="1"] #bPhase {
+    display: block !important; max-width: 100%; white-space: normal;
+    overflow: visible; text-overflow: clip; font-size: 10px; line-height: 1.25;
+  }
+}
