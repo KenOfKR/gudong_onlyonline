@@ -273,6 +273,7 @@
       player.name = vacantName;
       player.isBot = false;
       player.seatStatus = 'vacant';
+      player.legacyBotVacancy = true;
       player.authUid = '';
       player.vacatedPlayerId = previousHumanId;
       player.vacatedPlayerName = vacantName;
