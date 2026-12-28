@@ -2007,7 +2007,9 @@
         // A room is listed only while a verified human has refreshed its
         // server-owned activity clock within the ten-minute window. This applies
         // to every status, including live games and legacy rooms without a clock.
-        const lastActivityAt = Number(data.lastActivityAt || data.updatedAt) || 0;
+        const lastActivityAt = source === 'online'
+          ? (Number(data.lastActivityAt) || 0)
+          : (Number(data.lastActivityAt || data.updatedAt) || 0);
         const stale = !lastActivityAt || now - lastActivityAt > C.ROOM_STALE_MS;
         const staleEligible = ['waiting', 'gameover'].includes(String(data.status || ''));
         if (stale || (data.closed && staleEligible)) return;
@@ -2017,7 +2019,7 @@
         out.push({
           code: data.roomId, source, status: data.status, round: (data.currentRoundIdx || 0) + 1,
           humans, away, bots, total, vacancies,
-          updatedAt: data.updatedAt || 0, mode: data.mode || source
+          updatedAt: lastActivityAt, mode: data.mode || source
         });
 
         if (!room && data.status !== 'waiting' && data.status !== 'gameover') {
