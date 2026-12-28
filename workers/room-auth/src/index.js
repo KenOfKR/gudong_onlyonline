@@ -774,7 +774,7 @@ async function reserveExistingWaitingSeat(env, token, code, generation, uid, pla
       active: false, pendingUntil: renewedUntil
     }), uidSnap.updateTime)
   ]);
-  return { roomCode: code, playerId, active: false, reservation: true, isNewRoom: false };
+  return { roomCode: code, playerId, generation, active: false, reservation: true, isNewRoom: false };
 }
 
 async function requireProjectConfig(env) {
@@ -877,7 +877,7 @@ async function ensureSeat(request, env, uid, body) {
       createWrite(env, seatDocPath(code, playerId, generation), seat),
       createWrite(env, uidDocPath(code, uid, generation), seat)
     ]);
-    return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
+    return { roomCode: code, playerId: playerId, generation, active: false, reservation: true, isNewRoom: true };
   }
 
   const room = roomSnap.data || {};
@@ -937,7 +937,7 @@ async function ensureSeat(request, env, uid, body) {
       Array.isArray(root.activePlayerIds) && root.activePlayerIds.length === 0 &&
       Number(root.pendingSeats || 0) === 1;
     if (isFreshLifecycleReservation) {
-      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: true };
+      return { roomCode: code, playerId: playerId, generation, active: false, reservation: true, isNewRoom: true };
     }
 
     const isCurrentHuman = hasRoomPlayerId(room, playerId) &&
@@ -1026,7 +1026,7 @@ async function ensureSeat(request, env, uid, body) {
         patchWrite(env, seatDocPath(code, playerId, generation), pendingSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid, generation), pendingUid, mapped.updateTime)
       ]);
-      return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
+      return { roomCode: code, playerId: playerId, generation, active: false, reservation: true, isNewRoom: false };
     }
 
     throw new HttpError(409, '原座位目前無法恢復，改以唯讀觀戰身分重新加入。');
@@ -1063,7 +1063,7 @@ async function ensureSeat(request, env, uid, body) {
     createWrite(env, seatDocPath(code, playerId, generation), seat),
     createWrite(env, uidDocPath(code, uid, generation), seat)
   ]);
-  return { roomCode: code, playerId: playerId, active: false, reservation: true, isNewRoom: false };
+  return { roomCode: code, playerId: playerId, generation, active: false, reservation: true, isNewRoom: false };
 }
 
 async function ensureSeatWithRetry(request, env, uid, body) {
