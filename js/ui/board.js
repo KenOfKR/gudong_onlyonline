@@ -185,12 +185,8 @@
     const onlineRoom = Net.mode() === 'online';
     const activeHumans = (active.players || []).filter(player => player && !player.isBot).length;
     const activeBots = (active.players || []).filter(player => player && player.isBot).length;
-    if (onlineRoom && activeHumans < 5) {
-      UI.toast(`多人連線至少需要 5 位真人才能開局（目前 ${activeHumans} 位）；電腦最多補 3 位。`, 'warn');
-      return;
-    }
-    if (onlineRoom && activeBots > 3) {
-      UI.toast(`多人連線最多只能有 3 位電腦（目前 ${activeBots} 位），無法開局。`, 'warn');
+    if (onlineRoom && (activeHumans !== 8 || activeBots !== 0)) {
+      UI.toast(`多人連線必須由 8 位真人開局（目前真人 ${activeHumans} 位、電腦 ${activeBots} 位）；線上房間不補電腦。`, 'warn');
       return;
     }
     if (onlineRoom && (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(active))) {
@@ -217,7 +213,7 @@
         const humanCount = (r.players || []).filter(player => player && !player.isBot).length;
         const botCount = (r.players || []).filter(player => player && player.isBot).length;
         if (transactionOnline) {
-          if (humanCount < 5 || botCount > 3) return false;
+          if (humanCount !== 8 || botCount !== 0) return false;
           if (!GD.RoomSecurity || !GD.RoomSecurity.isPreflightCurrent(r, preflight)) return false;
         }
         if (r.players.length < 8 && !Engine.fillBots(r)) return false;
@@ -489,24 +485,16 @@
     const canStartRoom = !onlineLobby ||
       !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
     const fillButton = UI.byId('bFill');
-    UI.show('bFill', room.status === 'waiting' && isPlayer && canStartRoom);
+    // Online rooms no longer expose the Bot-fill/start control; offline fill remains available.
+    UI.show('bFill', !onlineLobby && room.status === 'waiting' && isPlayer && canStartRoom);
     if (fillButton) {
-      fillButton.disabled = onlineLobby && (lobbyHumans < 5 || lobbyBots > 3);
+      fillButton.disabled = onlineLobby && (lobbyHumans !== 8 || lobbyBots !== 0);
       fillButton.title = onlineLobby
-        ? '多人連線開局條件：至少 5 位真人，電腦最多 3 位。'
+        ? '多人連線開局條件：必須 8 位真人，電腦玩家 0 位。'
         : '';
     }
-    if (room.status === 'waiting') {
-      let fillLabel = room.players.length >= 8 ? '🎮 立即開始遊戲' : '🤖 補電腦開局';
-      if (onlineLobby && lobbyHumans < 5) {
-        fillLabel = `🔒 至少需要 5 位真人（目前 ${lobbyHumans} 位）`;
-      } else if (onlineLobby && lobbyBots > 3) {
-        fillLabel = `🔒 電腦最多 3 位（目前 ${lobbyBots} 位）`;
-      } else if (onlineLobby) {
-        fillLabel = room.players.length >= 8
-          ? `🎮 立即開始（真人 ${lobbyHumans}・電腦 ${lobbyBots}）`
-          : `🤖 補電腦並開局（真人 ${lobbyHumans}・電腦 ${lobbyBots}）`;
-      }
+    if (room.status === 'waiting' && !onlineLobby) {
+      const fillLabel = room.players.length >= 8 ? '🎮 立即開始遊戲' : '🤖 補電腦開局';
       UI.text('bFill', fillLabel);
     }
     UI.show('seatShift', room.status === 'waiting' && isPlayer);

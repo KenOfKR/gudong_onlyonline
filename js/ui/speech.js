@@ -73,13 +73,10 @@
     // 公開字幕改為手動輸入；不依賴瀏覽器語音辨識或麥克風權限。
     const activeRoom = ['playing', 'discussion', 'voting', 'person_voting'].includes(room.status);
     const canPublishSubtitle = !!(me && !me.isBot && activeRoom);
-    const canVoice = !!(me && !me.isBot && activeRoom && Voice.supported);
     const subtitleInput = UI.byId('publicSubtitleInput');
     const subtitleBtn = UI.byId('publicSubtitleBtn');
-    const commandBtn = UI.byId('voiceCommandBtn');
     if (subtitleInput) subtitleInput.disabled = !canPublishSubtitle;
     if (subtitleBtn) subtitleBtn.disabled = !canPublishSubtitle;
-    if (commandBtn) { commandBtn.disabled = !canVoice; commandBtn.classList.toggle('on', activeVoiceMode === 'command'); }
     renderVoiceTranscriptLog(room, rd || U.curRound(room));
 
     // 常駐顯示打字與快捷詞區
@@ -161,14 +158,12 @@
 
   function refreshVoiceButtons() {
     const micButton = mic();
-    const commandBtn = UI.byId('voiceCommandBtn');
     if (micButton) {
       micButton.classList.toggle('live', activeVoiceMode === 'draft' && Voice.isListening());
       if (!Voice.isListening() || activeVoiceMode !== 'draft') {
         micButton.textContent = !Voice.supported ? '🎙️ 此瀏覽器不支援語音（請直接打字）' : '🎙️ 點擊開啟語音輸入（轉文字）';
       } else micButton.textContent = '⏹️ 停止收音並轉入陳詞草稿';
     }
-    if (commandBtn) commandBtn.textContent = activeVoiceMode === 'command' && Voice.isListening() ? '⏹️ 停止語音操作' : '🎮 語音操作';
   }
 
   function toggleMic(e) {
@@ -462,7 +457,6 @@
   UI.on('voiceCommandConfirm', executePendingVoiceCommand);
   UI.on('voiceCommandCancel', () => { clearPendingVoiceCommand(); UI.toast('已取消語音指令。', 'warn'); });
   bindPublicSubtitleButton();
-  bindVoiceButton('voiceCommandBtn', 'command', onVoiceCommand);
   function stopVoiceCapture() {
     if (Voice.isListening()) Voice.abort();
     activeVoiceMode = null;
