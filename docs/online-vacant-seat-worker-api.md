@@ -23,11 +23,12 @@
 
 Worker 必須：
 1. 驗證呼叫者是 Root 指定的可信房主。
-2. 確認目標是本局真人座位，且不是呼叫者本人。
-3. 確認目標目前為 `active` 或 `away`；不得重複釋出已空位。
-4. 在 transaction 中將該玩家標記 `seatStatus: "vacant"`，保留其原 player object 與所有遊戲資料，記錄 `vacatedPlayerId`、`vacatedPlayerName`、`vacatedAt`；清空公開 player object 的 `authUid`，並從 `playerAuth` 移除該 playerId 的 UID row。
-5. 從 Root 的 activePlayerIds/activeBindings 與 generation Seat/UID 綁定撤銷舊 UID；Root 保留 vacancy 對應關係供接手。
-6. 對外公開空位狀態，不公開舊 UID。
+2. 確認房間狀態為 `playing`、`discussion`、`voting` 或 `person_voting`。
+3. 確認目標是本局真人座位，且不是呼叫者本人。
+4. 確認目標目前為 `active` 或 `away`；不得重複釋出已空位。
+5. 在 transaction 中將該玩家標記 `seatStatus: "vacant"`，保留其原 player object 與所有遊戲資料，記錄 `vacatedPlayerId`、`vacatedPlayerName`、`vacatedAt`；清空公開 player object 的 `authUid`，並從 `playerAuth` 移除該 playerId 的 UID row。
+6. 從 Root 的 activePlayerIds/activeBindings 與 generation Seat/UID 綁定撤銷舊 UID；Root 保留 vacancy 對應關係供接手。
+7. 對外公開空位狀態，不公開舊 UID。
 7. 回傳 `{ playerId, seatIndex, status: "vacant" }`。
 
 ## 2. 申請接手空位
@@ -40,6 +41,7 @@ Worker 必須：
 ```
 
 Worker 必須：
+- 只接受 `playing`、`discussion`、`voting` 或 `person_voting` 狀態的房間。
 - 驗證登入 UID；拒絕仍是該房間有效座位持有人的重複申請。
 - 只接受 `seatStatus === "vacant"` 的座位；`away` 不得申請。
 - 檢查 UID 冷卻，遭拒後 30 秒內回傳 HTTP 429 與 `retryAfterMs`。
