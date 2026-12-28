@@ -1267,7 +1267,11 @@
       turnStartTime: r.turnStartTime || Date.now(),
       spectators: r.spectators || [],
       voteProgress: r.voteProgress || null,
-      lobbyPlayers: (r.players || []).map(p => ({ id: p.id, name: p.name, isBot: p.isBot, replacedHumanId: p.replacedHumanId || '', reclaimable: p.reclaimable === true }))
+      lobbyPlayers: (r.players || []).map(p => ({
+        id: p.id, name: p.name, isBot: p.isBot,
+        seatStatus: p.seatStatus || 'active', seatIndex: Number(p.seatIndex),
+        replacedHumanId: p.replacedHumanId || '', reclaimable: p.reclaimable === true
+      }))
     };
 
     const secret = { ...r };
@@ -1883,11 +1887,14 @@
         if (stale || data.closed) return;
 
         const pList = data.lobbyPlayers || data.players || [];
-        const humans = pList.filter(p => !p.isBot).map(p => p.name);
+        const activeSeats = pList.filter(p => p && p.seatStatus !== 'vacant');
+        const humans = activeSeats.filter(p => !p.isBot).map(p => p.name);
+        const vacancies = pList.filter(p => p && p.seatStatus === 'vacant').length;
 
         out.push({
           code: data.roomId, source, status: data.status, round: (data.currentRoundIdx || 0) + 1,
-          humans, total: pList.length, updatedAt: data.updatedAt || 0, mode: data.mode || source
+          humans, total: activeSeats.length, vacancies,
+          updatedAt: data.updatedAt || 0, mode: data.mode || source
         });
 
         if (!room && data.status !== 'waiting' && data.status !== 'gameover') {
