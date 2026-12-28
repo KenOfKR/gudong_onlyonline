@@ -2280,7 +2280,7 @@
           if (!spec) return false;
           // Lobby wanderers are not live observer sessions and have their own
           // lifecycle: they disappear when that identity rejoins the room.
-          if (spec.lobbyWander === true || spec.seatOwner === true) return true;
+          if (spec.lobbyWander === true) return true;
           const id = String(spec.id || '');
           if (!id || seenObserverIds.has(id)) return false;
           seenObserverIds.add(id);
