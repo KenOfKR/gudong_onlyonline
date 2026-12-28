@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import { __test } from './index.js';
+import worker, { __test } from './index.js';
 
 globalThis.crypto ||= webcrypto;
 const originalFetch = globalThis.fetch;
@@ -18,6 +18,115 @@ test('only waiting/gameover rooms expire by inactivity; active matches are durab
   }
   assert.equal(__test.isRoomClosedOrStale({ status: 'playing', closed: true, updatedAt: now }, now), false,
     'an active match must never be reinitialized, even if a stale client marked it closed');
+});
+
+
+test('server idle timeout is configurable and exactly ten minutes by default', () => {
+  assert.equal(__test.ROOM_IDLE_TIMEOUT_MS, 10 * 60 * 1000);
+  assert.equal(__test.roomIdleTimeoutMs({}), 10 * 60 * 1000);
+  assert.equal(__test.roomIdleTimeoutMs({ ROOM_IDLE_TIMEOUT_MS: '900000' }), 15 * 60 * 1000);
+  assert.equal(__test.roomIdleTimeoutMs({ ROOM_IDLE_TIMEOUT_MS: '1000' }), 10 * 60 * 1000);
+});
+
+function idleSweepFixture(entries) {
+  const docs = new Map();
+  for (const entry of entries) {
+    const code = entry.code;
+    const room = {
+      roomId: code, gameId: entry.gameId || '', status: entry.status || 'waiting',
+      mode: 'online', closed: false, rev: 1, updatedAt: entry.updatedAt,
+      hostId: 'p_host', players: [{ id: 'p_host', name: '房主', isBot: false, seatStatus: 'active', seatIndex: 0 }]
+    };
+    docs.set('GudongOnlineGame/v9_room_' + code, {
+      data: __test.encodeRoomDocument(room), updateTime: entry.serverUpdateTime
+    });
+    if (entry.lastActivityAt !== undefined) {
+      docs.set('GudongRoomActivity/v9_room_' + code, {
+        data: { roomId: code, lastActivityAt: entry.lastActivityAt, closedAt: 0, closedReason: '' },
+        updateTime: 'activity-v1'
+      });
+    }
+  }
+  return docs;
+}
+
+test('active room with authenticated recent activity remains open during server sweep', async () => {
+  const now = Date.now();
+  const docs = idleSweepFixture([{
+    code: '7101',
+    updatedAt: now - 20 * 60 * 1000,
+    serverUpdateTime: new Date(now - 2 * 60 * 1000).toISOString()
+  }]);
+  installFirestoreMock(docs);
+  const result = await __test.sweepStaleRooms(env, token, now);
+  assert.equal(result.scanned, 1);
+  assert.equal(result.closed, 0);
+  assert.equal(docs.get('GudongOnlineGame/v9_room_7101').data.closed, false);
+  assert.equal(docs.get('GudongRoomActivity/v9_room_7101').data.lastActivityAt, now - 2 * 60 * 1000);
+});
+
+test('room idle beyond ten minutes is force-closed and removed from lobby eligibility', async () => {
+  const now = Date.now();
+  const docs = idleSweepFixture([{
+    code: '7102',
+    updatedAt: now,
+    serverUpdateTime: new Date(now - 60 * 1000).toISOString(),
+    lastActivityAt: now - 11 * 60 * 1000
+  }]);
+  installFirestoreMock(docs);
+  const result = await __test.sweepStaleRooms(env, token, now);
+  const room = docs.get('GudongOnlineGame/v9_room_7102').data;
+  const activity = docs.get('GudongRoomActivity/v9_room_7102').data;
+  assert.equal(result.closed, 1);
+  assert.equal(room.closed, true);
+  assert.equal(room.closedReason, 'idle-timeout');
+  assert.equal(activity.closedReason, 'idle-timeout');
+  assert.ok(activity.closedAt > 0);
+});
+
+test('a force-closed idle room rejects rejoin with an explicit ROOM_IDLE_CLOSED error', async () => {
+  const now = Date.now();
+  const docs = idleSweepFixture([{
+    code: '7103',
+    updatedAt: now,
+    serverUpdateTime: new Date(now - 60 * 1000).toISOString(),
+    lastActivityAt: now - 12 * 60 * 1000
+  }]);
+  installFirestoreMock(docs);
+  await __test.sweepStaleRooms(env, token, now);
+  const record = docs.get('GudongOnlineGame/v9_room_7103');
+  await assert.rejects(
+    __test.assertRoomActivityOpen(env, token, '7103', {
+      data: __test.decodeRoomDocument(record.data), updateTime: record.updateTime
+    }, now),
+    error => error && error.status === 410 && error.code === 'ROOM_IDLE_CLOSED' &&
+      error.message.includes('10 分鐘') && error.message.includes('不能重新加入')
+  );
+});
+
+test('server sweep purges every pre-existing stale unclosed room, including very old backlog entries', async () => {
+  const now = Date.now();
+  const old = now - 96530 * 60 * 1000;
+  const docs = idleSweepFixture([
+    { code: '7104', updatedAt: old, serverUpdateTime: new Date(old).toISOString() },
+    { code: '7105', updatedAt: old, serverUpdateTime: new Date(old + 1000).toISOString() },
+    { code: '7106', updatedAt: old, serverUpdateTime: new Date(old + 2000).toISOString() },
+    { code: '7107', updatedAt: now, serverUpdateTime: new Date(now - 2 * 60 * 1000).toISOString() }
+  ]);
+  installFirestoreMock(docs);
+  const result = await __test.sweepStaleRooms(env, token, now);
+  assert.equal(result.scanned, 4);
+  assert.equal(result.closed, 3);
+  for (const code of ['7104', '7105', '7106']) {
+    assert.equal(docs.get('GudongOnlineGame/v9_room_' + code).data.closed, true);
+    assert.equal(docs.get('GudongOnlineGame/v9_room_' + code).data.closedReason, 'idle-timeout');
+  }
+  assert.equal(docs.get('GudongOnlineGame/v9_room_7107').data.closed, false);
+});
+
+test('Worker exposes a scheduled sweep handler for automatic cleanup', () => {
+  assert.equal(typeof worker.scheduled, 'function');
+  assert.equal(typeof __test.sweepStaleRooms, 'function');
 });
 
 test('duplicate human display name blocks a second identity in a waiting room', () => {
@@ -141,6 +250,17 @@ function installFirestoreMock(docs) {
         docs.set(key, { data: next, updateTime: 'v' + (++version) });
       }
       return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (url.pathname.endsWith('/documents/GudongOnlineGame')) {
+      const prefix = 'GudongOnlineGame/';
+      const documents = [...docs.entries()]
+        .filter(([key]) => key.startsWith(prefix) && !key.slice(prefix.length).includes('/'))
+        .map(([key, record]) => ({
+          name: 'projects/gudong-787878/databases/(default)/documents/' + key,
+          fields: __test.encodeFields(record.data),
+          updateTime: record.updateTime
+        }));
+      return new Response(JSON.stringify({ documents }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     const marker = '/documents/';
     const at = url.pathname.indexOf(marker);
