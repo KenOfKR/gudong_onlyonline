@@ -122,6 +122,19 @@ test('server sweep purges every pre-existing stale unclosed room, including very
   assert.equal(docs.get('GudongOnlineGame/v9_room_7107').data.closed, false);
 });
 
+test('Worker health reports idle sweep status and configured timeout without exposing room IDs', async () => {
+  const response = await worker.fetch(new Request('https://worker.test/health', {
+    headers: { origin: 'https://kenofkr.github.io' }
+  }), { ALLOWED_ORIGIN: 'https://kenofkr.github.io', ROOM_IDLE_TIMEOUT_MS: '600000' });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.service, 'gudong-room-auth');
+  assert.equal(payload.idleTimeoutMs, 600000);
+  assert.ok(Object.prototype.hasOwnProperty.call(payload, 'idleRoomSweepAt'));
+  assert.ok(Object.prototype.hasOwnProperty.call(payload, 'idleRoomSweep'));
+  assert.equal(JSON.stringify(payload).includes('7101'), false);
+});
+
 test('Worker exposes a scheduled sweep handler for automatic cleanup', () => {
   assert.equal(typeof worker.scheduled, 'function');
   assert.equal(typeof __test.sweepStaleRooms, 'function');
