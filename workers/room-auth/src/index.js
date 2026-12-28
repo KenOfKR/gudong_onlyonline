@@ -1126,7 +1126,7 @@ function encodeRoomDocument(room){
   turnStartTime:full.turnStartTime||Date.now(),spectators:full.spectators||[],
   voteProgress:full.voteProgress||null,
   lobbyPlayers:(full.players||[]).map(p=>({id:p.id,name:p.name,isBot:p.isBot,
-   seatStatus:p.seatStatus||'active',seatIndex:Number(p.seatIndex),
+   seatStatus:p.seatStatus||'active',
    replacedHumanId:p.replacedHumanId||'',reclaimable:p.reclaimable===true})),
   _sealed:btoa(binary)
  };
