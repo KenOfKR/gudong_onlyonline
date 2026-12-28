@@ -1507,10 +1507,11 @@
     const seat = (room.players || []).find(player =>
       player && String(player.id || '') === String(playerId || ''));
     if (!seat || seat.seatStatus !== 'vacant') throw new Error('這個座位不是空位；暫離座位不能申請接手。');
-    const user = await waitForFirebaseUser();
+    await waitForFirebaseUser();
     const result = await workerRequest('/v1/seat/request-takeover', {
       roomCode: String(room.roomId), gameId: String(room.gameId || ''),
-      playerId: String(Net.myId || ''), displayName: String((Net.me() || {}).name || '')
+      seatId: String(playerId || ''), playerId: String(Net.myId || ''),
+      displayName: String((Net.me() || {}).name || '')
     });
     return result;
   };
