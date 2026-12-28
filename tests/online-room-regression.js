@@ -14,6 +14,19 @@ const board = fs.readFileSync(path.join(root, 'js/ui/board.js'), 'utf8');
 const home = fs.readFileSync(path.join(root, 'js/ui/home.js'), 'utf8');
 const style = fs.readFileSync(path.join(root, 'css/style.css'), 'utf8');
 
+function walkJavaScriptFiles(directory) {
+  return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const full = path.join(directory, entry.name);
+    return entry.isDirectory() ? walkJavaScriptFiles(full) : (entry.isFile() && entry.name.endsWith('.js') ? [full] : []);
+  });
+}
+const allClientJs = walkJavaScriptFiles(path.join(root, 'js'));
+const danglingSeatIndexRefs = allClientJs.filter(file =>
+  fs.readFileSync(file, 'utf8').includes('seatIndexesComplete'));
+assert.deepStrictEqual(danglingSeatIndexRefs, [],
+  'no reachable browser JavaScript module may reference the removed seatIndexesComplete identifier');
+
+
 function body(source, start, end) {
   const a = source.indexOf(start);
   const b = source.indexOf(end, a + start.length);
@@ -167,6 +180,21 @@ assert(takeoverRender.includes("seatStatus === 'vacant'") &&
 assert(board.includes('GD.RoomSecurity.hasAuthority(room)') &&
   board.includes('GD.RoomSecurity.hasAuthority(active)'),
   'online start controls and click handler must require the trusted active host seat');
+assert(board.includes("GD.RoomSecurity.isTrustedActivePlayer(room, me)") &&
+  board.includes('fillButton.hidden = !showStartControl'),
+  'Start must be rendered only for the active trusted host and hidden natively for every non-host');
+assert.match(style, /#board\\[data-online-lobby="1"\\] #bFill \\{ display: none !important; \\}/,
+  'online Start control must default to hidden at the CSS layer');
+assert.match(style, /#board\\[data-online-lobby="1"\\]\\[data-online-host="1"\\] #bFill:not\\(\\[hidden\\]\\)/,
+  'only the trusted-host board state may reveal the online Start control');
+assert(security.includes("workerRequest('/v1/presence/heartbeat'") &&
+  security.includes('this.startPresenceHeartbeat(Net.room() || room)'),
+  'every authenticated active player must maintain server-verified room presence');
+assert(security.includes("workerRequest('/v1/rooms/cleanup'") &&
+  net.includes('GD.RoomSecurity.cleanupStaleRooms()'),
+  'opening the lobby must invoke authoritative Worker backlog cleanup');
+assert(!net.includes('staleOnline.forEach') && !net.includes('staleOnline.push'),
+  'clients must not authoritatively close rooms based on client-writable updatedAt');
 assert(board.includes('activeIndexesValid') && board.includes('暫離：') &&
   board.includes('readySeatIndexes') && board.includes('dataset.onlineHost') &&
   board.includes('dataset.onlineLobby'),
