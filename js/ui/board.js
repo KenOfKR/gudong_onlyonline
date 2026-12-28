@@ -478,8 +478,26 @@
     const specs = Array.isArray(room.spectators) ? room.spectators : [];
     // 被電腦暫代的原座位玩家只是暫時回到大廳，不是真正的觀戰者。
     // 真正加入觀戰的玩家沒有 seatOwner 標記，兩種狀態分開顯示。
-    const lobbyWanderers = specs.filter(s => s && s.seatOwner === true);
-    const actualSpectators = specs.filter(s => s && s.seatOwner !== true);
+    const seatedUids = new Set((room.players || [])
+      .filter(player => player && !player.isBot && player.seatStatus !== 'vacant' && player.authUid)
+      .map(player => String(player.authUid)));
+    const dedupePresence = list => {
+      const seen = new Set();
+      return list.filter(person => {
+        if (!person) return false;
+        const uid = String(person.uid || '');
+        // A UID already occupying a seat must never also be displayed as a spectator.
+        if (uid && seatedUids.has(uid)) return false;
+        const key = uid || String(person.id || '');
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    };
+    const lobbyWanderers = dedupePresence(specs.filter(s =>
+      s && (s.lobbyWander === true || s.seatOwner === true)));
+    const actualSpectators = dedupePresence(specs.filter(s =>
+      s && s.lobbyWander !== true && s.seatOwner !== true));
     const renderPeopleTag = (icon, label, people) => people.length
       ? `<span class="xs" style="margin-left:8px;color:#e5e7eb;font-weight:700;background:#6b7280;padding:2px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:4px">${icon} ${label}：${people.map(s => U.esc(s.name)).join('、')}</span>`
       : '';
@@ -527,7 +545,8 @@
     const lobbyHumans = (room.players || []).filter(player => player && !player.isBot).length;
     const lobbyBots = (room.players || []).filter(player => player && player.isBot).length;
     const canStartRoom = !onlineLobby ||
-      !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
+      (!!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room)) &&
+       !!me && String(room.hostId || '') === String(me.id || ''));
     const onlineRosterReady = lobbyHumans === 8 && lobbyBots === 0 && room.players.length === 8 &&
       !(room.players || []).some(player => player && player.seatStatus === 'vacant');
     const fillButton = UI.byId('bFill');
@@ -668,7 +687,8 @@
       if (!p) { seats += `<div class="seat empty" style="left:${left}%;top:${top}%"><div class="chip"><span>空席</span></div></div>`; continue; }
       const c = U.colorOf(p), isMe = isPlayer && p.id === me.id;
       const acting = (room.status === 'playing' && room.currentTurnPlayerId === p.id) || (room.status === 'discussion' && room.currentSpeakerId === p.id);
-      const done = rd && rd.passOrder.includes(p.id) && room.status === 'playing';
+      const done = rd && rd.passOrder.includes(p.id) &&
+      room.status === 'playing' && String(room.currentTurnPlayerId || '') !== String(p.id || '');
       const showRole = p.role && room.status === 'gameover';
       const tail = rd && rd.passOrder.length === 8 && rd.passOrder[7] === p.id, first = rd && rd.passOrder[0] === p.id;
 
