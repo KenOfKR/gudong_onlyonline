@@ -387,12 +387,11 @@ function timestampMs(value) {
 function roomUpdatedAtMs(room) {
   return timestampMs(room && room.updatedAt);
 }
-// Root.lastActivityAt is authoritative. The public value is a protected
-// mirror; pre-existing rooms fall back to their legacy updatedAt value.
+// Only Worker-owned Root timestamps count as presence evidence. Never accept
+// a browser-writable room.updatedAt/lastActivityAt as proof that people remain.
 function roomLastActivityMs(room, root = null) {
   return timestampMs(root && root.lastActivityAt) ||
-    timestampMs(room && room.lastActivityAt) ||
-    roomUpdatedAtMs(room);
+    timestampMs(root && root.heartbeatAt);
 }
 function isRoomIdle(room, root, now = Date.now()) {
   const lastActivityAt = roomLastActivityMs(room, root);
