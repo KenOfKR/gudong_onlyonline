@@ -1788,7 +1788,7 @@
           r.spectators = r.spectators.filter(s => String(s.id) !== String(leavingPlayerId));
           // Waiting-room departures free the seat but remain visible to players
           // in this room as a lobby wanderer until the same identity rejoins.
-          if (markLobbyWander) {
+          if (markLobbyWander && leavingMode === 'online') {
             r.spectators.push({
               id: String(leavingPlayerId),
               name: String(leavingPlayer && leavingPlayer.name || '玩家'),
