@@ -1260,7 +1260,7 @@ async function requestSeatTakeover(env,token,uid,code,seatId,playerId,displayNam
  if(String(vacancy.gameId||ctx.gameId)!==ctx.gameId)throw new HttpError(409,'空位屬於不同對局，請重新整理。',false,'ROOM_GAME_MISMATCH');
  if(vacancy.pendingRequest&&vacancy.pendingRequest.requestId)throw new HttpError(409,'已有其他玩家申請這個空位，請等待房主處理。',false,'SEAT_REQUEST_PENDING');
  const name=String(displayName||'').trim().normalize('NFKC').slice(0,40)||'玩家';
- const requestId=crypto.randomUUID(),request={requestId,uid,playerId:newId,observerId:String(observerId||''),legacyObserverId:'',displayName:name,createdAt:now};
+ const requestId=crypto.randomUUID(),request={requestId,uid,playerId:newId,observerId:String(observerId||''),legacyObserverId:String(legacyObserverId||''),displayName:name,createdAt:now};
  vacancy=Object.assign({},vacancy,{pendingRequest:request});vacancies[seatId]=vacancy;
  const next=Object.assign({},room.seatTakeoverRequests||{},{[seatId]:{requestId,playerId:newId,displayName:name,createdAt:now}});
  room.seatTakeoverRequests=next;room.updatedAt=now;room.rev=Math.max(0,Number(room.rev||0))+1;
