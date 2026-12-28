@@ -161,8 +161,8 @@ test('two simultaneous applicants cannot overwrite the first pending request', a
   const fixture = makeFixture();
   await releaseFixture(fixture);
   const attempts = await Promise.allSettled([
-    __test.requestSeatTakeover(env, token, 'uid-a', CODE, 'p_old', 'p_applicant_a', '申請者 A', GAME),
-    __test.requestSeatTakeover(env, token, 'uid-b', CODE, 'p_old', 'p_applicant_b', '申請者 B', GAME)
+    __test.requestSeatTakeoverWithRetry(env, token, 'uid-a', CODE, 'p_old', 'p_applicant_a', '申請者 A', GAME),
+    __test.requestSeatTakeoverWithRetry(env, token, 'uid-b', CODE, 'p_old', 'p_applicant_b', '申請者 B', GAME)
   ]);
   assert.equal(attempts.filter(x => x.status === 'fulfilled').length, 1);
   assert.equal(attempts.filter(x => x.status === 'rejected').length, 1);
@@ -249,4 +249,31 @@ test('the original revoked UID cannot apply to reclaim the released seat', async
     __test.requestSeatTakeover(env, token, 'uid-old', CODE, 'p_old', 'p_rejoin', '原玩家', GAME),
     error => error.status === 403 && error.code === 'REQUESTER_OLD_OWNER'
   );
+});
+
+
+test('revoked host-kicked identities cannot be reactivated by ensure-seat activation rules', () => {
+  const room = { players: [{ id: 'p_old', isBot: false, seatStatus: 'vacant' }] };
+  const revokedSeat = {
+    playerId: 'p_old', authUid: 'uid-old', active: false,
+    revokedByHost: true, rejoinAllowed: false
+  };
+  assert.equal(__test.canActivateSeat(revokedSeat, false, room, 'p_old'), false);
+  // Even inconsistent stale active flags must not override an explicit revocation.
+  assert.equal(__test.canActivateSeat({ ...revokedSeat, active: true }, true, room, 'p_old'), false);
+});
+
+test('client-writable public request hints cannot lock a vacancy without a Root pending request', async () => {
+  const fixture = makeFixture();
+  await releaseFixture(fixture);
+  const roomRecord = fixture.docs.get(roomPath);
+  roomRecord.data.seatTakeoverRequests = {
+    p_old: { requestId: 'forged-public-request', playerId: 'p_forged', displayName: '假申請' }
+  };
+  fixture.docs.set(roomPath, roomRecord);
+  const request = await __test.requestSeatTakeover(env, token, 'uid-real', CODE, 'p_old', 'p_real', '真正申請者', GAME);
+  assert.ok(request.requestId);
+  const publicRequest = fixture.docs.get(roomPath).data.seatTakeoverRequests.p_old;
+  assert.equal(publicRequest.requestId, request.requestId);
+  assert.equal(publicRequest.playerId, 'p_real');
 });
