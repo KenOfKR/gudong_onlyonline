@@ -674,13 +674,12 @@ function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
   const refreshedOldRoom = await joinCloudRoom(oldFullRoom(false, now), null, {
     workerFreshReservation: true, root: freshRoot
   });
-  assert.ifError(refreshedOldRoom.error);
-  assert.deepStrictEqual(refreshedOldRoom.joined.players.map(p => p.id), [newPlayerId],
-    'a Worker-authorized new generation must replace a recently refreshed stale public room');
-  assert.deepStrictEqual(refreshedOldRoom.stored.playerIds, [newPlayerId],
-    'the refreshed stale room must publish only the new generation host');
-  assert.strictEqual(refreshedOldRoom.stored.hostId, newPlayerId,
-    'the generation-bound replacement must not preserve the retired host');
+  assert(refreshedOldRoom.error,
+    'a Worker fresh reservation must not overwrite an existing public room document from another lifecycle');
+  assert.deepStrictEqual(refreshedOldRoom.stored.playerIds, oldFullRoom(false, now).playerIds,
+    'an existing room roster must remain untouched when a mismatched fresh reservation is presented');
+  assert.strictEqual(refreshedOldRoom.stored.hostId, 'p_old_0',
+    'a fresh reservation cannot silently replace the host of an existing room');
 
   // A stale/mismatched Root must never authorize overwriting the public room.
   const mismatchedRoot = { ...freshRoot, hostPlayerId: 'p_someone_else', reservationPlayerId: 'p_someone_else' };
