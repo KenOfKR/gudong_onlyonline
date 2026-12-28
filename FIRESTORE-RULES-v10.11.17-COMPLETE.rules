@@ -527,12 +527,11 @@ service cloud.firestore {
         allow list: if isRoomCoordinator(roomId)
           && resource.data.gameId == roomData(roomId).gameId
           && resource.data.roundNum == roomData(roomId).currentRoundIdx + 1;
+        // The receipt's own create/update rules validate its complete identity.
+        // A marker may exist only after that immutable receipt path exists; do not
+        // re-read the sibling receipt four times during this Rules evaluation.
         allow create: if validRoundSubmission()
           && exists(matchingReceiptPath())
-          && get(matchingReceiptPath()).data.gameId == roomData(roomId).gameId
-          && get(matchingReceiptPath()).data.roundNum == roomData(roomId).currentRoundIdx + 1
-          && get(matchingReceiptPath()).data.playerId == playerDocId
-          && get(matchingReceiptPath()).data.authUid == request.auth.uid
           && request.resource.data.submittedAt is int
           && request.resource.data.keys().hasOnly([
             'gameId', 'roomId', 'roundNum', 'playerId', 'receiptId', 'authUid', 'submittedAt', 'schema'
@@ -621,14 +620,10 @@ service cloud.firestore {
         }
         allow get: if isRoomCoordinator(roomId) || isBoundRoomPlayer(roomId, playerDocId);
         allow list: if isRoomCoordinator(roomId) && resource.data.gameId == roomData(roomId).gameId;
+        // The receipt's own create rules validate the target and identity.
+        // Keep the commitment gate to one existence check rather than repeated gets.
         allow create: if validPersonSubmission()
           && exists(personReceiptPath())
-          && get(personReceiptPath()).data.gameId == roomData(roomId).gameId
-          && get(personReceiptPath()).data.roomId == roomData(roomId).roomId
-          && get(personReceiptPath()).data.playerId == playerDocId
-          && get(personReceiptPath()).data.authUid == request.auth.uid
-          && get(personReceiptPath()).data.targetId is string
-          && get(personReceiptPath()).data.targetId != playerDocId
           && request.resource.data.keys().hasOnly([
             'gameId', 'roomId', 'playerId', 'receiptId', 'authUid', 'submittedAt', 'schema'
           ]);
