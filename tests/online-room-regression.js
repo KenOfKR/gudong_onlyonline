@@ -83,6 +83,14 @@ assert.match(net, /尚未取得有效雲端資料；為避免建立錯誤房間/
   'a lobby join must fail clearly rather than create a phantom room when the room read is empty');
 assert.match(net, /get\\(\\), 15000\\)/,
   'the intended room document read must not use the previous seven-second timeout');
+assert.match(net, /async function readWithRetry\\(read, timeoutMs, label, attempts = 2\\)/,
+  'room and lobby reads must retry transient failures through one idempotent read helper');
+assert.match(net, /readWithRetry\\(\\(\\) => db\\.doc\\(.*?15000, '房間'\\)/,
+  'the room document read must retry a transient timeout without changing the target room');
+assert.match(lobby, /readWithRetry\\(\\(\\) => db\\.collection\\(C\\.ROOM_COLLECTION\\)/,
+  'the lobby query must retry transient failures rather than return a false empty room list');
+assert.match(net, /if \\(requireExistingRoom && !existing\\)/,
+  'a lobby join must not create a replacement room if the intended cloud room was not read');
 
 // Normal human leave must stop binding listeners before Room.playerIds changes.
 const leaveSection = body(net, '    leave(silent, hardStop = false, markLobbyWander = true) {', '    adoptInBackground(data, srcMode) {');
