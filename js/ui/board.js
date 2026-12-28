@@ -696,25 +696,35 @@
     const seatDecisionHtml = Net.mode() === 'online' ? renderSeatDecision(room.roomId) : '';
     UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${awayText}${lobbyWanderText}${specHtml}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}${seatDecisionHtml}`);
 
-    UI.text('bRound', rd ? `第 ${rd.roundNum} 回合` : '大廳準備中');
-    const vacancyPaused = !!(Engine.hasVacantOnlineSeats && Engine.hasVacantOnlineSeats(room));
-    UI.text('bPhase', vacancyPaused ? '⛔ 空位待真人接手，整局暫停' : (PHASE[room.status] || ''));
     const onlineLobby = Net.mode() === 'online';
-    const lobbyHumans = (room.players || []).filter(player =>
-      player && !player.isBot && player.seatStatus !== 'vacant').length;
-    const lobbyBots = (room.players || []).filter(player => player && player.isBot).length;
-    const lobbyVacancies = (room.players || []).filter(player =>
+    const onlineSeatIndexes = new Set((room.players || []).map(player => Number(player && player.seatIndex))
+      .filter(index => Number.isInteger(index) && index >= 0 && index < 8));
+    const missingSeatSlots = onlineLobby ? Math.max(0, 8 - onlineSeatIndexes.size) : 0;
+    const explicitVacancies = (room.players || []).filter(player =>
       player && player.seatStatus === 'vacant').length;
+    const lobbyVacancies = explicitVacancies + missingSeatSlots;
+    const lobbyHumans = (room.players || []).filter(player =>
+      player && !player.isBot && String(player.seatStatus || 'active') === 'active').length;
+    const lobbyAway = (room.players || []).filter(player =>
+      player && !player.isBot && player.seatStatus === 'away').length;
+    const lobbyBots = (room.players || []).filter(player => player && player.isBot).length;
+    const vacancyPaused = !!(Engine.hasVacantOnlineSeats && Engine.hasVacantOnlineSeats(room));
+    UI.text('bRound', onlineLobby && room.status === 'waiting'
+      ? `等待入座・真人 ${lobbyHumans}/8`
+      : (rd ? `第 ${rd.roundNum} 回合` : '大廳準備中'));
+    UI.text('bPhase', onlineLobby && room.status === 'waiting'
+      ? `真人 ${lobbyHumans}/8・空席 ${lobbyVacancies}・暫離 ${lobbyAway}・電腦 ${lobbyBots}`
+      : vacancyPaused ? '⛔ 空位待真人接手，整局暫停' : (PHASE[room.status] || ''));
     const canStartRoom = !onlineLobby ||
       (!!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room) &&
          GD.RoomSecurity.hasAuthority(room)) &&
        !!me && String(room.hostId || '') === String(me.id || '') &&
        String(Net.myId || '') === String(room.hostId || ''));
-    const onlineSeatIndexes = new Set((room.players || []).map(player => Number(player && player.seatIndex)));
     const onlineRosterReady = lobbyHumans === 8 && lobbyBots === 0 && room.players.length === 8 &&
-      lobbyVacancies === 0 && onlineSeatIndexes.size === 8 &&
+      lobbyVacancies === 0 && lobbyAway === 0 && onlineSeatIndexes.size === 8 &&
       (room.players || []).every(player => player && Number.isInteger(Number(player.seatIndex)) &&
-        Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8);
+        Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8 &&
+        String(player.seatStatus || 'active') === 'active');
     const fillButton = UI.byId('bFill');
     // Online controls are host-only. There is no Bot-fill action in online rooms.
     UI.show('bFill', room.status === 'waiting' && isPlayer && canStartRoom);
