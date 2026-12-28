@@ -241,7 +241,9 @@
   };
 
   function isOnlineRoom(room) {
-    if (String(room && room.mode || '') === 'online') return true;
+    const explicitMode = String(room && room.mode || '');
+    if (explicitMode === 'online') return true;
+    if (explicitMode === 'solo') return false;
     try {
       return !!(GD.Net && typeof GD.Net.mode === 'function' && GD.Net.mode() === 'online');
     } catch (_) {
