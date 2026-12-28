@@ -171,6 +171,16 @@ assert.match(board, /修復空席/,
   'the trusted host must have a repair-and-release action for a missing seat row');
 assert.match(board, /dedupePresence/,
   'spectator and lobby-wanderer labels must be deduplicated by UID');
+assert.match(board, /seatedUids/,
+  'a seated UID must be excluded from the spectator list');
+assert.match(board, /seatedIds/,
+  'legacy observer rows matching an existing player ID must be excluded');
+assert.match(net, /uid: String\(auth && auth\.currentUser && auth\.currentUser\.uid \|\| ''\)/,
+  'lobby wanderer presence must carry its UID so seat approval can clear it');
+assert.match(net, /addEventListener\('pagehide'/,
+  'closing an observer tab must attempt immediate presence cleanup');
+assert.match(net, /return !!\(target && staleEligible/,
+  'a closed flag must not make an active match eligible for replacement');
 assert.match(board, /room\.currentTurnPlayerId/,
   'the active first player must not be marked complete before acting');
 assert.match(board, /String\(active\.hostId \|\| ''\) !== String\(Net\.myId \|\| ''\)/,
