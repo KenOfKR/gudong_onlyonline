@@ -181,6 +181,28 @@ test('release reads and writes the real _sealed room format without exposing pla
   assert.equal(raw.lobbyPlayers.find(player => player.id === 'p_old').name, '原玩家');
 });
 
+test('host authority transfer requires the current trusted host and an active target seat', async () => {
+  const fixture = makeFixture();
+  fixture.room.hostId = 'p_old';
+  writeRoomRecord(fixture, fixture.room);
+  installFirestoreMock(fixture.docs);
+  const result = await __test.transferAuthority(env, token, 'uid-host', CODE, 'p_old');
+  assert.equal(result.transferred, true);
+  assert.equal(fixture.docs.get(rootPath).data.hostPlayerId, 'p_old');
+  assert.equal(fixture.docs.get(rootPath).data.hostUid, 'uid-old');
+
+  const denied = makeFixture();
+  denied.room.hostId = 'p_old';
+  writeRoomRecord(denied, denied.room);
+  installFirestoreMock(denied.docs);
+  await assert.rejects(
+    () => __test.transferAuthority(env, token, 'uid-attacker', CODE, 'p_old'),
+    /只有目前房主或逾時後的有效座位持有人/
+  );
+  assert.equal(denied.docs.get(rootPath).data.hostPlayerId, 'p_host',
+    'an untrusted UID must not change the trusted Root host');
+});
+
 test('trusted host can restore a missing player row from the last encrypted seat snapshot and release it', async () => {
   const fixture = makeFixture();
   const missing = JSON.parse(JSON.stringify(fixture.room.players.find(player => player.id === 'p_old')));
