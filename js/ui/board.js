@@ -748,6 +748,7 @@
          GD.RoomSecurity.hasAuthority(room)) &&
        !!me && String(room.hostId || '') === String(me.id || '') &&
        String(Net.myId || '') === String(room.hostId || ''));
+    UI.byId('board').dataset.onlineHost = onlineLobby && canStartRoom ? '1' : '0';
     const onlineRosterReady = lobbyHumans === 8 && lobbyBots === 0 && room.players.length === 8 &&
       lobbyVacancies === 0 && lobbyAway === 0 && onlineSeatIndexes.size === 8 &&
       (room.players || []).every(player => player && Number.isInteger(Number(player.seatIndex)) &&
