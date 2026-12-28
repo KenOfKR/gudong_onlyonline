@@ -18,7 +18,7 @@ assert.doesNotMatch(home, /UI\.on\('solo'/,
 assert.match(board, /真人 \d+\/8/,
   'the online lobby must show progress toward eight human seats');
 assert.match(board, /真人 \$\{lobbyHumans\}\/8/,
-  'the online lobby must show the eight-human requirement');  'the online lobby must show the eight-human requirement');
+  'the online lobby must show the eight-human requirement');
 
 const GD = require('./harness')();
 const Engine = GD.Engine;
