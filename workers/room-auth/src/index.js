@@ -1142,7 +1142,7 @@ function encodeRoomDocument(room){
   voteProgress:full.voteProgress||null,
   lobbyPlayers:(full.players||[]).map(p=>({id:p.id,name:p.name,isBot:p.isBot,
    seatStatus:p.seatStatus||'active',
-   seatIndex:Number.isInteger(Number(p.seatIndex))?Number(p.seatIndex):null,
+   seatIndex:p.seatIndex!==null&&p.seatIndex!==undefined&&Number.isInteger(Number(p.seatIndex))&&Number(p.seatIndex)>=0&&Number(p.seatIndex)<8?Number(p.seatIndex):null,
    replacedHumanId:p.replacedHumanId||'',reclaimable:p.reclaimable===true})),
   _sealed:btoa(binary)
  };
