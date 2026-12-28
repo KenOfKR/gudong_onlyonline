@@ -1319,7 +1319,7 @@ function encodeRoomDocument(room){
  for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);
  const packed={
   roomId:full.roomId,gameId:full.gameId,status:full.status,mode:full.mode,
-  closed:!!full.closed,closedReason:String(full.closedReason||''),rev:full.rev||0,updatedAt:full.updatedAt||Date.now(),
+  closed:!!full.closed,closedReason:String(full.closedReason||''),securityGeneration:String(full.securityGeneration||''),rev:full.rev||0,updatedAt:full.updatedAt||Date.now(),
   hostId:full.hostId,
   hostAuthUid:((full.players||[]).find(p=>p&&!p.isBot&&String(p.id)===String(full.hostId))||{}).authUid||'',
   playerAuth:(full.players||[]).filter(p=>p&&!p.isBot&&p.authUid).map(p=>({id:p.id,uid:p.authUid})),
