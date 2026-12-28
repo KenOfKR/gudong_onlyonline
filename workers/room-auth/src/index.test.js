@@ -127,6 +127,36 @@ test('Worker exposes a scheduled sweep handler for automatic cleanup', () => {
   assert.equal(typeof __test.sweepStaleRooms, 'function');
 });
 
+
+test('only a verified active seat can refresh the server-owned room activity ledger', async () => {
+  const fixture = makeFixture();
+  installFirestoreMock(fixture.docs);
+  const result = await __test.presenceHeartbeat(env, token, 'uid-host', CODE, '');
+  const activity = fixture.docs.get(__test.roomActivityDocPath(CODE));
+  assert.equal(result.roomCode, CODE);
+  assert.ok(activity.data.lastActivityAt >= Date.now() - 5000);
+  assert.equal(activity.data.lastActivityUid, 'uid-host');
+  assert.equal(activity.data.lastActivityKind, 'authenticated-seat-presence');
+  await assert.rejects(
+    __test.presenceHeartbeat(env, token, 'uid-not-bound', CODE, ''),
+    error => error && error.status === 403 && error.code === 'ROOM_PRESENCE_REQUIRED'
+  );
+});
+
+test('server-closed room rejects presence heartbeat and cannot be kept alive by old tabs', async () => {
+  const fixture = makeFixture();
+  fixture.docs.set(__test.roomActivityDocPath(CODE), {
+    data: { roomId: CODE, lastActivityAt: Date.now() - 11 * 60 * 1000,
+      closedAt: Date.now(), closedReason: 'idle-timeout' },
+    updateTime: 'activity-closed'
+  });
+  installFirestoreMock(fixture.docs);
+  await assert.rejects(
+    __test.presenceHeartbeat(env, token, 'uid-host', CODE, ''),
+    error => error && error.status === 410 && error.code === 'ROOM_IDLE_CLOSED'
+  );
+});
+
 test('duplicate human display name blocks a second identity in a waiting room', () => {
   const room = { lobbyPlayers: [
     { id: 'p_existing', name: '炭治郎', isBot: false },
