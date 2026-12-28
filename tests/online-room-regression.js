@@ -25,6 +25,8 @@ const danglingSeatIndexRefs = allClientJs.filter(file =>
   fs.readFileSync(file, 'utf8').includes('seatIndexesComplete'));
 assert.deepStrictEqual(danglingSeatIndexRefs, [],
   'no reachable browser JavaScript module may reference the removed seatIndexesComplete identifier');
+assert.equal(index.includes('seatIndexesComplete'), false,
+  'the shipped HTML shell must not retain the removed seatIndexesComplete identifier');
 
 
 function body(source, start, end) {
