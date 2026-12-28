@@ -203,6 +203,42 @@ test('host authority transfer requires the current trusted host and an active ta
     'an untrusted UID must not change the trusted Root host');
 });
 
+test('trusted host can restore a missing already-vacant seat row from its encrypted snapshot', async () => {
+  const fixture = makeFixture();
+  const missing = JSON.parse(JSON.stringify(fixture.room.players.find(player => player.id === 'p_old')));
+  missing.seatStatus = 'vacant';
+  missing.authUid = '';
+  fixture.room.seatBackup = [missing];
+  fixture.room.players = fixture.room.players.filter(player => player.id !== 'p_old');
+  writeRoomRecord(fixture, fixture.room);
+
+  const rootDoc = fixture.docs.get(rootPath);
+  rootDoc.data = {
+    ...rootDoc.data,
+    activeSeats: 1,
+    activePlayerIds: ['p_host'],
+    activeBindings: { p_host: 'uid-host' },
+    vacantSeats: {
+      p_old: { seatId: 'p_old', oldPlayerId: 'p_old', oldPlayerName: '原玩家',
+        oldUid: 'uid-old', seatIndex: 1, gameId: GAME, vacatedAt: Date.now() }
+    }
+  };
+  fixture.docs.get(seatPath('p_old')).data.active = false;
+  fixture.docs.get(uidPath('uid-old')).data.active = false;
+
+  const result = await releaseFixture(fixture);
+  const room = readRoomRecord(fixture);
+  const restored = room.players.find(player => player.id === 'p_old');
+  assert.equal(result.restored, true);
+  assert.ok(restored);
+  assert.equal(restored.seatIndex, 1);
+  assert.equal(restored.colorId, 'green');
+  assert.equal(restored.seatStatus, 'vacant');
+  assert.equal(restored.authUid, '');
+  assert.equal(fixture.docs.get(rootPath).data.activeSeats, 1,
+    'restoring an existing vacancy must not decrement the active seat count twice');
+});
+
 test('trusted host can restore a missing player row from the last encrypted seat snapshot and release it', async () => {
   const fixture = makeFixture();
   const missing = JSON.parse(JSON.stringify(fixture.room.players.find(player => player.id === 'p_old')));
