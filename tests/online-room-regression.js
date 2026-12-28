@@ -157,6 +157,10 @@ assert.match(net, /staleEligible = status === 'waiting' \|\| status === 'gameove
   'only idle or completed rooms may expire by inactivity');
 assert.match(net, /Legacy observer rows without a heartbeat are stale, not immortal/,
   'legacy observer rows without lastSeen must be reclaimed');
+assert.match(net, /seatStatus: p\.seatStatus \|\| 'active'/,
+  'public lobby summaries must expose vacant-seat status');
+assert.match(net, /const activeSeats = pList\.filter\(p => p && p\.seatStatus !== 'vacant'\)/,
+  'the lobby must not count a released seat as an occupied human');
 assert.match(engine, /players\.length !== 8/,
   'an active online game with a missing seat must pause');
 assert.match(board, /dedupePresence/,
