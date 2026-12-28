@@ -265,23 +265,6 @@
     if (UI.insertDraft) UI.insertDraft(U.tag(p));
   });
 
-  async function handleApproveBotTakeover(botId) {
-    const room = Net.room(), me = UI.me();
-    if (!room || !me || !GD.RoomSecurity ||
-        !GD.RoomSecurity.isCoordinator(room)) {
-      UI.toast('房主權限正在同步，管理功能暫時無法使用，請稍後再試。', 'warn');
-      return;
-    }
-    try {
-      // RoomSecurity refreshes the Admin-written Root before checking whether
-      // this account is the trusted coordinator; do not reject on stale UI cache.
-      await GD.RoomSecurity.approveBotTakeover(room, String(botId || ''));
-      UI.toast('已同意電腦託管；電腦現在可以操作這個座位。', 'ok');
-    } catch (error) {
-      UI.toast('授權失敗：' + String(error && error.message || error), 'warn');
-    }
-  }
-
   UI.on('retry-settlement', async phase => {
     const result = await Net.retryVoteSettlement(phase);
     if (!result || !result.ok) { UI.toast(result && result.reason || '保底結算尚未完成。', 'warn'); return; }
