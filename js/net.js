@@ -1916,6 +1916,7 @@
     async lobby() {
       const now = Date.now(), out = [];
       let candidateToAdopt = null;
+      Net.lobbyError = '';
 
       const consider = (data, source) => {
         if (!data || !data.roomId) return;
@@ -2016,7 +2017,10 @@
                 now - (data.updatedAt || 0) > C.ROOM_STALE_MS) staleOnline.push(d.ref);
             consider(data, 'online');
           });
-        } catch (e) { console.warn('[net] 大廳讀取失敗', e && e.message); }
+        } catch (e) {
+          Net.lobbyError = String(e && e.message || e || '未知錯誤');
+          console.warn('[net] 大廳讀取失敗', Net.lobbyError);
+        }
       }
       const localCandidates = [];
       GD.store.keys(C.STORAGE.room).forEach(k => {
