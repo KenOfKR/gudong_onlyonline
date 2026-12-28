@@ -1282,14 +1282,10 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
   firestoreGet(env,token,uidDocPath(code,applicantUid,ctx.generation)),firestoreGet(env,token,seatDocPath(code,newId,ctx.generation)),
   oldUid?firestoreGet(env,token,seatDocPath(code,oldId,ctx.generation)):Promise.resolve(null),
   oldUid?firestoreGet(env,token,uidDocPath(code,oldUid,ctx.generation)):Promise.resolve(null)]);
- if(newUid){
-  const uidMatches=String(newUid.data.authUid||'')===applicantUid&&String(newUid.data.roomId||'')===code&&generationMatches(newUid.data,ctx.generation);
-  if(newUid.data.active===true||!uidMatches||
-   (String(newUid.data.playerId||'')!==newId&&String(newUid.data.playerId||'')!==oldId)||
-   (newSeat&&(newSeat.data.active===true||String(newSeat.data.authUid||'')!==applicantUid||
-    String(newSeat.data.playerId||'')!==newId||String(newSeat.data.roomId||'')!==code||!generationMatches(newSeat.data,ctx.generation))))
-   throw new HttpError(409,'申請者的既有座位授權仍有效或資料無法安全重建。',false,'REQUEST_EXPIRED');
- }else if(newSeat)throw new HttpError(409,'申請者座位 ID 已被其他授權占用。',false,'REQUEST_EXPIRED');
+ if(newUid&&newUid.data.active===true)
+  throw new HttpError(409,'申請者目前仍有有效座位，不能同時取得第二個座位。',false,'REQUEST_EXPIRED');
+ if(newSeat&&(newSeat.data.active===true||String(newSeat.data.authUid||'')!==applicantUid))
+  throw new HttpError(409,'申請者玩家 ID 已由其他有效身分占用。',false,'REQUEST_EXPIRED');
  if(oldUid&&(!oldSeat||!oldUidSnap||!generationMatches(oldSeat.data,ctx.generation)||!generationMatches(oldUidSnap.data,ctx.generation)||Number(oldSeat.data.schema)!==2||Number(oldUidSnap.data.schema)!==2||
   String(oldSeat.data.roomId||'')!==code||String(oldSeat.data.playerId||'')!==oldId||String(oldSeat.data.authUid||'')!==oldUid||
   String(oldUidSnap.data.roomId||'')!==code||String(oldUidSnap.data.playerId||'')!==oldId||String(oldUidSnap.data.authUid||'')!==oldUid||
@@ -1689,6 +1685,7 @@ export const __test = Object.freeze({
   encodeRoomDocument,
   releaseSeat,
   requestSeatTakeover,
+  stableApplicantPlayerId,
   approveSeatTakeover,
   rejectSeatTakeover,
   releaseSeatWithRetry,
