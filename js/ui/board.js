@@ -321,20 +321,31 @@
     const room = Net.room();
     if (!room) return;
     if (Net.mode() === 'online' &&
-        (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(room))) {
+        (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(room) ||
+         String(room.hostId || '') !== String(Net.myId || ''))) {
       UI.toast('房主權限正在同步，管理功能暫時無法使用，請稍後再試。', 'warn');
       return;
     }
-    const target = U.byId(room, targetId);
+    const inRoomTarget = U.byId(room, targetId);
+    const backupTarget = !inRoomTarget && Array.isArray(room.seatBackup)
+      ? room.seatBackup.find(player => player && String(player.id || '') === String(targetId)) : null;
+    const target = inRoomTarget || backupTarget;
     if (!target) {
-      UI.toast('這位玩家已不在目前房間名單中，請重新整理後再試。', 'warn');
+      UI.toast('這位玩家已不在目前房間名單，且沒有可復原的完整座位快照。', 'warn');
       return;
     }
+    const missingFromRoster = !inRoomTarget;
     const targetName = String(target.name || '玩家');
     const waitingRemoval = room.status === 'waiting' || room.status === 'gameover';
-    const msg = waitingRemoval
-      ? `確定要將【${targetName}】踢出座位嗎？`
-      : `確定將【${targetName}】的座位釋出為空位嗎？原有遊戲資料會保留，並等待真人接手。`;
+    if (missingFromRoster && (waitingRemoval || Net.mode() !== 'online')) {
+      UI.toast('只有進行中的線上對局可以從安全快照修復遺失座位。', 'warn');
+      return;
+    }
+    const msg = missingFromRoster
+      ? `偵測到【${targetName}】的座位資料遺失。是否從最後完整快照還原並釋出為空位，等待真人接手？`
+      : waitingRemoval
+        ? `確定要將【${targetName}】踢出座位嗎？`
+        : `確定將【${targetName}】的座位釋出為空位嗎？原有遊戲資料會保留，並等待真人接手。`;
     if (!(await UI.confirm(msg))) return;
 
     try {
@@ -687,6 +698,9 @@
         if (free >= 0) players[free] = p; // visual fallback only for malformed legacy room data
       }
     });
+    const backupBySeat = new Map((Array.isArray(room.seatBackup) ? room.seatBackup : [])
+      .filter(player => player && Number.isInteger(Number(player.seatIndex)))
+      .map(player => [Number(player.seatIndex), player]));
     const isPlayer = me && typeof me.seatIndex === 'number';
     const mySeat = isPlayer ? me.seatIndex : 0; // ★ 防止觀戰者抽出 NaN 導致圓形崩潰
     
@@ -739,7 +753,24 @@
     for (let i = 0; i < 8; i++) {
       const p = players[i], rel = (i - mySeat + 8) % 8, ang = (90 + rel * 45) * Math.PI / 180;
       const left = 50 + 45 * Math.cos(ang), top = 50 + 43 * Math.sin(ang);
-      if (!p) { seats += `<div class="seat empty" style="left:${left}%;top:${top}%"><div class="chip"><span>空席</span></div></div>`; continue; }
+      if (!p) {
+        const backup = backupBySeat.get(i);
+        if (backup) {
+          const backupColor = U.colorOf(backup);
+          const isActiveGame = ['playing', 'discussion', 'voting', 'person_voting'].includes(String(room.status || ''));
+          const canRepair = isActiveGame && Net.mode() === 'online' && !!me &&
+            String(room.hostId || '') === String(me.id || '') &&
+            !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room)) &&
+            String(backup.id || '') !== String(room.hostId || '');
+          const repairControl = canRepair
+            ? `<button type="button" class="btn red gd-kick-btn" data-kick-id="${U.esc(backup.id)}" title="從安全快照修復並釋出此空席" style="position:absolute;bottom:-18px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 7px;font-size:10px;z-index:32">修復空席</button>`
+            : '<span style="position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 7px;font-size:10px;z-index:32;background:#fff;color:#92400e;border:1px solid #d97706">待房主修復</span>';
+          seats += `<div class="seat empty" style="left:${left}%;top:${top}%"><div class="chip" style="background:${backupColor.hex};color:${backupColor.text};border-color:${backupColor.hex}"><small>${U.esc(backupColor.short || backupColor.name)}</small><span>空席</span></div>${repairControl}</div>`;
+        } else {
+          seats += `<div class="seat empty" style="left:${left}%;top:${top}%"><div class="chip"><span>資料異常</span></div></div>`;
+        }
+        continue;
+      }
       const c = U.colorOf(p), isMe = isPlayer && p.id === me.id;
       const acting = (room.status === 'playing' && room.currentTurnPlayerId === p.id) || (room.status === 'discussion' && room.currentSpeakerId === p.id);
       const done = rd && rd.passOrder.includes(p.id) &&
