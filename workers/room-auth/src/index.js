@@ -1227,6 +1227,31 @@ async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
      (ctx.room.players||[]).some(p=>p&&Number(p.seatIndex)===backupIndex))
    throw new HttpError(409,'遺失座位的備份索引與目前名單衝突，拒絕覆寫其他玩家。',false,'SEAT_NOT_VACANT');
  }
+ if(!currentPlayer&&status==='vacant'){
+  const vacancy=ensureRootVacancyMap(ctx.root)[targetId];
+  const oldUid=String(vacancy&&vacancy.oldUid||'');
+  const ids=Array.isArray(ctx.root.activePlayerIds)?ctx.root.activePlayerIds.map(String):[];
+  const bindings=ctx.root.activeBindings||{};
+  if(!vacancy||String(vacancy.gameId||'')!==ctx.gameId||ids.includes(targetId)||bindings[targetId])
+   throw new HttpError(409,'空位備份與可信授權紀錄不一致，拒絕復原。',false,'SEAT_NOT_VACANT');
+  if(oldUid){
+   const [oldSeat,oldUidSnap]=await Promise.all([
+    firestoreGet(env,token,seatDocPath(code,targetId,ctx.generation)),
+    firestoreGet(env,token,uidDocPath(code,oldUid,ctx.generation))
+   ]);
+   if(!oldSeat||!oldUidSnap||!generationMatches(oldSeat.data,ctx.generation)||!generationMatches(oldUidSnap.data,ctx.generation)||
+      oldSeat.data.active===true||oldUidSnap.data.active===true||
+      String(oldSeat.data.authUid||'')!==oldUid||String(oldUidSnap.data.authUid||'')!==oldUid)
+    throw new HttpError(409,'已釋出空位的舊 UID 授權尚未撤銷，拒絕復原。',false,'SEAT_NOT_VACANT');
+  }
+  const restoredRoom=cloneRoomData(ctx.room),restoredPlayer=cloneRoomData(backupPlayer),now=Date.now();
+  restoredPlayer.seatStatus='vacant';restoredPlayer.authUid='';
+  restoredRoom.players.push(restoredPlayer);
+  restoredRoom.players.sort((a,b)=>Number(a&&a.seatIndex)-Number(b&&b.seatIndex));
+  restoredRoom.updatedAt=now;restoredRoom.rev=Math.max(0,Number(restoredRoom.rev||0))+1;
+  await firestoreCommit(env,token,[patchWrite(env,roomDocPath(code),packRoomPatch(restoredRoom),ctx.roomSnap.updateTime)]);
+  return {roomCode:code,playerId:targetId,seatIndex:backupIndex,status:'vacant',restored:true};
+ }
  const ss=await firestoreGet(env,token,seatDocPath(code,targetId,ctx.generation)),oldUid=String(ss&&ss.data&&ss.data.authUid||'');
  const us=oldUid?await firestoreGet(env,token,uidDocPath(code,oldUid,ctx.generation)):null;
  // The Seat/UID documents and trusted Root are authoritative. Legacy player
