@@ -79,7 +79,7 @@
     return data;
   }
 
-  async function waitForFirebaseUser(timeoutMs = 9000) {
+  async function waitForFirebaseUser(timeoutMs = 20000) {
     const service = authService();
     if (!service) throw new Error('Firebase Auth 尚未初始化。');
     if (service.currentUser) return service.currentUser;
@@ -1687,9 +1687,31 @@
         errorName: String(error && error.name || 'Error'),
         errorStack: String(error && error.stack || '').slice(0, 1200)
       });
-      // Keep the server-side human seat intact after an activation/sync failure.
-      // A second normal leave here would race the same Worker seat writes again.
-      try { Net.leave(true, true); } catch (_) {}
+      // If the public join transaction already committed this exact reservation,
+      // roll back only this tab's own seat. Normal leave removes the waiting-room
+      // seat (or marks it away if the game started meanwhile) and then deactivates
+      // the matching trusted binding. Never clean up by nickname or another ID.
+      const currentRoom = Net.room();
+      const ownsCommittedSeat = !!(currentRoom &&
+        String(currentRoom.roomId || '') === targetRoomCode &&
+        (currentRoom.players || []).some(player => player && !player.isBot &&
+          String(player.id || '') === String(reservation && reservation.playerId || '')));
+      if (ownsCommittedSeat) {
+        try {
+          const cleanup = Net.leave(true, false, false);
+          if (cleanup && typeof cleanup.then === 'function') await cleanup;
+          if (Net.waitForPendingSeatTakeover) await Net.waitForPendingSeatTakeover();
+        } catch (cleanupError) {
+          console.error('[room-security][fresh-room] own-seat rollback failed', {
+            roomCode: targetRoomCode,
+            playerId: String(reservation && reservation.playerId || ''),
+            error: String(cleanupError && cleanupError.message || cleanupError)
+          });
+          try { Net.leave(true, true); } catch (_) {}
+        }
+      } else {
+        try { Net.leave(true, true); } catch (_) {}
+      }
       Net.setMyId(Net.localPlayerId());
       throw error;
     } finally {
