@@ -226,11 +226,12 @@ assert.match(worker, /function roomLastActivityMs\(room, root = null\)/,
   'room activity must be resolved only from Worker-owned Root or Rules-protected Room markers');
 assert.match(worker, /return Math\.max\(rootActivity, timestampMs\(room && room\.lastActivityAt\)\)/,
   'the newest trusted Worker activity marker must prevent premature room closure');
-assert.doesNotMatch(worker.slice(
+const roomActivityHelper = worker.slice(
   worker.indexOf('function roomLastActivityMs('),
   worker.indexOf('function isRoomIdle(', worker.indexOf('function roomLastActivityMs('))
-), /updatedAt|updateTime/,
-  'browser-updated timestamps and Firestore updateTime must never keep a room alive');
+).replace(/\/\/.*$/gm, '');
+assert.doesNotMatch(roomActivityHelper, /updatedAt|updateTime/,
+  'the activity helper must not read browser-updated timestamps or Firestore updateTime');
 assert.match(worker, /async function sweepStaleRooms/);
 assert.match(worker, /async scheduled\(controller, env, ctx\)/,
   'the Worker must run the paginated room sweep on a scheduled trigger');
