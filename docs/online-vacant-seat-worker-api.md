@@ -101,6 +101,19 @@ Worker 必須驗證可信房主與 requestId，在 transaction 中清除 pending
 | 403 | `HOST_AUTHORITY_REQUIRED` | 拒絕房主管理操作 |
 | 409 | `ROOM_GAME_MISMATCH` | 拒絕過期賽局操作 |
 
+## Firestore 讀取成本估算
+
+前端不新增輪詢、不新增 Snapshot listener；沿用既有 Room snapshot 與 Root authority watcher。一般遊戲回合不會因這套 UI 額外讀取 Firestore。
+
+Worker 端每次使用者操作的預估讀取量（實際依 generation 文件檢查及 transaction retry 略有差異）：
+- 釋出空位：Room + Root + 目標 Seat + 目標 UID，約 4 reads。
+- 申請接手：Room + Root，約 2 reads；UID 冷卻資訊直接存在 Root transaction 內。
+- 房主同意：Room + Root + 新申請者 Seat + 新申請者 UID，約 4 reads；若需清除舊 binding，可能再讀舊 Seat/UID。
+- 房主拒絕：Room + Root，約 2 reads；冷卻資料寫入 Root。
+- 前端沒有額外的每秒輪詢或每位玩家監聽器。
+
+上述是每次操作的預估，不是固定帳單保證；Firestore transaction 衝突重試會增加實際讀取量。
+
 ## 7. 必須通過的併發測試
 
 - 兩個不同 UID 同時申請同一空位：只能一個成功，另一個必須收到 409。
