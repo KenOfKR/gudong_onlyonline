@@ -15,10 +15,10 @@ assert.doesNotMatch(index, /data-act="solo"|單人秒開/,
   'the single-player seven-Bot quick-start control must be removed');
 assert.doesNotMatch(home, /UI\.on\('solo'/,
   'the former solo quick-start event must no longer be registered');
-assert.match(board, /至少需要 5 位真人/,
-  'the lobby must explain the five-human minimum');
-assert.match(board, /電腦最多 3 位/,
-  'the lobby must explain the three-Bot maximum');
+assert.match(board, /等待 8 位真人/,
+  'the lobby must require all eight human seats');
+assert.match(board, /電腦玩家 0 位/,
+  'the lobby must explicitly prohibit online Bot fill');
 
 const GD = require('./harness')();
 const Engine = GD.Engine;
@@ -65,27 +65,38 @@ assert.equal(Engine.start(fourAndFour), false);
 assert.equal(fourAndFour.status, 'waiting');
 
 const fiveHumans = makeRoom('FIVE', 5, 0);
-assert.equal(Engine.fillBots(fiveHumans), true);
-assert.equal(fiveHumans.players.length, 8);
-assert.equal(countHumans(fiveHumans), 5);
-assert.equal(countBots(fiveHumans), 3);
-assert.equal(Engine.start(fiveHumans), true);
-assert.equal(fiveHumans.status, 'playing');
+assert.equal(Engine.fillBots(fiveHumans), false);
+assert.equal(fiveHumans.players.length, 5);
+assert.equal(countBots(fiveHumans), 0);
+assert.equal(Engine.start(fiveHumans), false);
 
 const sixHumans = makeRoom('SIX', 6, 0);
-assert.equal(Engine.fillBots(sixHumans), true);
-assert.equal(countBots(sixHumans), 2);
-assert.equal(Engine.start(sixHumans), true);
+assert.equal(Engine.fillBots(sixHumans), false);
+assert.equal(countBots(sixHumans), 0);
+assert.equal(Engine.start(sixHumans), false);
 
 const sevenHumans = makeRoom('SEVEN', 7, 0);
-assert.equal(Engine.fillBots(sevenHumans), true);
-assert.equal(countBots(sevenHumans), 1);
-assert.equal(Engine.start(sevenHumans), true);
+assert.equal(Engine.fillBots(sevenHumans), false);
+assert.equal(countBots(sevenHumans), 0);
+assert.equal(Engine.start(sevenHumans), false);
+
+const sevenAndOneBot = makeRoom('SEVENONE', 7, 1);
+assert.equal(Engine.fillBots(sevenAndOneBot), false);
+assert.equal(countHumans(sevenAndOneBot), 7);
+assert.equal(countBots(sevenAndOneBot), 1);
+assert.equal(Engine.start(sevenAndOneBot), false);
+
+const fiveAndThreeBots = makeRoom('FIVETHREE', 5, 3);
+assert.equal(Engine.fillBots(fiveAndThreeBots), false);
+assert.equal(Engine.start(fiveAndThreeBots), false);
 
 const eightHumans = makeRoom('EIGHT', 8, 0);
 assert.equal(Engine.fillBots(eightHumans), true);
+assert.equal(eightHumans.players.length, 8);
+assert.equal(countHumans(eightHumans), 8);
 assert.equal(countBots(eightHumans), 0);
 assert.equal(Engine.start(eightHumans), true);
+assert.equal(eightHumans.status, 'playing');
 
 const legacySolo = makeRoom('LEGACYSOLO', 1, 0, 'solo');
 assert.equal(Engine.fillBots(legacySolo), true);
@@ -100,5 +111,5 @@ assert.equal(botOnlySolo.players.length, 8);
 assert.equal(countBots(botOnlySolo), 8);
 assert.equal(Engine.start(botOnlySolo), true);
 
-console.log('online lobby five-human / three-Bot regression PASS');
+console.log('online lobby eight-human / zero-Bot regression PASS');
 process.exit(0);
