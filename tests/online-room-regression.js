@@ -199,6 +199,10 @@ assert.match(net, /const activeSeats = pList\.filter\(p => p && p\.seatStatus !=
   'the lobby must not count a released seat as an occupied human');
 assert.match(net, /const readyIndexes = new Set\(readyPlayers\.map\(p => Number\(p\.seatIndex\)\)\)/,
   'the online lobby must count unique ready human seats rather than raw player records');
+assert.match(net, /Net\.lobbyError = String/,
+  'failed lobby reads must be distinguished from a genuinely empty room list');
+assert.match(home, /大廳讀取失敗/,
+  'the lobby UI must show a recoverable read error instead of falsely claiming no active room');
 assert.match(net, /const away = online/,
   'the online lobby must report away players separately from ready humans');
 assert.match(home, /r\.away && r\.away\.length/,
