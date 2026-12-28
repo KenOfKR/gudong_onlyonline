@@ -36,6 +36,34 @@ test('all room statuses expire after ten minutes without Worker-verified human p
   assert.equal(__test.isRoomClosedOrStale({ status: 'playing', forcedClosed: true }, now), true);
 });
 
+test('room activity trusts Root markers and freezes legacy server updateTime, never client updatedAt', () => {
+  const now = Date.now();
+  const stale = now - 900_000;
+  const recent = now - 30_000;
+  assert.equal(__test.roomLastActivityMs({
+    updatedAt: recent,
+    lastActivityAt: stale
+  }, { lastActivityAt: recent }, new Date(now).toISOString()), recent,
+    'trusted Root activity is the source of truth, even when public timestamps disagree');
+  assert.equal(__test.roomLastActivityMs({
+    updatedAt: recent,
+    lastActivityAt: recent
+  }, {}, ''), recent,
+    'a protected Worker-written Room marker is valid when no Root exists');
+  assert.equal(__test.roomLastActivityMs({
+    updatedAt: recent
+  }, {}, ''), 0,
+    'client-provided updatedAt alone is not presence evidence');
+  assert.equal(__test.roomLastActivityMs({
+    updatedAt: stale
+  }, {}, new Date(recent).toISOString()), recent,
+    'a legacy room can be migrated from Firestore server updateTime');
+  assert.equal(__test.roomLastActivityMs({
+    updatedAt: recent
+  }, { heartbeatAt: new Date(stale).toISOString() }, new Date(now).toISOString()), stale,
+    'an old trusted Root heartbeat must not be extended by later public document writes');
+});
+
 test('force-closed tombstone rejects joining from either room or trusted Root', () => {
   assert.throws(() => __test.assertRoomJoinable({ roomId: '4536', forcedClosed: true }, {}),
     error => error.status === 410 && error.code === 'ROOM_FORCE_CLOSED');
