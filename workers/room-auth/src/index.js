@@ -403,26 +403,33 @@ async function sweepStaleRooms(env, token, now = Date.now()) {
       scanned += 1;
       const code = String(item.id).slice(ROOM_PREFIX.length);
       if (!/^\\d{4}$/.test(code)) continue;
-      const roomSnap = { data: item.data, updateTime: item.updateTime, name: item.name };
-      const activitySnap = await getOrCreateRoomActivity(env, token, code, roomSnap, now);
-      const activity = activitySnap.data || {};
-      if (Number(activity.closedAt || 0) > 0) {
-        alreadyClosed += 1;
-        if (item.data.closed !== true) {
-          await firestoreCommit(env, token, [patchWrite(env, roomDocPath(code), {
-            closed: true,
-            closedReason: String(activity.closedReason || 'idle-timeout'),
-            closedAt: timestampNow(),
-            closedBy: 'gudong-room-auth-idle-sweeper'
-          }, item.updateTime)]);
+      try {
+        const roomSnap = { data: item.data, updateTime: item.updateTime, name: item.name };
+        const activitySnap = await getOrCreateRoomActivity(env, token, code, roomSnap, now);
+        const activity = activitySnap.data || {};
+        if (Number(activity.closedAt || 0) > 0) {
+          alreadyClosed += 1;
+          if (item.data.closed !== true) {
+            await firestoreCommit(env, token, [patchWrite(env, roomDocPath(code), {
+              closed: true,
+              closedReason: String(activity.closedReason || 'idle-timeout'),
+              closedAt: timestampNow(),
+              closedBy: 'gudong-room-auth-idle-sweeper'
+            }, item.updateTime)]);
+            closed += 1;
+          }
+          continue;
+        }
+        const lastActivityAt = Number(activity.lastActivityAt || 0);
+        if (!lastActivityAt || now - lastActivityAt >= roomIdleTimeoutMs(env)) {
+          await forceCloseIdleRoom(env, token, code, roomSnap, activitySnap, now);
           closed += 1;
         }
-        continue;
-      }
-      const lastActivityAt = Number(activity.lastActivityAt || 0);
-      if (!lastActivityAt || now - lastActivityAt >= roomIdleTimeoutMs(env)) {
-        await forceCloseIdleRoom(env, token, code, roomSnap, activitySnap, now);
-        closed += 1;
+      } catch (error) {
+        // A concurrent authenticated heartbeat wins by changing the activity
+        // document updateTime; skip this room and let the next cron pass retry.
+        if (error instanceof HttpError && error.retryable === true) continue;
+        throw error;
       }
     }
     pageToken = page.nextPageToken;
