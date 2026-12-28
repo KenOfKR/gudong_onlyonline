@@ -555,14 +555,10 @@ function roomUpdatedAtMs(room) {
   const parsed = Date.parse(String(value || ''));
   return Number.isFinite(parsed) ? parsed : 0;
 }
-function isRoomClosedOrStale(room, now) {
-  const updatedAt = roomUpdatedAtMs(room);
-  const status = String(room && room.status || '');
-  // Only idle lobbies and completed matches may expire by inactivity.
-  // A live game is durable even when nobody has written for ten minutes.
-  const staleEligible = status === 'waiting' || status === 'gameover';
-  return staleEligible && (!!(room && room.closed === true) ||
-    (updatedAt > 0 && now - updatedAt > ROOM_STALE_MS));
+function isRoomClosedOrStale(room) {
+  // Public updatedAt is client-writable and is not authoritative activity.
+  // Only the Worker-owned GudongRoomActivity ledger can expire a room.
+  return !!(room && room.closed === true);
 }
 function roomReinitializationKey(roomSnap) {
   if (roomSnap && roomSnap.updateTime) return String(roomSnap.updateTime);
