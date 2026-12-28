@@ -1585,7 +1585,8 @@
           existing = snap.exists ? unpackRoom(snap.data()) : null;
         } catch (e) {
           console.error('[net] 線上房間讀取失敗，拒絕降級為單機模式', e);
-          throw new Error('無法讀取雲端房間；為避免誤開本機房間，線上加入已取消。請檢查網路後重試。');
+          const cause = String(e && e.message || e || '未知錯誤');
+          throw new Error(`無法讀取雲端房間：${cause}；為避免誤開本機房間，線上加入已取消。請檢查網路後重試。`);
         }
         if (requireExistingRoom && !existing) {
           throw new Error(`房間 ${String(code)} 尚未取得有效雲端資料；為避免建立錯誤房間，已取消加入。請重新整理大廳後再試。`);
