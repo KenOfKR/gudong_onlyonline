@@ -568,7 +568,7 @@
     const currentHost = (room.players || []).find(player =>
       player && !player.isBot && String(player.id || '') === String(room.hostId || ''));
     const hostNameText = currentHost ? `・房主：${U.esc(currentHost.name || '未命名')}` : '';
-    const lobbyWanderText = (room.spectators || []).filter(spectator => spectator && spectator.lobbyWander === true)
+    const lobbyWanderText = lobbyWanderers
       .map(spectator => `・${U.esc(spectator.name || '玩家')}在大廳遊蕩`).join('');
     UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${lobbyWanderText}${specHtml}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}`);
 
