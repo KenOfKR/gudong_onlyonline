@@ -640,7 +640,8 @@ async function ensureSeat(request, env, uid, body) {
   assertRoomJoinable(roomSnap && roomSnap.data || null, rootSnap && rootSnap.data || null);
   // The idle limit applies to every room state, not only waiting/gameover.
   // A valid active-human presence ping is the only way to refresh this clock.
-  if (roomSnap && isRoomIdle(roomSnap.data || {}, rootSnap && rootSnap.data || {}, now, roomSnap.updateTime || '')) {
+  if (roomSnap && roomSnap.data && roomSnap.data.closed !== true &&
+      isRoomIdle(roomSnap.data || {}, rootSnap && rootSnap.data || {}, now, roomSnap.updateTime || '')) {
     await forceCloseRoom(env, token, code, roomSnap, rootSnap, now, 'idle-timeout');
     throw forceClosedError();
   }
