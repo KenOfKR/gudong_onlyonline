@@ -6,7 +6,6 @@ const MAX_PLAYERS = 8;
 const RESERVATION_MS = 120000;
 const HOST_STALE_MS = 25000;
 const ROOM_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
-const ROOM_STALE_MS = ROOM_IDLE_TIMEOUT_MS;
 function roomIdleTimeoutMs(env) {
   const configured = Number(env && env.ROOM_IDLE_TIMEOUT_MS);
   return Number.isFinite(configured) && configured >= 60000 ? Math.min(configured, 24 * 60 * 60 * 1000) : ROOM_IDLE_TIMEOUT_MS;
