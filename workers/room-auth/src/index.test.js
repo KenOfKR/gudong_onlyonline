@@ -7,19 +7,15 @@ globalThis.crypto ||= webcrypto;
 const originalFetch = globalThis.fetch;
 test.afterEach(() => { globalThis.fetch = originalFetch; });
 
-test('only waiting/gameover rooms expire by inactivity; active matches are durable', () => {
+test('client-writable updatedAt never determines authoritative room expiry', () => {
   const now = Date.now();
-  const stale = now - 11 * 60 * 1000;
-  assert.equal(__test.isRoomClosedOrStale({ status: 'waiting', updatedAt: stale }, now), true);
-  assert.equal(__test.isRoomClosedOrStale({ status: 'gameover', updatedAt: stale }, now), true);
-  for (const status of ['playing', 'discussion', 'voting', 'person_voting']) {
+  const stale = now - 96530 * 60 * 1000;
+  for (const status of ['waiting', 'gameover', 'playing', 'discussion', 'voting', 'person_voting']) {
     assert.equal(__test.isRoomClosedOrStale({ status, updatedAt: stale }, now), false,
-      status + ' must never be reset merely because updatedAt is old');
+      status + ' must use the Worker activity ledger, not public updatedAt');
   }
-  assert.equal(__test.isRoomClosedOrStale({ status: 'playing', closed: true, updatedAt: now }, now), false,
-    'an active match must never be reinitialized, even if a stale client marked it closed');
+  assert.equal(__test.isRoomClosedOrStale({ status: 'playing', closed: true, updatedAt: now }, now), true);
 });
-
 
 test('server idle timeout is configurable and exactly ten minutes by default', () => {
   assert.equal(__test.ROOM_IDLE_TIMEOUT_MS, 10 * 60 * 1000);
