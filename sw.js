@@ -1,12 +1,12 @@
-/* Gudong v10.11.63 human-only online seats and approved vacancy takeover.
+/* Gudong v10.11.64 lobby presence and join recovery.
  * Whisper weights are stored by browser-whisper in OPFS; they are not copied
  * into Cache API. This service worker caches the app and runtime JS/WASM only.
  */
-const CACHE_VERSION = 'gudong-v10.11.63-shell';
+const CACHE_VERSION = 'gudong-v10.11.64-shell';
 const APP_FILES = [
   './', './index.html',
   './css/style.css?v=10.11.63',
-  './js/config.js?v=10.11.63',
+  './js/config.js?v=10.11.64',
   './js/utils.js?v=10.11.40',
   './js/roster.js?v=10.11.40',
   './js/core/rules.js?v=10.11.40',
@@ -25,16 +25,16 @@ const APP_FILES = [
   './js/bot/memory.js?v=10.11.40',
   './js/bot/review.js?v=10.11.40',
   './js/core/firestore-retry.js?v=10.11.15',
-  './js/net.js?v=10.11.63',
-  './js/room-security.js?v=10.11.63',
+  './js/net.js?v=10.11.64',
+  './js/room-security.js?v=10.11.64',
   './js/voice.js?v=10.11.63',
   './js/offline-voice.js?v=10.11.40',
   './js/tts.js?v=10.11.40',
   './js/ui/art.js?v=10.11.40',
-  './js/ui/ui.js?v=10.11.40',
+  './js/ui/ui.js?v=10.11.64',
   './js/ui/home.js?v=10.11.63',
   './js/ui/round-pager-state.js?v=10.11.58',
-  './js/ui/board.js?v=10.11.63',
+  './js/ui/board.js?v=10.11.64',
   './js/ui/chip-reveal.js?v=10.11.58',
   './js/ui/material-motion.js?v=10.11.63',
   './js/turn-notify.js?v=10.11.63',
