@@ -715,12 +715,13 @@
         }, cooldownMs + 30);
         seatTakenFlashTimers.set(cooldownTimerKey, timer);
       }
-      const requestSeatControl = Net.mode() === 'online' && seatStatus === 'vacant' && !isPlayer
+      const takeoverWindow = ['playing', 'discussion', 'voting', 'person_voting'].includes(String(room.status || ''));
+      const requestSeatControl = Net.mode() === 'online' && takeoverWindow && seatStatus === 'vacant' && !isPlayer
         ? cooldownMs > 0
           ? `<span style="position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 8px;font-size:10px;z-index:32;background:#fff;color:#6b7280;border:1px solid #9ca3af">冷卻中 ${Math.ceil(cooldownMs / 1000)} 秒</span>`
           : `<button type="button" class="btn gd-seat-request-btn" data-seat-request-id="${U.esc(p.id)}" style="position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 8px;font-size:10px;z-index:32;background:#fff;color:#dc2626;border:1px solid #dc2626">坐下</button>`
         : '';
-      const hostCanReview = Net.mode() === 'online' && onlineCoordinator && !!me &&
+      const hostCanReview = Net.mode() === 'online' && takeoverWindow && onlineCoordinator && !!me &&
         String(room.hostId || '') === String(me.id || '') && seatRequest && seatStatus === 'vacant';
       const hostReviewControl = hostCanReview
         ? `<span style="position:absolute;bottom:-24px;left:50%;transform:translateX(-50%);white-space:nowrap;z-index:33;display:flex;align-items:center;gap:3px;background:#fff;padding:2px 4px;border:1px solid #d97706;border-radius:6px"><b style="font-size:10px;color:#92400e">${U.esc(seatRequest.displayName || seatRequest.name || '玩家')} 申請</b><button type="button" class="btn gd-seat-approve-btn" data-seat-id="${U.esc(p.id)}" data-request-id="${U.esc(seatRequest.requestId || '')}" style="padding:2px 5px;font-size:10px">同意</button><button type="button" class="btn red gd-seat-reject-btn" data-seat-id="${U.esc(p.id)}" data-request-id="${U.esc(seatRequest.requestId || '')}" style="padding:2px 5px;font-size:10px">不同意</button></span>`
