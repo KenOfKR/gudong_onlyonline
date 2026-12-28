@@ -29,7 +29,7 @@ Worker 必須：
 5. 在 transaction 中將該玩家標記 `seatStatus: "vacant"`，保留其原 player object 與所有遊戲資料，記錄 `vacatedPlayerId`、`vacatedPlayerName`、`vacatedAt`；清空公開 player object 的 `authUid`，並從 `playerAuth` 移除該 playerId 的 UID row。
 6. 從 Root 的 activePlayerIds/activeBindings 與 generation Seat/UID 綁定撤銷舊 UID；Root 保留 vacancy 對應關係供接手。
 7. 對外公開空位狀態，不公開舊 UID。
-7. 回傳 `{ playerId, seatIndex, status: "vacant" }`。
+8. 回傳 `{ playerId, seatIndex, status: "vacant" }`。
 
 ## 2. 申請接手空位
 
