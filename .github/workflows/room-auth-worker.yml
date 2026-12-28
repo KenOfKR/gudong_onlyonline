@@ -41,7 +41,8 @@ jobs:
   deploy:
     name: Deploy Cloudflare Worker
     needs: test
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    # Deployment is dispatched only after Firestore Rules are confirmed deployed.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

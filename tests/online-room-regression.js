@@ -13,6 +13,9 @@ const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 const board = fs.readFileSync(path.join(root, 'js/ui/board.js'), 'utf8');
 const home = fs.readFileSync(path.join(root, 'js/ui/home.js'), 'utf8');
 const style = fs.readFileSync(path.join(root, 'css/style.css'), 'utf8');
+const worker = fs.readFileSync(path.join(root, 'workers/room-auth/src/index.js'), 'utf8');
+const workerConfig = fs.readFileSync(path.join(root, 'workers/room-auth/wrangler.toml'), 'utf8');
+const rules = fs.readFileSync(path.join(root, 'FIRESTORE-RULES-v10.11.17-COMPLETE.rules'), 'utf8');
 
 function body(source, start, end) {
   const a = source.indexOf(start);
@@ -212,8 +215,44 @@ for (const file of ['js/net.js', 'js/room-security.js', 'js/bot/memory.js', 'js/
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
 assert(sw.includes('gudong-v' + assetVersion(index, 'js/room-security.js') + '-shell'), 'sw cache name must match the current app-shell asset version');
-assert.match(net, /staleEligible = status === 'waiting' \|\| status === 'gameover'/,
-  'only idle or completed rooms may expire by inactivity');
+assert.match(net, /data\.forcedClosed === true/,
+  'the client must treat server force-close tombstones as non-joinable');
+assert.match(net, /source === 'online'[\s\S]*Number\(data\.lastActivityAt\) \|\| 0/,
+  'the online lobby must not display a room based only on a client-updated timestamp');
+assert.doesNotMatch(net, /staleOnline\.forEach\(ref => ref\.set\(\{ closed: true \}/,
+  'only the Worker may force-close cloud rooms; the client must not fake closure');
+assert.match(worker, /const ROOM_IDLE_TIMEOUT_MS = 10 \* 60 \* 1000/);
+assert.match(worker, /function roomLastActivityMs\(room, root = null\)/,
+  'room activity must be resolved only from Worker-owned Root or Rules-protected Room markers');
+assert.match(worker, /return Math\.max\(rootActivity, timestampMs\(room && room\.lastActivityAt\)\)/,
+  'the newest trusted Worker activity marker must prevent premature room closure');
+const roomActivityHelper = worker.slice(
+  worker.indexOf('function roomLastActivityMs('),
+  worker.indexOf('function isRoomIdle(', worker.indexOf('function roomLastActivityMs('))
+).replace(/\/\/.*$/gm, '');
+assert.doesNotMatch(roomActivityHelper, /updatedAt|updateTime/,
+  'the activity helper must not read browser-updated timestamps or Firestore updateTime');
+assert.match(worker, /async function sweepStaleRooms/);
+assert.match(worker, /async scheduled\(controller, env, ctx\)/,
+  'the Worker must run the paginated room sweep on a scheduled trigger');
+assert.match(worker, /START_REQUIRES_EIGHT_HUMANS/);
+assert.match(worker, /activeSeats \|\| 0\) !== 8/,
+  'the Worker must require all eight trusted active human seats');
+assert.match(worker, /async function recordRoomPresence/);
+assert.match(worker, /ROOM_FORCE_CLOSED/);
+assert.match(workerConfig, /crons = \["\* \* \* \* \*"\]/,
+  'the cleanup job must run once per minute');
+assert.match(rules, /function hasValidWorkerStartPermit\(\)/);
+assert.match(rules, /function roomForceClosed\(\)/);
+assert.match(rules, /&& roomServerFieldsUnchanged\(\)/,
+  'clients cannot alter the Worker-owned activity or force-close fields');
+assert.match(net, /exactlyEightHumans/);
+assert.match(net, /permitMatchesRoster/);
+assert.match(security, /ROOM_PRESENCE_INTERVAL_MS = 2 \* 60 \* 1000/);
+assert.match(security, /workerRequest\('\/v1\/room\/presence'/);
+assert.match(security, /async authorizeStart\(room\)/);
+assert.match(board, /authorizeStart\(active\)/,
+  'the Start handler must acquire a server-issued eight-human permit before commit');
 assert.match(net, /Legacy observer rows without a heartbeat are stale, not immortal/,
   'legacy observer rows without lastSeen must be reclaimed');
 assert.match(net, /seatStatus: p\.seatStatus \|\| 'active'/,
@@ -289,7 +328,7 @@ assert.match(board, /房主已拒絕你的接任申請/,
 
 assert.match(index, /VERSION\.txt\?check=/,
   'the client must compare its loaded version with an uncached release marker');
-assert.match(index, /v10\.11\.70/);
+assert.match(index, /v10\.11\.71/);
 assert.match(home, /enterInFlight/,
   'duplicate join clicks must be serialized in the UI');
 assert.match(home, /replace\(\/\\D\/g/,

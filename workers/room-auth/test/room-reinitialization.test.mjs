@@ -22,7 +22,7 @@ test('room timestamp parsing accepts Firestore epoch milliseconds and ISO string
   assert.equal(__test.roomUpdatedAtMs({ updatedAt: 'not-a-date' }), 0);
 });
 
-test('closed or stale room can be reserved in a fresh generation without reusing orphaned seats', () => {
+test('generation metadata remains isolated while stale room detection applies to every status', () => {
   const code = '8888';
   const generation = '0123456789abcdef0123456789abcdef';
   assert.equal(__test.seatCollectionPath(code, generation),
@@ -37,18 +37,18 @@ test('closed or stale room can be reserved in a fresh generation without reusing
   assert.equal(__test.generationMatches({ generation }, ''), false);
 
   const now = Date.now();
-  assert.equal(__test.isRoomClosedOrStale({ closed: true, status: 'waiting', updatedAt: now }, now), true);
-  assert.equal(__test.isRoomClosedOrStale({ closed: true, status: 'playing', updatedAt: now }, now), false,
-    'even an explicitly closed active game must not be silently replaced');
-  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'waiting', updatedAt: now - 600001 }, now), true);
-  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'gameover', updatedAt: now - 600001 }, now), true);
-  for (const status of ['playing', 'discussion', 'voting', 'person_voting']) {
-    assert.equal(__test.isRoomClosedOrStale({ closed: false, status, updatedAt: now - 600001 }, now), false,
-      status + ' must not be reinitialized based on inactivity');
+  const recentRoot = { lastActivityAt: now };
+  const staleRoot = { lastActivityAt: now - 600001 };
+  assert.equal(__test.isRoomClosedOrStale({ closed: true, status: 'waiting' }, now, recentRoot), true);
+  assert.equal(__test.isRoomClosedOrStale({ closed: true, status: 'playing' }, now, recentRoot), false,
+    'a stale closed flag on a live room is distinct from the permanent force-close tombstone');
+  for (const status of ['waiting', 'gameover', 'playing', 'discussion', 'voting', 'person_voting']) {
+    assert.equal(__test.isRoomClosedOrStale({ closed: false, status, updatedAt: now }, now, staleRoot), true,
+      status + ' must be force-closed after ten minutes without trusted human presence');
   }
-  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'waiting', updatedAt: now }, now), false);
-  assert.equal(__test.isRoomClosedOrStale({ closed: false }, now), false,
-    'a missing/invalid timestamp is not proof that a room is safe to recreate');
+  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'waiting' }, now, recentRoot), false);
+  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'waiting', updatedAt: now }, now), true,
+    'client-visible updatedAt alone is not reliable evidence that a room is active');
 });
 
 test('Worker reinitializes a closed room without Root, keeps old generation data inert, and gates the reservation to its creator', async () => {
@@ -231,7 +231,8 @@ test('Worker reinitializes a closed room without Root, keeps old generation data
     const otherBody = await otherHost.json();
     assert.match(otherBody.error, /重新建立|請稍後/);
 
-    // A non-closed, fresh room with no trusted Root must remain fail-closed.
+    // A non-closed legacy room with no Worker-owned activity markers is stale
+    // immediately; generic updatedAt and Firestore updateTime cannot keep it alive.
     const liveCode = '7777';
     docs.set('GudongOnlineGame/v9_room_7777', firestoreDocument({
       roomId: liveCode,
@@ -250,9 +251,11 @@ test('Worker reinitializes a closed room without Root, keeps old generation data
       },
       body: JSON.stringify({ roomCode: liveCode })
     }), env);
-    assert.equal(liveRequest.status, 409);
-    assert.equal(docs.has('GudongRoomSecurity/v9_room_7777'), false,
-      'an active room with a missing Root must never be silently claimed');
+    assert.equal(liveRequest.status, 410);
+    assert.equal(docs.get('GudongOnlineGame/v9_room_7777').data.forcedClosed, true,
+      'a legacy room with no Worker-owned activity is permanently force-closed');
+    assert.equal(docs.get('GudongRoomSecurity/v9_room_7777').data.forcedClosed, true,
+      'the server must create a permanent Root tombstone, not claim the markerless room');
 
     const activeCode = '6666';
     docs.set('GudongOnlineGame/v9_room_6666', firestoreDocument({
@@ -273,10 +276,11 @@ test('Worker reinitializes a closed room without Root, keeps old generation data
       },
       body: JSON.stringify({ roomCode: activeCode })
     }), env);
-    assert.equal(activeRequest.status, 409,
-      'a stale timestamp must not rotate the generation of a game already in progress');
-    assert.equal(docs.has('GudongRoomSecurity/v9_room_6666'), false,
-      'an active match must not be silently recreated when its Root is absent');
+    assert.equal(activeRequest.status, 410,
+      'an active game with no Worker-owned presence marker must be force-closed after the idle limit');
+    assert.equal(docs.get('GudongOnlineGame/v9_room_6666').data.forcedClosed, true);
+    assert.equal(docs.get('GudongRoomSecurity/v9_room_6666').data.forcedClosed, true,
+      'force-close must create a permanent Root tombstone even when an old Root is missing');
 
     const missingActiveRootPath = 'GudongRoomSecurity/v9_room_5555';
     const activeGeneration = 'a'.repeat(32);
