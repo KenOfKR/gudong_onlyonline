@@ -102,115 +102,82 @@ service cloud.firestore {
       return /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/personVoteSeals/$(gameId);
     }
     
-    function roundMarkerDataMatches(marker, playerId, expectedUid, expectedGameId, expectedRoundNum) {
-      return marker.playerId == playerId
-        && marker.receiptId == playerId
-        && marker.authUid == expectedUid
-        && marker.gameId == expectedGameId
-        && marker.roundNum == expectedRoundNum;
-    }
-
+    // A commitment marker is immutable and can only be created after that
+    // player's own receipt passes the full seat/UID/game/round Rules. At seal
+    // time, re-check the current UID binding plus the small immutable marker
+    // identity; do not recursively re-evaluate the whole seat authorization chain.
     function roundMarkerMatches(roomDocId, roundKey, playerId, expectedUid, expectedGameId, expectedRoundNum) {
       let p = /databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(playerId);
       return exists(p)
-        && roundMarkerDataMatches(
-          get(p).data, playerId, expectedUid, expectedGameId, expectedRoundNum
-        );
-    }
-
-    function personMarkerDataMatches(marker, playerId, expectedUid, expectedGameId) {
-      return marker.playerId == playerId
-        && marker.receiptId == playerId
-        && marker.authUid == expectedUid
-        && marker.gameId == expectedGameId;
+        && get(p).data.playerId == playerId
+        && get(p).data.receiptId == playerId
+        && get(p).data.authUid == expectedUid
+        && get(p).data.gameId == expectedGameId
+        && get(p).data.roundNum == expectedRoundNum;
     }
 
     function personMarkerMatches(roomDocId, gameId, playerId, expectedUid, expectedGameId) {
       let p = /databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/personVoteCommitments/$(gameId)/players/$(playerId);
       return exists(p)
-        && personMarkerDataMatches(
-          get(p).data, playerId, expectedUid, expectedGameId
-        );
+        && get(p).data.playerId == playerId
+        && get(p).data.receiptId == playerId
+        && get(p).data.authUid == expectedUid
+        && get(p).data.gameId == expectedGameId;
     }
 
-    function trustedActivePlayer(roomDocId, playerId) {
-      let rootData = get(securityPath(roomDocId)).data;
-      return exists(securityPath(roomDocId))
-        && rootData.schema == 2
-        && rootData.activePlayerIds is list
-        && rootData.activePlayerIds.hasAny([playerId])
-        && rootData.activeBindings is map
-        && rootData.activeBindings.keys().hasAny([playerId]);
-    }
-
-    // The host reads the trusted Root once, then supplies that snapshot to
-    // each marker check. Re-reading Root inside every helper caused the Rules
-    // expression budget to be exhausted while sealing an eight-player round.
-    function trustedRoundMarkerMatches(roomDocId, roundKey, playerId, expectedGameId, expectedRoundNum, authority) {
-      let activeIds = authority.get('activePlayerIds', []);
-      let bindings = authority.get('activeBindings', {});
-      return authority.get('schema', 0) == 2
-        && activeIds is list
-        && activeIds.hasAny([playerId])
-        && bindings is map
-        && bindings.keys().hasAny([playerId])
-        && roundMarkerMatches(
-          roomDocId, roundKey, playerId,
-          bindings.get(playerId, ''), expectedGameId, expectedRoundNum
-        );
-    }
-
-    function trustedPersonMarkerMatches(roomDocId, gameId, playerId, expectedGameId, authority) {
-      let activeIds = authority.get('activePlayerIds', []);
-      let bindings = authority.get('activeBindings', {});
-      return authority.get('schema', 0) == 2
-        && activeIds is list
-        && activeIds.hasAny([playerId])
-        && bindings is map
-        && bindings.keys().hasAny([playerId])
-        && personMarkerMatches(
-          roomDocId, gameId, playerId,
-          bindings.get(playerId, ''), expectedGameId
-        );
-    }
-
-    // Keep each seal authorization in one evaluation scope: load the trusted
-    // Root and public Room once, then pass both snapshots through all checks.
-    // Repeated roomData()/isRoomCoordinator() calls previously exhausted the
-    // 1,000-expression Rules budget on an eight-player seal.
     function allCurrentRoundMarkersPresent(roomDocId, roundKey, room, authority) {
       let people = authority.get('activePlayerIds', []);
       let bindings = authority.get('activeBindings', {});
       let expectedRoundNum = room.get('currentRoundIdx', 0) + 1;
+      let expectedGameId = room.get('gameId', '');
 
       return authority.get('schema', 0) == 2
-        && people is list && people.size() <= 8
-        && bindings is map
-        && (people.size() < 1 || trustedRoundMarkerMatches(roomDocId, roundKey, people[0], room.get('gameId', ''), expectedRoundNum, authority))
-        && (people.size() < 2 || trustedRoundMarkerMatches(roomDocId, roundKey, people[1], room.get('gameId', ''), expectedRoundNum, authority))
-        && (people.size() < 3 || trustedRoundMarkerMatches(roomDocId, roundKey, people[2], room.get('gameId', ''), expectedRoundNum, authority))
-        && (people.size() < 4 || trustedRoundMarkerMatches(roomDocId, roundKey, people[3], room.get('gameId', ''), expectedRoundNum, authority))
-        && (people.size() < 5 || trustedRoundMarkerMatches(roomDocId, roundKey, people[4], room.get('gameId', ''), expectedRoundNum, authority))
-        && (people.size() < 6 || trustedRoundMarkerMatches(roomDocId, roundKey, people[5], room.get('gameId', ''), expectedRoundNum, authority))
-        && (people.size() < 7 || trustedRoundMarkerMatches(roomDocId, roundKey, people[6], room.get('gameId', ''), expectedRoundNum, authority))
-        && (people.size() < 8 || trustedRoundMarkerMatches(roomDocId, roundKey, people[7], room.get('gameId', ''), expectedRoundNum, authority));
+        && authority.get('gameId', '') == expectedGameId
+        && people is list && people.size() == 8
+        && bindings is map && bindings.keys().size() == 8
+        && bindings.keys().hasAny([people[0]])
+        && bindings.keys().hasAny([people[1]])
+        && bindings.keys().hasAny([people[2]])
+        && bindings.keys().hasAny([people[3]])
+        && bindings.keys().hasAny([people[4]])
+        && bindings.keys().hasAny([people[5]])
+        && bindings.keys().hasAny([people[6]])
+        && bindings.keys().hasAny([people[7]])
+        && roundMarkerMatches(roomDocId, roundKey, people[0], bindings.get(people[0], ''), expectedGameId, expectedRoundNum)
+        && roundMarkerMatches(roomDocId, roundKey, people[1], bindings.get(people[1], ''), expectedGameId, expectedRoundNum)
+        && roundMarkerMatches(roomDocId, roundKey, people[2], bindings.get(people[2], ''), expectedGameId, expectedRoundNum)
+        && roundMarkerMatches(roomDocId, roundKey, people[3], bindings.get(people[3], ''), expectedGameId, expectedRoundNum)
+        && roundMarkerMatches(roomDocId, roundKey, people[4], bindings.get(people[4], ''), expectedGameId, expectedRoundNum)
+        && roundMarkerMatches(roomDocId, roundKey, people[5], bindings.get(people[5], ''), expectedGameId, expectedRoundNum)
+        && roundMarkerMatches(roomDocId, roundKey, people[6], bindings.get(people[6], ''), expectedGameId, expectedRoundNum)
+        && roundMarkerMatches(roomDocId, roundKey, people[7], bindings.get(people[7], ''), expectedGameId, expectedRoundNum);
     }
 
     function allCurrentPersonMarkersPresent(roomDocId, gameId, room, authority) {
       let people = authority.get('activePlayerIds', []);
       let bindings = authority.get('activeBindings', {});
+      let expectedGameId = room.get('gameId', '');
 
       return authority.get('schema', 0) == 2
-        && people is list && people.size() <= 8
-        && bindings is map
-        && (people.size() < 1 || trustedPersonMarkerMatches(roomDocId, gameId, people[0], room.get('gameId', ''), authority))
-        && (people.size() < 2 || trustedPersonMarkerMatches(roomDocId, gameId, people[1], room.get('gameId', ''), authority))
-        && (people.size() < 3 || trustedPersonMarkerMatches(roomDocId, gameId, people[2], room.get('gameId', ''), authority))
-        && (people.size() < 4 || trustedPersonMarkerMatches(roomDocId, gameId, people[3], room.get('gameId', ''), authority))
-        && (people.size() < 5 || trustedPersonMarkerMatches(roomDocId, gameId, people[4], room.get('gameId', ''), authority))
-        && (people.size() < 6 || trustedPersonMarkerMatches(roomDocId, gameId, people[5], room.get('gameId', ''), authority))
-        && (people.size() < 7 || trustedPersonMarkerMatches(roomDocId, gameId, people[6], room.get('gameId', ''), authority))
-        && (people.size() < 8 || trustedPersonMarkerMatches(roomDocId, gameId, people[7], room.get('gameId', ''), authority));
+        && authority.get('gameId', '') == expectedGameId
+        && people is list && people.size() == 8
+        && bindings is map && bindings.keys().size() == 8
+        && bindings.keys().hasAny([people[0]])
+        && bindings.keys().hasAny([people[1]])
+        && bindings.keys().hasAny([people[2]])
+        && bindings.keys().hasAny([people[3]])
+        && bindings.keys().hasAny([people[4]])
+        && bindings.keys().hasAny([people[5]])
+        && bindings.keys().hasAny([people[6]])
+        && bindings.keys().hasAny([people[7]])
+        && personMarkerMatches(roomDocId, gameId, people[0], bindings.get(people[0], ''), expectedGameId)
+        && personMarkerMatches(roomDocId, gameId, people[1], bindings.get(people[1], ''), expectedGameId)
+        && personMarkerMatches(roomDocId, gameId, people[2], bindings.get(people[2], ''), expectedGameId)
+        && personMarkerMatches(roomDocId, gameId, people[3], bindings.get(people[3], ''), expectedGameId)
+        && personMarkerMatches(roomDocId, gameId, people[4], bindings.get(people[4], ''), expectedGameId)
+        && personMarkerMatches(roomDocId, gameId, people[5], bindings.get(people[5], ''), expectedGameId)
+        && personMarkerMatches(roomDocId, gameId, people[6], bindings.get(people[6], ''), expectedGameId)
+        && personMarkerMatches(roomDocId, gameId, people[7], bindings.get(people[7], ''), expectedGameId);
     }
 
     function validRoundSealCreate(roomDocId, roundKey) {
