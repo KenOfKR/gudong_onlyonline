@@ -1806,8 +1806,9 @@ function startRosterProjection(room) {
   };
 }
 function startEligibility(room, root, uid) {
-  if (!room || !root || Number(root.schema) !== 2) {
-    throw new HttpError(409, '開局資格不足：找不到有效的新版房間授權資料。', false, 'START_AUTHORITY_MISSING');
+  if (!room || !root || Number(root.schema) !== 2 ||
+      String(room.roomId || '') !== String(root.roomId || '')) {
+    throw new HttpError(409, '開局資格不足：找不到有效且房號一致的新版房間授權資料。', false, 'START_AUTHORITY_MISSING');
   }
   if (room.forcedClosed === true || root.forcedClosed === true) throw forceClosedError();
   if (String(room.status || '') !== 'waiting' || room.closed === true) {
