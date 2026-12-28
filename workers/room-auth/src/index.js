@@ -1268,7 +1268,8 @@ async function requestSeatTakeover(env,token,uid,code,seatId,playerId,displayNam
  const requestId=crypto.randomUUID(),request={requestId,uid,playerId:newId,displayName:name,createdAt:now};
  vacancy=Object.assign({},vacancy,{pendingRequest:request});vacancies[seatId]=vacancy;
  const next=Object.assign({},publicRequests,{[seatId]:{requestId,playerId:newId,displayName:name,createdAt:now}});
- await firestoreCommit(env,token,[patchWrite(env,rootDocPath(code),{vacantSeats:vacancies},ctx.rootSnap.updateTime),patchWrite(env,roomDocPath(code),{seatTakeoverRequests:next},ctx.roomSnap.updateTime)]);
+ room.seatTakeoverRequests=next;room.updatedAt=now;room.rev=Math.max(0,Number(room.rev||0))+1;
+ await firestoreCommit(env,token,[patchWrite(env,rootDocPath(code),{vacantSeats:vacancies},ctx.rootSnap.updateTime),patchWrite(env,roomDocPath(code),packRoomPatch(room),ctx.roomSnap.updateTime)]);
  return {roomCode:code,requestId,playerId:newId,seatId:String(seatId),seatIndex:Number(vacancy.seatIndex),status:'pending'};
 }
 async function requestSeatTakeoverWithRetry(env,token,uid,code,seatId,pid,name,gid){return withConflictRetry(()=>requestSeatTakeover(env,token,uid,code,seatId,pid,name,gid),5);}
