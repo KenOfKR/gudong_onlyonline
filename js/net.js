@@ -1555,6 +1555,10 @@
             mine.id = Net.myId;
             mine.name = cleanName;
           }
+          if (mode === 'online' && mine.seatStatus === 'away') {
+            mine.seatStatus = 'active';
+            delete mine.seatAwayAt;
+          }
         } else if (r.status === 'waiting' && r.players.length < 8) {
           r.spectators = r.spectators.filter(s => s.id !== Net.myId && (mode === 'solo' ? s.name !== cleanName : true));
           if (!Engine.addPlayer(r, { id: Net.myId, name: cleanName, matchByName: mode !== 'online' })) return false;
@@ -1712,27 +1716,35 @@
         }
         bgRoom = leavingRoom;
         room = null;
-        if (Engine.replaceWithBot) {
-          // Capture the old identity before any subsequent join can switch Net.myId.
+        if (leavingMode === 'online') {
+          // 暫離不是空位：保留原 playerId、UID 授權與完整座位狀態。
+          // 只有房主之後主動踢除此座位，才會進入空位接手流程。
+          const task = Net.actOnRoom(leavingRoom, r => {
+            const meInSeat = (r.players || []).find(p =>
+              p && String(p.id) === String(leavingPlayerId) && !p.isBot);
+            if (!meInSeat || meInSeat.seatStatus === 'vacant') return false;
+            meInSeat.seatStatus = 'away';
+            meInSeat.seatAwayAt = Date.now();
+            return true;
+          }, leavingMode);
+          pendingSeatTakeover = task.catch(error => {
+            console.error('[net] 線上玩家暫離狀態寫入失敗', error);
+            return false;
+          });
+        } else if (Engine.replaceWithBot) {
+          // Offline mode retains its existing Bot handoff behavior.
           const task = Net.actOnRoom(leavingRoom, r => {
             const meInSeat = r.players.find(p => p.id === leavingPlayerId && !p.isBot);
             if (!meInSeat) return false;
-            const wasHost = r.hostId === leavingPlayerId;
             Engine.replaceWithBot(r, leavingPlayerId, 'self-leave');
-            const nextHost = r.players.find(p => p && !p.isBot && p.id === r.hostId);
-            r.hostAuthUid = nextHost && nextHost.authUid ? nextHost.authUid : '';
             return true;
           }, leavingMode);
-          pendingSeatTakeover = task.then(async ok => {
-            if (!ok) console.warn('[net] 真人離席後的 AI 座位接管未完成');
-            if (ok && leavingMode === 'online' && GD.RoomSecurity && GD.RoomSecurity.deactivateOwnSeat) {
-              try { await GD.RoomSecurity.deactivateOwnSeat(leavingRoom); }
-              catch (error) { console.warn('[net] 離席座位停用延後處理', error && error.message || error); }
-            }
+          pendingSeatTakeover = task.then(ok => {
+            if (!ok) console.warn('[net] 真人離席後的離線 AI 座位接管未完成');
             if (GD.Driver && GD.Driver.schedule) GD.Driver.schedule();
             return ok;
           }).catch(error => {
-            console.error('[net] 真人離席後的 AI 座位接管失敗', error);
+            console.error('[net] 真人離席後的離線 AI 座位接管失敗', error);
             return false;
           });
         }
