@@ -1353,8 +1353,9 @@
   function isClosedOrStaleRoom(target, now = Date.now()) {
     const status = String(target && target.status || '');
     const staleEligible = status === 'waiting' || status === 'gameover';
-    return !!(target && staleEligible &&
-      (target.closed === true || now - (target.updatedAt || 0) > C.ROOM_STALE_MS));
+    // Cloud room expiry is authoritative in the Worker activity ledger.
+    // Client-writable updatedAt must never close or recycle a room lifecycle.
+    return !!(target && target.closed === true);
   }
 
   function getRoomTransactionBase(snapshot, active, activeMode, options = {}) {
@@ -1992,9 +1993,9 @@
 
       const consider = (data, source) => {
         if (!data || !data.roomId) return;
-        const staleEligible = ['waiting', 'gameover'].includes(String(data.status || ''));
-        const stale = staleEligible && now - (data.updatedAt || 0) > C.ROOM_STALE_MS;
-        if (stale || (data.closed && staleEligible)) return;
+        if (data.closed === true) return;
+        const staleEligible = source === 'solo' && ['waiting', 'gameover'].includes(String(data.status || ''));
+        if (staleEligible && now - (data.updatedAt || 0) > C.ROOM_STALE_MS) return;
 
         const { humans, away, bots, total, vacancies } = summarizeLobbyRoster(data, source);
 
@@ -2012,7 +2013,6 @@
         }
       };
 
-      const staleOnline = [];
       // Track every cloud room returned by the lobby query, including closed rooms.
       const cloudRoomDocIds = new Set();
 
@@ -2064,8 +2064,6 @@
             if (!d.id.startsWith(C.ROOM_PREFIX)) return;
             cloudRoomDocIds.add(d.id);
             const data = d.data();
-            if (!data.closed && ['waiting', 'gameover'].includes(String(data.status || '')) &&
-                now - (data.updatedAt || 0) > C.ROOM_STALE_MS) staleOnline.push(d.ref);
             consider(data, 'online');
           });
         } catch (e) {
@@ -2112,7 +2110,6 @@
 
         consider(data, 'solo');
       }
-      staleOnline.forEach(ref => ref.set({ closed: true }, { merge: true }).catch(() => {}));
 
       if (!room && candidateToAdopt) {
         Net.adoptInBackground(candidateToAdopt.data, candidateToAdopt.source);
