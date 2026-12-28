@@ -10,6 +10,7 @@ const engine = fs.readFileSync(path.join(root, 'js/core/engine.js'), 'utf8');
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 const board = fs.readFileSync(path.join(root, 'js/ui/board.js'), 'utf8');
+const home = fs.readFileSync(path.join(root, 'js/ui/home.js'), 'utf8');
 
 function body(source, start, end) {
   const a = source.indexOf(start);
@@ -189,6 +190,8 @@ assert.match(net, /throwOnFinalError: true/,
   'join transactions must surface their original Firebase errors');
 assert.match(net, /joinFailureReason \|\|/,
   'join callback failures must expose a specific reason instead of a silent generic failure');
+assert.match(home, /catch \(e\) \{ UI\.toast\('加入失敗：' \+ String\(e && e\.message/,
+  'the join UI must display the original error message to the user');
 assert.match(board, /room\.currentTurnPlayerId/,
   'the active first player must not be marked complete before acting');
 assert.match(board, /String\(active\.hostId \|\| ''\) !== String\(Net\.myId \|\| ''\)/,
