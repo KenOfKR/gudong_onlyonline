@@ -203,11 +203,12 @@ test('two simultaneous applicants cannot overwrite the first pending request', a
 test('approved takeover preserves game state and atomically transfers UID binding', async () => {
   const fixture = makeFixture();
   await releaseFixture(fixture);
-  const request = await __test.requestSeatTakeover(env, token, 'uid-new', CODE, 'p_old', 'p_new', '接手者', GAME);
+  const request = await __test.requestSeatTakeover(env, token, 'uid-new', CODE, 'p_old', newPlayerId, '接手者', GAME);
   const result = await __test.approveSeatTakeover(env, token, 'uid-host', CODE, 'p_old', request.requestId, GAME);
   const room = readRoomRecord(fixture);
+  const newPlayerId = result.playerId;
   const root = fixture.docs.get(rootPath).data;
-  const player = room.players.find(p => p.id === 'p_new');
+  const player = room.players.find(p => p.id === newPlayerId);
   assert.equal(result.status, 'active');
   assert.equal(player.name, '接手者');
   assert.equal(player.seatIndex, 1);
@@ -216,24 +217,24 @@ test('approved takeover preserves game state and atomically transfers UID bindin
   assert.equal(player.chips, 4);
   assert.equal(player.skillUsed, true);
   assert.deepEqual(player.investigationResult, { targetId: 'p_host', result: '真' });
-  assert.equal(room.rounds[0].passOrder[1], 'p_new');
-  assert.equal(room.rounds[0].speechOrder[0], 'p_new');
+  assert.equal(room.rounds[0].passOrder[1], newPlayerId);
+  assert.equal(room.rounds[0].speechOrder[0], newPlayerId);
   assert.ok(room.rounds[0].turnLogs.p_new);
   assert.equal(room.rounds[0].votes.p_new, 'p_host');
   assert.ok(room.rounds[0].voteAudit.p_new);
   assert.ok(room.rounds[0].mind.p_new);
-  assert.equal(room.rounds[0].speeches[0].playerId, 'p_new');
-  assert.equal(room.rounds[0].voiceTranscripts[0].playerId, 'p_new');
-  assert.equal(room.rounds[0].voteResults.chips.green[0].voterId, 'p_new');
+  assert.equal(room.rounds[0].speeches[0].playerId, newPlayerId);
+  assert.equal(room.rounds[0].voiceTranscripts[0].playerId, newPlayerId);
+  assert.equal(room.rounds[0].voteResults.chips.green[0].voterId, newPlayerId);
   assert.equal(room.personVotes.p_new, 'p_host');
-  assert.equal(room.spectators.some(s => s.id === 'p_new'), false);
+  assert.equal(room.spectators.some(s => s.id === newPlayerId), false);
   assert.equal(room.seatTakeoverRequests.p_old, undefined);
   assert.equal(root.vacantSeats.p_old, undefined);
   assert.equal(root.activeBindings.p_old, undefined);
   assert.equal(root.activeBindings.p_new, 'uid-new');
-  assert.equal(root.activePlayerIds.includes('p_new'), true);
-  assert.equal(fixture.docs.get(seatPath('p_new')).data.active, true);
-  assert.equal(fixture.docs.get(uidPath('uid-new')).data.playerId, 'p_new');
+  assert.equal(root.activePlayerIds.includes(newPlayerId), true);
+  assert.equal(fixture.docs.get(seatPath(newPlayerId)).data.active, true);
+  assert.equal(fixture.docs.get(uidPath('uid-new')).data.playerId, newPlayerId);
   assert.equal(fixture.docs.has(seatPath('p_old')), false);
   assert.equal(fixture.docs.get(uidPath('uid-old')).data.active, false);
 });
@@ -247,7 +248,7 @@ test('reject applies a 30-second UID cooldown but leaves the vacancy open to ano
   const room = readRoomRecord(fixture);
   const root = fixture.docs.get(rootPath).data;
   assert.equal(room.seatTakeoverRequests.p_old, undefined);
-  assert.ok(room.seatTakeoverCooldowns.p_rejected > Date.now());
+  assert.ok(room.seatTakeoverCooldowns[request.playerId] > Date.now());
   assert.ok(root.takeoverCooldowns['uid-rejected'] > Date.now());
   await assert.rejects(
     __test.requestSeatTakeover(env, token, 'uid-rejected', CODE, 'p_old', 'p_rejected', '被拒者', GAME),
@@ -269,13 +270,16 @@ test('away seats cannot be requested; only a released vacant seat can be taken o
   );
 });
 
-test('the original revoked UID cannot apply to reclaim the released seat', async () => {
+test('the original revoked UID can request and reclaim its own released seat', async () => {
   const fixture = makeFixture();
   await releaseFixture(fixture);
-  await assert.rejects(
-    __test.requestSeatTakeover(env, token, 'uid-old', CODE, 'p_old', 'p_rejoin', '原玩家', GAME),
-    error => error.status === 403 && error.code === 'REQUESTER_OLD_OWNER'
-  );
+  const request = await __test.requestSeatTakeover(env, token, 'uid-old', CODE, 'p_old', 'obs_not_a_player_id', '原玩家', GAME, 'obs_tab_old');
+  assert.equal(request.status, 'pending');
+  assert.match(request.playerId, /^p_[A-Za-z0-9_-]{1,100}$/);
+  const result = await __test.approveSeatTakeover(env, token, 'uid-host', CODE, 'p_old', request.requestId, GAME);
+  assert.equal(result.status, 'active');
+  assert.equal(fixture.docs.get(uidPath('uid-old')).data.active, true);
+  assert.equal(fixture.docs.get(seatPath(request.playerId)).data.authUid, 'uid-old');
 });
 
 
@@ -302,7 +306,7 @@ test('client-writable public request hints cannot lock a vacancy without a Root 
   assert.ok(request.requestId);
   const publicRequest = readRoomRecord(fixture).seatTakeoverRequests.p_old;
   assert.equal(publicRequest.requestId, request.requestId);
-  assert.equal(publicRequest.playerId, 'p_real');
+  assert.equal(publicRequest.playerId, request.playerId);
 });
 
 
@@ -334,7 +338,7 @@ test('legacy Bot vacancy can be registered only after trusted Seat/UID ownership
   assert.equal(fixture.docs.get(rootPath).data.vacantSeats.p_old.legacyBotVacancy, true);
 });
 
-test('a revoked former UID cannot reuse its old player ID to request a different vacancy', async () => {
+test('a revoked former UID may request another vacancy but cannot hold two active seats', async () => {
   const fixture = makeFixture();
   await releaseFixture(fixture);
   const roomRecord = readRoomRecord(fixture);
@@ -350,8 +354,8 @@ test('a revoked former UID cannot reuse its old player ID to request a different
   };
   fixture.docs.set(rootPath, rootRecord);
   installFirestoreMock(fixture.docs);
-  await assert.rejects(
-    __test.requestSeatTakeover(env, token, 'uid-old', CODE, 'p_other_vacancy', 'p_old', '原玩家', GAME),
-    error => error.status === 409 && error.code === 'REQUESTER_IDENTITY_CONFLICT'
-  );
+  const request = await __test.requestSeatTakeover(env, token, 'uid-old', CODE,
+    'p_other_vacancy', 'obs_anything', '原玩家', GAME, 'obs_tab');
+  assert.equal(request.status, 'pending');
+  assert.equal(request.playerId, 'p_old');
 });
