@@ -1106,7 +1106,13 @@ function decodeRoomDocument(document){
  }
 }
 function encodeRoomDocument(room){
- const full=cloneRoomData(room),secret=Object.assign({},full);
+ const full=cloneRoomData(room);
+ const roster=Array.isArray(full.players)?full.players:[];
+ const seatIndexes=roster.map(player=>Number(player&&player.seatIndex));
+ if(roster.length===8&&seatIndexes.every(index=>Number.isInteger(index)&&index>=0&&index<8)&&new Set(seatIndexes).size===8){
+  full.seatBackup=cloneRoomData(roster);
+ }
+ const secret=Object.assign({},full);
  ROOM_PUBLIC_KEYS.forEach(key=>{delete secret[key];});
  delete secret.hostBeat;delete secret.humanActivityAt;delete secret.afkRescue;
  const salt=String(full.roomId||'')+String(full.gameId||'v9');
@@ -1202,17 +1208,34 @@ async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
  if(!/^p_[A-Za-z0-9_-]{1,100}$/.test(String(targetId||'')))throw new HttpError(400,'目標座位 ID 格式錯誤。',false,'INVALID_PLAYER_ID');
  const ctx=await loadActiveGame(env,token,code,requestedGameId),host=await assertTrustedHost(env,token,callerUid,code,ctx);
  if(targetId===host.hostPlayerId)throw new HttpError(409,'房主不能釋出自己的座位。',false,'SEAT_NOT_VACANT');
- const player=roomVacancy(ctx.room,targetId),status=String(player&&player.seatStatus||'active');
- if(!player||player.isBot===true||!['active','away'].includes(status))throw new HttpError(409,'目標座位不是可釋出的真人座位。',false,'SEAT_NOT_VACANT');
+ const currentPlayer=roomVacancy(ctx.room,targetId);
+ const backupPlayer=(Array.isArray(ctx.room.seatBackup)?ctx.room.seatBackup:[]).find(p=>p&&String(p.id||'')===String(targetId));
+ const player=currentPlayer||backupPlayer,status=String(player&&player.seatStatus||'active');
+ if(!player||player.isBot===true||!['active','away'].includes(status))throw new HttpError(409,'目標座位不是可釋出的真人座位，或沒有可復原的安全快照。',false,'SEAT_NOT_VACANT');
+ if(!currentPlayer){
+  const backupIndex=Number(player.seatIndex);
+  if(!Number.isInteger(backupIndex)||backupIndex<0||backupIndex>7||
+     (ctx.room.players||[]).some(p=>p&&Number(p.seatIndex)===backupIndex))
+   throw new HttpError(409,'遺失座位的備份索引與目前名單衝突，拒絕覆寫其他玩家。',false,'SEAT_NOT_VACANT');
+ }
  const ss=await firestoreGet(env,token,seatDocPath(code,targetId,ctx.generation)),oldUid=String(ss&&ss.data&&ss.data.authUid||'');
  const us=oldUid?await firestoreGet(env,token,uidDocPath(code,oldUid,ctx.generation)):null;
+ if(!currentPlayer&&String(player.authUid||'')!==oldUid)
+  throw new HttpError(409,'安全快照中的 UID 與可信座位授權不一致，拒絕復原。',false,'SEAT_NOT_VACANT');
  const ids=Array.isArray(ctx.root.activePlayerIds)?ctx.root.activePlayerIds.map(String):[],bindings=Object.assign({},ctx.root.activeBindings||{});
  if(!ss||!us||!generationMatches(ss.data,ctx.generation)||!generationMatches(us.data,ctx.generation)||Number(ss.data.schema)!==2||Number(us.data.schema)!==2||
  String(ss.data.roomId||'')!==code||String(ss.data.playerId||'')!==targetId||String(ss.data.authUid||'')!==oldUid||
  String(us.data.roomId||'')!==code||String(us.data.playerId||'')!==targetId||String(us.data.authUid||'')!==oldUid||
  ss.data.active!==true||us.data.active!==true||!ids.includes(targetId)||String(bindings[targetId]||'')!==oldUid)
  throw new HttpError(409,'目標座位的可信 UID 授權已變更，拒絕釋出。',false,'SEAT_NOT_VACANT');
- const now=Date.now(),room=cloneRoomData(ctx.room),target=roomVacancy(room,targetId),oldName=String(target.name||'玩家');
+ const now=Date.now(),room=cloneRoomData(ctx.room);
+ let target=roomVacancy(room,targetId);
+ if(!target){
+  target=cloneRoomData(backupPlayer);
+  room.players.push(target);
+  room.players.sort((a,b)=>Number(a&&a.seatIndex)-Number(b&&b.seatIndex));
+ }
+ const oldName=String(target.name||'玩家');
  target.seatStatus='vacant';target.vacatedPlayerId=targetId;target.vacatedPlayerName=oldName;target.vacatedAt=now;target.authUid='';delete target.seatTakenAt;
  room.playerAuth=(Array.isArray(room.playerAuth)?room.playerAuth:[]).filter(r=>r&&String(r.id||'')!==targetId);
  const requests=Object.assign({},room.seatTakeoverRequests||{});delete requests[targetId];room.seatTakeoverRequests=requests;room.updatedAt=now;room.rev=Math.max(0,Number(room.rev||0))+1;
