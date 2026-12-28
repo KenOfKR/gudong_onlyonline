@@ -1267,7 +1267,7 @@
   }
 
   const PUBLIC_KEYS = [
-    'roomId', 'gameId', 'status', 'mode', 'closed', 'rev',
+    'roomId', 'gameId', 'status', 'mode', 'closed', 'closedReason', 'rev',
     'updatedAt', 'hostId', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'voteSealRound', 'personVoteSealGameId', 'playerIds',
     'turnStartTime', 'spectators', 'voteProgress'
   ];
