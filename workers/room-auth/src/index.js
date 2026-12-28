@@ -1624,7 +1624,11 @@ export const __test = Object.freeze({
   releaseSeat,
   requestSeatTakeover,
   approveSeatTakeover,
-  rejectSeatTakeover
+  rejectSeatTakeover,
+  releaseSeatWithRetry,
+  requestSeatTakeoverWithRetry,
+  approveSeatTakeoverWithRetry,
+  rejectSeatTakeoverWithRetry
 });
 
 export default {
