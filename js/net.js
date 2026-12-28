@@ -55,6 +55,24 @@
     ]).finally(() => { if (timer) clearTimeout(timer); });
   };
 
+  // Firestore reads are idempotent. Retry one transient timeout/network failure
+  // with the same document/query; never convert a failed read into a new room.
+  async function readWithRetry(read, timeoutMs, label, attempts = 2) {
+    let lastError = null;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        return await withTimeout(Promise.resolve().then(read), timeoutMs);
+      } catch (error) {
+        lastError = error;
+        if (attempt + 1 >= attempts || isFinalFirestoreError(error)) break;
+        console.warn(`[net] ${label}讀取重試 (${attempt + 1}/${attempts - 1})：`,
+          error && (error.code || error.message) || error);
+        await sleep(350 * (attempt + 1));
+      }
+    }
+    throw lastError || new Error(`${label}讀取失敗`);
+  }
+
   // A spectator is deliberately not a player identity. Keep this predicate
   // based on the room's two authoritative lists so it also works after sync.
   function isSpectatorSeat(target, playerId = Net.myId) {
@@ -1535,7 +1553,7 @@
       if (mode === 'online') {
         await waitForAuth();
         try {
-          const snap = await withTimeout(db.doc(`${C.ROOM_COLLECTION}/${key}`).get(), 15000);
+          const snap = await readWithRetry(() => db.doc(`${C.ROOM_COLLECTION}/${key}`).get(), 15000, '房間');
           existing = snap.exists ? unpackRoom(snap.data()) : null;
           if (requireExistingRoom && !existing) {
             throw new Error(`房間 ${String(code)} 尚未取得有效雲端資料；為避免建立錯誤房間，已取消加入。請重新整理大廳後再試。`);
@@ -2029,7 +2047,7 @@
             throw new Error('Firebase Auth has no current user');
           }
 
-          const snap = await withTimeout(db.collection(C.ROOM_COLLECTION).orderBy('updatedAt', 'desc').limit(30).get(), 15000);
+          const snap = await readWithRetry(() => db.collection(C.ROOM_COLLECTION).orderBy('updatedAt', 'desc').limit(30).get(), 15000, '大廳');
           snap.forEach(d => {
             if (!d.id.startsWith(C.ROOM_PREFIX)) return;
             cloudRoomDocIds.add(d.id);
