@@ -25,7 +25,8 @@ const Engine = GD.Engine;
 
 function makeRoom(label, humans, bots, mode) {
   const room = Engine.newRoom(label, label + '-human-0');
-  room.mode = mode || 'online';
+  const requestedMode = mode || 'online';
+  room.mode = 'solo'; // Build legacy Bot fixtures, then mark them as online.
   for (let i = 0; i < humans; i++) {
     const player = Engine.addPlayer(room, {
       id: label + '-human-' + i,
@@ -44,6 +45,7 @@ function makeRoom(label, humans, bots, mode) {
     });
     assert.ok(player, 'failed to add Bot ' + i);
   }
+  room.mode = requestedMode;
   return room;
 }
 
