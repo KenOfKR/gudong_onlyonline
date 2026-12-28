@@ -91,13 +91,19 @@ service cloud.firestore {
         && isBoundRoomPlayer(roomDocId, playerId);
     }
     function isRoomCoordinator(roomDocId) {
-      // hostUid and hostPlayerId are anchored in a schema-2 Admin-created root.
-      return request.auth != null
-        && exists(securityPath(roomDocId))
-        && get(securityPath(roomDocId)).data.schema == 2
-        && get(securityPath(roomDocId)).data.hostUid == request.auth.uid
-        && get(securityPath(roomDocId)).data.hostPlayerId == roomData(roomDocId).hostId
-        && get(securityPath(roomDocId)).data.roomId == roomData(roomDocId).roomId;
+      // Read the trusted Root and Room once. Repeated chained get() calls
+      // across nested match rules can exhaust the Firestore Rules expression budget.
+      let rootPath = securityPath(roomDocId);
+      let publicRoomPath = roomPath(roomDocId);
+      let rootExists = exists(rootPath);
+      let roomExists = exists(publicRoomPath);
+      let authority = rootExists ? get(rootPath).data : {};
+      let room = roomExists ? get(publicRoomPath).data : {};
+      return request.auth != null && rootExists && roomExists
+        && authority.get('schema', 0) == 2
+        && authority.get('hostUid', '') == request.auth.uid
+        && authority.get('hostPlayerId', '') == room.get('hostId', '')
+        && authority.get('roomId', '') == room.get('roomId', '');
     }
     function roundSealPath(roomDocId, roundKey) {
       return /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/roundSeals/$(roundKey);
