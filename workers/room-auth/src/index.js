@@ -2002,8 +2002,8 @@ async function sweepStaleRooms(env, options = {}) {
       continue;
     }
 
-    // Freeze a legacy room's server-generated updateTime into protected fields.
-    // New client writes to public updatedAt cannot extend this baseline.
+    // Mirror Worker-owned presence between the protected Root and Room fields.
+    // Never bootstrap activity from generic Firestore updateTime/updatedAt writes.
     const hasRootActivity = timestampMs(root.lastActivityAt) > 0;
     const hasRoomActivity = timestampMs(room.lastActivityAt) > 0;
     const baseline = roomLastActivityMs(room, root);
