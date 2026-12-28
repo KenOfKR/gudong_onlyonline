@@ -1223,6 +1223,10 @@ async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
  return {roomCode:code,playerId:targetId,seatIndex:vacancies[targetId].seatIndex,status:'vacant'};
 }
 async function releaseSeatWithRetry(env,token,uid,code,pid,gid){return withConflictRetry(()=>releaseSeat(env,token,uid,code,pid,gid),5);}
+function removeSpectatorPresenceForUid(spectators, uid, playerId, seatId, observerId) {
+ const trustedUid=String(uid||''),ids=new Set([String(playerId||''),String(seatId||''),String(observerId||'')].filter(Boolean));
+ return (Array.isArray(spectators)?spectators:[]).filter(sp=>sp&&String(sp.uid||'')!==trustedUid&&!ids.has(String(sp.id||'')));
+}
 function stableApplicantPlayerId(uid) {
  const value=String(uid||'');
  let h1=2166136261,h2=0x9e3779b9;
@@ -1298,7 +1302,7 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
  room.playerAuth=(Array.isArray(room.playerAuth)?room.playerAuth:[]).filter(r=>r&&String(r.id||'')!==seatId&&String(r.id||'')!==newId&&String(r.uid||'')!==applicantUid);
  room.playerAuth.push({id:newId,uid:applicantUid});
  ['playerIds','humanPlayerIds'].forEach(k=>{if(Array.isArray(room[k])){room[k]=room[k].map(String).filter(id=>id!==seatId&&id!==newId);room[k].push(newId);}});
- room.spectators=(Array.isArray(room.spectators)?room.spectators:[]).filter(sp=>sp&&String(sp.id||'')!==newId&&String(sp.id||'')!==seatId&&String(sp.uid||'')!==applicantUid&&String(sp.id||'')!==String(request.observerId||''));
+ room.spectators=removeSpectatorPresenceForUid(room.spectators,applicantUid,newId,seatId,request.observerId);
  const requests=Object.assign({},room.seatTakeoverRequests||{});delete requests[seatId];room.seatTakeoverRequests=requests;
  const pubCooldowns=Object.assign({},room.seatTakeoverCooldowns||{});delete pubCooldowns[newId];room.seatTakeoverCooldowns=pubCooldowns;
  if(!Array.isArray(room.seatTakeoverAudit))room.seatTakeoverAudit=[];
@@ -1686,6 +1690,7 @@ export const __test = Object.freeze({
   releaseSeat,
   requestSeatTakeover,
   stableApplicantPlayerId,
+  removeSpectatorPresenceForUid,
   approveSeatTakeover,
   rejectSeatTakeover,
   releaseSeatWithRetry,
