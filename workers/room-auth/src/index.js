@@ -742,7 +742,7 @@ async function ensureSeat(request, env, uid, body) {
     throw new HttpError(409, '房間更新時間無效，拒絕自動重新建立授權。');
   }
 
-  if (isRoomClosedOrStale(room, now, rootSnap && rootSnap.data || null, roomSnap.updateTime || '')) {
+  if (isRoomClosedOrStale(room, now, rootSnap && rootSnap.data || null)) {
     const lifecycleKey = roomReinitializationKey(roomSnap);
     const oldRoot = rootSnap && rootSnap.data || {};
     const oldGeneration = rootSnap &&
@@ -981,7 +981,7 @@ async function activateSeat(env, token, uid, code) {
   const root = rootSnap.data || {};
   const room = roomSnap.data || {};
   assertRoomJoinable(room, root);
-  if (isRoomIdle(room, root, Date.now(), roomSnap.updateTime || '')) {
+  if (isRoomIdle(room, root, Date.now())) {
     await forceCloseRoom(env, token, code, roomSnap, rootSnap, Date.now(), 'idle-timeout');
     throw forceClosedError();
   }
@@ -1261,7 +1261,7 @@ async function loadActiveGame(env,token,code,requestedGameId){
  if(!roomSnap||!rootSnap)throw new HttpError(404,'找不到房間或新版座位授權。',false,'ROOM_GAME_MISMATCH');
  const rawRoom=roomSnap.data||{},root=rootSnap.data||{};
  assertRoomJoinable(rawRoom,root);
- if(isRoomIdle(rawRoom,root,Date.now(),roomSnap.updateTime||'')){
+ if(isRoomIdle(rawRoom,root,Date.now())){
   await forceCloseRoom(env,token,code,roomSnap,rootSnap,Date.now(),'idle-timeout');
   throw forceClosedError();
  }
