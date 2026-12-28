@@ -434,46 +434,45 @@ service cloud.firestore {
         return resource.data.get('status', '') != 'playing'
           && request.resource.data.get('status', '') == 'playing';
       }
-      function hasValidWorkerStartPermit() {
-        return roomSecurityExists()
-          && request.auth != null
-          && get(securityPath(roomId)).data.get('schema', 0) == 2
-          && get(securityPath(roomId)).data.get('roomId', '') == resource.data.roomId
-          && get(securityPath(roomId)).data.get('forcedClosed', false) != true
-          && get(securityPath(roomId)).data.get('hostUid', '') == request.auth.uid
-          && get(securityPath(roomId)).data.get('hostPlayerId', '') == resource.data.hostId
+      function validWorkerStartPermitForExistingRoot() {
+        let authority = get(securityPath(roomId)).data;
+        let permit = authority.get('startPermit', {});
+        let permitIds = permit.get('playerIds', []);
+        let activeIds = authority.get('activePlayerIds', []);
+        let bindings = authority.get('activeBindings', {});
+        let playerAuth = permit.get('playerAuth', []);
+        let lobbyPlayers = permit.get('lobbyPlayers', []);
+        let expiresAt = permit.get('expiresAt', timestamp.date(1970, 1, 1));
+        return request.auth != null
+          && authority.get('schema', 0) == 2
+          && authority.get('roomId', '') == resource.data.roomId
+          && authority.get('forcedClosed', false) != true
+          && authority.get('hostUid', '') == request.auth.uid
+          && authority.get('hostPlayerId', '') == resource.data.hostId
           && request.resource.data.hostId == resource.data.hostId
-          && get(securityPath(roomId)).data.get('activeSeats', 0) == 8
-          && get(securityPath(roomId)).data.get('pendingSeats', 0) == 0
-          && get(securityPath(roomId)).data.get('activePlayerIds', []) is list
-          && get(securityPath(roomId)).data.get('activePlayerIds', []).size() == 8
-          && get(securityPath(roomId)).data.get('activePlayerIds', []).toSet().size() == 8
-          && get(securityPath(roomId)).data.get('activeBindings', {}) is map
-          && get(securityPath(roomId)).data.get('activeBindings', {}).keys().size() == 8
-          && get(securityPath(roomId)).data.get('startPermit', {}).get('playerIds', []) is list
-          && get(securityPath(roomId)).data.get('startPermit', {}).get('playerIds', []).size() == 8
-          && get(securityPath(roomId)).data.get('startPermit', {}).get('playerIds', []).toSet().size() == 8
-          && get(securityPath(roomId)).data.get('activePlayerIds', []).toSet()
-            == get(securityPath(roomId)).data.get('startPermit', {}).get('playerIds', []).toSet()
-          && get(securityPath(roomId)).data.get('startPermit', {}).get('schema', 0) == 1
-          && get(securityPath(roomId)).data.get('startPermit', {}).get('roomId', '') == resource.data.roomId
-          && get(securityPath(roomId)).data.get('startPermit', {}).get('hostUid', '') == request.auth.uid
-          && get(securityPath(roomId)).data.get('startPermit', {}).get('hostPlayerId', '') == resource.data.hostId
-          && get(securityPath(roomId)).data.get('startPermit', {}).get('roomRev', -1) == resource.data.get('rev', 0)
-          && get(securityPath(roomId)).data.get('startPermit', {}).get('expiresAt', timestamp.date(1970, 1, 1)) is timestamp
-          && get(securityPath(roomId)).data.get('startPermit', {}).get('expiresAt', timestamp.date(1970, 1, 1)) > request.time
-          && get(securityPath(roomId)).data.get('startPermit', {}).get('playerAuth', []) is list
-          && get(securityPath(roomId)).data.get('startPermit', {}).get('playerAuth', []).size() == 8
-          && get(securityPath(roomId)).data.get('startPermit', {}).get('lobbyPlayers', []) is list
-          && get(securityPath(roomId)).data.get('startPermit', {}).get('lobbyPlayers', []).size() == 8
-          && request.resource.data.get('playerIds', [])
-            == get(securityPath(roomId)).data.get('startPermit', {}).get('playerIds', [])
-          && request.resource.data.get('playerAuth', [])
-            == get(securityPath(roomId)).data.get('startPermit', {}).get('playerAuth', [])
-          && request.resource.data.get('lobbyPlayers', [])
-            == get(securityPath(roomId)).data.get('startPermit', {}).get('lobbyPlayers', [])
+          && authority.get('activeSeats', 0) == 8
+          && authority.get('pendingSeats', 0) == 0
+          && activeIds is list && activeIds.size() == 8 && activeIds.toSet().size() == 8
+          && bindings is map && bindings.keys().size() == 8
+          && bindings.keys().toSet() == permitIds.toSet()
+          && permitIds is list && permitIds.size() == 8 && permitIds.toSet().size() == 8
+          && activeIds.toSet() == permitIds.toSet()
+          && permit.get('schema', 0) == 1
+          && permit.get('roomId', '') == resource.data.roomId
+          && permit.get('hostUid', '') == request.auth.uid
+          && permit.get('hostPlayerId', '') == resource.data.hostId
+          && permit.get('roomRev', -1) == resource.data.get('rev', 0)
+          && expiresAt is timestamp && expiresAt > request.time
+          && playerAuth is list && playerAuth.size() == 8
+          && lobbyPlayers is list && lobbyPlayers.size() == 8
+          && request.resource.data.get('playerIds', []) == permitIds
+          && request.resource.data.get('playerAuth', []) == playerAuth
+          && request.resource.data.get('lobbyPlayers', []) == lobbyPlayers
           && request.resource.data.get('status', '') == 'playing'
           && request.resource.data.get('rev', 0) == resource.data.get('rev', 0) + 1;
+      }
+      function hasValidWorkerStartPermit() {
+        return roomSecurityExists() && validWorkerStartPermitForExistingRoot();
       }
 
       allow read: if request.auth != null;
