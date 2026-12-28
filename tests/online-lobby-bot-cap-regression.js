@@ -15,10 +15,10 @@ assert.doesNotMatch(index, /data-act="solo"|單人秒開/,
   'the single-player seven-Bot quick-start control must be removed');
 assert.doesNotMatch(home, /UI\.on\('solo'/,
   'the former solo quick-start event must no longer be registered');
-assert.match(board, /真人 \d+\/8/, 
+assert.match(board, /真人 \d+\/8/,
   'the online lobby must show progress toward eight human seats');
-assert.match(board, /真人 \$\\{lobbyHumans\\}\/8/, 
-  'the online lobby must show the eight-human requirement');
+assert.match(board, /真人 \$\{lobbyHumans\}\/8/,
+  'the online lobby must show the eight-human requirement');  'the online lobby must show the eight-human requirement');
 
 const GD = require('./harness')();
 const Engine = GD.Engine;
