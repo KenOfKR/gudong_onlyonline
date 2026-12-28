@@ -254,14 +254,14 @@ function makeFixture(overrides = {}) {
   const hostSeat = { roomId: CODE, playerId: 'p_host', authUid: 'uid-host', active: true, pendingUntil: 0, schema: 2, generation: GENERATION };
   const oldSeat = { roomId: CODE, playerId: 'p_old', authUid: 'uid-old', active: true, pendingUntil: 0, schema: 2, generation: GENERATION };
   const docs = new Map([
-    [roomPath, { data: __test.encodeRoomDocument(room), updateTime: 'v1' }],
+    [roomPath, { data: __test.encodeRoomDocument(room), updateTime: new Date().toISOString() }],
     [rootPath, { data: root, updateTime: 'v2' }],
     [seatPath('p_host'), { data: hostSeat, updateTime: 'v3' }],
     [uidPath('uid-host'), { data: hostSeat, updateTime: 'v4' }],
     [seatPath('p_old'), { data: oldSeat, updateTime: 'v5' }],
     [uidPath('uid-old'), { data: oldSeat, updateTime: 'v6' }]
   ]);
-  if (overrides.room) docs.set(roomPath, { data: __test.encodeRoomDocument({ ...room, ...overrides.room }), updateTime: 'v1' });
+  if (overrides.room) docs.set(roomPath, { data: __test.encodeRoomDocument({ ...room, ...overrides.room }), updateTime: new Date().toISOString() });
   if (overrides.root) docs.set(rootPath, { data: { ...root, ...overrides.root }, updateTime: 'v2' });
   return { docs, room, root };
 }
