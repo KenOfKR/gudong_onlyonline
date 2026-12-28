@@ -63,25 +63,33 @@ service cloud.firestore {
       return request.auth != null && isBoundIdentity(roomDocId, playerId, request.auth.uid);
     }
     function isBoundRoomUser(roomDocId) {
-      return request.auth != null
-        && exists(uidPath(roomDocId, request.auth.uid))
-        && exists(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId))
-        && get(uidPath(roomDocId, request.auth.uid)).data.authUid == request.auth.uid
-        && get(uidPath(roomDocId, request.auth.uid)).data.roomId == roomData(roomDocId).roomId
-        && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.authUid == request.auth.uid
-        && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.roomId == roomData(roomDocId).roomId
-        && get(uidPath(roomDocId, request.auth.uid)).data.active == true
-        && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.active == true
-        && get(uidPath(roomDocId, request.auth.uid)).data.schema == 2
-        && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.schema == 2
-        && get(uidPath(roomDocId, request.auth.uid)).data.get('generation', '') == roomGeneration(roomDocId)
-        && get(seatPath(roomDocId, get(uidPath(roomDocId, request.auth.uid)).data.playerId)).data.get('generation', '') == roomGeneration(roomDocId)
-        && exists(securityPath(roomDocId))
-        && get(securityPath(roomDocId)).data.activePlayerIds is list
-        && get(securityPath(roomDocId)).data.activePlayerIds.hasAny([get(uidPath(roomDocId, request.auth.uid)).data.playerId])
-        && get(securityPath(roomDocId)).data.activeBindings[get(uidPath(roomDocId, request.auth.uid)).data.playerId] == request.auth.uid
-        && roomData(roomDocId).playerIds is list
-        && roomData(roomDocId).playerIds.hasAny([get(uidPath(roomDocId, request.auth.uid)).data.playerId]);
+      let uid = request.auth != null ? request.auth.uid : '';
+      let identityPath = uidPath(roomDocId, uid);
+      let identityExists = request.auth != null && exists(identityPath);
+      let identity = identityExists ? get(identityPath).data : {};
+      let playerId = identity.get('playerId', '');
+      let seatPathRef = seatPath(roomDocId, playerId);
+      let seatExists = identityExists && exists(seatPathRef);
+      let seat = seatExists ? get(seatPathRef).data : {};
+      let authority = exists(securityPath(roomDocId)) ? get(securityPath(roomDocId)).data : {};
+      let room = exists(roomPath(roomDocId)) ? get(roomPath(roomDocId)).data : {};
+      return request.auth != null && identityExists && seatExists
+        && identity.get('authUid', '') == uid
+        && identity.get('roomId', '') == room.get('roomId', '')
+        && identity.get('active', false) == true
+        && identity.get('schema', 0) == 2
+        && identity.get('generation', '') == roomGeneration(roomDocId)
+        && seat.get('authUid', '') == uid
+        && seat.get('roomId', '') == room.get('roomId', '')
+        && seat.get('active', false) == true
+        && seat.get('schema', 0) == 2
+        && seat.get('generation', '') == roomGeneration(roomDocId)
+        && authority.get('schema', 0) == 2
+        && authority.get('activePlayerIds', []) is list
+        && authority.get('activePlayerIds', []).hasAny([playerId])
+        && authority.get('activeBindings', {}).get(playerId, '') == uid
+        && room.get('playerIds', []) is list
+        && room.get('playerIds', []).hasAny([playerId]);
     }
     function isOwnSeat(roomDocId, playerId) {
       return request.auth != null
