@@ -163,6 +163,12 @@ assert.match(net, /const activeSeats = pList\.filter\(p => p && p\.seatStatus !=
   'the lobby must not count a released seat as an occupied human');
 assert.match(engine, /players\.length !== 8/,
   'an active online game with a missing seat must pause');
+assert.match(net, /secret\.seatBackup = clone\(roster\)/,
+  'the client must keep a last-known complete eight-seat snapshot encrypted');
+assert.match(board, /backupBySeat/,
+  'a missing seat must retain its original physical position and color from the backup');
+assert.match(board, /修復空席/,
+  'the trusted host must have a repair-and-release action for a missing seat row');
 assert.match(board, /dedupePresence/,
   'spectator and lobby-wanderer labels must be deduplicated by UID');
 assert.match(board, /room\.currentTurnPlayerId/,
