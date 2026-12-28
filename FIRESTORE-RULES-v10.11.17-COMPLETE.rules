@@ -61,8 +61,8 @@ service cloud.firestore {
         && identity.get('active', false) == true
         && seat.get('schema', 0) == 2
         && identity.get('schema', 0) == 2
-        && seat.get('generation', '') == generation
-        && identity.get('generation', '') == generation
+        && seat.get('generation', '') == root.get('generation', '')
+        && identity.get('generation', '') == root.get('generation', '')
         && root.get('schema', 0) == 2
         && root.get('activePlayerIds', []) is list
         && root.get('activePlayerIds', []).hasAny([playerId])
@@ -94,8 +94,8 @@ service cloud.firestore {
         && seat.get('active', false) == true
         && identity.get('schema', 0) == 2
         && seat.get('schema', 0) == 2
-        && identity.get('generation', '') == generation
-        && seat.get('generation', '') == generation
+        && identity.get('generation', '') == root.get('generation', '')
+        && seat.get('generation', '') == root.get('generation', '')
         && root.get('activePlayerIds', []) is list
         && root.get('activePlayerIds', []).hasAny([playerId])
         && root.get('activeBindings', {}).get(playerId, '') == uid
