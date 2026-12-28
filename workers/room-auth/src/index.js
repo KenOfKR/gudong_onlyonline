@@ -15,6 +15,9 @@ const enc = new TextEncoder();
 let cachedToken = '';
 let cachedTokenUntil = 0;
 let cachedKeyId = '';
+let idleSweepInFlight = null;
+let idleSweepLastAt = 0;
+let idleSweepLastResult = null;
 
 class HttpError extends Error {
   constructor(status, message, retryable, code, retryAfterMs) {
@@ -434,6 +437,21 @@ async function sweepStaleRooms(env, token, now = Date.now()) {
     pageToken = page.nextPageToken;
   } while (pageToken && pages < 1000);
   return { scanned, closed, alreadyClosed, pages, idleTimeoutMs: roomIdleTimeoutMs(env), complete: !pageToken };
+}
+
+async function runIdleRoomSweep(env, token) {
+  if (idleSweepInFlight) return idleSweepInFlight;
+  if (idleSweepLastResult && Date.now() - idleSweepLastAt < 60000) {
+    return Object.assign({}, idleSweepLastResult, { throttled: true });
+  }
+  idleSweepInFlight = sweepStaleRooms(env, token)
+    .then(result => {
+      idleSweepLastAt = Date.now();
+      idleSweepLastResult = result;
+      return result;
+    })
+    .finally(() => { idleSweepInFlight = null; });
+  return idleSweepInFlight;
 }
 
 function createWrite(env, path, data) {
@@ -1866,7 +1884,7 @@ async function handleRequest(request, env) {
     const token = await getAdminToken(env);
     let result;
     if (route === '/v1/rooms/cleanup') {
-      result = await sweepStaleRooms(env, token);
+      result = await runIdleRoomSweep(env, token);
       return json({ ok: true, data: result }, 200, origin);
     }
     const code = validateRoomCode(body.roomCode);
@@ -1978,7 +1996,7 @@ export default {
   async scheduled(controller, env, ctx) {
     const task = (async () => {
       const token = await getAdminToken(env);
-      const result = await sweepStaleRooms(env, token);
+      const result = await runIdleRoomSweep(env, token);
       console.log('[room-auth] idle room sweep completed', result);
       return result;
     })().catch(error => {
