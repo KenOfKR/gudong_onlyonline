@@ -163,6 +163,11 @@ assert.match(board, /dedupePresence/,
   'spectator and lobby-wanderer labels must be deduplicated by UID');
 assert.match(board, /room\.currentTurnPlayerId/,
   'the active first player must not be marked complete before acting');
+assert.match(board, /String\(active\.hostId \|\| ''\) !== String\(Net\.myId \|\| ''\)/,
+  'only the actual room host may execute the online start action');
+assert.match(board, /房主已批准你的接手申請/);
+assert.match(board, /房主已拒絕申請，冷卻剩餘/);
+
 assert.match(index, /VERSION\.txt\?check=/,
   'the client must compare its loaded version with an uncached release marker');
 assert.match(index, /v10\.11\.66/);
