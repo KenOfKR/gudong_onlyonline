@@ -183,9 +183,9 @@ assert(board.includes('GD.RoomSecurity.hasAuthority(room)') &&
 assert(board.includes("GD.RoomSecurity.isTrustedActivePlayer(room, me)") &&
   board.includes('fillButton.hidden = !showStartControl'),
   'Start must be rendered only for the active trusted host and hidden natively for every non-host');
-assert.match(style, /#board\\[data-online-lobby="1"\\] #bFill \\{ display: none !important; \\}/,
+assert(style.includes('#board[data-online-lobby="1"] #bFill { display: none !important; }'),
   'online Start control must default to hidden at the CSS layer');
-assert.match(style, /#board\\[data-online-lobby="1"\\]\\[data-online-host="1"\\] #bFill:not\\(\\[hidden\\]\\)/,
+assert(style.includes('#board[data-online-lobby="1"][data-online-host="1"] #bFill:not([hidden])'),
   'only the trusted-host board state may reveal the online Start control');
 assert(security.includes("workerRequest('/v1/presence/heartbeat'") &&
   security.includes('this.startPresenceHeartbeat(Net.room() || room)'),
@@ -199,7 +199,7 @@ assert(board.includes('activeIndexesValid') && board.includes('暫離：') &&
   board.includes('readySeatIndexes') && board.includes('dataset.onlineHost') &&
   board.includes('dataset.onlineLobby'),
   'online lobby counts must use unique ready seat indexes and visibly label away players');
-assert.match(style, /#board\[data-online-host="1"\] #bFill:not\(\[hidden\]\)/,
+assert(style.includes('#board[data-online-lobby="1"][data-online-host="1"] #bFill:not([hidden])'),
   'mobile Start control must be visible only when the trusted host state is true');
 assert.match(style, /#board\[data-online-lobby="1"\] #bPhase/,
   'mobile online rooms must retain the phase and waiting reason/count display');
