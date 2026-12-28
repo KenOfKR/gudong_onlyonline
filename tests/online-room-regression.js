@@ -217,6 +217,10 @@ for (const file of ['js/net.js', 'js/room-security.js', 'js/bot/memory.js', 'js/
 assert(sw.includes('gudong-v' + assetVersion(index, 'js/room-security.js') + '-shell'), 'sw cache name must match the current app-shell asset version');
 assert.match(net, /data\.forcedClosed === true/,
   'the client must treat server force-close tombstones as non-joinable');
+assert.match(net, /source === 'online'[\s\S]*Number\(data\.lastActivityAt\) \|\| 0/,
+  'the online lobby must not display a room based only on a client-updated timestamp');
+assert.doesNotMatch(net, /staleOnline\.forEach\(ref => ref\.set\(\{ closed: true \}/,
+  'only the Worker may force-close cloud rooms; the client must not fake closure');
 assert.match(worker, /const ROOM_IDLE_TIMEOUT_MS = 10 \* 60 \* 1000/);
 assert.match(worker, /function roomLastActivityMs\(room, root = null\)/,
   'the Worker must prefer trusted Root activity over the public updatedAt field');
