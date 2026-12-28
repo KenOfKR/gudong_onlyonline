@@ -1132,6 +1132,7 @@ function migratePlayerIdInRoom(room,oldId,newId){
 function normalizePlayerId(v){const id=String(v||'');if(!/^p_[A-Za-z0-9_-]{1,100}$/.test(id))throw new HttpError(400,'申請玩家 ID 格式錯誤。',false,'INVALID_PLAYER_ID');return id;}
 function roomVacancy(room,id){return(Array.isArray(room&&room.players)?room.players:[]).find(p=>p&&String(p.id||'')===String(id||''))||null;}
 function ensureRootVacancyMap(root){return root.vacantSeats&&typeof root.vacantSeats==='object'&&!Array.isArray(root.vacantSeats)?Object.assign({},root.vacantSeats):{};}
+function selectRoomPatch(room,keys){const patch={};keys.forEach(key=>{if(Object.prototype.hasOwnProperty.call(room,key))patch[key]=room[key];});return patch;}
 async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
  if(!/^p_[A-Za-z0-9_-]{1,100}$/.test(String(targetId||'')))throw new HttpError(400,'目標座位 ID 格式錯誤。',false,'INVALID_PLAYER_ID');
  const ctx=await loadActiveGame(env,token,code,requestedGameId),host=await assertTrustedHost(env,token,callerUid,code,ctx);
@@ -1154,7 +1155,7 @@ async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
  vacancies[targetId]={seatId:targetId,oldPlayerId:targetId,oldPlayerName:oldName,oldUid,seatIndex:Number.isInteger(Number(target.seatIndex))?Number(target.seatIndex):-1,gameId:ctx.gameId,vacatedAt:now};
  delete bindings[targetId];
  await firestoreCommit(env,token,[
-  patchWrite(env,roomDocPath(code),room,ctx.roomSnap.updateTime),
+  patchWrite(env,roomDocPath(code),selectRoomPatch(room,['players','playerAuth','seatTakeoverRequests','updatedAt','rev']),ctx.roomSnap.updateTime),
   patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,activeSeats:Math.max(0,Number(ctx.root.activeSeats||0)-1),activePlayerIds:ids.filter(id=>id!==targetId),activeBindings:bindings},ctx.rootSnap.updateTime),
   patchWrite(env,seatDocPath(code,targetId,ctx.generation),Object.assign({},ss.data,{active:false,pendingUntil:0,rejoinAllowed:false,reclaimable:false,revokedByHost:true,vacatedAt:now}),ss.updateTime),
   patchWrite(env,uidDocPath(code,oldUid,ctx.generation),Object.assign({},us.data,{active:false,pendingUntil:0,revokedByHost:true,vacatedAt:now}),us.updateTime)
@@ -1256,7 +1257,7 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
  const bindings=Object.assign({},ctx.root.activeBindings||{});delete bindings[seatId];delete bindings[newId];bindings[newId]=applicantUid;
  const cooldowns=Object.assign({},ctx.root.takeoverCooldowns||{});delete cooldowns[applicantUid];
  const seatData={roomId:code,playerId:newId,authUid:applicantUid,active:true,pendingUntil:0,rejoinAllowed:false,schema:2};if(ctx.generation)seatData.generation=ctx.generation;
- const writes=[patchWrite(env,roomDocPath(code),room,ctx.roomSnap.updateTime),
+ const writes=[patchWrite(env,roomDocPath(code),selectRoomPatch(room,['players','playerAuth','playerIds','humanPlayerIds','spectators','seatTakeoverRequests','seatTakeoverCooldowns','seatTakeoverAudit','hostId','currentTurnPlayerId','currentSpeakerId','rounds','personVotes','updatedAt','rev']),ctx.roomSnap.updateTime),
   patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,activeSeats:Math.max(0,Number(ctx.root.activeSeats||0)+1),activePlayerIds:ids,activeBindings:bindings,takeoverCooldowns:cooldowns},ctx.rootSnap.updateTime)];
  if(newSeat){writes.push(patchWrite(env,seatDocPath(code,newId,ctx.generation),seatData,newSeat.updateTime));writes.push(patchWrite(env,uidDocPath(code,applicantUid,ctx.generation),Object.assign({},seatData),newUid.updateTime));}
  else{writes.push(createWrite(env,seatDocPath(code,newId,ctx.generation),seatData));writes.push(createWrite(env,uidDocPath(code,applicantUid,ctx.generation),Object.assign({},seatData)));}
@@ -1279,7 +1280,7 @@ async function rejectSeatTakeover(env,token,callerUid,code,seatId,requestId,requ
  const pub=Object.assign({},room.seatTakeoverCooldowns||{});pub[String(request.playerId)]=retryAfter;room.seatTakeoverCooldowns=pub;
  room.updatedAt=now;room.rev=Math.max(0,Number(room.rev||0))+1;
  await firestoreCommit(env,token,[patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,takeoverCooldowns:cooldowns},ctx.rootSnap.updateTime),
-  patchWrite(env,roomDocPath(code),room,ctx.roomSnap.updateTime)]);
+  patchWrite(env,roomDocPath(code),selectRoomPatch(room,['seatTakeoverRequests','seatTakeoverCooldowns','updatedAt','rev']),ctx.roomSnap.updateTime)]);
  return {roomCode:code,seatId:String(seatId),playerId:String(request.playerId),status:'vacant',retryAfter,cooldownMs:30000};
 }
 async function rejectSeatTakeoverWithRetry(env,token,uid,code,seatId,rid,gid){return withConflictRetry(()=>rejectSeatTakeover(env,token,uid,code,seatId,rid,gid),5);}
