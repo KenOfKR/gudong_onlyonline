@@ -564,7 +564,8 @@
     if (isOnlineRoom(room)) {
       const humanCount = room.players.filter(player => player && !player.isBot).length;
       const botCount = room.players.filter(player => player && player.isBot).length;
-      if (humanCount < 5 || botCount > 3) return false;
+      if (humanCount !== 8 || botCount !== 0 ||
+          room.players.some(player => player && player.seatStatus === 'vacant')) return false;
     }
     repairSeatIndexes(room);
     if (!Engine.assignRoles(room)) return false;
