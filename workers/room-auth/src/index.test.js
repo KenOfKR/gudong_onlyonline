@@ -81,6 +81,11 @@ test('Worker start authorization requires exactly eight active real humans', () 
     ? { ...player, seatIndex: 6 } : player) };
   assert.throws(() => __test.startEligibility(duplicate, root, players[0].authUid),
     error => error.code === 'START_REQUIRES_EIGHT_HUMANS');
+  const duplicateUid = { ...room, players: players.map((player, i) => i === 7
+    ? { ...player, authUid: players[0].authUid } : player) };
+  assert.throws(() => __test.startEligibility(duplicateUid, root, players[0].authUid),
+    error => error.code === 'START_SEAT_AUTHORIZATION_INCOMPLETE',
+    'eight player rows cannot represent eight real humans if any Firebase UID is duplicated');
   assert.throws(() => __test.startEligibility(room, root, 'uid_not_host'),
     error => error.code === 'START_HOST_REQUIRED');
   assert.throws(() => __test.startEligibility(room, {
