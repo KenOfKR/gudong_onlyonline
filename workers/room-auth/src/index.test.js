@@ -7,6 +7,19 @@ globalThis.crypto ||= webcrypto;
 const originalFetch = globalThis.fetch;
 test.afterEach(() => { globalThis.fetch = originalFetch; });
 
+test('only waiting/gameover rooms expire by inactivity; active matches are durable', () => {
+  const now = Date.now();
+  const stale = now - 11 * 60 * 1000;
+  assert.equal(__test.isRoomClosedOrStale({ status: 'waiting', updatedAt: stale }, now), true);
+  assert.equal(__test.isRoomClosedOrStale({ status: 'gameover', updatedAt: stale }, now), true);
+  for (const status of ['playing', 'discussion', 'voting', 'person_voting']) {
+    assert.equal(__test.isRoomClosedOrStale({ status, updatedAt: stale }, now), false,
+      status + ' must never be reset merely because updatedAt is old');
+  }
+  assert.equal(__test.isRoomClosedOrStale({ status: 'playing', closed: true, updatedAt: now }, now), false,
+    'an active match must never be reinitialized, even if a stale client marked it closed');
+});
+
 test('duplicate human display name blocks a second identity in a waiting room', () => {
   const room = { lobbyPlayers: [
     { id: 'p_existing', name: '炭治郎', isBot: false },
@@ -166,6 +179,87 @@ test('release reads and writes the real _sealed room format without exposing pla
   assert.equal(released.authUid, '');
   assert.equal(decoded.playerAuth.some(row => row.id === 'p_old'), false);
   assert.equal(raw.lobbyPlayers.find(player => player.id === 'p_old').name, '原玩家');
+});
+
+test('host authority transfer requires the current trusted host and an active target seat', async () => {
+  const fixture = makeFixture();
+  fixture.room.hostId = 'p_old';
+  writeRoomRecord(fixture, fixture.room);
+  installFirestoreMock(fixture.docs);
+  const result = await __test.transferAuthority(env, token, 'uid-host', CODE, 'p_old');
+  assert.equal(result.transferred, true);
+  assert.equal(fixture.docs.get(rootPath).data.hostPlayerId, 'p_old');
+  assert.equal(fixture.docs.get(rootPath).data.hostUid, 'uid-old');
+
+  const denied = makeFixture();
+  denied.room.hostId = 'p_old';
+  writeRoomRecord(denied, denied.room);
+  installFirestoreMock(denied.docs);
+  await assert.rejects(
+    () => __test.transferAuthority(env, token, 'uid-attacker', CODE, 'p_old'),
+    /只有目前房主或逾時後的有效座位持有人/
+  );
+  assert.equal(denied.docs.get(rootPath).data.hostPlayerId, 'p_host',
+    'an untrusted UID must not change the trusted Root host');
+});
+
+test('trusted host can restore a missing already-vacant seat row from its encrypted snapshot', async () => {
+  const fixture = makeFixture();
+  const missing = JSON.parse(JSON.stringify(fixture.room.players.find(player => player.id === 'p_old')));
+  missing.seatStatus = 'vacant';
+  missing.authUid = '';
+  fixture.room.seatBackup = [missing];
+  fixture.room.players = fixture.room.players.filter(player => player.id !== 'p_old');
+  writeRoomRecord(fixture, fixture.room);
+
+  const rootDoc = fixture.docs.get(rootPath);
+  rootDoc.data = {
+    ...rootDoc.data,
+    activeSeats: 1,
+    activePlayerIds: ['p_host'],
+    activeBindings: { p_host: 'uid-host' },
+    vacantSeats: {
+      p_old: { seatId: 'p_old', oldPlayerId: 'p_old', oldPlayerName: '原玩家',
+        oldUid: 'uid-old', seatIndex: 1, gameId: GAME, vacatedAt: Date.now() }
+    }
+  };
+  fixture.docs.get(seatPath('p_old')).data.active = false;
+  fixture.docs.get(uidPath('uid-old')).data.active = false;
+
+  const result = await releaseFixture(fixture);
+  const room = readRoomRecord(fixture);
+  const restored = room.players.find(player => player.id === 'p_old');
+  assert.equal(result.restored, true);
+  assert.ok(restored);
+  assert.equal(restored.seatIndex, 1);
+  assert.equal(restored.colorId, 'green');
+  assert.equal(restored.seatStatus, 'vacant');
+  assert.equal(restored.authUid, '');
+  assert.equal(fixture.docs.get(rootPath).data.activeSeats, 1,
+    'restoring an existing vacancy must not decrement the active seat count twice');
+});
+
+test('trusted host can restore a missing player row from the last encrypted seat snapshot and release it', async () => {
+  const fixture = makeFixture();
+  const missing = JSON.parse(JSON.stringify(fixture.room.players.find(player => player.id === 'p_old')));
+  fixture.room.seatBackup = [missing];
+  fixture.room.players = fixture.room.players.filter(player => player.id !== 'p_old');
+  writeRoomRecord(fixture, fixture.room);
+
+  const result = await releaseFixture(fixture);
+  const room = readRoomRecord(fixture);
+  const restored = room.players.find(player => player.id === 'p_old');
+  const root = fixture.docs.get(rootPath).data;
+  assert.equal(result.status, 'vacant');
+  assert.ok(restored, 'the missing seat row must be restored from the sealed backup');
+  assert.equal(restored.seatIndex, 1);
+  assert.equal(restored.colorId, 'green');
+  assert.equal(restored.role, '青木');
+  assert.deepEqual(restored.cards, ['A', 'B']);
+  assert.equal(restored.seatStatus, 'vacant');
+  assert.equal(restored.authUid, '');
+  assert.equal(root.activeBindings.p_old, undefined);
+  assert.equal(fixture.docs.get(uidPath('uid-old')).data.active, false);
 });
 
 test('release atomically turns a kicked active/away human seat into a vacancy and revokes its UID', async () => {

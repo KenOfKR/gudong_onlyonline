@@ -15,8 +15,10 @@ assert.doesNotMatch(index, /data-act="solo"|單人秒開/,
   'the single-player seven-Bot quick-start control must be removed');
 assert.doesNotMatch(home, /UI\.on\('solo'/,
   'the former solo quick-start event must no longer be registered');
-assert.match(board, /const lobbyHumans = \(room\.players \|\| \[\]\)\.filter\(player => player && !player\.isBot\)\.length/,
-  'the online lobby must count human seats from the current room roster');
+assert.match(board, /const lobbyHumans = \(room\.players \|\| \[\]\)\.filter\(player =>[\s\S]*?player && !player\.isBot && player\.seatStatus !== 'vacant'\)\.length/,
+  'the online lobby must count only occupied human seats, not released vacancies');
+assert.match(board, /const lobbyVacancies = \(room\.players \|\| \[\]\)\.filter\(player =>[\s\S]*?player && player\.seatStatus === 'vacant'\)\.length/,
+  'the online lobby must report vacant seats separately');
 assert.match(board, /真人 \$\{lobbyHumans\}\/8/,
   'the online lobby must show the eight-human requirement');
 
@@ -82,6 +84,16 @@ assert.equal(Engine.addPlayer(eightHumans, {
 assert.equal(Engine.fillBots(eightHumans), false, 'online fill action must remain disabled even when eight humans are present');
 assert.equal(countBots(eightHumans), 0);
 assert.equal(Engine.start(eightHumans), true);
+assert.equal(Engine.hasVacantOnlineSeats(eightHumans), false);
+
+const missingSeat = JSON.parse(JSON.stringify(eightHumans));
+missingSeat.players.pop();
+assert.equal(Engine.hasVacantOnlineSeats(missingSeat), true,
+  'a seven-player active table must be treated as a vacancy and pause');
+const duplicateSeatIndex = JSON.parse(JSON.stringify(eightHumans));
+duplicateSeatIndex.players[7].seatIndex = duplicateSeatIndex.players[6].seatIndex;
+assert.equal(Engine.hasVacantOnlineSeats(duplicateSeatIndex), true,
+  'duplicate physical seat indexes must pause the active match');
 
 const vacancyRoom = makeRoom('VACANT', 8, 0);
 vacancyRoom.players[3].seatStatus = 'vacant';

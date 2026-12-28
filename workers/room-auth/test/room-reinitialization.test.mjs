@@ -37,9 +37,16 @@ test('closed or stale room can be reserved in a fresh generation without reusing
   assert.equal(__test.generationMatches({ generation }, ''), false);
 
   const now = Date.now();
-  assert.equal(__test.isRoomClosedOrStale({ closed: true, updatedAt: now }, now), true);
-  assert.equal(__test.isRoomClosedOrStale({ closed: false, updatedAt: now - 600001 }, now), true);
-  assert.equal(__test.isRoomClosedOrStale({ closed: false, updatedAt: now }, now), false);
+  assert.equal(__test.isRoomClosedOrStale({ closed: true, status: 'waiting', updatedAt: now }, now), true);
+  assert.equal(__test.isRoomClosedOrStale({ closed: true, status: 'playing', updatedAt: now }, now), false,
+    'even an explicitly closed active game must not be silently replaced');
+  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'waiting', updatedAt: now - 600001 }, now), true);
+  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'gameover', updatedAt: now - 600001 }, now), true);
+  for (const status of ['playing', 'discussion', 'voting', 'person_voting']) {
+    assert.equal(__test.isRoomClosedOrStale({ closed: false, status, updatedAt: now - 600001 }, now), false,
+      status + ' must not be reinitialized based on inactivity');
+  }
+  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'waiting', updatedAt: now }, now), false);
   assert.equal(__test.isRoomClosedOrStale({ closed: false }, now), false,
     'a missing/invalid timestamp is not proof that a room is safe to recreate');
 });
@@ -246,6 +253,60 @@ test('Worker reinitializes a closed room without Root, keeps old generation data
     assert.equal(liveRequest.status, 409);
     assert.equal(docs.has('GudongRoomSecurity/v9_room_7777'), false,
       'an active room with a missing Root must never be silently claimed');
+
+    const activeCode = '6666';
+    docs.set('GudongOnlineGame/v9_room_6666', firestoreDocument({
+      roomId: activeCode,
+      closed: false,
+      status: 'playing',
+      gameId: 'game-in-progress',
+      updatedAt: Date.now() - 11 * 60 * 1000,
+      playerIds: ['p_active'],
+      lobbyPlayers: [{ id: 'p_active', name: 'Active player', isBot: false }]
+    }));
+    const activeRequest = await worker.fetch(new Request('https://worker.test/v1/seat/ensure', {
+      method: 'POST',
+      headers: {
+        origin: 'https://kenofkr.github.io',
+        authorization: 'Bearer host-id-token',
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ roomCode: activeCode })
+    }), env);
+    assert.equal(activeRequest.status, 409,
+      'a stale timestamp must not rotate the generation of a game already in progress');
+    assert.equal(docs.has('GudongRoomSecurity/v9_room_6666'), false,
+      'an active match must not be silently recreated when its Root is absent');
+
+    const missingActiveRootPath = 'GudongRoomSecurity/v9_room_5555';
+    const activeGeneration = 'a'.repeat(32);
+    docs.set(missingActiveRootPath, firestoreDocument({
+      roomId: '5555',
+      schema: 2,
+      generation: activeGeneration,
+      activeSeats: 1,
+      activePlayerIds: ['p_active'],
+      activeBindings: { p_active: 'uid-active' },
+      hostPlayerId: 'p_active',
+      hostUid: 'uid-active',
+      reservationUid: 'uid-active',
+      reservationPlayerId: 'p_active',
+      reservationExpiresAt: Date.now() - 60000,
+      gameId: 'game-in-progress'
+    }));
+    const missingActiveRoomRequest = await worker.fetch(new Request('https://worker.test/v1/seat/ensure', {
+      method: 'POST',
+      headers: {
+        origin: 'https://kenofkr.github.io',
+        authorization: 'Bearer host-id-token',
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ roomCode: '5555' })
+    }), env);
+    assert.equal(missingActiveRoomRequest.status, 409,
+      'a missing public room document with active trusted bindings must fail closed');
+    assert.equal(docs.get(missingActiveRootPath).data.generation, activeGeneration,
+      'an active Root generation must never rotate just because its room document is missing');
   } finally {
     globalThis.fetch = originalFetch;
   }

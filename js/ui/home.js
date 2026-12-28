@@ -513,7 +513,7 @@
           if (!started) UI.toast('開局前房間名單或授權狀態已變動，請重新確認後再開始。', 'warn');
         }
       }
-    } catch (e) { UI.toast(e.message, 'warn'); }
+    } catch (e) { UI.toast('加入失敗：' + String(e && e.message || e || '未知錯誤'), 'warn'); }
   }
   UI.on('online', () => enter('online', false));
   UI.on('join', (c, el) => { UI.byId('inRoom').value = c; enter(el.dataset.mode === 'solo' ? 'solo' : 'online', false); });
@@ -526,7 +526,7 @@
     UI.html('lobbyList', list.length ? list.map(r => `
       <div class="lobby-item">
         <div><span class="code">${r.code}</span> <span class="tag" style="background:#fdf8ee">${r.source === 'online' ? '🌐 連線' : '💻 本機'}</span>
-          <div class="xs mute">${PH[r.status] || r.status}・第 ${r.round} 回合・${r.total}/8 人・${U.esc(r.humans.join('、') || '全電腦')}・${U.ago(Date.now() - r.updatedAt)}</div></div>
+          <div class="xs mute">${PH[r.status] || r.status}・第 ${r.round} 回合・${r.total}/8 人${r.vacancies ? '・空位 ' + r.vacancies : ''}・${U.esc(r.humans.join('、') || '全電腦')}・${U.ago(Date.now() - r.updatedAt)}</div></div>
         <button class="btn ${r.status === 'waiting' ? 'jade' : ''}" data-act="join" data-arg="${r.code}" data-mode="${r.source}">${r.status === 'waiting' ? '加入' : '回到牌桌'}</button>
       </div>`).join('') : '<div class="xs mute">目前沒有進行中的房間。</div>');
   }

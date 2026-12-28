@@ -1267,10 +1267,26 @@
       turnStartTime: r.turnStartTime || Date.now(),
       spectators: r.spectators || [],
       voteProgress: r.voteProgress || null,
-      lobbyPlayers: (r.players || []).map(p => ({ id: p.id, name: p.name, isBot: p.isBot, replacedHumanId: p.replacedHumanId || '', reclaimable: p.reclaimable === true }))
+      lobbyPlayers: (r.players || []).map(p => ({
+        id: p.id, name: p.name, isBot: p.isBot,
+        seatStatus: p.seatStatus || 'active',
+        replacedHumanId: p.replacedHumanId || '', reclaimable: p.reclaimable === true
+      }))
     };
 
     const secret = { ...r };
+    const roster = Array.isArray(r.players) ? r.players : [];
+    const seatIndexes = roster.map(player => Number(player && player.seatIndex));
+    if (roster.length === 8 &&
+        seatIndexes.every(index => Number.isInteger(index) && index >= 0 && index < 8) &&
+        new Set(seatIndexes).size === 8) {
+      // Keep the last complete eight-seat snapshot encrypted in _sealed. If a
+      // later malformed write drops a player record, the trusted host can
+      // restore that exact seat state before releasing it for takeover.
+      secret.seatBackup = clone(roster);
+    } else if (Array.isArray(r.seatBackup)) {
+      secret.seatBackup = clone(r.seatBackup);
+    }
     PUBLIC_KEYS.forEach(k => delete secret[k]);
     // Strip legacy presence fields so old rooms stop carrying them forward.
     delete secret.hostBeat;
@@ -1315,8 +1331,10 @@
   // concurrent join writes a live room before a retry, use that newer room
   // instead of overwriting it with this tab's empty draft.
   function isClosedOrStaleRoom(target, now = Date.now()) {
-    return !!(target && (target.closed === true ||
-      now - (target.updatedAt || 0) > C.ROOM_STALE_MS));
+    const status = String(target && target.status || '');
+    const staleEligible = status === 'waiting' || status === 'gameover';
+    return !!(target && staleEligible &&
+      (target.closed === true || now - (target.updatedAt || 0) > C.ROOM_STALE_MS));
   }
 
   function getRoomTransactionBase(snapshot, active, activeMode, options = {}) {
@@ -1801,6 +1819,7 @@
           if (markLobbyWander && leavingMode === 'online') {
             r.spectators.push({
               id: String(leavingPlayerId),
+              uid: String(auth && auth.currentUser && auth.currentUser.uid || ''),
               name: String(leavingPlayer && leavingPlayer.name || '玩家'),
               lobbyWander: true,
               lobbyWanderAt: Date.now()
@@ -1876,15 +1895,19 @@
 
       const consider = (data, source) => {
         if (!data || !data.roomId) return;
-        const stale = now - (data.updatedAt || 0) > C.ROOM_STALE_MS;
+        const staleEligible = ['waiting', 'gameover'].includes(String(data.status || ''));
+        const stale = staleEligible && now - (data.updatedAt || 0) > C.ROOM_STALE_MS;
         if (stale || data.closed) return;
 
         const pList = data.lobbyPlayers || data.players || [];
-        const humans = pList.filter(p => !p.isBot).map(p => p.name);
+        const activeSeats = pList.filter(p => p && p.seatStatus !== 'vacant');
+        const humans = activeSeats.filter(p => !p.isBot).map(p => p.name);
+        const vacancies = pList.filter(p => p && p.seatStatus === 'vacant').length;
 
         out.push({
           code: data.roomId, source, status: data.status, round: (data.currentRoundIdx || 0) + 1,
-          humans, total: pList.length, updatedAt: data.updatedAt || 0, mode: data.mode || source
+          humans, total: activeSeats.length, vacancies,
+          updatedAt: data.updatedAt || 0, mode: data.mode || source
         });
 
         if (!room && data.status !== 'waiting' && data.status !== 'gameover') {
@@ -1947,7 +1970,8 @@
             if (!d.id.startsWith(C.ROOM_PREFIX)) return;
             cloudRoomDocIds.add(d.id);
             const data = d.data();
-            if (!data.closed && now - (data.updatedAt || 0) > C.ROOM_STALE_MS) staleOnline.push(d.ref);
+            if (!data.closed && ['waiting', 'gameover'].includes(String(data.status || '')) &&
+                now - (data.updatedAt || 0) > C.ROOM_STALE_MS) staleOnline.push(d.ref);
             consider(data, 'online');
           });
         } catch (e) { console.warn('[net] 大廳讀取失敗', e && e.message); }
@@ -1956,7 +1980,8 @@
       GD.store.keys(C.STORAGE.room).forEach(k => {
         const data = unpackRoom(GD.store.get(k, null));
         if (!data) return;
-        if (!data.closed && now - (data.updatedAt || 0) > C.ROOM_STALE_MS) {
+        if (!data.closed && ['waiting', 'gameover'].includes(String(data.status || '')) &&
+            now - (data.updatedAt || 0) > C.ROOM_STALE_MS) {
           data.closed = true;
           GD.store.set(k, packRoom(data));
           return;
@@ -2250,9 +2275,18 @@
       Net.act(draft => {
         const now = Date.now();
         const before = Array.isArray(draft.spectators) ? draft.spectators : [];
+        const seenObserverIds = new Set();
         draft.spectators = before.filter(spec => {
-          const seen = Number(spec && spec.lastSeen || 0);
-          return !seen || now - seen <= SPECTATOR_EXPIRE_MS || String(spec.id || '') === observerId;
+          if (!spec) return false;
+          // Lobby wanderers are not live observer sessions and have their own
+          // lifecycle: they disappear when that identity rejoins the room.
+          if (spec.lobbyWander === true) return true;
+          const id = String(spec.id || '');
+          if (!id || seenObserverIds.has(id)) return false;
+          seenObserverIds.add(id);
+          const seen = Number(spec.lastSeen || 0);
+          // Legacy observer rows without a heartbeat are stale, not immortal.
+          return (seen > 0 && now - seen <= SPECTATOR_EXPIRE_MS) || id === observerId;
         });
         const own = observerId ? draft.spectators.find(spec => String(spec.id || '') === observerId) : null;
         if (own) { own.uid = uid; own.lastSeen = now; }

@@ -994,8 +994,19 @@
     return true;
   };
 
-  Engine.hasVacantOnlineSeats = room => isOnlineRoom(room) &&
-    (room.players || []).some(player => player && player.seatStatus === 'vacant');
+  Engine.hasVacantOnlineSeats = room => {
+    if (!room || !isOnlineRoom(room) ||
+        ['waiting', 'gameover'].includes(String(room.status || ''))) return false;
+    const players = Array.isArray(room.players) ? room.players : [];
+    // An active online match is always an eight-seat table. A missing player
+    // record or a duplicate/missing seat index is a vacancy too; never let the
+    // remaining seven players continue silently.
+    if (players.length !== 8) return true;
+    const indexes = players.map(player => Number(player && player.seatIndex));
+    if (indexes.some(index => !Number.isInteger(index) || index < 0 || index > 7) ||
+        new Set(indexes).size !== 8) return true;
+    return players.some(player => player && player.seatStatus === 'vacant');
+  };
 
   // A released online seat pauses every gameplay mutation. Seat management and
   // read-only helpers remain available; the Worker approval flow is independent.

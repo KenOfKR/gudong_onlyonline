@@ -135,7 +135,7 @@ header.top .btn { padding: 5px 10px; box-shadow: 1px 2px 0 #000; border-color: #
 .seat { position: absolute; z-index: 2; transform: translate(-50%,-50%); display: flex; flex-direction: column; align-items: center; cursor: pointer; }
 .seat .chip { position: relative; min-width: 58px; max-width: 74px; padding: 3px 6px; text-align: center; border: 2px solid var(--ink); border-radius: 12px; box-shadow: 0 2px 5px rgba(0,0,0,.3); }
 .seat .chip small { display: block; font-size: 9px; line-height: 1.1; font-weight: 900; }
-.seat .chip span { display: block; font-size: 12px; font-weight: 900; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat .chip span { display: block; max-width: 74px; font-size: 12px; font-weight: 900; line-height: 1.2; overflow-wrap: anywhere; white-space: normal; }
 .seat .done { position: absolute; right: -5px; bottom: -5px; width: 16px; height: 16px; display: grid; place-items: center; border-radius: 50%; background: var(--jade); color: #fff; border: 1px solid #000; font-size: 9px; }
 .seat.act .chip { border-color: #fde047; box-shadow: 0 0 0 4px var(--red), 2px 3px 0 var(--ink); }
 .seat .role { margin-top: 2px; padding: 0 6px; border-radius: 4px; background: var(--night); color: var(--gold-hi); font: 900 9px/1.5 inherit; }

@@ -374,8 +374,12 @@ function roomUpdatedAtMs(room) {
 }
 function isRoomClosedOrStale(room, now) {
   const updatedAt = roomUpdatedAtMs(room);
-  return !!(room && room.closed === true) ||
-    (updatedAt > 0 && now - updatedAt > ROOM_STALE_MS);
+  const status = String(room && room.status || '');
+  // Only idle lobbies and completed matches may expire by inactivity.
+  // A live game is durable even when nobody has written for ten minutes.
+  const staleEligible = status === 'waiting' || status === 'gameover';
+  return staleEligible && (!!(room && room.closed === true) ||
+    (updatedAt > 0 && now - updatedAt > ROOM_STALE_MS));
 }
 function roomReinitializationKey(roomSnap) {
   if (roomSnap && roomSnap.updateTime) return String(roomSnap.updateTime);
@@ -570,6 +574,15 @@ async function ensureSeat(request, env, uid, body) {
     }
 
     const old = rootSnap.data || {};
+    const oldActiveIds = Array.isArray(old.activePlayerIds) ? old.activePlayerIds.map(String) : [];
+    const oldActiveBindings = old.activeBindings && typeof old.activeBindings === 'object'
+      ? old.activeBindings : {};
+    if (Number(old.activeSeats || 0) > 0 || oldActiveIds.length > 0 ||
+        Object.keys(oldActiveBindings).length > 0) {
+      throw new HttpError(409,
+        '可信授權仍記錄有人占用此房間，但房間資料不存在；為保護進行中對局，已停止重建。',
+        false, 'ROOM_STATE_MISSING');
+    }
     if (Number(old.schema) !== 2) {
       throw new HttpError(409, '此房間使用舊版授權格式，不能安全自動接管。請使用新房號建立房間。');
     }
@@ -1102,7 +1115,13 @@ function decodeRoomDocument(document){
  }
 }
 function encodeRoomDocument(room){
- const full=cloneRoomData(room),secret=Object.assign({},full);
+ const full=cloneRoomData(room);
+ const roster=Array.isArray(full.players)?full.players:[];
+ const seatIndexes=roster.map(player=>Number(player&&player.seatIndex));
+ if(roster.length===8&&seatIndexes.every(index=>Number.isInteger(index)&&index>=0&&index<8)&&new Set(seatIndexes).size===8){
+  full.seatBackup=cloneRoomData(roster);
+ }
+ const secret=Object.assign({},full);
  ROOM_PUBLIC_KEYS.forEach(key=>{delete secret[key];});
  delete secret.hostBeat;delete secret.humanActivityAt;delete secret.afkRescue;
  const salt=String(full.roomId||'')+String(full.gameId||'v9');
@@ -1122,6 +1141,7 @@ function encodeRoomDocument(room){
   turnStartTime:full.turnStartTime||Date.now(),spectators:full.spectators||[],
   voteProgress:full.voteProgress||null,
   lobbyPlayers:(full.players||[]).map(p=>({id:p.id,name:p.name,isBot:p.isBot,
+   seatStatus:p.seatStatus||'active',
    replacedHumanId:p.replacedHumanId||'',reclaimable:p.reclaimable===true})),
   _sealed:btoa(binary)
  };
@@ -1197,17 +1217,61 @@ async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
  if(!/^p_[A-Za-z0-9_-]{1,100}$/.test(String(targetId||'')))throw new HttpError(400,'目標座位 ID 格式錯誤。',false,'INVALID_PLAYER_ID');
  const ctx=await loadActiveGame(env,token,code,requestedGameId),host=await assertTrustedHost(env,token,callerUid,code,ctx);
  if(targetId===host.hostPlayerId)throw new HttpError(409,'房主不能釋出自己的座位。',false,'SEAT_NOT_VACANT');
- const player=roomVacancy(ctx.room,targetId),status=String(player&&player.seatStatus||'active');
- if(!player||player.isBot===true||!['active','away'].includes(status))throw new HttpError(409,'目標座位不是可釋出的真人座位。',false,'SEAT_NOT_VACANT');
+ const currentPlayer=roomVacancy(ctx.room,targetId);
+ const backupPlayer=(Array.isArray(ctx.room.seatBackup)?ctx.room.seatBackup:[]).find(p=>p&&String(p.id||'')===String(targetId));
+ const player=currentPlayer||backupPlayer,status=String(player&&player.seatStatus||'active');
+ const allowedStatus=currentPlayer?['active','away'].includes(status):['active','away','vacant'].includes(status);
+ if(!player||player.isBot===true||!allowedStatus)throw new HttpError(409,'目標座位不是可釋出的真人座位，或沒有可復原的安全快照。',false,'SEAT_NOT_VACANT');
+ if(!currentPlayer){
+  const backupIndex=Number(player.seatIndex);
+  if(!Number.isInteger(backupIndex)||backupIndex<0||backupIndex>7||
+     (ctx.room.players||[]).some(p=>p&&Number(p.seatIndex)===backupIndex))
+   throw new HttpError(409,'遺失座位的備份索引與目前名單衝突，拒絕覆寫其他玩家。',false,'SEAT_NOT_VACANT');
+ }
+ if(!currentPlayer&&status==='vacant'){
+  const vacancy=ensureRootVacancyMap(ctx.root)[targetId];
+  const oldUid=String(vacancy&&vacancy.oldUid||'');
+  const ids=Array.isArray(ctx.root.activePlayerIds)?ctx.root.activePlayerIds.map(String):[];
+  const bindings=ctx.root.activeBindings||{};
+  if(!vacancy||String(vacancy.gameId||'')!==ctx.gameId||ids.includes(targetId)||bindings[targetId])
+   throw new HttpError(409,'空位備份與可信授權紀錄不一致，拒絕復原。',false,'SEAT_NOT_VACANT');
+  if(oldUid){
+   const [oldSeat,oldUidSnap]=await Promise.all([
+    firestoreGet(env,token,seatDocPath(code,targetId,ctx.generation)),
+    firestoreGet(env,token,uidDocPath(code,oldUid,ctx.generation))
+   ]);
+   if(!oldSeat||!oldUidSnap||!generationMatches(oldSeat.data,ctx.generation)||!generationMatches(oldUidSnap.data,ctx.generation)||
+      oldSeat.data.active===true||oldUidSnap.data.active===true||
+      String(oldSeat.data.authUid||'')!==oldUid||String(oldUidSnap.data.authUid||'')!==oldUid)
+    throw new HttpError(409,'已釋出空位的舊 UID 授權尚未撤銷，拒絕復原。',false,'SEAT_NOT_VACANT');
+  }
+  const restoredRoom=cloneRoomData(ctx.room),restoredPlayer=cloneRoomData(backupPlayer),now=Date.now();
+  restoredPlayer.seatStatus='vacant';restoredPlayer.authUid='';
+  restoredRoom.players.push(restoredPlayer);
+  restoredRoom.players.sort((a,b)=>Number(a&&a.seatIndex)-Number(b&&b.seatIndex));
+  restoredRoom.updatedAt=now;restoredRoom.rev=Math.max(0,Number(restoredRoom.rev||0))+1;
+  await firestoreCommit(env,token,[patchWrite(env,roomDocPath(code),packRoomPatch(restoredRoom),ctx.roomSnap.updateTime)]);
+  return {roomCode:code,playerId:targetId,seatIndex:Number(backupPlayer.seatIndex),status:'vacant',restored:true};
+ }
  const ss=await firestoreGet(env,token,seatDocPath(code,targetId,ctx.generation)),oldUid=String(ss&&ss.data&&ss.data.authUid||'');
  const us=oldUid?await firestoreGet(env,token,uidDocPath(code,oldUid,ctx.generation)):null;
+ // The Seat/UID documents and trusted Root are authoritative. Legacy player
+ // snapshots may not contain authUid, so do not use that optional field as a
+ // recovery gate; the restored row is immediately cleared and revoked below.
  const ids=Array.isArray(ctx.root.activePlayerIds)?ctx.root.activePlayerIds.map(String):[],bindings=Object.assign({},ctx.root.activeBindings||{});
  if(!ss||!us||!generationMatches(ss.data,ctx.generation)||!generationMatches(us.data,ctx.generation)||Number(ss.data.schema)!==2||Number(us.data.schema)!==2||
  String(ss.data.roomId||'')!==code||String(ss.data.playerId||'')!==targetId||String(ss.data.authUid||'')!==oldUid||
  String(us.data.roomId||'')!==code||String(us.data.playerId||'')!==targetId||String(us.data.authUid||'')!==oldUid||
  ss.data.active!==true||us.data.active!==true||!ids.includes(targetId)||String(bindings[targetId]||'')!==oldUid)
  throw new HttpError(409,'目標座位的可信 UID 授權已變更，拒絕釋出。',false,'SEAT_NOT_VACANT');
- const now=Date.now(),room=cloneRoomData(ctx.room),target=roomVacancy(room,targetId),oldName=String(target.name||'玩家');
+ const now=Date.now(),room=cloneRoomData(ctx.room);
+ let target=roomVacancy(room,targetId);
+ if(!target){
+  target=cloneRoomData(backupPlayer);
+  room.players.push(target);
+  room.players.sort((a,b)=>Number(a&&a.seatIndex)-Number(b&&b.seatIndex));
+ }
+ const oldName=String(target.name||'玩家');
  target.seatStatus='vacant';target.vacatedPlayerId=targetId;target.vacatedPlayerName=oldName;target.vacatedAt=now;target.authUid='';delete target.seatTakenAt;
  room.playerAuth=(Array.isArray(room.playerAuth)?room.playerAuth:[]).filter(r=>r&&String(r.id||'')!==targetId);
  const requests=Object.assign({},room.seatTakeoverRequests||{});delete requests[targetId];room.seatTakeoverRequests=requests;room.updatedAt=now;room.rev=Math.max(0,Number(room.rev||0))+1;
@@ -1688,6 +1752,7 @@ export const __test = Object.freeze({
   decodeRoomDocument,
   encodeRoomDocument,
   releaseSeat,
+  transferAuthority,
   requestSeatTakeover,
   stableApplicantPlayerId,
   removeSpectatorPresenceForUid,

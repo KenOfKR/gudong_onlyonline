@@ -1103,6 +1103,7 @@
       const pending = freshHostTransferRequest(draft);
       if (pending && String(pending.playerId) !== String(player.id)) return false;
       draft.hostTransferRequest = request;
+      delete draft.hostTransferDecision;
       return true;
     });
     if (!committed) throw new Error('接任申請未能寫入房間，可能已有其他申請或房主狀態已改變。');
@@ -1155,6 +1156,10 @@
           String(draft.hostId || '') !== oldHostId || !latestTarget) return false;
       draft.hostId = targetId;
       draft.hostAuthUid = targetUid;
+      draft.hostTransferDecision = {
+        requestId: String(request.requestId), playerId: targetId,
+        authUid: targetUid, status: 'approved', updatedAt: Date.now()
+      };
       delete draft.hostTransferRequest;
       return true;
     });
@@ -1167,6 +1172,32 @@
       await restorePublicHostAfterFailedHandoff(active, oldHostId, oldHostUid, targetId);
       throw new Error('Worker 尚未確認移交；已嘗試恢復原房主，請檢查授權服務後重試。');
     }
+  }
+
+  async function rejectAuthorityTransferRequest(room) {
+    const active = Net.room() || Net.bgRoom() || room;
+    if (!active || Net.mode() !== 'online' || !db()) {
+      throw new Error('目前沒有可處理的線上房間。');
+    }
+    if (!Security.isCoordinator(active) || !Security.hasAuthority(active)) {
+      throw new Error('只有目前可信任房主可以拒絕接任申請。');
+    }
+    const request = freshHostTransferRequest(active);
+    if (!request) throw new Error('接任申請已逾時或不存在，無須拒絕。');
+    const committed = await Net.act(draft => {
+      if (!Security.isCoordinator(draft) || !Security.hasAuthority(draft) ||
+          String(draft.roomId || '') !== String(active.roomId || '')) return false;
+      const latest = freshHostTransferRequest(draft);
+      if (!latest || String(latest.requestId || '') !== String(request.requestId || '')) return false;
+      draft.hostTransferDecision = {
+        requestId: String(request.requestId), playerId: String(request.playerId),
+        authUid: String(request.authUid), status: 'rejected', updatedAt: Date.now()
+      };
+      delete draft.hostTransferRequest;
+      return true;
+    });
+    if (!committed) throw new Error('接任申請已改變或房間狀態已更新，拒絕操作未完成。');
+    return true;
   }
 
   const Security = {
@@ -1372,6 +1403,9 @@
     },
     async acceptAuthorityTransfer(room) {
       return acceptAuthorityTransferRequest(room);
+    },
+    async rejectAuthorityTransfer(room) {
+      return rejectAuthorityTransferRequest(room);
     },
 
     refresh(room) {
