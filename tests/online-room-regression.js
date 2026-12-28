@@ -750,7 +750,7 @@ function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
 
   // Execute the exact production roster helper so the v68 away-count
   // ReferenceError cannot regress behind a source-only assertion.
-  const rosterSource = body(net, '  function summarizeLobbyRoster(data, source) {', '\\n  const Net = {');
+  const rosterSource = body(net, '  function summarizeLobbyRoster(data, source) {', '\n  const Net = {');
   const summarizeLobbyRoster = vm.runInNewContext('(' + rosterSource + ')');
   const rosterSummary = summarizeLobbyRoster({ players: [
     { id: 'a', name: 'A', seatIndex: 0, seatStatus: 'active' },
@@ -763,7 +763,7 @@ function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
     humans: ['A2'], away: ['B'], bots: 1, total: 1, vacancies: 5
   }, 'the live online roster path must calculate ready, away, bot and vacant counts without ReferenceError');
 
-  const readRetrySource = body(net, '  async function readWithRetry(', '\\n\\n  // A spectator');
+  const readRetrySource = body(net, '  async function readWithRetry(', '\n\n  // A spectator');
   const readWithRetry = vm.runInNewContext('(' + readRetrySource + ')', {
     withTimeout: promise => promise,
     isFinalFirestoreError: error => String(error && error.code || '') === 'permission-denied',
