@@ -1015,6 +1015,7 @@ async function activateSeat(env, token, uid, code) {
     return { roomCode: code, playerId: playerId, active: true, alreadyActive: true };
   }
   const wasPending = Number(seatSnap.data.pendingUntil || 0) > 0;
+  const lastActivityAt = Date.now();
   const activePlayerIds = Array.from(new Set([...(Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []), playerId]));
   const activeBindings = Object.assign({}, root.activeBindings || {}, { [playerId]: uid });
   const writes = [
@@ -1023,9 +1024,11 @@ async function activateSeat(env, token, uid, code) {
       pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
       activePlayerIds: activePlayerIds,
       activeBindings: activeBindings,
+      lastActivityAt,
       botTakeoverApprovals: Object.fromEntries(Object.entries(root.botTakeoverApprovals || {})
         .filter(([, approval]) => String(approval && approval.humanId || '') !== playerId))
     }, rootSnap.updateTime),
+    patchWrite(env, roomDocPath(code), { lastActivityAt, updatedAt: lastActivityAt }, roomSnap.updateTime),
     patchWrite(env, seatDocPath(code, playerId, generation), Object.assign({}, seatSnap.data, {
       active: true, pendingUntil: 0, rejoinAllowed: false,
       reclaimable: false, reclaimPending: false
@@ -1563,7 +1566,10 @@ async function heartbeat(env, token, uid, code) {
     patchWrite(env, rootDocPath(code), {
       heartbeatAt: timestampNow(), lastActivityAt: Date.now(), reservationExpiresAt: 0,
       reservationUid: '', reservationPlayerId: ''
-    }, rootSnap.updateTime)
+    }, rootSnap.updateTime),
+    patchWrite(env, roomDocPath(code), {
+      lastActivityAt: Date.now(), updatedAt: Date.now()
+    }, roomSnap.updateTime)
   ]);
   return { roomCode: code, heartbeat: true };
 }
@@ -1902,7 +1908,7 @@ async function authorizeRoomStart(env, token, uid, code) {
   };
   await firestoreCommit(env, token, [
     patchWrite(env, rootDocPath(code), { startPermit: permit, lastActivityAt: activityAt }, rootSnap.updateTime),
-    patchWrite(env, roomDocPath(code), { lastActivityAt: activityAt }, roomSnap.updateTime)
+    patchWrite(env, roomDocPath(code), { lastActivityAt: activityAt, updatedAt: activityAt }, roomSnap.updateTime)
   ]);
   return { roomCode: String(code), authorized: true, humanCount: 8, expiresAt };
 }
@@ -1953,7 +1959,7 @@ async function recordRoomPresence(env, token, uid, code) {
   const lastActivityAt = Date.now();
   await firestoreCommit(env, token, [
     patchWrite(env, rootDocPath(code), { lastActivityAt }, rootSnap.updateTime),
-    patchWrite(env, roomDocPath(code), { lastActivityAt }, roomSnap.updateTime)
+    patchWrite(env, roomDocPath(code), { lastActivityAt, updatedAt: lastActivityAt }, roomSnap.updateTime)
   ]);
   return { roomCode: String(code), playerId, lastActivityAt };
 }
