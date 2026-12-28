@@ -280,7 +280,7 @@ assert.match(net, /own\.uid = uid/,
   'real observer heartbeat must carry the authenticated UID for approval and cleanup');
 assert.match(net, /addEventListener\('pagehide'/,
   'closing an observer tab must attempt immediate presence cleanup');
-assert.match(net, /return !!\\(target && target\\.closed === true\\)/,
+assert.match(net, /return !!\(target && target\.closed === true\)/,
   'every Worker-closed room ID is terminal, including formerly active matches');
 assert(net.includes('if (data.closed === true) return;'),
   'only a server-closed room is hidden; client updatedAt must not expire rooms');
