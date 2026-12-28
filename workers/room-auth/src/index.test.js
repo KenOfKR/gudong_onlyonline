@@ -353,7 +353,7 @@ test('release reads and writes the real _sealed room format without exposing pla
   assert.equal(__test.encodeRoomDocument(malformed).lobbyPlayers.find(player => player.id === 'p_old').seatIndex, null);
   assert.equal(packed.players, undefined);
   assert.ok(packed._sealed);
-  fixture.docs.set(roomPath, { data: packed, updateTime: 'v1' });
+  fixture.docs.set(roomPath, { data: packed, updateTime: new Date().toISOString() });
   const result = await releaseFixture(fixture);
   assert.equal(result.status, 'vacant');
   const raw = fixture.docs.get(roomPath).data;
