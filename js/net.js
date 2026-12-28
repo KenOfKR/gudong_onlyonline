@@ -17,6 +17,8 @@
   // 離開進行中賽局時先完成座位接管交易；重新加入前等待，避免立即回房時讀到舊快照。
   let pendingSeatTakeover = Promise.resolve();
   let spectatorHeartbeatTimer = null;
+  // A live room client reaps observer sessions after 90s without heartbeat;
+  // the 20s sweep bounds the normal stale-presence cleanup delay to ~110s.
   const SPECTATOR_HEARTBEAT_MS = 20 * 1000;
   const SPECTATOR_EXPIRE_MS = 90 * 1000;
 
