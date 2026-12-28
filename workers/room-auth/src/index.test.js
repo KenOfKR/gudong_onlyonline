@@ -205,7 +205,7 @@ test('approved takeover preserves game state and atomically transfers UID bindin
   await releaseFixture(fixture);
   const request = await __test.requestSeatTakeover(env, token, 'uid-new', CODE, 'p_old', 'p_new', '接手者', GAME);
   const result = await __test.approveSeatTakeover(env, token, 'uid-host', CODE, 'p_old', request.requestId, GAME);
-  const room = fixture.docs.get(roomPath).data;
+  const room = readRoomRecord(fixture);
   const root = fixture.docs.get(rootPath).data;
   const player = room.players.find(p => p.id === 'p_new');
   assert.equal(result.status, 'active');
@@ -337,12 +337,12 @@ test('legacy Bot vacancy can be registered only after trusted Seat/UID ownership
 test('a revoked former UID cannot reuse its old player ID to request a different vacancy', async () => {
   const fixture = makeFixture();
   await releaseFixture(fixture);
-  const roomRecord = fixture.docs.get(roomPath);
-  roomRecord.data.players = roomRecord.data.players.filter(p => p.id !== 'p_old');
-  roomRecord.data.players.push({
+  const roomRecord = readRoomRecord(fixture);
+  roomRecord.players = roomRecord.players.filter(p => p.id !== 'p_old');
+  roomRecord.players.push({
     id: 'p_other_vacancy', name: '另一個空位', isBot: false, seatStatus: 'vacant', seatIndex: 1
   });
-  fixture.docs.set(roomPath, roomRecord);
+  writeRoomRecord(fixture, roomRecord);
   const rootRecord = fixture.docs.get(rootPath);
   rootRecord.data.vacantSeats.p_other_vacancy = {
     seatId: 'p_other_vacancy', oldPlayerId: 'p_other_vacancy', oldUid: 'uid-other',
