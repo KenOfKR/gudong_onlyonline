@@ -539,7 +539,14 @@
     }
   }
   UI.on('online', () => enter('online', false));
-  UI.on('join', (c, el) => { UI.byId('inRoom').value = c; enter(el.dataset.mode === 'solo' ? 'solo' : 'online', false); });
+  UI.on('join', (c, el) => {
+    if (enterInFlight) {
+      UI.toast('加入流程仍在處理中，請勿重複點擊。', 'warn');
+      return;
+    }
+    UI.byId('inRoom').value = c;
+    enter(el.dataset.mode === 'solo' ? 'solo' : 'online', false);
+  });
 
   /* ---------------- 進行中房間列表（30 分鐘自動清理）---------------- */
   const PH = { waiting: '等待入座', playing: '查驗中', discussion: '發言中', voting: '投票中', person_voting: '鑑人中', gameover: '已結束' };
