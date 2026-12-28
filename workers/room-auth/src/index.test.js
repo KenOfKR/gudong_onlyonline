@@ -125,6 +125,8 @@ test('server sweep purges every pre-existing stale unclosed room, including very
   assert.equal(report.closed, 3);
   assert.equal(report.lastSweepAt, now);
   assert.equal(report.complete, true);
+  assert.equal(report.deferred, 0);
+  assert.equal(report.reportPersisted, true);
 });
 
 test('Worker health reports idle sweep status and configured timeout without exposing room IDs', async () => {
