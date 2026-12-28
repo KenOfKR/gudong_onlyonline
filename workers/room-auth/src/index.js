@@ -408,6 +408,9 @@ function isRoomClosedOrStale(room, now, root = null) {
 function forceClosedError() {
   return new HttpError(410, '此房間已因長時間沒有真人活動而強制關閉，不能重新加入或恢復。請建立新房間。', false, 'ROOM_FORCE_CLOSED');
 }
+function assertRoomJoinable(room, root) {
+  if ((room && room.forcedClosed === true) || (root && root.forcedClosed === true)) throw forceClosedError();
+}
 async function forceCloseRoom(env, token, code, roomSnap, rootSnap, now = Date.now(), reason = 'idle-timeout') {
   const room = roomSnap && roomSnap.data || {};
   const root = rootSnap && rootSnap.data || {};
@@ -624,10 +627,7 @@ async function ensureSeat(request, env, uid, body) {
 
   // Server-side force-close tombstones are permanent. Old tabs cannot rotate
   // the authorization generation or resurrect an expired room code.
-  if ((roomSnap && roomSnap.data && roomSnap.data.forcedClosed === true) ||
-      (rootSnap && rootSnap.data && rootSnap.data.forcedClosed === true)) {
-    throw forceClosedError();
-  }
+  assertRoomJoinable(roomSnap && roomSnap.data || null, rootSnap && rootSnap.data || null);
   // The idle limit applies to every room state, not only waiting/gameover.
   // A valid active-human presence ping is the only way to refresh this clock.
   if (roomSnap && isRoomIdle(roomSnap.data || {}, rootSnap && rootSnap.data || {}, now)) {
@@ -971,6 +971,12 @@ async function activateSeat(env, token, uid, code) {
     throw new HttpError(409, '房間或座位預約已不存在，請重新加入。');
   }
   const root = rootSnap.data || {};
+  const room = roomSnap.data || {};
+  assertRoomJoinable(room, root);
+  if (isRoomIdle(room, root, Date.now())) {
+    await forceCloseRoom(env, token, code, roomSnap, rootSnap, Date.now(), 'idle-timeout');
+    throw forceClosedError();
+  }
   const generation = rootGeneration(root);
   const uidSnap = await firestoreGet(env, token, uidDocPath(code, uid, generation));
   if (!uidSnap || !generationMatches(uidSnap.data, generation)) {
@@ -1243,7 +1249,13 @@ function requireActiveGame(room,root,requestedGameId){
 async function loadActiveGame(env,token,code,requestedGameId){
  const [roomSnap,rootSnap]=await Promise.all([firestoreGet(env,token,roomDocPath(code)),firestoreGet(env,token,rootDocPath(code))]);
  if(!roomSnap||!rootSnap)throw new HttpError(404,'找不到房間或新版座位授權。',false,'ROOM_GAME_MISMATCH');
- const room=decodeRoomDocument(roomSnap.data||{}),root=rootSnap.data||{},gameId=requireActiveGame(room,root,requestedGameId);
+ const rawRoom=roomSnap.data||{},root=rootSnap.data||{};
+ assertRoomJoinable(rawRoom,root);
+ if(isRoomIdle(rawRoom,root,Date.now())){
+  await forceCloseRoom(env,token,code,roomSnap,rootSnap,Date.now(),'idle-timeout');
+  throw forceClosedError();
+ }
+ const room=decodeRoomDocument(rawRoom),gameId=requireActiveGame(room,root,requestedGameId);
  return {roomSnap,rootSnap,room,root,gameId,generation:rootGeneration(root)};
 }
 async function assertTrustedHost(env,token,uid,code,ctx){
@@ -1834,8 +1846,13 @@ async function authorizeRoomStart(env, token, uid, code) {
   if (!roomSnap || !rootSnap) {
     throw new HttpError(404, '不能開局：找不到房間或可信授權資料。', false, 'START_ROOM_MISSING');
   }
-  const room = decodeRoomDocument(roomSnap.data || {});
   const root = rootSnap.data || {};
+  assertRoomJoinable(roomSnap.data || {}, root);
+  if (isRoomIdle(roomSnap.data || {}, root, Date.now())) {
+    await forceCloseRoom(env, token, code, roomSnap, rootSnap, Date.now(), 'idle-timeout');
+    throw forceClosedError();
+  }
+  const room = decodeRoomDocument(roomSnap.data || {});
   const result = startEligibility(room, root, uid);
   const publicData = roomSnap.data || {};
   const expected = result.roster;
@@ -1846,7 +1863,8 @@ async function authorizeRoomStart(env, token, uid, code) {
       '不能開局：公開大廳名單與房間內部八人座位資料不同步，請重新整理房間後再試。',
       false, 'START_PUBLIC_ROSTER_MISMATCH');
   }
-  const expiresAt = Date.now() + 30_000;
+  const activityAt = Date.now();
+  const expiresAt = activityAt + 30_000;
   const permit = {
     schema: 1,
     roomId: String(code),
@@ -1860,7 +1878,8 @@ async function authorizeRoomStart(env, token, uid, code) {
     expiresAt: { __timestamp: new Date(expiresAt).toISOString() }
   };
   await firestoreCommit(env, token, [
-    patchWrite(env, rootDocPath(code), { startPermit: permit }, rootSnap.updateTime)
+    patchWrite(env, rootDocPath(code), { startPermit: permit, lastActivityAt: activityAt }, rootSnap.updateTime),
+    patchWrite(env, roomDocPath(code), { lastActivityAt: activityAt }, roomSnap.updateTime)
   ]);
   return { roomCode: String(code), authorized: true, humanCount: 8, expiresAt };
 }
@@ -1873,7 +1892,12 @@ async function recordRoomPresence(env, token, uid, code) {
   if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到有效房間，無法更新真人在席狀態。');
   const publicRoom = roomSnap.data || {};
   const root = rootSnap.data || {};
-  if (publicRoom.forcedClosed === true || root.forcedClosed === true) throw forceClosedError();
+  assertRoomJoinable(publicRoom, root);
+  const activityNow = Date.now();
+  if (isRoomIdle(publicRoom, root, activityNow)) {
+    await forceCloseRoom(env, token, code, roomSnap, rootSnap, activityNow, 'idle-timeout');
+    throw forceClosedError();
+  }
   if (String(publicRoom.roomId || '') !== String(code) || Number(root.schema) !== 2 ||
       String(root.roomId || '') !== String(code)) {
     throw new HttpError(409, '房間授權資料已改變，無法更新真人在席狀態。', false, 'ROOM_PRESENCE_ROOM_MISMATCH');
@@ -1903,12 +1927,12 @@ async function recordRoomPresence(env, token, uid, code) {
     throw new HttpError(403, '此帳號的真人座位未啟用、已暫離或已被撤銷，不能刷新房間活動時間。',
       false, 'ROOM_PRESENCE_SEAT_INACTIVE');
   }
-  const now = Date.now();
+  const lastActivityAt = Date.now();
   await firestoreCommit(env, token, [
-    patchWrite(env, rootDocPath(code), { lastActivityAt: now }, rootSnap.updateTime),
-    patchWrite(env, roomDocPath(code), { lastActivityAt: now }, roomSnap.updateTime)
+    patchWrite(env, rootDocPath(code), { lastActivityAt }, rootSnap.updateTime),
+    patchWrite(env, roomDocPath(code), { lastActivityAt }, roomSnap.updateTime)
   ]);
-  return { roomCode: String(code), playerId, lastActivityAt: now };
+  return { roomCode: String(code), playerId, lastActivityAt };
 }
 
 async function sweepStaleRooms(env, options = {}) {
@@ -2096,6 +2120,7 @@ export const __test = Object.freeze({
   isRoomClosedOrStale,
   forceCloseRoom,
   forceClosedError,
+  assertRoomJoinable,
   startRosterProjection,
   startEligibility,
   authorizeRoomStart,
