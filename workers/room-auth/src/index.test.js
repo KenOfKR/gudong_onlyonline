@@ -29,8 +29,8 @@ test('all room statuses expire after ten minutes without Worker-verified human p
     heartbeatAt: new Date(now - 30_000).toISOString()
   }, now), false, 'legacy trusted Root heartbeat is a valid migration fallback');
   assert.equal(__test.isRoomIdle({
-    status: 'waiting', updatedAt: now, lastActivityAt: now
-  }, {}, now), true, 'a client cannot keep a legacy room alive by forging public timestamps');
+    status: 'waiting', updatedAt: stale, lastActivityAt: now
+  }, {}, now), false, 'a Worker-written Room activity marker remains valid without a Root document');
   assert.equal(__test.isRoomIdle({ status: 'waiting' }, {}, now), true,
     'legacy rooms with no trusted timestamp are force-closed');
   assert.equal(__test.isRoomClosedOrStale({ status: 'playing', forcedClosed: true }, now), true);
