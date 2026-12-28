@@ -520,7 +520,8 @@
     UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${specHtml}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}`);
 
     UI.text('bRound', rd ? `第 ${rd.roundNum} 回合` : '大廳準備中');
-    UI.text('bPhase', PHASE[room.status] || '');
+    const vacancyPaused = !!(Engine.hasVacantOnlineSeats && Engine.hasVacantOnlineSeats(room));
+    UI.text('bPhase', vacancyPaused ? '⛔ 空位待真人接手，整局暫停' : (PHASE[room.status] || ''));
     const onlineLobby = Net.mode() === 'online';
     const lobbyHumans = (room.players || []).filter(player => player && !player.isBot).length;
     const lobbyBots = (room.players || []).filter(player => player && player.isBot).length;
