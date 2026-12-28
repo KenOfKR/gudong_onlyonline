@@ -1629,7 +1629,7 @@
       return room;
     },
 
-    leave(silent, hardStop = false) {
+    leave(silent, hardStop = false, markLobbyWander = true) {
       if (!hardStop && room && isSpectatorSeat(room, Net.myId)) {
         const leavingRoom = room;
         const leavingMode = mode;
@@ -1788,13 +1788,15 @@
           r.spectators = r.spectators.filter(s => String(s.id) !== String(leavingPlayerId));
           // Waiting-room departures free the seat but remain visible to players
           // in this room as a lobby wanderer until the same identity rejoins.
-          r.spectators.push({
-            id: String(leavingPlayerId),
-            name: String(leavingPlayer && leavingPlayer.name || '玩家'),
-            lobbyWander: true,
-            lobbyWanderAt: Date.now()
-          });
-          if (r.spectators.length > 20) r.spectators.shift();
+          if (markLobbyWander) {
+            r.spectators.push({
+              id: String(leavingPlayerId),
+              name: String(leavingPlayer && leavingPlayer.name || '玩家'),
+              lobbyWander: true,
+              lobbyWanderAt: Date.now()
+            });
+            if (r.spectators.length > 20) r.spectators.shift();
+          }
           if (wasHost) {
             const nextHost = r.players.find(p => p && !p.isBot);
             r.hostId = nextHost ? nextHost.id : null;
