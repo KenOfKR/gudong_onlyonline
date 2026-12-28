@@ -248,7 +248,7 @@ function makeCloudRoom(options) {
     }))
   };
   const secret = { players, seatReservations: {} };
-  const salt = room.roomId + 'v9';
+  const salt = room.roomId + (room.gameId || 'v9');
   room._sealed = btoa(unescape(encodeURIComponent(
     xorRoomSecret(JSON.stringify(secret), salt)
   )));
