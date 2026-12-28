@@ -1222,7 +1222,7 @@ function cloneRoomData(room){return JSON.parse(JSON.stringify(room||{}));}
 // Full player/game state lives in _sealed; writing a plaintext "players" field
 // is ignored by the client unpacker and can expose private game state.
 const ROOM_PUBLIC_KEYS = [
- 'roomId','gameId','status','mode','closed','rev','updatedAt','hostId','hostAuthUid',
+ 'roomId','gameId','status','mode','closed','closedReason','rev','updatedAt','hostId','hostAuthUid',
  'playerAuth','currentRoundIdx','voteSealRound','personVoteSealGameId','playerIds',
  'turnStartTime','spectators','voteProgress'
 ];
