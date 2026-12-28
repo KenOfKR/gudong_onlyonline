@@ -182,6 +182,12 @@ assert.match(net, /seatStatus: p\.seatStatus \|\| 'active'/,
   'public lobby summaries must expose vacant-seat status');
 assert.match(net, /const activeSeats = pList\.filter\(p => p && p\.seatStatus !== 'vacant'\)/,
   'the lobby must not count a released seat as an occupied human');
+assert.match(net, /const readyIndexes = new Set\(readyPlayers\.map\(p => Number\(p\.seatIndex\)\)\)/,
+  'the online lobby must count unique ready human seats rather than raw player records');
+assert.match(net, /const away = online/,
+  'the online lobby must report away players separately from ready humans');
+assert.match(home, /r\.away && r\.away\.length/,
+  'the lobby list must display away players separately from the ready count');
 assert.match(engine, /players\.length !== 8/,
   'an active online game with a missing seat must pause');
 assert.match(net, /secret\.seatBackup = clone\(roster\)/,
