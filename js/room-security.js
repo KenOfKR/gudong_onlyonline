@@ -43,17 +43,22 @@
   const MID_GAME_JOIN_REJECTION = '賽局已開始，新帳號不能中途加入。';
   const OWN_SEAT_REJOIN_REJECTION = '原座位目前無法恢復，改以唯讀觀戰身分重新加入。';
   const OBSERVER_SESSION_KEY = 'gudong_v10_observer_id';
+  const PAGE_OBSERVER_NONCE = (() => { try { return root.crypto && root.crypto.randomUUID ? root.crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } catch (_) { return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } })();
+  let pageObserverId = '';
 
   function getObserverId() {
+    if (pageObserverId) return pageObserverId;
     try {
       let id = root.sessionStorage && root.sessionStorage.getItem(OBSERVER_SESSION_KEY);
       if (!/^obs_[A-Za-z0-9_-]{1,100}$/.test(String(id || ''))) {
         id = GD.U && GD.U.uid ? GD.U.uid('obs') : `obs_${Date.now().toString(36)}`;
         if (root.sessionStorage) root.sessionStorage.setItem(OBSERVER_SESSION_KEY, id);
       }
-      return String(id);
+      pageObserverId = String(id) + '_' + PAGE_OBSERVER_NONCE.slice(0, 12);
+      return pageObserverId;
     } catch (_) {
-      return GD.U && GD.U.uid ? GD.U.uid('obs') : `obs_${Date.now().toString(36)}`;
+      pageObserverId = (GD.U && GD.U.uid ? GD.U.uid('obs') : `obs_${Date.now().toString(36)}`) + '_' + PAGE_OBSERVER_NONCE.slice(0, 12);
+      return pageObserverId;
     }
   }
 
