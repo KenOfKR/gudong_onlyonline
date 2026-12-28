@@ -361,11 +361,14 @@ assert.notStrictEqual(movedGuest.seatIndex, 1,
 const transactionRunner = body(net, '  async function run(fn,', '  function subscribe(key) {');
 assert(transactionRunner.includes('getRoomTransactionBase(snap, active, activeMode, options)'),
   'online room transaction must select its base through the guarded replacement helper');
-const joinFlow = body(net, '    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, _workerFreshReservation = false }) {', '    leave(silent, hardStop = false, markLobbyWander = true) {');
+const joinFlow = body(net, '    async join({ code, name, asMode, fillBots = false, spectatorOnly = false, requireExistingRoom = false, _workerFreshReservation = false }) {', '    leave(silent, hardStop = false, markLobbyWander = true) {');
 assert(joinFlow.includes('const startFreshRoom = !existing || isClosedOrStaleRoom(existing) || workerFreshReservation;'),
   'join must honor a Worker fresh-lifecycle reservation even if a stale tab refreshed updatedAt');
 assert(joinFlow.includes('requireFreshRoomReservation: workerFreshReservation'),
   'fresh-lifecycle replacement must require a transaction-time trusted Root check');
+assert(joinFlow.includes('if (requireExistingRoom && !existing)') &&
+  joinFlow.includes('if (requireExistingRoom && existing && isClosedOrStaleRoom(existing))'),
+  'lobby joins must preserve the requested room and never create a replacement host room');
 assert(joinFlow.includes("replaceClosedOrStale: mode === 'online' && startFreshRoom"),
   'only fresh online joins may request closed-room replacement');
 const secureJoinFlow = body(security, '  Net.join = async options => {', '  // Read-only, runs once after /v1/seat/activate');
