@@ -413,6 +413,20 @@ assert(secureJoinFlow.includes('waitForFirebaseUser(timeoutMs = 20000)') === fal
   'Firebase auth wait belongs to the shared helper, not the join wrapper');
 assert(secureJoinFlow.includes('ownsCommittedSeat') && secureJoinFlow.includes('Net.leave(true, false, false)'),
   'failed join must roll back only its exact committed player ID without creating lobby presence');
+assert(secureJoinFlow.includes('await Security.afterJoin(Net.room() || joined)'),
+  'the host join path must complete the same trusted post-join verification as every seated player');
+const hostAfterJoin = body(security, '    async afterJoin(room) {', '    registerOwnSeat,');
+assert(hostAfterJoin.includes('await syncTrustedGame(room)') &&
+  hostAfterJoin.includes('refreshOwnSeatAuthorization(room, 6, true)') &&
+  hostAfterJoin.includes('await registerOwnSeat(room)') &&
+  hostAfterJoin.includes('!authority || !this.hasAuthority(room)'),
+  'a host cannot be treated as joined until the Worker Root, Seat and UID binding are verified');
+const startHandler = body(board, "  UI.on('fill', async () => {", "  UI.on('color'");
+assert(startHandler.includes('GD.RoomSecurity.isCoordinator(active)') &&
+  startHandler.includes('GD.RoomSecurity.hasAuthority(active)') &&
+  startHandler.includes("String(active.hostId || '') !== String(Net.myId || '')") &&
+  startHandler.includes('requireTrustedSeatAuthorization: true'),
+  'clicking Start must independently revalidate the current trusted host, not trust visibility alone');
 assert(security.includes('async function waitForFirebaseUser(timeoutMs = 20000)'),
   'Firebase Auth state initialization must have a bounded 20-second join window');
 
