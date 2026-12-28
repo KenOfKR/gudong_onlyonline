@@ -324,6 +324,8 @@
   };
 
   Engine.replaceWithBot = function (room, pid, reason = 'manual-kick') {
+    // Online seats are never delegated to Bots; only offline games retain this path.
+    if (isOnlineRoom(room)) return false;
     const p = U.byId(room, pid);
     if (!p || p.isBot) return false;
     const oldId = p.id;
@@ -938,6 +940,31 @@
       room.turnStartTime = Date.now();
     }
     return true;
+  };
+
+  Engine.hasVacantOnlineSeats = room => isOnlineRoom(room) &&
+    (room.players || []).some(player => player && player.seatStatus === 'vacant');
+
+  // A released online seat pauses every gameplay mutation. Seat management and
+  // read-only helpers remain available; the Worker approval flow is independent.
+  const vacancyBlockedMethods = [
+    'start', 'assignRoles', 'drawRound', 'inspect', 'skill', 'pass',
+    'recordVoiceTranscript', 'speak', 'vote', 'advance', 'personVote'
+  ];
+  vacancyBlockedMethods.forEach(method => {
+    const original = Engine[method];
+    if (typeof original !== 'function') return;
+    Engine[method] = function (room, ...args) {
+      if (Engine.hasVacantOnlineSeats(room)) return false;
+      return original.call(this, room, ...args);
+    };
+  });
+  const originalPrepareVote = Engine.prepareVote;
+  Engine.prepareVote = function (room, ...args) {
+    if (Engine.hasVacantOnlineSeats(room)) {
+      return { ok: false, reason: '房間目前有空位，必須等真人接手並經房主同意後才能繼續。' };
+    }
+    return originalPrepareVote.call(this, room, ...args);
   };
 
   Engine.remainingToAct = room => room.players.filter(p => !U.curRound(room).passOrder.includes(p.id));
