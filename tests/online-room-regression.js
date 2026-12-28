@@ -67,7 +67,7 @@ assert(lobby.includes('if (cloudSnap.exists) continue;'),
   'an existing cloud room must suppress the local cache fallback');
 assert(lobby.includes('console.warn(\'[net] 無法驗證本機房間來源'),
   'lobby must fail closed if source verification fails');
-assert.doesNotMatch(net, new RegExp('\\\\bseatIndexesComplete\\\\b'),
+assert.strictEqual(net.indexOf('seatIndexesComplete'), -1,
   'the v10.11.68 ReferenceError identifier must not exist anywhere in the network client');
 assert(lobby.includes('const away = online && hasSeatIndexData'),
   'the online away-player summary must use the declared seat-index availability flag');
