@@ -1267,7 +1267,8 @@
 
   const PUBLIC_KEYS = [
     'roomId', 'gameId', 'status', 'mode', 'closed', 'rev',
-    'updatedAt', 'hostId', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'voteSealRound', 'personVoteSealGameId', 'playerIds',
+    'updatedAt', 'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason',
+    'hostId', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'voteSealRound', 'personVoteSealGameId', 'playerIds',
     'turnStartTime', 'spectators', 'voteProgress'
   ];
 
@@ -1276,6 +1277,13 @@
     const pub = {
       roomId: r.roomId, gameId: r.gameId, status: r.status, mode: r.mode,
       closed: !!r.closed, rev: r.rev || 0, updatedAt: r.updatedAt || Date.now(),
+      ...(r.lastActivityAt !== undefined && r.lastActivityAt !== null
+        ? { lastActivityAt: Number(r.lastActivityAt) || 0 } : {}),
+      ...(Object.prototype.hasOwnProperty.call(r, 'forcedClosed')
+        ? { forcedClosed: r.forcedClosed === true } : {}),
+      ...(r.forceClosedAt !== undefined && r.forceClosedAt !== null
+        ? { forceClosedAt: r.forceClosedAt } : {}),
+      ...(r.forceCloseReason ? { forceCloseReason: String(r.forceCloseReason) } : {}),
       hostId: r.hostId,
       hostAuthUid: ((r.players || []).find(p => p && p.id === r.hostId && !p.isBot) || {}).authUid || '',
       playerAuth: (r.players || []).filter(p => p && !p.isBot && p.authUid).map(p => ({ id: p.id, uid: p.authUid })),
@@ -1351,6 +1359,7 @@
   // concurrent join writes a live room before a retry, use that newer room
   // instead of overwriting it with this tab's empty draft.
   function isClosedOrStaleRoom(target, now = Date.now()) {
+    if (target && target.forcedClosed === true) return true;
     const status = String(target && target.status || '');
     const staleEligible = status === 'waiting' || status === 'gameover';
     return !!(target && staleEligible &&
@@ -1587,6 +1596,9 @@
           console.error('[net] 線上房間讀取失敗，拒絕降級為單機模式', e);
           const cause = String(e && e.message || e || '未知錯誤');
           throw new Error(`無法讀取雲端房間：${cause}；為避免誤開本機房間，線上加入已取消。請檢查網路後重試。`);
+        }
+        if (existing && existing.forcedClosed === true) {
+          throw new Error(`房間 ${String(code)} 已被伺服器強制關閉，不能重新加入或恢復。請建立新房間。`);
         }
         if (requireExistingRoom && !existing) {
           throw new Error(`房間 ${String(code)} 尚未取得有效雲端資料；為避免建立錯誤房間，已取消加入。請重新整理大廳後再試。`);
@@ -1991,7 +2003,7 @@
       Net.lobbyError = '';
 
       const consider = (data, source) => {
-        if (!data || !data.roomId) return;
+        if (!data || !data.roomId || data.forcedClosed === true) return;
         const staleEligible = ['waiting', 'gameover'].includes(String(data.status || ''));
         const stale = staleEligible && now - (data.updatedAt || 0) > C.ROOM_STALE_MS;
         if (stale || (data.closed && staleEligible)) return;
@@ -2236,12 +2248,84 @@
               const samePreflightRoster = security &&
                 typeof security.isPreflightCurrent === 'function' &&
                 security.isPreflightCurrent(base, options.seatAuthorizationPreflight);
-              if (!trustedRootSnap || !trustedRootSnap.exists || !audit.ok || !samePreflightRoster) {
+              const players = Array.isArray(base && base.players) ? base.players : [];
+              const playerIds = players.map(player => String(player && player.id || ''));
+              const playerAuth = players.filter(player => player && player.isBot !== true && player.authUid)
+                .map(player => [String(player.id), String(player.authUid)]);
+              const lobbyPlayers = players.map(player => [
+                String(player && player.id || ''),
+                String(player && player.name || ''),
+                !!(player && player.isBot === true),
+                String(player && player.seatStatus || 'active'),
+                Number(player && player.seatIndex),
+                String(player && player.replacedHumanId || ''),
+                !!(player && player.reclaimable === true)
+              ]);
+              const bindings = authority && authority.activeBindings && typeof authority.activeBindings === 'object'
+                ? authority.activeBindings : {};
+              const activeIds = Array.isArray(authority && authority.activePlayerIds)
+                ? authority.activePlayerIds.map(String) : [];
+              const uid = String(auth && auth.currentUser && auth.currentUser.uid || '');
+              const permit = authority && authority.startPermit || null;
+              const permitExpiry = permit && permit.expiresAt && typeof permit.expiresAt.toMillis === 'function'
+                ? permit.expiresAt.toMillis()
+                : (Date.parse(String(permit && permit.expiresAt || '')) || Number(permit && permit.expiresAt) || 0);
+              const permitIds = permit && Array.isArray(permit.playerIds) ? permit.playerIds.map(String) : [];
+              const permitAuth = permit && Array.isArray(permit.playerAuth)
+                ? permit.playerAuth.map(item => [String(item && item.id || ''), String(item && item.uid || '')]) : [];
+              const permitLobby = permit && Array.isArray(permit.lobbyPlayers)
+                ? permit.lobbyPlayers.map(player => [
+                    String(player && player.id || ''),
+                    String(player && player.name || ''),
+                    !!(player && player.isBot === true),
+                    String(player && player.seatStatus || 'active'),
+                    Number(player && player.seatIndex),
+                    String(player && player.replacedHumanId || ''),
+                    !!(player && player.reclaimable === true)
+                  ]) : [];
+              const seatIndexes = players.map(player => Number(player && player.seatIndex));
+              const exactlyEightHumans = players.length === 8 &&
+                players.every(player => player && player.isBot !== true &&
+                  String(player.seatStatus || 'active') === 'active' &&
+                  Number.isInteger(Number(player.seatIndex)) &&
+                  Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8 &&
+                  String(player.authUid || '') !== '') &&
+                new Set(playerIds).size === 8 &&
+                new Set(playerAuth.map(item => item[1])).size === 8 &&
+                new Set(seatIndexes).size === 8;
+              const activeSeatSetValid = Number(authority && authority.activeSeats || 0) === 8 &&
+                Number(authority && authority.pendingSeats || 0) === 0 &&
+                activeIds.length === 8 && new Set(activeIds).size === 8 &&
+                Object.keys(bindings).length === 8 &&
+                playerIds.every(id => activeIds.includes(id)) &&
+                players.every(player => String(bindings[String(player.id)] || '') === String(player.authUid || ''));
+              const trustedHost = !!(uid && String(authority && authority.hostUid || '') === uid &&
+                String(authority && authority.hostPlayerId || '') === String(base.hostId || '') &&
+                String(base.hostId || '') === String(Net.myId || '') &&
+                String(permit && permit.hostUid || '') === uid &&
+                String(permit && permit.hostPlayerId || '') === String(base.hostId || '') &&
+                String(permit && permit.roomId || '') === String(base.roomId || ''));
+              const permitMatchesRoster = !!(permit &&
+                Number(permit.schema) === 1 &&
+                Number(permit.roomRev) === Number(base.rev || 0) &&
+                permitExpiry > Date.now() &&
+                JSON.stringify(permitIds) === JSON.stringify(playerIds) &&
+                JSON.stringify(permitAuth) === JSON.stringify(playerAuth) &&
+                JSON.stringify(permitLobby) === JSON.stringify(lobbyPlayers));
+              if (!trustedRootSnap || !trustedRootSnap.exists || !audit.ok || !samePreflightRoster ||
+                  !exactlyEightHumans || !activeSeatSetValid || !trustedHost ||
+                  !permitMatchesRoster || String(base.status || '') !== 'waiting' ||
+                  authority.forcedClosed === true) {
                 logFreshRoom('start-seat-authorization-blocked', {
                   trustedRootExists: !!(trustedRootSnap && trustedRootSnap.exists),
                   auditPassed: !!audit.ok,
                   rosterUnchanged: !!samePreflightRoster,
-                  reason: String(audit && audit.message || 'preflight roster changed or authorization checker unavailable')
+                  exactlyEightHumans,
+                  activeSeatSetValid,
+                  trustedHost,
+                  permitMatchesRoster,
+                  humanCount: playerAuth.length,
+                  reason: String(audit && audit.message || 'eight-human Worker permit or current roster check failed')
                 });
                 return { aborted: true, latest: base };
               }
