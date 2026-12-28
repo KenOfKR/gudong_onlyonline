@@ -2004,8 +2004,12 @@
 
       const consider = (data, source) => {
         if (!data || !data.roomId || data.forcedClosed === true) return;
+        // A room is listed only while a verified human has refreshed its
+        // server-owned activity clock within the ten-minute window. This applies
+        // to every status, including live games and legacy rooms without a clock.
+        const lastActivityAt = Number(data.lastActivityAt || data.updatedAt) || 0;
+        const stale = !lastActivityAt || now - lastActivityAt > C.ROOM_STALE_MS;
         const staleEligible = ['waiting', 'gameover'].includes(String(data.status || ''));
-        const stale = staleEligible && now - (data.updatedAt || 0) > C.ROOM_STALE_MS;
         if (stale || (data.closed && staleEligible)) return;
 
         const { humans, away, bots, total, vacancies } = summarizeLobbyRoster(data, source);
@@ -2024,7 +2028,6 @@
         }
       };
 
-      const staleOnline = [];
       // Track every cloud room returned by the lobby query, including closed rooms.
       const cloudRoomDocIds = new Set();
 
@@ -2076,8 +2079,6 @@
             if (!d.id.startsWith(C.ROOM_PREFIX)) return;
             cloudRoomDocIds.add(d.id);
             const data = d.data();
-            if (!data.closed && ['waiting', 'gameover'].includes(String(data.status || '')) &&
-                now - (data.updatedAt || 0) > C.ROOM_STALE_MS) staleOnline.push(d.ref);
             consider(data, 'online');
           });
         } catch (e) {
@@ -2089,8 +2090,8 @@
       GD.store.keys(C.STORAGE.room).forEach(k => {
         const data = unpackRoom(GD.store.get(k, null));
         if (!data) return;
-        if (!data.closed && ['waiting', 'gameover'].includes(String(data.status || '')) &&
-            now - (data.updatedAt || 0) > C.ROOM_STALE_MS) {
+        const localActivityAt = Number(data.lastActivityAt || data.updatedAt) || 0;
+        if (!localActivityAt || now - localActivityAt > C.ROOM_STALE_MS) {
           data.closed = true;
           GD.store.set(k, packRoom(data));
           return;
@@ -2124,8 +2125,6 @@
 
         consider(data, 'solo');
       }
-      staleOnline.forEach(ref => ref.set({ closed: true }, { merge: true }).catch(() => {}));
-
       if (!room && candidateToAdopt) {
         Net.adoptInBackground(candidateToAdopt.data, candidateToAdopt.source);
       }
