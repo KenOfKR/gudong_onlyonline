@@ -1270,6 +1270,7 @@
       lobbyPlayers: (r.players || []).map(p => ({
         id: p.id, name: p.name, isBot: p.isBot,
         seatStatus: p.seatStatus || 'active',
+        seatIndex: Number.isInteger(Number(p.seatIndex)) ? Number(p.seatIndex) : null,
         replacedHumanId: p.replacedHumanId || '', reclaimable: p.reclaimable === true
       }))
     };
