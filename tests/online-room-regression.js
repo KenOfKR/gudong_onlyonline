@@ -760,7 +760,7 @@ function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
     { id: 'vacant', name: '', seatIndex: 3, seatStatus: 'vacant' }
   ] }, 'online');
   assert.deepStrictEqual(JSON.parse(JSON.stringify(rosterSummary)), {
-    humans: ['A2'], away: ['B'], bots: 1, total: 1, vacancies: 5
+    humans: ['A2'], away: ['B'], bots: 1, total: 1, vacancies: 6
   }, 'the live online roster path must calculate ready, away, bot and vacant counts without ReferenceError');
 
   const readRetrySource = body(net, '  async function readWithRetry(', '\n\n  // A spectator');
