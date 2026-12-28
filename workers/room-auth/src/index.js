@@ -5,7 +5,12 @@ const ROOM_PREFIX = 'v9_room_';
 const MAX_PLAYERS = 8;
 const RESERVATION_MS = 120000;
 const HOST_STALE_MS = 25000;
-const ROOM_STALE_MS = 10 * 60 * 1000;
+const ROOM_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
+const ROOM_STALE_MS = ROOM_IDLE_TIMEOUT_MS;
+function roomIdleTimeoutMs(env) {
+  const configured = Number(env && env.ROOM_IDLE_TIMEOUT_MS);
+  return Number.isFinite(configured) && configured >= 60000 ? Math.min(configured, 24 * 60 * 60 * 1000) : ROOM_IDLE_TIMEOUT_MS;
+}
 const enc = new TextEncoder();
 
 let cachedToken = '';
@@ -314,7 +319,7 @@ async function forceCloseIdleRoom(env, token, code, roomSnap, activitySnap, now 
   if (Number(activity.closedAt || 0) > 0) return { closed: false, alreadyClosed: true };
   const lastActivityAt = Number(activity.lastActivityAt || 0);
   if (!roomSnap || !roomSnap.updateTime) throw new HttpError(409, '房間版本資料缺失，無法安全執行逾時關閉。', true);
-  if (lastActivityAt > 0 && now - lastActivityAt < ROOM_IDLE_TIMEOUT_MS) {
+  if (lastActivityAt > 0 && now - lastActivityAt < roomIdleTimeoutMs(env)) {
     return { closed: false, alreadyClosed: false };
   }
   const writes = [
@@ -339,8 +344,17 @@ async function forceCloseIdleRoom(env, token, code, roomSnap, activitySnap, now 
 async function assertRoomActivityOpen(env, token, code, roomSnap, now = Date.now()) {
   if (!roomSnap) {
     const marker = await firestoreGet(env, token, roomActivityDocPath(code));
-    if (marker && Number(marker.data && marker.data.closedAt || 0) > 0) {
-      throw idleRoomError(String(marker.data.closedReason || 'idle-timeout'));
+    if (marker) {
+      const data = marker.data || {};
+      if (Number(data.closedAt || 0) > 0) throw idleRoomError(String(data.closedReason || 'idle-timeout'));
+      const lastActivityAt = Number(data.lastActivityAt || 0);
+      if (!lastActivityAt || now - lastActivityAt >= roomIdleTimeoutMs(env)) {
+        await firestoreCommit(env, token, [patchWrite(env, roomActivityDocPath(code), {
+          lastActivityAt: lastActivityAt || 0, closedAt: now,
+          closedReason: 'idle-timeout', closedBy: 'gudong-room-auth-idle-sweeper'
+        }, marker.updateTime)]);
+        throw idleRoomError('idle-timeout');
+      }
     }
     return null;
   }
@@ -352,7 +366,7 @@ async function assertRoomActivityOpen(env, token, code, roomSnap, now = Date.now
     throw idleRoomError(String(activity.closedReason || 'idle-timeout'));
   }
   const lastActivityAt = Number(activity.lastActivityAt || 0);
-  if (!lastActivityAt || now - lastActivityAt >= ROOM_IDLE_TIMEOUT_MS) {
+  if (!lastActivityAt || now - lastActivityAt >= roomIdleTimeoutMs(env)) {
     await forceCloseIdleRoom(env, token, code, roomSnap, activitySnap, now);
     throw idleRoomError('idle-timeout');
   }
@@ -412,8 +426,8 @@ async function sweepStaleRooms(env, token, now = Date.now()) {
       }
     }
     pageToken = page.nextPageToken;
-  } while (pageToken && pages < 100);
-  return { scanned, closed, alreadyClosed, pages, idleTimeoutMs: ROOM_IDLE_TIMEOUT_MS, complete: !pageToken };
+  } while (pageToken && pages < 1000);
+  return { scanned, closed, alreadyClosed, pages, idleTimeoutMs: roomIdleTimeoutMs(env), complete: !pageToken };
 }
 
 function createWrite(env, path, data) {
@@ -1943,12 +1957,33 @@ export const __test = Object.freeze({
   releaseSeatWithRetry,
   requestSeatTakeoverWithRetry,
   approveSeatTakeoverWithRetry,
-  rejectSeatTakeoverWithRetry
+  rejectSeatTakeoverWithRetry,
+  ROOM_IDLE_TIMEOUT_MS,
+  roomIdleTimeoutMs,
+  roomActivityDocPath,
+  firestoreTimestampMs,
+  getOrCreateRoomActivity,
+  assertRoomActivityOpen,
+  forceCloseIdleRoom,
+  sweepStaleRooms,
+  presenceHeartbeat
 });
 
 export default {
   async fetch(request, env) {
     return handleRequest(request, env);
+  },
+  async scheduled(controller, env, ctx) {
+    const task = (async () => {
+      const token = await getAdminToken(env);
+      const result = await sweepStaleRooms(env, token);
+      console.log('[room-auth] idle room sweep completed', result);
+      return result;
+    })().catch(error => {
+      console.error('[room-auth] idle room sweep failed', String(error && error.message || error));
+      throw error;
+    });
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(task);
+    else await task;
   }
 };
-
