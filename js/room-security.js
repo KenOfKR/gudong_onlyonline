@@ -1495,27 +1495,9 @@
     return workerRequest('/v1/seat/deactivate', { roomCode: String(room.roomId) });
   };
 
-  async function refreshCoordinator(room) {
-    if (!room || Net.mode() !== 'online') throw new Error('這項操作只適用於線上房間。');
-    const snapshot = await rootRef(room).get();
-    if (!snapshot.exists) throw new Error('找不到房間可信授權 Root。');
-    authorityCache.set(docId(room.roomId), snapshot.data() || {});
-    if (!Security.isCoordinator(room)) throw new Error('目前帳號不是可信房主，無法管理空位。');
-  }
-
-  Security.hasOpenVacancies = async room => {
-    if (!room || Net.mode() !== 'online') return false;
-    const snapshot = await rootRef(room).get();
-    if (!snapshot.exists) throw new Error('找不到房間可信授權 Root，無法確認是否有空位。');
-    const authority = snapshot.data() || {};
-    authorityCache.set(docId(room.roomId), authority);
-    const vacancies = authority.vacantSeats && typeof authority.vacantSeats === 'object'
-      ? authority.vacantSeats : {};
-    return Object.keys(vacancies).length > 0;
-  };
-
   Security.releaseSeat = async (room, playerId) => {
-    await refreshCoordinator(room);
+    if (!room) throw new Error('房間資料不完整。');
+    // Worker validates the trusted host and atomically updates Root + Room.
     return workerRequest('/v1/seat/release', {
       roomCode: String(room.roomId), gameId: String(room.gameId || ''),
       playerId: String(playerId || '')
@@ -1537,7 +1519,7 @@
   };
 
   Security.approveSeatTakeover = async (room, playerId, requestId) => {
-    await refreshCoordinator(room);
+    if (!room) throw new Error('房間資料不完整。');
     return workerRequest('/v1/seat/approve-takeover', {
       roomCode: String(room.roomId), gameId: String(room.gameId || ''),
       playerId: String(playerId || ''), requestId: String(requestId || '')
@@ -1545,7 +1527,7 @@
   };
 
   Security.rejectSeatTakeover = async (room, playerId, requestId) => {
-    await refreshCoordinator(room);
+    if (!room) throw new Error('房間資料不完整。');
     return workerRequest('/v1/seat/reject-takeover', {
       roomCode: String(room.roomId), gameId: String(room.gameId || ''),
       playerId: String(playerId || ''), requestId: String(requestId || '')
@@ -1849,9 +1831,6 @@
       const active = Net.room() || Net.bgRoom();
       if (GD.Engine && GD.Engine.hasVacantOnlineSeats && GD.Engine.hasVacantOnlineSeats(active)) {
         return { ok: false, reason: '房間有空位，必須等真人接手並經房主同意後才能結算。' };
-      }
-      if (active && Net.mode() === 'online' && await Security.hasOpenVacancies(active)) {
-        return { ok: false, reason: '可信授權紀錄顯示仍有空位，必須等真人接手並經房主同意後才能結算。' };
       }
       return originalRetryVoteSettlement(phase);
     };
