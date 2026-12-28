@@ -257,6 +257,23 @@
   <script src="js/ui/speech.js?v=10.11.65"></script>
   <script src="js/ui/gameover.js?v=10.11.65"></script>
   <script src="js/main.js?v=10.11.40"></script>
+  <script>
+    // Explicitly register and refresh the shell worker. Older installs that
+    // never registered sw.js now join the update lifecycle automatically.
+    if ('serviceWorker' in navigator) {
+      let refreshingForWorker = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (refreshingForWorker) return;
+        refreshingForWorker = true;
+        window.location.reload();
+      });
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+          .then(registration => registration.update())
+          .catch(error => console.warn('[app] Service Worker 更新檢查失敗', error));
+      });
+    }
+  </script>
 </body>
 </html>
 
