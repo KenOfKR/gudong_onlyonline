@@ -15,10 +15,10 @@ assert.doesNotMatch(index, /data-act="solo"|單人秒開/,
   'the single-player seven-Bot quick-start control must be removed');
 assert.doesNotMatch(home, /UI\.on\('solo'/,
   'the former solo quick-start event must no longer be registered');
-assert.match(board, /const lobbyHumans = \(room\.players \|\| \[\]\)\.filter\(player =>[\s\S]*?player && !player\.isBot && player\.seatStatus !== 'vacant'\)\.length/,
-  'the online lobby must count only occupied human seats, not released vacancies');
-assert.match(board, /const lobbyVacancies = \(room\.players \|\| \[\]\)\.filter\(player =>[\s\S]*?player && player\.seatStatus === 'vacant'\)\.length/,
-  'the online lobby must report vacant seats separately');
+assert.match(board, /const lobbyHumans = onlineLobby \? readySeatIndexes\.size/,
+  'the online lobby must count unique ready human seats, not raw player rows');
+assert.match(board, /const lobbyVacancies = onlineLobby\s*\? Math\.max\(0, 8 - onlineSeatIndexes\.size\)/,
+  'the online lobby must count missing and released physical seat indexes as vacancies');
 assert.match(board, /真人 \$\{lobbyHumans\}\/8/,
   'the online lobby must show the eight-human requirement');
 
