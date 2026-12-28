@@ -18,6 +18,7 @@
   let pendingSeatTakeover = Promise.resolve();
   let spectatorHeartbeatTimer = null;
   let lobbyInFlight = null, lobbyCache = null, lobbyCacheAt = 0;
+  let lobbyCleanupInFlight = null, lobbyCleanupLastAt = 0;
   // A live room client reaps observer sessions after 90s without heartbeat;
   // the 20s sweep bounds the normal stale-presence cleanup delay to ~110s.
   const SPECTATOR_HEARTBEAT_MS = 20 * 1000;
@@ -2057,6 +2058,22 @@
 
           if (!auth.currentUser) {
             throw new Error('Firebase Auth has no current user');
+          }
+
+          // Trigger an authenticated Worker-side sweep once per tab every five
+          // minutes. The scheduled Worker cron remains the independent fallback.
+          if (GD.RoomSecurity && typeof GD.RoomSecurity.cleanupStaleRooms === 'function' &&
+              Date.now() - lobbyCleanupLastAt >= 5 * 60 * 1000) {
+            if (!lobbyCleanupInFlight) {
+              lobbyCleanupInFlight = GD.RoomSecurity.cleanupStaleRooms()
+                .then(result => { lobbyCleanupLastAt = Date.now(); Net.lobbyCleanupResult = result; return result; })
+                .catch(error => { lobbyCleanupLastAt = Date.now() - 60 * 1000; throw error; })
+                .finally(() => { lobbyCleanupInFlight = null; });
+            }
+            try { await lobbyCleanupInFlight; }
+            catch (cleanupError) {
+              console.warn('[net] Worker 房間逾時清理暫時失敗；由排程再次處理', cleanupError && cleanupError.message || cleanupError);
+            }
           }
 
           const snap = await readWithRetry(() => db.collection(C.ROOM_COLLECTION).orderBy('updatedAt', 'desc').limit(30).get(), 15000, '大廳');
