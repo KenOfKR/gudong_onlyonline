@@ -513,7 +513,7 @@
           if (!started) UI.toast('開局前房間名單或授權狀態已變動，請重新確認後再開始。', 'warn');
         }
       }
-    } catch (e) { UI.toast(e.message, 'warn'); }
+    } catch (e) { UI.toast('加入失敗：' + String(e && e.message || e || '未知錯誤'), 'warn'); }
   }
   UI.on('online', () => enter('online', false));
   UI.on('join', (c, el) => { UI.byId('inRoom').value = c; enter(el.dataset.mode === 'solo' ? 'solo' : 'online', false); });
