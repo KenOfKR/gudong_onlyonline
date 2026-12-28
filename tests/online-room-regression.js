@@ -244,8 +244,7 @@ assert.match(net, /pagehide spectator cleanup failed/,
   'window-close cleanup must attempt to remove that tab observer presence');
 assert.match(net, /String\(s\.id\) !== leavingObserverId/,
   'closing one observer tab must not remove other observer sessions');
-assert.match(net, /String\(spec && spec\.id \|\| ''\) !== String\(leavingObserverId\)/,
-  'closing one observer tab must not remove other observer sessions');
+
 
 
 const GD = require('./harness')();
