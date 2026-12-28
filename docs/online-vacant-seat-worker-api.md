@@ -88,7 +88,7 @@ Worker 必須：
 { "roomCode": "6039", "gameId": "game-id", "playerId": "vacated-player-id", "requestId": "request-id" }
 ```
 
-Worker 必須驗證可信房主與 requestId，在 transaction 中清除 pending request，保留 `seatStatus: "vacant"`，並對申請 UID 設定 `retryAfter = serverNow + 30000`。該 UID 30 秒內不可重新申請；其他 UID 可申請。
+Worker 必須驗證可信房主與 requestId，在 transaction 中清除 pending request，保留 `seatStatus: "vacant"`，並對申請 UID 設定 `retryAfter = serverNow + 30000`。該 UID 30 秒內不可重新申請；其他 UID 可申請。另在公開房間寫入 `seatTakeoverCooldowns[request.playerId] = retryAfter`（Unix milliseconds，不包含 UID），讓該瀏覽器顯示「冷卻中」並隱藏「坐下」按鈕；真正的冷卻判斷仍以 Root 中 UID 為準。
 
 ## 6. 錯誤碼
 
