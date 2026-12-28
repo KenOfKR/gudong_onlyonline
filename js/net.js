@@ -16,6 +16,11 @@
   let roomLifecycleToken = 0;
   // 離開進行中賽局時先完成座位接管交易；重新加入前等待，避免立即回房時讀到舊快照。
   let pendingSeatTakeover = Promise.resolve();
+  let spectatorHeartbeatTimer = null;
+  // A live room client reaps observer sessions after 90s without heartbeat;
+  // the 20s sweep bounds the normal stale-presence cleanup delay to ~110s.
+  const SPECTATOR_HEARTBEAT_MS = 20 * 1000;
+  const SPECTATOR_EXPIRE_MS = 90 * 1000;
 
   const clone = o => JSON.parse(JSON.stringify(o));
   const docId = code => C.ROOM_PREFIX + code;
@@ -1540,16 +1545,21 @@
           ? r.players.find(p => p && p.isBot && String(p.replacedHumanId || '') === String(Net.myId))
           : null;
         const mine = byIdPlayer || byNamePlayer;
+        const signedInUid = mode === 'online' && auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
+        if (mode === 'online' && signedInUid && !forceSpectator) {
+          r.spectators = r.spectators.filter(spec => String(spec && spec.uid || '') !== signedInUid &&
+            String(spec && spec.id || '') !== String(Net.myId || ''));
+        }
 
         if (forceSpectator) {
-          // A spectator-only join never occupies a player slot, takes a Bot,
-          // or enters the human playerIds list. Re-entry as a spectator is safe
-          // in both a waiting room and an active game.
+          // A spectator-only join never occupies a player slot. Presence is
+          // per-tab and UID-tagged so seat approval can remove every session.
           if (r.closed) return false;
+          const spectatorUid = auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
           const spec = r.spectators.find(s => String(s.id) === String(Net.myId));
-          if (spec) spec.name = cleanName;
+          if (spec) Object.assign(spec, { name: cleanName, uid: spectatorUid, lastSeen: Date.now() });
           else {
-            r.spectators.push({ id: Net.myId, name: cleanName });
+            r.spectators.push({ id: Net.myId, name: cleanName, uid: spectatorUid, lastSeen: Date.now() });
             if (r.spectators.length > 20) r.spectators.shift();
           }
         } else if (ownedBotSeat) {
@@ -1574,11 +1584,10 @@
         } else {
           const spec = r.spectators.find(s => s.id === Net.myId) ||
             (mode === 'solo' ? r.spectators.find(s => s.name === cleanName) : null);
-          if (spec) {
-            spec.id = Net.myId;
-            spec.name = cleanName;
-          } else {
-            r.spectators.push({ id: Net.myId, name: cleanName });
+          const spectatorUid = auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
+          if (spec) Object.assign(spec, { id: Net.myId, name: cleanName, uid: spectatorUid, lastSeen: Date.now() });
+          else {
+            r.spectators.push({ id: Net.myId, name: cleanName, uid: spectatorUid, lastSeen: Date.now() });
             if (r.spectators.length > 20) r.spectators.shift();
           }
         }
@@ -1593,7 +1602,6 @@
           // room has no remaining human seat.
           r.hostId = nextHost ? nextHost.id : (forceSpectator ? null : Net.myId);
         }
-        const signedInUid = mode === 'online' && auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
         const seatedMe = r.players.find(p => p && p.id === Net.myId && !p.isBot &&
           !(mode === 'online' && p.seatStatus === 'vacant'));
         if (seatedMe && signedInUid) seatedMe.authUid = signedInUid;
@@ -1625,11 +1633,13 @@
       }
 
       if (mode === 'online') subscribe(key);
+      startSpectatorHeartbeat();
       GD.bus.emit('joined', room);
       return room;
     },
 
     leave(silent, hardStop = false, markLobbyWander = true) {
+      stopSpectatorHeartbeat();
       if (!hardStop && room && isSpectatorSeat(room, Net.myId)) {
         const leavingRoom = room;
         const leavingMode = mode;
@@ -2223,6 +2233,34 @@
     return true;
   }
 
+  function stopSpectatorHeartbeat() {
+    if (spectatorHeartbeatTimer) clearInterval(spectatorHeartbeatTimer);
+    spectatorHeartbeatTimer = null;
+  }
+
+  function startSpectatorHeartbeat() {
+    stopSpectatorHeartbeat();
+    const active = room;
+    if (!active || mode !== 'online') return;
+    const observerId = isSpectatorSeat(active, Net.myId) ? String(Net.myId || '') : '';
+    const uid = auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
+    spectatorHeartbeatTimer = setInterval(() => {
+      const current = room;
+      if (!current || String(current.roomId) !== String(active.roomId)) { stopSpectatorHeartbeat(); return; }
+      Net.act(draft => {
+        const now = Date.now();
+        const before = Array.isArray(draft.spectators) ? draft.spectators : [];
+        draft.spectators = before.filter(spec => {
+          const seen = Number(spec && spec.lastSeen || 0);
+          return !seen || now - seen <= SPECTATOR_EXPIRE_MS || String(spec.id || '') === observerId;
+        });
+        const own = observerId ? draft.spectators.find(spec => String(spec.id || '') === observerId) : null;
+        if (own) { own.uid = uid; own.lastSeen = now; }
+        return draft.spectators.length !== before.length || !!own;
+      }).catch(error => console.warn('[net] 觀戰 presence 回收/心跳失敗', error && error.message || error));
+    }, SPECTATOR_HEARTBEAT_MS);
+  }
+
   function subscribe(key) {
     stopRoundVoteSubscription();
     const subscriptionLifecycleToken = roomLifecycleToken;
@@ -2262,6 +2300,16 @@
       }
     }, err => console.warn('[net] 訂閱中斷', err && err.message));
     syncRoundVoteSubscription(room || bgRoom);
+  }
+
+  if (typeof root.addEventListener === 'function') {
+    root.addEventListener('pagehide', () => {
+      const active = room;
+      if (active && isSpectatorSeat(active, Net.myId)) {
+        // Best effort only; heartbeat expiry is the reliable fallback.
+        Net.leave(true).catch(error => console.warn('[net] pagehide spectator cleanup failed', error));
+      }
+    });
   }
 
   GD.Net = Net;

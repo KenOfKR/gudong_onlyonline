@@ -7,6 +7,7 @@
   const S = UI.state;
   const seatTakenFlashTimers = new Map();
   const seatRequestCooldowns = new Map();
+  const seatRequestInFlight = new Set();
 
   const PHASE = {
     waiting: '等待掌眼人入座（滿 8 人發牌）',
@@ -380,9 +381,17 @@
 
   async function handleSeatRequest(seatId) {
     const room = Net.room();
-    if (!room || !GD.RoomSecurity || !GD.RoomSecurity.requestSeatTakeover) return;
+    if (!room) { UI.toast('房間資料已失效，請重新整理後再申請。', 'warn'); return; }
+    if (!GD.RoomSecurity || !GD.RoomSecurity.requestSeatTakeover) {
+      UI.toast('房間授權模組尚未載入，申請未送出。請重新整理後再試。', 'warn'); return;
+    }
+    const requestKey = String(room.roomId || '') + ':' + String(seatId || '');
+    if (seatRequestInFlight.has(requestKey)) return;
+    if (!(await UI.confirm('確定要申請這個空位嗎？送出後將等待房主審核。'))) return;
+    seatRequestInFlight.add(requestKey);
     try {
-      await GD.RoomSecurity.requestSeatTakeover(room, seatId);
+      const result = await GD.RoomSecurity.requestSeatTakeover(room, seatId);
+      if (!result || result.status !== 'pending' || !result.requestId) throw new Error('伺服器未確認收到申請，請重新整理後查看空位狀態。');
       UI.toast('已送出接手申請，等待房主同意。', 'ok');
     } catch (error) {
       const retryAfterMs = Math.max(0, Number(error && error.retryAfterMs) || 0);
@@ -392,7 +401,9 @@
         UI.render();
       }
       UI.toast(seconds ? `請等待 ${seconds} 秒後再申請。` :
-        String(error && error.message || '接手申請失敗。'), 'warn');
+        '接手申請未送出：' + String(error && error.message || '未知錯誤'), 'warn');
+    } finally {
+      seatRequestInFlight.delete(requestKey);
     }
   }
 

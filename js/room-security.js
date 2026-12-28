@@ -43,17 +43,24 @@
   const MID_GAME_JOIN_REJECTION = '賽局已開始，新帳號不能中途加入。';
   const OWN_SEAT_REJOIN_REJECTION = '原座位目前無法恢復，改以唯讀觀戰身分重新加入。';
   const OBSERVER_SESSION_KEY = 'gudong_v10_observer_id';
+  const PAGE_OBSERVER_NONCE = (() => { try { return root.crypto && root.crypto.randomUUID ? root.crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } catch (_) { return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } })();
+  let pageObserverId = '';
+  let legacyObserverId = '';
 
   function getObserverId() {
+    if (pageObserverId) return pageObserverId;
     try {
       let id = root.sessionStorage && root.sessionStorage.getItem(OBSERVER_SESSION_KEY);
       if (!/^obs_[A-Za-z0-9_-]{1,100}$/.test(String(id || ''))) {
         id = GD.U && GD.U.uid ? GD.U.uid('obs') : `obs_${Date.now().toString(36)}`;
         if (root.sessionStorage) root.sessionStorage.setItem(OBSERVER_SESSION_KEY, id);
       }
-      return String(id);
+      legacyObserverId = String(id);
+      pageObserverId = String(id) + '_' + PAGE_OBSERVER_NONCE.slice(0, 12);
+      return pageObserverId;
     } catch (_) {
-      return GD.U && GD.U.uid ? GD.U.uid('obs') : `obs_${Date.now().toString(36)}`;
+      pageObserverId = (GD.U && GD.U.uid ? GD.U.uid('obs') : `obs_${Date.now().toString(36)}`) + '_' + PAGE_OBSERVER_NONCE.slice(0, 12);
+      return pageObserverId;
     }
   }
 
@@ -1512,7 +1519,9 @@
     await waitForFirebaseUser();
     const result = await workerRequest('/v1/seat/request-takeover', {
       roomCode: String(room.roomId), gameId: String(room.gameId || ''),
-      seatId: String(playerId || ''), playerId: String(Net.myId || ''),
+      seatId: String(playerId || ''), playerId: '',
+      observerId: /^obs_/.test(String(Net.myId || '')) ? String(Net.myId || '') : '',
+      legacyObserverId: legacyObserverId,
       displayName: String(((Net.me() ||
         (room.spectators || []).find(spectator => spectator && String(spectator.id || '') === String(Net.myId || ''))) || {}).name || '玩家')
     });
@@ -1718,6 +1727,32 @@
       pendingSeatActivation.delete(targetRoomCode);
     }
   };
+
+  // A takeover approval can seat a spectator while this tab is still using
+  // its obs_* session ID. Promote that tab to the trusted UID-bound player ID
+  // as soon as the room snapshot exposes the approved seat.
+  let observerPromotionKey = '';
+  GD.bus.on('room', target => {
+    if (!target || !/^obs_/.test(String(Net.myId || ''))) return;
+    const uid = nowUid();
+    if (!uid) return;
+    const seated = (target.players || []).find(player => player && !player.isBot &&
+      player.seatStatus !== 'vacant' && String(player.authUid || '') === uid);
+    if (!seated || !/^p_[A-Za-z0-9_-]{1,100}$/.test(String(seated.id || ''))) return;
+    const oldObserverId = String(Net.myId || '');
+    const key = String(target.roomId || '') + ':' + uid + ':' + String(seated.id);
+    if (observerPromotionKey === key) return;
+    observerPromotionKey = key;
+    Net.setMyId(String(seated.id));
+    Net.act(draft => {
+      const before = Array.isArray(draft.spectators) ? draft.spectators : [];
+      draft.spectators = before.filter(spec => spec &&
+        String(spec.uid || '') !== uid && String(spec.id || '') !== oldObserverId);
+      return draft.spectators.length !== before.length;
+    }).catch(error => console.warn('[room-security] approved seat observer cleanup failed', error));
+    Security.afterJoin(target).catch(error =>
+      console.warn('[room-security] approved seat security refresh deferred', error));
+  });
 
   // Read-only, runs once after /v1/seat/activate is refused (the 403 text is shared by
   // several causes). Logs only non-secret facts; UIDs are masked.
