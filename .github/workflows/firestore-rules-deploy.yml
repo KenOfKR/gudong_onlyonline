@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
 
 jobs:
   deploy:
@@ -56,3 +57,13 @@ jobs:
         if: steps.firebase_credentials.outputs.available != 'true'
         run: |
           echo "::warning::Firestore Rules were not deployed. Add the GitHub Actions secret FIREBASE_SERVICE_ACCOUNT containing a Firebase deployment service-account JSON, then rerun this workflow.";
+
+      # The Worker relies on Room.lastActivityAt being protected by the newly
+      # deployed Rules. Dispatch its deployment only after the Rules deploy step
+      # succeeds; the Worker workflow's push event is test-only.
+      - name: Dispatch Worker deployment after Rules succeed
+        if: success() && steps.firebase_credentials.outputs.available == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/workflows/room-auth-worker.yml/dispatches" -f ref=main
