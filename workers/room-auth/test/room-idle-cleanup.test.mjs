@@ -72,13 +72,18 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
   for (const item of [active, legacyStale, staleActive, recentLegacy, freshRoomMarker]) documents.set(item.path, item);
   documents.set('GudongRoomSecurity/v9_room_2001', {
     path: 'GudongRoomSecurity/v9_room_2001',
-    data: { roomId: '2001', schema: 2, gameId: 'g_active', lastActivityAt: now - 30_000 },
+    data: { roomId: '2001', schema: 2, gameId: 'g_active', forcedClosed: false, lastActivityAt: now - 30_000 },
+    updateTime: new Date(now - 30_000).toISOString()
+  });
+  documents.set('GudongRoomSecurity/v9_room_2005', {
+    path: 'GudongRoomSecurity/v9_room_2005',
+    data: { roomId: '2005', schema: 2, gameId: 'g_fresh_room_marker', forcedClosed: false, lastActivityAt: now - 30_000 },
     updateTime: new Date(now - 30_000).toISOString()
   });
   documents.set('GudongRoomSecurity/v9_room_2003', {
     path: 'GudongRoomSecurity/v9_room_2003',
     data: {
-      roomId: '2003', schema: 2, gameId: 'g_abandoned',
+      roomId: '2003', schema: 2, gameId: 'g_abandoned', forcedClosed: false,
       lastActivityAt: staleActiveAgo, activeSeats: 8,
       activePlayerIds: ['p_old'], activeBindings: { p_old: 'uid_old' },
       reservationUid: 'uid_old', reservationPlayerId: 'p_old',
@@ -89,6 +94,8 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
 
   const listDocs = [active, legacyStale, staleActive, recentLegacy, freshRoomMarker];
   const rootReadPaths = [];
+  let roomListCalls = 0;
+  let idleRootQueryCalls = 0;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(typeof input === 'string' ? input : input.url);
     const method = String(init.method || 'GET').toUpperCase();
@@ -133,7 +140,32 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
       return response({ writeResults: writes.map(() => ({})) });
     }
 
+    if (url.pathname.endsWith('/documents:runQuery') && method === 'POST') {
+      idleRootQueryCalls += 1;
+      const body = JSON.parse(init.body || '{}');
+      const filters = body.structuredQuery && body.structuredQuery.where &&
+        body.structuredQuery.where.compositeFilter && body.structuredQuery.where.compositeFilter.filters || [];
+      assert.equal(filters.length, 2, 'steady-state sweep filters on forcedClosed and lastActivityAt');
+      const cutoffFilter = filters.find(filter => filter.fieldFilter && filter.fieldFilter.field.fieldPath === 'lastActivityAt');
+      assert.ok(cutoffFilter, 'steady-state sweep queries only expired activity timestamps');
+      const cutoff = Number(cutoffFilter.fieldFilter.value.integerValue);
+      const matched = [...documents.entries()]
+        .filter(([path, item]) => path.startsWith('GudongRoomSecurity/') &&
+          item.data.forcedClosed === false && Number(item.data.lastActivityAt) <= cutoff)
+        .sort((a, b) => Number(a[1].data.lastActivityAt) - Number(b[1].data.lastActivityAt))
+        .slice(0, Number(body.structuredQuery.limit) || 500)
+        .map(([, item]) => ({
+          document: {
+            name: item.name || 'projects/gudong-787878/databases/(default)/documents/' + item.path,
+            fields: __test.encodeFields(item.data),
+            updateTime: item.updateTime
+          }
+        }));
+      return response(matched);
+    }
+
     if (url.pathname.endsWith('/documents/GudongOnlineGame') && method === 'GET') {
+      roomListCalls += 1;
       const pageToken = String(url.searchParams.get('pageToken') || '');
       const page = pageToken === 'next-page' ? listDocs.slice(2) : listDocs.slice(0, 2);
       return response({
@@ -174,6 +206,8 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
     assert.equal(second.migrated, 0,
       'generic Firestore updateTime is not promoted into a human-presence marker');
     assert.equal(second.hasNextPage, false);
+    assert.equal(second.bootstrapCompleted, true);
+    assert.equal(second.sweepMode, 'indexed-expired-roots');
 
     const activeAfter = documents.get('GudongOnlineGame/v9_room_2001').data;
     assert.equal(activeAfter.forcedClosed, undefined,
@@ -201,14 +235,41 @@ test('minute sweep preserves active presence, purges legacy stale rooms, and blo
 
     const maintenance = documents.get('GudongRoomMaintenance/idle-room-cleanup').data;
     assert.equal(maintenance.idleTimeoutMs, 600_000);
+    assert.equal(maintenance.bootstrapCompleted, true);
     assert.equal(maintenance.lastCompletedScanned, 5);
-    assert.equal(rootReadPaths.includes('GudongRoomSecurity/v9_room_2005'), false,
-      'a fresh Worker-owned Room marker avoids an extra Root read');
     assert.equal(documents.get('GudongOnlineGame/v9_room_2005').data.forcedClosed, undefined,
       'a fresh Worker-owned Room marker keeps an active room open');
     assert.equal(maintenance.lastCompletedForceClosed, 3);
-    assert.equal(maintenance.lastCompletedMigrated, 0);
+    assert.equal(maintenance.lastCompletedMigrated, 1,
+      'bootstrap mirrors the trusted Root activity marker into legacy Room documents');
     assert.ok(maintenance.lastCompletedAt > 0);
+
+    // A room created after bootstrap is not part of the full Room scan. Its
+    // stale Root marker alone makes it eligible for the indexed steady-state sweep.
+    const staleCandidate = roomDoc('2006', {
+      roomId: '2006', status: 'discussion', mode: 'online', closed: false,
+      updatedAt: longAgo, lastActivityAt: staleActiveAgo, rev: 5, gameId: 'g_after_bootstrap',
+      players: []
+    }, new Date(staleActiveAgo).toISOString());
+    documents.set(staleCandidate.path, staleCandidate);
+    documents.set('GudongRoomSecurity/v9_room_2006', {
+      path: 'GudongRoomSecurity/v9_room_2006',
+      data: { roomId: '2006', schema: 2, gameId: 'g_after_bootstrap', forcedClosed: false,
+        lastActivityAt: staleActiveAgo, activeSeats: 1, activePlayerIds: ['p_old'],
+        activeBindings: { p_old: 'uid_old' } },
+      updateTime: new Date(staleActiveAgo).toISOString()
+    });
+
+    const steady = await __test.sweepStaleRooms(env, { now, pageSize: 2 });
+    assert.equal(steady.scanned, 1);
+    assert.equal(steady.forceClosed, 1);
+    assert.equal(steady.bootstrapCompleted, true);
+    assert.equal(steady.sweepMode, 'indexed-expired-roots');
+    assert.equal(roomListCalls, 2,
+      'after one-time migration the Worker no longer lists the whole Room collection');
+    assert.equal(idleRootQueryCalls, 1,
+      'steady-state cleanup uses one indexed query for expired Root documents');
+    assert.equal(documents.get('GudongOnlineGame/v9_room_2006').data.forcedClosed, true);
 
     const joinResponse = await worker.fetch(new Request('https://worker.test/v1/seat/ensure', {
       method: 'POST',
