@@ -1929,11 +1929,11 @@
         const validIndex = p => p && p.seatIndex !== null && p.seatIndex !== undefined &&
           Number.isInteger(Number(p.seatIndex)) && Number(p.seatIndex) >= 0 && Number(p.seatIndex) < 8;
         const seatHolders = activeSeats.filter(p => !p.isBot);
-        const seatIndexesComplete = online && pList.length > 0 && pList.every(validIndex);
+        const hasSeatIndexData = online && pList.some(validIndex);
         const occupiedIndexes = new Set(seatHolders.filter(validIndex).map(p => Number(p.seatIndex)));
         const readyPlayers = seatHolders.filter(p => String(p.seatStatus || 'active') === 'active');
         const readyIndexes = new Set(readyPlayers.filter(validIndex).map(p => Number(p.seatIndex)));
-        const humans = online && seatIndexesComplete
+        const humans = online && hasSeatIndexData
           ? [...readyPlayers.reduce((map, p) => map.set(Number(p.seatIndex), p), new Map()).values()].map(p => p.name)
           : readyPlayers.map(p => p.name);
         const awayPlayers = seatHolders.filter(p => p.seatStatus === 'away');
@@ -1941,9 +1941,9 @@
           ? [...awayPlayers.filter(validIndex).reduce((map, p) => map.set(Number(p.seatIndex), p), new Map()).values()].map(p => p.name)
           : awayPlayers.map(p => p.name);
         const vacancies = online
-          ? (seatIndexesComplete ? Math.max(0, 8 - occupiedIndexes.size) : Math.max(0, 8 - activeSeats.length))
+          ? (hasSeatIndexData ? Math.max(0, 8 - occupiedIndexes.size) : Math.max(0, 8 - activeSeats.length))
           : pList.filter(p => p && p.seatStatus === 'vacant').length;
-        const total = online && seatIndexesComplete ? readyIndexes.size : (online ? readyPlayers.length : activeSeats.length);
+        const total = online && hasSeatIndexData ? readyIndexes.size : (online ? readyPlayers.length : activeSeats.length);
         const bots = activeSeats.filter(p => p.isBot).length;
 
         out.push({
