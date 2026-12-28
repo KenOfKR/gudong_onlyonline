@@ -911,8 +911,14 @@
             ? `<button type="button" class="btn red gd-kick-btn" data-kick-id="${U.esc(backup.id)}" title="從安全快照修復並釋出此空席" style="position:absolute;bottom:-18px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 7px;font-size:10px;z-index:32">修復空席</button>`
             : '<span style="position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 7px;font-size:10px;z-index:32;background:#fff;color:#92400e;border:1px solid #d97706">待房主修復</span>';
           seats += `<div class="seat empty" style="left:${left}%;top:${top}%"><div class="chip" style="background:${backupColor.hex};color:${backupColor.text};border-color:${backupColor.hex}"><small>${U.esc(backupColor.short || backupColor.name)}</small><span>空席</span></div>${repairControl}</div>`;
+        } else if (room.status === 'waiting') {
+          // A waiting room may legitimately have fewer than eight player rows.
+          // These are ordinary joinable vacancies, not corrupted released seats.
+          seats += `<div class="seat empty" data-seat-index="${i}" style="left:${left}%;top:${top}%"><div class="chip"><small>第 ${i + 1} 席</small><span>空席</span></div></div>`;
         } else {
-          seats += `<div class="seat empty" style="left:${left}%;top:${top}%"><div class="chip"><span>資料異常</span></div></div>`;
+          // During an active game, a missing physical seat must have a trusted
+          // seatBackup; without it, keep the integrity warning visible.
+          seats += `<div class="seat empty" data-seat-index="${i}" style="left:${left}%;top:${top}%"><div class="chip"><span>資料異常</span></div></div>`;
         }
         continue;
       }
