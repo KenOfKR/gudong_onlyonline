@@ -518,7 +518,7 @@
     const onlineRosterReady = lobbyHumans === 8 && lobbyBots === 0 && room.players.length === 8 &&
       !(room.players || []).some(player => player && player.seatStatus === 'vacant');
     const fillButton = UI.byId('bFill');
-    UI.show('bFill', room.status === 'waiting' && isPlayer && canStartRoom);
+    UI.show('bFill', !onlineLobby && room.status === 'waiting' && isPlayer && canStartRoom);
     if (fillButton) {
       fillButton.disabled = onlineLobby && !onlineRosterReady;
       fillButton.title = onlineLobby ? '線上房間只允許 8 位真人、0 位電腦；由房主手動開始。' : '';
