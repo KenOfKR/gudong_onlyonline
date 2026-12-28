@@ -251,14 +251,12 @@
   Engine.fillBots = function (room) {
     if (!room || !Array.isArray(room.players)) return false;
     const onlineRoom = isOnlineRoom(room);
-    const humanCount = room.players.filter(player => player && !player.isBot).length;
+    // Online rooms are human-only. Never add Bots through this action.
+    // Legacy Bot seats require a separate migration path.
+    if (onlineRoom) return false;
+
     let botCount = room.players.filter(player => player && player.isBot).length;
-
-    // Online lobbies require at least five humans; no more than three Bots
-    // may be added to reach the fixed eight-seat table.
-    if (onlineRoom && (humanCount < 5 || botCount > 3)) return false;
-
-    const maxBots = onlineRoom ? 3 : 8;
+    const maxBots = 8;
     const used = new Set(room.players.map(p => p.name));
     const pool = U.shuffle(GD.Roster.list.filter(b => !used.has(b.name)));
     while (room.players.length < 8 && botCount < maxBots && pool.length) {
@@ -267,8 +265,7 @@
         botCount += 1;
       }
     }
-    return room.players.length === 8 &&
-      (!onlineRoom || (humanCount >= 5 && botCount <= 3));
+    return room.players.length === 8;
   };
 
   Engine.setColor = function (room, pid, colorId) {
@@ -312,11 +309,18 @@
     }
     // During an active game, manual seat removal is a host-only room-management action.
     // Non-host players cannot eject others; seat management is an explicit host action.
-    if (!pid || room.hostId !== pid || targetId === pid) return false;
-    if (!target.isBot) {
-      return Engine.replaceWithBot(room, targetId, 'manual-kick');
+    if (!pid || room.hostId !== pid || targetId === pid || target.isBot) return false;
+    if (isOnlineRoom(room)) {
+      // Preserve the physical seat and all game state. Worker authorization
+      // must revoke the old UID before this vacancy can be claimed.
+      target.seatStatus = 'vacant';
+      target.vacatedPlayerId = String(target.id || '');
+      target.vacatedPlayerName = String(target.name || '玩家');
+      target.vacatedAt = Date.now();
+      delete target.seatAwayAt;
+      return true;
     }
-    return false;
+    return Engine.replaceWithBot(room, targetId, 'manual-kick');
   };
 
   Engine.replaceWithBot = function (room, pid, reason = 'manual-kick') {
