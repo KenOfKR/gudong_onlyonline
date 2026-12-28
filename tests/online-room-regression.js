@@ -2,6 +2,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const root = path.join(__dirname, '..');
 const net = fs.readFileSync(path.join(root, 'js/net.js'), 'utf8');
@@ -746,6 +747,48 @@ function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
   assert.strictEqual(queuedFake.documents.get(queuedFake.roomPath).hostId, newPlayerId,
     'the fresh room host must not revert to the retired host after a queued action');
   queuedGD.Net.leave(true, true);
+
+  // Execute the exact production roster helper so the v68 away-count
+  // ReferenceError cannot regress behind a source-only assertion.
+  const rosterSource = body(net, '  function summarizeLobbyRoster(data, source) {', '\\n  const Net = {');
+  const summarizeLobbyRoster = vm.runInNewContext('(' + rosterSource + ')');
+  const rosterSummary = summarizeLobbyRoster({ players: [
+    { id: 'a', name: 'A', seatIndex: 0, seatStatus: 'active' },
+    { id: 'a2', name: 'A2', seatIndex: 0, seatStatus: 'active' },
+    { id: 'b', name: 'B', seatIndex: 1, seatStatus: 'away' },
+    { id: 'bot', name: 'Bot', seatIndex: 2, seatStatus: 'active', isBot: true },
+    { id: 'vacant', name: '', seatIndex: 3, seatStatus: 'vacant' }
+  ] }, 'online');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(rosterSummary)), {
+    humans: ['A2'], away: ['B'], bots: 1, total: 1, vacancies: 5
+  }, 'the live online roster path must calculate ready, away, bot and vacant counts without ReferenceError');
+
+  const readRetrySource = body(net, '  async function readWithRetry(', '\\n\\n  // A spectator');
+  const readWithRetry = vm.runInNewContext('(' + readRetrySource + ')', {
+    withTimeout: promise => promise,
+    isFinalFirestoreError: error => String(error && error.code || '') === 'permission-denied',
+    sleep: async () => {},
+    console: { warn() {} }
+  });
+  let transientReadAttempts = 0;
+  const recoveredRoom = await readWithRetry(() => {
+    transientReadAttempts += 1;
+    if (transientReadAttempts === 1) throw new Error('timeout');
+    return Promise.resolve({ roomId: '6337' });
+  }, 15000, '房間');
+  assert.strictEqual(transientReadAttempts, 2,
+    'a transient room-read timeout must retry exactly once');
+  assert.strictEqual(recoveredRoom.roomId, '6337',
+    'a retried room read must keep the originally requested room identity');
+  let deniedReadAttempts = 0;
+  await assert.rejects(() => readWithRetry(() => {
+    deniedReadAttempts += 1;
+    const error = new Error('permission denied');
+    error.code = 'permission-denied';
+    throw error;
+  }, 15000, '房間'), /permission denied/);
+  assert.strictEqual(deniedReadAttempts, 1,
+    'a permanent permission failure must not be retried');
 
   console.log('online room listener/lobby/leave-seat/closed-room-replacement/queued-action regression PASS');
   // The loaded game modules leave timers open; exit explicitly so CI cannot hang after PASS.
