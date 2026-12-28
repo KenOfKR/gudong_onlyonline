@@ -436,7 +436,30 @@ async function sweepStaleRooms(env, token, now = Date.now()) {
     }
     pageToken = page.nextPageToken;
   } while (pageToken && pages < 1000);
-  return { scanned, closed, alreadyClosed, pages, idleTimeoutMs: roomIdleTimeoutMs(env), complete: !pageToken };
+  const result = {
+    scanned, closed, alreadyClosed, pages,
+    idleTimeoutMs: roomIdleTimeoutMs(env),
+    complete: !pageToken,
+    lastSweepAt: now
+  };
+  await persistIdleSweepReport(env, token, result);
+  return result;
+}
+
+async function persistIdleSweepReport(env, token, report) {
+  const path = 'GudongRoomActivityMeta/idleSweep';
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const snapshot = await firestoreGet(env, token, path);
+    try {
+      await firestoreCommit(env, token, [snapshot
+        ? patchWrite(env, path, report, snapshot.updateTime)
+        : createWrite(env, path, report)]);
+      return true;
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.retryable !== true || attempt === 2) throw error;
+    }
+  }
+  return false;
 }
 
 async function runIdleRoomSweep(env, token) {
@@ -1877,7 +1900,20 @@ async function handleRequest(request, env) {
   if (request.method === 'OPTIONS') return json({ ok: true }, 204, origin);
   const url = new URL(request.url);
   if (request.method === 'GET' && url.pathname === '/health') {
-    return json({ ok: true, service: 'gudong-room-auth', schema: 2, idleTimeoutMs: roomIdleTimeoutMs(env), idleRoomSweepAt: idleSweepLastAt || null, idleRoomSweep: idleSweepLastResult }, 200, origin);
+    let idleRoomSweep = idleSweepLastResult;
+    try {
+      const adminToken = await getAdminToken(env);
+      const report = await firestoreGet(env, adminToken, 'GudongRoomActivityMeta/idleSweep');
+      if (report) idleRoomSweep = report.data || null;
+    } catch (error) {
+      console.warn('[room-auth] health could not read persisted idle-sweep report', String(error && error.message || error));
+    }
+    return json({
+      ok: true, service: 'gudong-room-auth', schema: 2,
+      idleTimeoutMs: roomIdleTimeoutMs(env),
+      idleRoomSweepAt: Number(idleRoomSweep && idleRoomSweep.lastSweepAt || idleSweepLastAt) || null,
+      idleRoomSweep
+    }, 200, origin);
   }
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405, origin);
 
@@ -1992,6 +2028,7 @@ export const __test = Object.freeze({
   assertRoomActivityOpen,
   forceCloseIdleRoom,
   sweepStaleRooms,
+  persistIdleSweepReport,
   presenceHeartbeat
 });
 
