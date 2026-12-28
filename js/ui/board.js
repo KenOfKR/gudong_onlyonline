@@ -375,11 +375,13 @@
       UI.toast('只有進行中的線上對局可以從安全快照修復遺失座位。', 'warn');
       return;
     }
-    const msg = missingFromRoster
-      ? `偵測到【${targetName}】的座位資料遺失。是否從最後完整快照還原並釋出為空位，等待真人接手？`
-      : waitingRemoval
-        ? `確定要將【${targetName}】踢出座位嗎？`
-        : `確定將【${targetName}】的座位釋出為空位嗎？原有遊戲資料會保留，並等待真人接手。`;
+    const msg = missingFromRoster && target.seatStatus === 'vacant'
+      ? `偵測到【${targetName}】的空位資料遺失。是否從安全快照還原原顏色與空位入口？`
+      : missingFromRoster
+        ? `偵測到【${targetName}】的座位資料遺失。是否從最後完整快照還原並釋出為空位，等待真人接手？`
+        : waitingRemoval
+          ? `確定要將【${targetName}】踢出座位嗎？`
+          : `確定將【${targetName}】的座位釋出為空位嗎？原有遊戲資料會保留，並等待真人接手。`;
     if (!(await UI.confirm(msg))) return;
 
     try {
