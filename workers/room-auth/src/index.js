@@ -378,8 +378,8 @@ function isRoomClosedOrStale(room, now) {
   // Only idle lobbies and completed matches may expire by inactivity.
   // A live game is durable even when nobody has written for ten minutes.
   const staleEligible = status === 'waiting' || status === 'gameover';
-  return !!(room && room.closed === true) ||
-    (staleEligible && updatedAt > 0 && now - updatedAt > ROOM_STALE_MS);
+  return staleEligible && (!!(room && room.closed === true) ||
+    (updatedAt > 0 && now - updatedAt > ROOM_STALE_MS));
 }
 function roomReinitializationKey(roomSnap) {
   if (roomSnap && roomSnap.updateTime) return String(roomSnap.updateTime);
