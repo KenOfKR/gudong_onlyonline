@@ -1572,7 +1572,10 @@
         if (forceSpectator) {
           // A spectator-only join never occupies a player slot. Presence is
           // per-tab and UID-tagged so seat approval can remove every session.
-          if (r.closed) return false;
+          if (r.closed && ['waiting', 'gameover'].includes(String(r.status || ''))) return false;
+          // Older v10.11.65 cleanup may have incorrectly marked an active match
+          // closed. Recover its existing lifecycle; never create a replacement.
+          if (!['waiting', 'gameover'].includes(String(r.status || ''))) r.closed = false;
           const spectatorUid = auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
           const spec = r.spectators.find(s => String(s.id) === String(Net.myId));
           if (spec) Object.assign(spec, { name: cleanName, uid: spectatorUid, lastSeen: Date.now() });
