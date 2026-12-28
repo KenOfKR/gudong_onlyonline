@@ -2430,7 +2430,7 @@
       const remote = unpackRoom(raw);
       const remoteStatus = String(remote.status || '');
       const remoteIsActiveGame = !['waiting', 'gameover'].includes(remoteStatus);
-      if (remote.closed === true && remoteIsActiveGame) {
+      if (remote.closed === true && remoteIsActiveGame && String(remote.closedReason || '') !== 'idle-timeout') {
         // Legacy clients could leave a stale closed flag on an active game.
         // Never discard an in-progress match or its local state because of it.
         remote.closed = false;
