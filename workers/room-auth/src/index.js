@@ -1241,8 +1241,6 @@ async function requestSeatTakeover(env,token,uid,code,seatId,playerId,displayNam
  const uidPath=uidDocPath(code,uid,ctx.generation),priorUid=await firestoreGet(env,token,uidPath);
  const priorId=String(priorUid&&priorUid.data&&priorUid.data.playerId||'');
  const newId=/^p_[A-Za-z0-9_-]{1,100}$/.test(priorId)?priorId:stableApplicantPlayerId(uid);
- if((room.players||[]).some(p=>p&&String(p.id||'')===newId&&String(p.id||'')!==String(seatId)))
-  throw new HttpError(409,'此帳號對應的玩家身分仍在本房另一個座位，不能重複占座。',false,'REQUESTER_ALREADY_SEATED');
  const now=Date.now(),cooldowns=root.takeoverCooldowns&&typeof root.takeoverCooldowns==='object'?root.takeoverCooldowns:{},until=Number(cooldowns[uid]||0);
  if(until>now)throw new HttpError(429,'你剛才的接手申請遭拒，請等待冷卻結束。',false,'TAKEOVER_COOLDOWN',until-now);
  let vacancies=ensureRootVacancyMap(root),vacancy=vacancies[seatId];
@@ -1276,7 +1274,7 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
  const vacancy=ensureRootVacancyMap(ctx.root)[seatId],request=vacancy&&vacancy.pendingRequest;
  if(!request||String(request.requestId||'')!==String(requestId))throw new HttpError(409,'申請已失效或已由其他操作處理。',false,'REQUEST_EXPIRED');
  const oldId=String(vacancy.oldPlayerId||seatId),newId=normalizePlayerId(request.playerId),applicantUid=String(request.uid||''),name=String(request.displayName||'玩家').trim().normalize('NFKC').slice(0,40)||'玩家';
- if(!applicantUid||applicantUid===callerUid||String(ctx.root.hostPlayerId||'')===seatId||Object.entries(ctx.root.activeBindings||{}).some(([boundSeat,boundUid])=>String(boundUid||'')===applicantUid&&String(boundSeat)!==seatId))
+ if(!applicantUid||String(ctx.root.hostPlayerId||'')===seatId||Object.entries(ctx.root.activeBindings||{}).some(([boundSeat,boundUid])=>String(boundUid||'')===applicantUid&&String(boundSeat)!==seatId))
   throw new HttpError(409,'申請者身分或空位狀態已變更。',false,'REQUEST_EXPIRED');
  const target=roomVacancy(ctx.room,seatId);
  if(!target||target.seatStatus!=='vacant'||target.isBot===true)throw new HttpError(409,'這個座位已不再是空位。',false,'SEAT_NOT_VACANT');
