@@ -76,6 +76,9 @@ for (const [label, humans] of [['FIVE', 5], ['SIX', 6], ['SEVEN', 7]]) {
 }
 
 const eightHumans = makeRoom('EIGHT', 8, 0);
+assert.equal(Engine.addPlayer(eightHumans, {
+  id: 'forbidden-online-bot', name: '禁止電腦', isBot: true, botId: 'bot_001'
+}), null, 'online rooms must reject direct Bot insertion, not just the fill button');
 assert.equal(Engine.fillBots(eightHumans), false, 'online fill action must remain disabled even when eight humans are present');
 assert.equal(countBots(eightHumans), 0);
 assert.equal(Engine.start(eightHumans), true);
