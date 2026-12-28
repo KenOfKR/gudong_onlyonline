@@ -37,16 +37,18 @@ test('generation metadata remains isolated while stale room detection applies to
   assert.equal(__test.generationMatches({ generation }, ''), false);
 
   const now = Date.now();
-  assert.equal(__test.isRoomClosedOrStale({ closed: true, status: 'waiting', updatedAt: now }, now), true);
-  assert.equal(__test.isRoomClosedOrStale({ closed: true, status: 'playing', updatedAt: now }, now), false,
+  const recentRoot = { lastActivityAt: now };
+  const staleRoot = { lastActivityAt: now - 600001 };
+  assert.equal(__test.isRoomClosedOrStale({ closed: true, status: 'waiting' }, now, recentRoot), true);
+  assert.equal(__test.isRoomClosedOrStale({ closed: true, status: 'playing' }, now, recentRoot), false,
     'a stale closed flag on a live room is distinct from the permanent force-close tombstone');
   for (const status of ['waiting', 'gameover', 'playing', 'discussion', 'voting', 'person_voting']) {
-    assert.equal(__test.isRoomClosedOrStale({ closed: false, status, updatedAt: now - 600001 }, now), true,
-      status + ' must be force-closed after ten minutes without human presence');
+    assert.equal(__test.isRoomClosedOrStale({ closed: false, status, updatedAt: now }, now, staleRoot), true,
+      status + ' must be force-closed after ten minutes without trusted human presence');
   }
-  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'waiting', updatedAt: now }, now), false);
-  assert.equal(__test.isRoomClosedOrStale({ closed: false }, now), true,
-    'legacy rooms with no reliable activity timestamp fail closed');
+  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'waiting' }, now, recentRoot), false);
+  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'waiting', updatedAt: now }, now), true,
+    'client-visible updatedAt alone is not reliable evidence that a room is active');
 });
 
 test('Worker reinitializes a closed room without Root, keeps old generation data inert, and gates the reservation to its creator', async () => {
