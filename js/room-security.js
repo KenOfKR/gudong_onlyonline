@@ -1505,7 +1505,7 @@
   };
 
   Security.requestSeatTakeover = async (room, playerId) => {
-    if (!room || !/^\\d{4}$/.test(String(room.roomId || ''))) throw new Error('房間資料不完整。');
+    if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) throw new Error('房間資料不完整。');
     const seat = (room.players || []).find(player =>
       player && String(player.id || '') === String(playerId || ''));
     if (!seat || seat.seatStatus !== 'vacant') throw new Error('這個座位不是空位；暫離座位不能申請接手。');
@@ -1513,7 +1513,8 @@
     const result = await workerRequest('/v1/seat/request-takeover', {
       roomCode: String(room.roomId), gameId: String(room.gameId || ''),
       seatId: String(playerId || ''), playerId: String(Net.myId || ''),
-      displayName: String((Net.me() || {}).name || '')
+      displayName: String(((Net.me() ||
+        (room.spectators || []).find(spectator => spectator && String(spectator.id || '') === String(Net.myId || ''))) || {}).name || '玩家')
     });
     return result;
   };
