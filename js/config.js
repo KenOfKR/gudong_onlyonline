@@ -45,7 +45,8 @@
     GEMINI_CIRCUIT_OPEN_MS: 30000,
     ROOM_COLLECTION: 'GudongOnlineGame',
     ROOM_PREFIX: 'v9_room_',
-    ROOM_STALE_MS: 10 * 60 * 1000,
+    ROOM_IDLE_TIMEOUT_MS: 10 * 60 * 1000, // Worker-authoritative authenticated-presence timeout
+  ROOM_STALE_MS: 10 * 60 * 1000, // Local Solo-room expiry only
     LOBBY_REFRESH_MS: 30 * 1000,
     CHIPS_PER_ROUND: 2,
     WIN_SCORE: 6,
