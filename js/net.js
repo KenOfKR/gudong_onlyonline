@@ -2066,7 +2066,7 @@
               Date.now() - lobbyCleanupLastAt >= 5 * 60 * 1000) {
             if (!lobbyCleanupInFlight) {
               lobbyCleanupInFlight = GD.RoomSecurity.cleanupStaleRooms()
-                .then(result => { lobbyCleanupLastAt = Date.now(); Net.lobbyCleanupResult = result; return result; })
+                .then(result => { lobbyCleanupLastAt = Date.now(); Net.lobbyCleanupResult = result; console.info('[net] Worker 房間逾時清理結果', result); return result; })
                 .catch(error => { lobbyCleanupLastAt = Date.now() - 60 * 1000; throw error; })
                 .finally(() => { lobbyCleanupInFlight = null; });
             }
