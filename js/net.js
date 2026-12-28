@@ -1555,15 +1555,15 @@
         try {
           const snap = await readWithRetry(() => db.doc(`${C.ROOM_COLLECTION}/${key}`).get(), 15000, '房間');
           existing = snap.exists ? unpackRoom(snap.data()) : null;
-          if (requireExistingRoom && !existing) {
-            throw new Error(`房間 ${String(code)} 尚未取得有效雲端資料；為避免建立錯誤房間，已取消加入。請重新整理大廳後再試。`);
-          }
-          if (requireExistingRoom && existing && isClosedOrStaleRoom(existing)) {
-            throw new Error(`房間 ${String(code)} 已關閉或過期，未建立替代房間。請重新整理大廳。`);
-          }
         } catch (e) {
           console.error('[net] 線上房間讀取失敗，拒絕降級為單機模式', e);
           throw new Error('無法讀取雲端房間；為避免誤開本機房間，線上加入已取消。請檢查網路後重試。');
+        }
+        if (requireExistingRoom && !existing) {
+          throw new Error(`房間 ${String(code)} 尚未取得有效雲端資料；為避免建立錯誤房間，已取消加入。請重新整理大廳後再試。`);
+        }
+        if (requireExistingRoom && existing && isClosedOrStaleRoom(existing)) {
+          throw new Error(`房間 ${String(code)} 已關閉或過期，未建立替代房間。請重新整理大廳。`);
         }
       } else {
         existing = unpackRoom(GD.store.get(C.STORAGE.room + code, null));
