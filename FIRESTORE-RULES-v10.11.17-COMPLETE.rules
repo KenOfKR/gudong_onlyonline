@@ -38,26 +38,9 @@ service cloud.firestore {
     }
     function isBoundIdentity(roomDocId, playerId, uid) {
       return request.auth != null
-        && exists(seatPath(roomDocId, playerId))
-        && exists(uidPath(roomDocId, uid))
-        && get(seatPath(roomDocId, playerId)).data.playerId == playerId
-        && get(seatPath(roomDocId, playerId)).data.authUid == uid
-        && get(uidPath(roomDocId, uid)).data.playerId == playerId
-        && get(uidPath(roomDocId, uid)).data.authUid == uid
-        && get(seatPath(roomDocId, playerId)).data.roomId == roomData(roomDocId).roomId
-        && get(uidPath(roomDocId, uid)).data.roomId == roomData(roomDocId).roomId
-        && get(seatPath(roomDocId, playerId)).data.active == true
-        && get(uidPath(roomDocId, uid)).data.active == true
-        && get(seatPath(roomDocId, playerId)).data.schema == 2
-        && get(uidPath(roomDocId, uid)).data.schema == 2
-        && get(seatPath(roomDocId, playerId)).data.get('generation', '') == roomGeneration(roomDocId)
-        && get(uidPath(roomDocId, uid)).data.get('generation', '') == roomGeneration(roomDocId)
-        && exists(securityPath(roomDocId))
-        && get(securityPath(roomDocId)).data.activePlayerIds is list
-        && get(securityPath(roomDocId)).data.activePlayerIds.hasAny([playerId])
-        && get(securityPath(roomDocId)).data.activeBindings[playerId] == uid
-        && roomData(roomDocId).playerIds is list
-        && roomData(roomDocId).playerIds.hasAny([playerId]);
+        && uid == request.auth.uid
+        && isBoundRoomUser(roomDocId)
+        && get(uidPath(roomDocId, uid)).data.get('playerId', '') == playerId;
     }
     function isBoundRoomPlayer(roomDocId, playerId) {
       return request.auth != null && isBoundIdentity(roomDocId, playerId, request.auth.uid);
