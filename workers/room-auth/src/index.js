@@ -1539,6 +1539,43 @@ async function rejectSeatTakeover(env,token,callerUid,code,seatId,requestId,requ
  return {roomCode:code,seatId:String(seatId),playerId:String(request.playerId),status:'vacant',retryAfter,cooldownMs:30000};
 }
 async function rejectSeatTakeoverWithRetry(env,token,uid,code,seatId,rid,gid){return withConflictRetry(()=>rejectSeatTakeover(env,token,uid,code,seatId,rid,gid),5);}
+
+async function presenceHeartbeat(env, token, uid, code, observerId) {
+  const [roomSnap, rootSnap] = await Promise.all([
+    firestoreGet(env, token, roomDocPath(code)),
+    firestoreGet(env, token, rootDocPath(code))
+  ]);
+  if (!roomSnap) throw new HttpError(404, '找不到房間，無法更新在線狀態。');
+  await assertRoomActivityOpen(env, token, code, roomSnap);
+  const room = roomSnap.data || {};
+  let authorized = false;
+  if (rootSnap && Number(rootSnap.data && rootSnap.data.schema) === 2) {
+    const root = rootSnap.data || {};
+    const generation = rootGeneration(root);
+    const uidSnap = await firestoreGet(env, token, uidDocPath(code, uid, generation));
+    const playerId = String(uidSnap && uidSnap.data && uidSnap.data.playerId || '');
+    const seatSnap = playerId ? await firestoreGet(env, token, seatDocPath(code, playerId, generation)) : null;
+    authorized = !!(uidSnap && seatSnap &&
+      generationMatches(uidSnap.data, generation) && generationMatches(seatSnap.data, generation) &&
+      uidSnap.data.active === true && seatSnap.data.active === true &&
+      String(uidSnap.data.authUid || '') === uid && String(seatSnap.data.authUid || '') === uid &&
+      String(uidSnap.data.roomId || '') === code && String(seatSnap.data.roomId || '') === code &&
+      String(uidSnap.data.playerId || '') === playerId && String(seatSnap.data.playerId || '') === playerId &&
+      Array.isArray(root.activePlayerIds) && root.activePlayerIds.map(String).includes(playerId) &&
+      root.activeBindings && String(root.activeBindings[playerId] || '') === uid &&
+      hasRoomPlayerId(room, playerId) && isHumanPlayer(room, playerId, uid));
+  }
+  if (!authorized && observerId) {
+    authorized = Array.isArray(room.spectators) && room.spectators.some(spec =>
+      spec && String(spec.id || '') === String(observerId) && String(spec.uid || '') === uid);
+  }
+  if (!authorized) {
+    throw new HttpError(403, '目前帳號沒有此房間的有效真人座位或觀戰 presence，活動心跳已拒絕。', false, 'ROOM_PRESENCE_REQUIRED');
+  }
+  return touchRoomActivity(env, token, code, uid,
+    observerId ? 'authenticated-spectator-presence' : 'authenticated-seat-presence');
+}
+
 async function heartbeat(env, token, uid, code) {
   const [roomSnap, rootSnap] = await Promise.all([
     firestoreGet(env, token, roomDocPath(code)),
@@ -1570,6 +1607,7 @@ async function heartbeat(env, token, uid, code) {
       reservationUid: '', reservationPlayerId: ''
     }, rootSnap.updateTime)
   ]);
+  await touchRoomActivity(env, token, code, uid, 'trusted-host-heartbeat');
   return { roomCode: code, heartbeat: true };
 }
 
