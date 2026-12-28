@@ -82,6 +82,26 @@ const vacancyRoom = makeRoom('VACANT', 8, 0);
 vacancyRoom.players[3].seatStatus = 'vacant';
 assert.equal(Engine.start(vacancyRoom), false, 'a vacancy must pause online game start');
 
+const legacyWaiting = makeRoom('LEGACYWAIT', 5, 3);
+assert.equal(Engine.normalizeOnlineSeats(legacyWaiting), true);
+assert.equal(legacyWaiting.players.length, 5, 'legacy waiting-room Bots must be removed to free human seats');
+assert.equal(countBots(legacyWaiting), 0);
+
+const legacyActive = makeRoom('LEGACYACTIVE', 5, 3);
+legacyActive.status = 'discussion';
+legacyActive.gameId = 'legacy-active-game';
+legacyActive.players[5].role = '老朝奉';
+legacyActive.players[5].voteBank = 4;
+assert.equal(Engine.normalizeOnlineSeats(legacyActive), true);
+assert.equal(countBots(legacyActive), 0, 'legacy active-game Bots must become vacant human seats');
+assert.equal(legacyActive.players.length, 8, 'active-game seat state must remain in the room');
+assert.equal(legacyActive.players[5].seatStatus, 'vacant');
+assert.equal(legacyActive.players[5].role, '老朝奉', 'legacy Bot role must be preserved for the new human');
+assert.equal(legacyActive.players[5].voteBank, 4, 'legacy Bot chips must be preserved');
+assert.equal(Engine.hasVacantOnlineSeats(legacyActive), true);
+assert.equal(Engine.kickPlayer(legacyActive, legacyActive.hostId, legacyActive.players[6].id), false,
+  'online active-game seat release must use the trusted Worker, not a client-only mutation');
+
 const legacySolo = makeRoom('LEGACYSOLO', 1, 0, 'solo');
 assert.equal(Engine.fillBots(legacySolo), true);
 assert.equal(legacySolo.players.length, 8);
