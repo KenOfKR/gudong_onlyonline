@@ -7,17 +7,75 @@ globalThis.crypto ||= webcrypto;
 const originalFetch = globalThis.fetch;
 test.afterEach(() => { globalThis.fetch = originalFetch; });
 
-test('only waiting/gameover rooms expire by inactivity; active matches are durable', () => {
+test('all room statuses expire after ten minutes without verified human presence', () => {
   const now = Date.now();
-  const stale = now - 11 * 60 * 1000;
-  assert.equal(__test.isRoomClosedOrStale({ status: 'waiting', updatedAt: stale }, now), true);
-  assert.equal(__test.isRoomClosedOrStale({ status: 'gameover', updatedAt: stale }, now), true);
-  for (const status of ['playing', 'discussion', 'voting', 'person_voting']) {
-    assert.equal(__test.isRoomClosedOrStale({ status, updatedAt: stale }, now), false,
-      status + ' must never be reset merely because updatedAt is old');
+  const stale = now - (10 * 60 * 1000 + 1);
+  for (const status of ['waiting', 'playing', 'discussion', 'voting', 'person_voting', 'gameover']) {
+    assert.equal(__test.isRoomIdle({ status, updatedAt: stale }, {}, now), true,
+      status + ' must expire when there has been no verified human activity');
+    assert.equal(__test.isRoomClosedOrStale({ status, updatedAt: stale }, now), true);
   }
-  assert.equal(__test.isRoomClosedOrStale({ status: 'playing', closed: true, updatedAt: now }, now), false,
-    'an active match must never be reinitialized, even if a stale client marked it closed');
+  assert.equal(__test.isRoomIdle({ status: 'discussion', updatedAt: now - 599999 }, {}, now), false);
+  assert.equal(__test.isRoomIdle({ status: 'discussion', updatedAt: now - 600000 }, {}, now), false,
+    'the exact ten-minute boundary is not past the limit');
+  assert.equal(__test.isRoomIdle({ status: 'discussion', updatedAt: stale }, {
+    lastActivityAt: now - 60_000
+  }, now), false, 'the Root activity timestamp overrides an old public updatedAt mirror');
+  assert.equal(__test.isRoomIdle({ status: 'waiting' }, {}, now), true,
+    'legacy rooms with no reliable timestamp fail closed');
+  assert.equal(__test.isRoomClosedOrStale({ status: 'playing', forcedClosed: true }, now), true);
+});
+
+test('force-closed tombstone rejects joining from either room or trusted Root', () => {
+  assert.throws(() => __test.assertRoomJoinable({ roomId: '4536', forcedClosed: true }, {}),
+    error => error.status === 410 && error.code === 'ROOM_FORCE_CLOSED');
+  assert.throws(() => __test.assertRoomJoinable({ roomId: '4536' }, { forcedClosed: true }),
+    error => error.status === 410 && error.code === 'ROOM_FORCE_CLOSED');
+});
+
+test('Worker start authorization requires exactly eight active real humans', () => {
+  const players = Array.from({ length: 8 }, (_, index) => ({
+    id: 'p_start_' + index, name: '玩家' + index, isBot: false,
+    authUid: 'uid_start_' + index, seatStatus: 'active', seatIndex: index
+  }));
+  const room = { roomId: '4536', status: 'waiting', closed: false, rev: 12, hostId: players[0].id, players };
+  const root = {
+    schema: 2, roomId: '4536', gameId: '',
+    hostPlayerId: players[0].id, hostUid: players[0].authUid,
+    activeSeats: 8, pendingSeats: 0,
+    activePlayerIds: players.map(player => player.id),
+    activeBindings: Object.fromEntries(players.map(player => [player.id, player.authUid]))
+  };
+  assert.equal(__test.startEligibility(room, root, players[0].authUid).humanCount, 8);
+  for (let count = 0; count < 8; count += 1) {
+    const roster = players.slice(0, count);
+    const fewer = { ...room, players: roster };
+    const fewerRoot = {
+      ...root, activeSeats: count, pendingSeats: 8 - count,
+      activePlayerIds: roster.map(player => player.id),
+      activeBindings: Object.fromEntries(roster.map(player => [player.id, player.authUid]))
+    };
+    assert.throws(() => __test.startEligibility(fewer, fewerRoot, players[0].authUid),
+      error => error.code === 'START_REQUIRES_EIGHT_HUMANS',
+      count + ' real humans must not start');
+  }
+  const bot = { ...room, players: players.map((player, i) => i === 7
+    ? { ...player, isBot: true, authUid: '' } : player) };
+  assert.throws(() => __test.startEligibility(bot, root, players[0].authUid),
+    error => error.code === 'START_REQUIRES_EIGHT_HUMANS');
+  const away = { ...room, players: players.map((player, i) => i === 7
+    ? { ...player, seatStatus: 'away' } : player) };
+  assert.throws(() => __test.startEligibility(away, root, players[0].authUid),
+    error => error.code === 'START_REQUIRES_EIGHT_HUMANS');
+  const duplicate = { ...room, players: players.map((player, i) => i === 7
+    ? { ...player, seatIndex: 6 } : player) };
+  assert.throws(() => __test.startEligibility(duplicate, root, players[0].authUid),
+    error => error.code === 'START_REQUIRES_EIGHT_HUMANS');
+  assert.throws(() => __test.startEligibility(room, root, 'uid_not_host'),
+    error => error.code === 'START_HOST_REQUIRED');
+  assert.throws(() => __test.startEligibility(room, {
+    ...root, activeSeats: 7, pendingSeats: 1
+  }, players[0].authUid), error => error.code === 'START_SEAT_AUTHORIZATION_INCOMPLETE');
 });
 
 test('duplicate human display name blocks a second identity in a waiting room', () => {

@@ -22,7 +22,7 @@ test('room timestamp parsing accepts Firestore epoch milliseconds and ISO string
   assert.equal(__test.roomUpdatedAtMs({ updatedAt: 'not-a-date' }), 0);
 });
 
-test('closed or stale room can be reserved in a fresh generation without reusing orphaned seats', () => {
+test('generation metadata remains isolated while stale room detection applies to every status', () => {
   const code = '8888';
   const generation = '0123456789abcdef0123456789abcdef';
   assert.equal(__test.seatCollectionPath(code, generation),
@@ -39,16 +39,14 @@ test('closed or stale room can be reserved in a fresh generation without reusing
   const now = Date.now();
   assert.equal(__test.isRoomClosedOrStale({ closed: true, status: 'waiting', updatedAt: now }, now), true);
   assert.equal(__test.isRoomClosedOrStale({ closed: true, status: 'playing', updatedAt: now }, now), false,
-    'even an explicitly closed active game must not be silently replaced');
-  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'waiting', updatedAt: now - 600001 }, now), true);
-  assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'gameover', updatedAt: now - 600001 }, now), true);
-  for (const status of ['playing', 'discussion', 'voting', 'person_voting']) {
-    assert.equal(__test.isRoomClosedOrStale({ closed: false, status, updatedAt: now - 600001 }, now), false,
-      status + ' must not be reinitialized based on inactivity');
+    'a stale closed flag on a live room is distinct from the permanent force-close tombstone');
+  for (const status of ['waiting', 'gameover', 'playing', 'discussion', 'voting', 'person_voting']) {
+    assert.equal(__test.isRoomClosedOrStale({ closed: false, status, updatedAt: now - 600001 }, now), true,
+      status + ' must be force-closed after ten minutes without human presence');
   }
   assert.equal(__test.isRoomClosedOrStale({ closed: false, status: 'waiting', updatedAt: now }, now), false);
-  assert.equal(__test.isRoomClosedOrStale({ closed: false }, now), false,
-    'a missing/invalid timestamp is not proof that a room is safe to recreate');
+  assert.equal(__test.isRoomClosedOrStale({ closed: false }, now), true,
+    'legacy rooms with no reliable activity timestamp fail closed');
 });
 
 test('Worker reinitializes a closed room without Root, keeps old generation data inert, and gates the reservation to its creator', async () => {
