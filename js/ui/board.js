@@ -723,7 +723,7 @@
       const hostCanReview = Net.mode() === 'online' && onlineCoordinator && !!me &&
         String(room.hostId || '') === String(me.id || '') && seatRequest && seatStatus === 'vacant';
       const hostReviewControl = hostCanReview
-        ? `<span style="position:absolute;bottom:-18px;left:50%;transform:translateX(-50%);white-space:nowrap;z-index:33;display:flex;gap:3px"><button type="button" class="btn gd-seat-approve-btn" data-seat-id="${U.esc(p.id)}" data-request-id="${U.esc(seatRequest.requestId || '')}" style="padding:2px 5px;font-size:10px">同意</button><button type="button" class="btn red gd-seat-reject-btn" data-seat-id="${U.esc(p.id)}" data-request-id="${U.esc(seatRequest.requestId || '')}" style="padding:2px 5px;font-size:10px">不同意</button></span>`
+        ? `<span style="position:absolute;bottom:-24px;left:50%;transform:translateX(-50%);white-space:nowrap;z-index:33;display:flex;align-items:center;gap:3px;background:#fff;padding:2px 4px;border:1px solid #d97706;border-radius:6px"><b style="font-size:10px;color:#92400e">${U.esc(seatRequest.displayName || seatRequest.name || '玩家')} 申請</b><button type="button" class="btn gd-seat-approve-btn" data-seat-id="${U.esc(p.id)}" data-request-id="${U.esc(seatRequest.requestId || '')}" style="padding:2px 5px;font-size:10px">同意</button><button type="button" class="btn red gd-seat-reject-btn" data-seat-id="${U.esc(p.id)}" data-request-id="${U.esc(seatRequest.requestId || '')}" style="padding:2px 5px;font-size:10px">不同意</button></span>`
         : seatRequest
           ? '<span style="position:absolute;bottom:-15px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#fff;color:#92400e;border:1px solid #d97706;padding:2px 6px;font-size:10px;z-index:31">申請中</span>'
           : '';
