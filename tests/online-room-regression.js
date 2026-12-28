@@ -11,6 +11,7 @@ const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 const board = fs.readFileSync(path.join(root, 'js/ui/board.js'), 'utf8');
 const home = fs.readFileSync(path.join(root, 'js/ui/home.js'), 'utf8');
+const style = fs.readFileSync(path.join(root, 'css/style.css'), 'utf8');
 
 function body(source, start, end) {
   const a = source.indexOf(start);
@@ -140,8 +141,14 @@ assert(board.includes('GD.RoomSecurity.hasAuthority(room)') &&
   board.includes('GD.RoomSecurity.hasAuthority(active)'),
   'online start controls and click handler must require the trusted active host seat');
 assert(board.includes('activeIndexesValid') && board.includes('暫離：') &&
-  board.includes('readySeatIndexes'),
+  board.includes('readySeatIndexes') && board.includes('dataset.onlineHost'),
   'online lobby counts must use unique ready seat indexes and visibly label away players');
+assert.match(style, /#board\[data-online-host="1"\] #bFill:not\(\[hidden\]\)/,
+  'mobile Start control must be visible only when the trusted host state is true');
+assert.match(style, /\.seat \.done \{\s*width: 20px; height: 20px/,
+  'seat checkmarks must have enough space to render completely');
+assert.match(style, /#bRoom \{ max-width: 100%; overflow: visible/,
+  'mobile room status labels must not be ellipsized');
 assert(board.includes('renderSeatDecision') && board.includes('seatDecisionKey') &&
   board.includes('data-act="dismiss-seat-decision"'),
   'seat rejection and cooldown notices must persist until acknowledged or superseded');
@@ -171,7 +178,7 @@ assert(subscribe.includes('remote.closed === true && isClosedOrStaleRoom(remote)
 
 // Both the regular page and the Service Worker must fetch every patched asset, including remote-memory read cap.
 const assetVersion = (text, file) => { const m = text.match(new RegExp(file.replace(/[.]/g, '\\.') + '\\?v=([0-9.]+)')); return m && m[1]; };
-for (const file of ['js/net.js', 'js/room-security.js', 'js/bot/memory.js', 'js/core/engine.js', 'js/ui/home.js', 'js/ui/board.js']) {
+for (const file of ['js/net.js', 'js/room-security.js', 'js/bot/memory.js', 'js/core/engine.js', 'js/ui/home.js', 'js/ui/board.js', 'css/style.css']) {
   assert(assetVersion(index, file) && assetVersion(index, file) === assetVersion(sw, file), file + ' version differs between index.html and sw.js');
 }
 assert(sw.includes('gudong-v' + assetVersion(index, 'js/room-security.js') + '-shell'), 'sw cache name must match the current app-shell asset version');
