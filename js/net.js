@@ -1550,7 +1550,9 @@
       room.mode = mode;
 
       let joinFailureReason = '';
-      const ok = await Net.act(r => {
+      let ok = false;
+      try {
+        ok = await Net.act(r => {
         joinFailureReason = '';
         if (!r.spectators) r.spectators = [];
         if (mode === 'online' && Engine.normalizeOnlineSeats) Engine.normalizeOnlineSeats(r);
@@ -1645,8 +1647,12 @@
       }, {
         replaceClosedOrStale: mode === 'online' && startFreshRoom,
         requireFreshRoomReservation: workerFreshReservation,
-        throwOnFinalError: true
-      });
+          throwOnFinalError: true
+        });
+      } catch (error) {
+        room = null;
+        throw error;
+      }
       if (!ok) {
         room = null;
         throw new Error(joinFailureReason ||
