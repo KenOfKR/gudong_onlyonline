@@ -1486,6 +1486,51 @@
     return workerRequest('/v1/seat/deactivate', { roomCode: String(room.roomId) });
   };
 
+  async function refreshCoordinator(room) {
+    if (!room || Net.mode() !== 'online') throw new Error('這項操作只適用於線上房間。');
+    const snapshot = await rootRef(room).get();
+    if (!snapshot.exists) throw new Error('找不到房間可信授權 Root。');
+    authorityCache.set(docId(room.roomId), snapshot.data() || {});
+    if (!Security.isCoordinator(room)) throw new Error('目前帳號不是可信房主，無法管理空位。');
+  }
+
+  Security.releaseSeat = async (room, playerId) => {
+    await refreshCoordinator(room);
+    return workerRequest('/v1/seat/release', {
+      roomCode: String(room.roomId), gameId: String(room.gameId || ''),
+      playerId: String(playerId || '')
+    });
+  };
+
+  Security.requestSeatTakeover = async (room, playerId) => {
+    if (!room || !/^\\d{4}$/.test(String(room.roomId || ''))) throw new Error('房間資料不完整。');
+    const seat = (room.players || []).find(player =>
+      player && String(player.id || '') === String(playerId || ''));
+    if (!seat || seat.seatStatus !== 'vacant') throw new Error('這個座位不是空位；暫離座位不能申請接手。');
+    const user = await waitForFirebaseUser();
+    const result = await workerRequest('/v1/seat/request-takeover', {
+      roomCode: String(room.roomId), gameId: String(room.gameId || ''),
+      playerId: String(Net.myId || ''), displayName: String((Net.me() || {}).name || '')
+    });
+    return result;
+  };
+
+  Security.approveSeatTakeover = async (room, playerId, requestId) => {
+    await refreshCoordinator(room);
+    return workerRequest('/v1/seat/approve-takeover', {
+      roomCode: String(room.roomId), gameId: String(room.gameId || ''),
+      playerId: String(playerId || ''), requestId: String(requestId || '')
+    });
+  };
+
+  Security.rejectSeatTakeover = async (room, playerId, requestId) => {
+    await refreshCoordinator(room);
+    return workerRequest('/v1/seat/reject-takeover', {
+      roomCode: String(room.roomId), gameId: String(room.gameId || ''),
+      playerId: String(playerId || ''), requestId: String(requestId || '')
+    });
+  };
+
   const originalJoin = Net.join.bind(Net);
   Net.join = async options => {
     if (!options || options.asMode !== 'online') {
