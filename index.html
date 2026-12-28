@@ -283,7 +283,7 @@
         const response = await fetch('./VERSION.txt?check=' + Date.now(), { cache: 'no-store' });
         if (!response.ok) return;
         const latest = String(await response.text()).trim();
-        const loaded = String(window.GD && GD.CONFIG && GD.CONFIG.VERSION || '');
+        const loaded = String(window.GD && window.GD.CONFIG && window.GD.CONFIG.VERSION || '');
         if (!latest || !loaded || latest === loaded) {
           sessionStorage.removeItem('gudong-version-refresh-target');
           return;
