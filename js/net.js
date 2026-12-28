@@ -1275,6 +1275,18 @@
     };
 
     const secret = { ...r };
+    const roster = Array.isArray(r.players) ? r.players : [];
+    const seatIndexes = roster.map(player => Number(player && player.seatIndex));
+    if (roster.length === 8 &&
+        seatIndexes.every(index => Number.isInteger(index) && index >= 0 && index < 8) &&
+        new Set(seatIndexes).size === 8) {
+      // Keep the last complete eight-seat snapshot encrypted in _sealed. If a
+      // later malformed write drops a player record, the trusted host can
+      // restore that exact seat state before releasing it for takeover.
+      secret.seatBackup = clone(roster);
+    } else if (Array.isArray(r.seatBackup)) {
+      secret.seatBackup = clone(r.seatBackup);
+    }
     PUBLIC_KEYS.forEach(k => delete secret[k]);
     // Strip legacy presence fields so old rooms stop carrying them forward.
     delete secret.hostBeat;
