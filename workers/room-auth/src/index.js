@@ -1615,6 +1615,7 @@ async function heartbeat(env, token, uid, code) {
     firestoreGet(env, token, roomDocPath(code)),
     firestoreGet(env, token, rootDocPath(code))
   ]);
+  await assertRoomActivityOpen(env, token, code, roomSnap);
   if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到房間授權。');
   const root = rootSnap.data || {};
   const generation = rootGeneration(root);
@@ -1653,6 +1654,7 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
     firestoreGet(env, token, roomDocPath(code)),
     firestoreGet(env, token, rootDocPath(code))
   ]);
+  await assertRoomActivityOpen(env, token, code, roomSnap);
   if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到房間授權。');
   const room = roomSnap.data || {};
   const root = rootSnap.data || {};
@@ -1705,6 +1707,7 @@ async function approveBotTakeover(env, token, uid, code, botId) {
     firestoreGet(env, token, roomDocPath(code)),
     firestoreGet(env, token, rootDocPath(code))
   ]);
+  await assertRoomActivityOpen(env, token, code, roomSnap);
   if (!roomSnap || !rootSnap || Number(rootSnap.data.schema) !== 2) {
     throw new HttpError(404, '找不到新版房間授權。');
   }
@@ -1829,6 +1832,7 @@ async function syncGame(env, token, uid, code, requestedGameId) {
     firestoreGet(env, token, roomDocPath(code)),
     firestoreGet(env, token, rootDocPath(code))
   ]);
+  await assertRoomActivityOpen(env, token, code, roomSnap);
   if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到房間授權。');
   const room = roomSnap.data || {};
   const root = rootSnap.data || {};
@@ -1921,7 +1925,9 @@ async function handleRequest(request, env) {
     }
     if (route !== '/v1/presence/heartbeat' && route !== '/v1/authority/heartbeat') {
       const publicRoom = await firestoreGet(env, token, roomDocPath(code));
-      if (publicRoom) await touchRoomActivity(env, token, code, uid, route);
+      if (publicRoom && publicRoom.data && publicRoom.data.closed !== true) {
+        await touchRoomActivity(env, token, code, uid, route);
+      }
     }
     return json({ ok: true, data: result }, 200, origin);
   } catch (error) {
