@@ -524,16 +524,19 @@
     const specs = Array.isArray(room.spectators) ? room.spectators : [];
     // 被電腦暫代的原座位玩家只是暫時回到大廳，不是真正的觀戰者。
     // 真正加入觀戰的玩家沒有 seatOwner 標記，兩種狀態分開顯示。
-    const seatedUids = new Set((room.players || [])
-      .filter(player => player && !player.isBot && player.seatStatus !== 'vacant' && player.authUid)
+    const seatedPlayers = (room.players || [])
+      .filter(player => player && !player.isBot && player.seatStatus !== 'vacant');
+    const seatedUids = new Set(seatedPlayers.filter(player => player.authUid)
       .map(player => String(player.authUid)));
+    const seatedIds = new Set(seatedPlayers.map(player => String(player.id || '')));
     const dedupePresence = list => {
       const seen = new Set();
       return list.filter(person => {
         if (!person) return false;
         const uid = String(person.uid || '');
-        // A UID already occupying a seat must never also be displayed as a spectator.
-        if (uid && seatedUids.has(uid)) return false;
+        // A UID or legacy player ID already occupying a seat must never also
+        // be displayed as a spectator, even when an old presence row lacks UID.
+        if ((uid && seatedUids.has(uid)) || seatedIds.has(String(person.id || ''))) return false;
         const key = uid || String(person.id || '');
         if (!key || seen.has(key)) return false;
         seen.add(key);
