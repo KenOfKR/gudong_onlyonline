@@ -460,13 +460,13 @@
 
   /* ---------------- 輸入與狀態提示 ---------------- */
   const name = () => (UI.byId('inName').value.trim() || '掌眼人').slice(0, 10);
-  const code = () => (UI.byId('inRoom').value.replace(/\\D/g, '').padStart(4, '0').slice(-4));
+  const code = () => (UI.byId('inRoom').value.replace(/\D/g, '').padStart(4, '0').slice(-4));
   const ROOM_CODE_STORAGE_KEY = 'gudong:last-online-room-code:v1';
   const savedRoomCode = String(GD.store.get(ROOM_CODE_STORAGE_KEY, '') || '');
-  if (/^\\d{4}$/.test(savedRoomCode)) UI.byId('inRoom').value = savedRoomCode;
+  if (/^\d{4}$/.test(savedRoomCode)) UI.byId('inRoom').value = savedRoomCode;
   UI.byId('inRoom').addEventListener('input', () => {
     const value = code();
-    if (/^\\d{4}$/.test(value)) GD.store.set(ROOM_CODE_STORAGE_KEY, value);
+    if (/^\d{4}$/.test(value)) GD.store.set(ROOM_CODE_STORAGE_KEY, value);
   });
   UI.on('roll', () => {
     const value = String(1000 + Math.floor(Math.random() * 9000));
@@ -499,7 +499,7 @@
     const n = name();
     const roomCode = code();
     GD.store.set(C.STORAGE.name, n);
-    if (/^\\d{4}$/.test(roomCode)) GD.store.set(ROOM_CODE_STORAGE_KEY, roomCode);
+    if (/^\d{4}$/.test(roomCode)) GD.store.set(ROOM_CODE_STORAGE_KEY, roomCode);
     try {
       stopAllLobbyMedia();
       const joined = await Net.join({ code: roomCode, name: n, asMode, fillBots });
