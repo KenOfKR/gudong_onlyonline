@@ -671,3 +671,40 @@ test('a revoked former UID may request another vacancy but cannot hold two activ
   assert.equal(request.status, 'pending');
   assert.equal(request.playerId, 'p_old');
 });
+
+
+test('a kicked former player can apply from a fresh observer tab and reclaim through host approval', async () => {
+  const fixture = makeFixture();
+  await releaseFixture(fixture);
+  const room = readRoomRecord(fixture);
+  room.spectators = [
+    { id: 'obs_old_tab', uid: 'uid-old', name: '舊分頁', lastSeen: Date.now() },
+    { id: 'obs_current_tab', uid: 'uid-old', name: '新分頁', lastSeen: Date.now() }
+  ];
+  writeRoomRecord(fixture, room);
+  const request = await __test.requestSeatTakeover(env, token, 'uid-old', CODE,
+    'p_old', 'obs_current_tab', '橘馬斯克', GAME, 'obs_current_tab', 'obs_legacy_tab');
+  assert.equal(request.status, 'pending');
+  const approved = await __test.approveSeatTakeover(env, token, 'uid-host', CODE,
+    'p_old', request.requestId, GAME);
+  assert.equal(approved.status, 'active');
+  const after = readRoomRecord(fixture);
+  assert.equal(after.players.find(p => p.id === 'p_old').authUid, 'uid-old');
+  assert.equal(after.spectators.some(s => s.uid === 'uid-old'), false,
+    'approval must clear all old-tab spectator sessions for the approved UID');
+});
+
+test('any signed-in third party can apply for a host-released vacancy; host approval atomically assigns the seat', async () => {
+  const fixture = makeFixture();
+  await releaseFixture(fixture);
+  const request = await __test.requestSeatTakeover(env, token, 'uid-third-party', CODE,
+    'p_old', 'obs_third_party_tab', '第三方申請者', GAME, 'obs_third_party_tab', 'obs_old_session');
+  assert.equal(request.status, 'pending');
+  const approved = await __test.approveSeatTakeover(env, token, 'uid-host', CODE,
+    'p_old', request.requestId, GAME);
+  assert.equal(approved.status, 'active');
+  const after = readRoomRecord(fixture);
+  const seated = after.players.find(p => p.id === approved.playerId);
+  assert.equal(seated.authUid, 'uid-third-party');
+  assert.equal(seated.seatStatus, 'active');
+});
