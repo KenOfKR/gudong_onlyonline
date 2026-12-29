@@ -20,9 +20,11 @@ assert.match(consoleUi, /真人入座 \$\{humanSeats\} \/ 8/,
   'the waiting console must report unique human seat count');
 assert.match(board, /\? '等待真人入座'/,
   'top bar must not duplicate the human/vacancy statistics');
-for (const phrase of ['我被偷襲','我驗不到','號召大家投','牛真','牛假','老朝奉是誰','許願是誰','方震是誰']) {
+for (const phrase of ['我被偷襲','我驗不到','號召大家投','牛真','牛假','老朝奉投…','許願投…','方震投…']) {
   assert.ok(speech.includes(phrase), 'missing quick phrase: ' + phrase);
 }
+assert.doesNotMatch(speech, /老朝奉是誰|許願是誰|方震是誰/,
+  'obsolete identity-question shortcuts must stay removed');
 assert.match(speech, /seenBeastNames/,
   'round-specific beast shortcut names must be deduplicated');
 assert.match(speech, /fixedQuickPhrases/,
