@@ -104,8 +104,6 @@ for (const field of ['playerIds', 'playerAuth', 'lobbyPlayers', 'rev', 'lastActi
 }
 
 console.log('PASS legacy gudong_online compatibility: authenticated room create + waiting-room join remain allowed under shared Rules without Worker Root/startPermit');
-)"),
-  'new v9 room creation must remain a separate supported path');
 const createRule = section(roomRules, 'allow create:', 'allow update:');
 const updateRule = section(roomRules, 'allow update:', 'allow delete:');
 
