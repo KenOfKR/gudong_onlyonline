@@ -458,7 +458,44 @@ service cloud.firestore {
       // Trusted Root. Keep this exception narrow: it applies only to a
       // root-less legacy document whose document ID and roomId agree.
       function isLegacyRoomDocumentId() {
-        return roomId.matches('^room_[0-9]{4}
+        return roomId.matches('^room_[0-9]{4}$') || roomId == 'active_room';
+      }
+      function legacyRoomCodeMatches(data) {
+        return data.get('roomId', '') is string
+          && data.get('roomId', '').matches('^[0-9]{4}$')
+          && ((roomId == 'active_room' && data.get('roomId', '') == '8888')
+            || (roomId.matches('^room_[0-9]{4}$')
+              && roomId == 'room_' + data.get('roomId', '')));
+      }
+      function isLegacyRootlessRoom() {
+        return isLegacyRoomDocumentId()
+          && !roomSecurityExists()
+          && legacyRoomCodeMatches(resource.data);
+      }
+      function isLegacyRoomCreate() {
+        return isLegacyRoomDocumentId()
+          && !roomSecurityExists()
+          && legacyRoomCodeMatches(request.resource.data)
+          && request.resource.data.get('status', '') == 'waiting'
+          && request.resource.data.get('players', []) is list;
+      }
+      function isNewV9RoomCreate() {
+        return roomId.matches('^v9_room_[0-9]{4}$')
+          && request.resource.data.get('roomId', '') is string
+          && request.resource.data.get('roomId', '').matches('^[0-9]{4}$')
+          && roomId == 'v9_room_' + request.resource.data.get('roomId', '')
+          && request.resource.data.get('status', '') == 'waiting';
+      }
+      function isLegacyWaitingRoomJoin() {
+        return isLegacyRootlessRoom()
+          && resource.data.get('status', '') == 'waiting'
+          && request.resource.data.get('status', '') == 'waiting'
+          && request.resource.data.get('players', []) is list
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'players', 'lastActivityTime', 'updatedAt'
+          ]);
+      }
+      function isLeavingWaitingLobby() {
         // Any transition out of a waiting lobby is a start attempt, regardless
         // of which client or status value is submitted.
         return resource.data.get('status', '') == 'waiting'
