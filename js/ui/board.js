@@ -216,84 +216,6 @@
   let mobileActionFocusKey = '';
   UI.on('peek', () => { S.peek = !S.peek; UI.render(); });
   UI.on('shift', d => Net.act(r => Engine.shiftSeat(r, Net.myId, +d)));
-  UI.on('fill', async () => {
-    const active = Net.room();
-    if (!active) return;
-    const onlineRoom = Net.mode() === 'online';
-    const activeHumans = (active.players || []).filter(player =>
-      player && !player.isBot && String(player.seatStatus || 'active') === 'active').length;
-    const activeBots = (active.players || []).filter(player => player && player.isBot).length;
-    const activeVacancies = (active.players || []).filter(player =>
-      player && player.seatStatus === 'vacant').length;
-    const activeIndexes = (active.players || []).map(player => Number(player && player.seatIndex));
-    const activeIndexesValid = activeIndexes.length === 8 &&
-      activeIndexes.every(index => Number.isInteger(index) && index >= 0 && index < 8) &&
-      new Set(activeIndexes).size === 8;
-    if (onlineRoom && (activeHumans !== 8 || activeBots !== 0 ||
-        active.players.length !== 8 || activeVacancies > 0 ||
-        (active.players || []).some(player => player && player.seatStatus === 'away') ||
-        !activeIndexesValid)) {
-      UI.toast(`線上房間必須剛好 8 位有效真人、0 位電腦且沒有空席或暫離（真人 ${activeHumans}/8、空位 ${activeVacancies}、電腦 ${activeBots}）。`, 'warn');
-      return;
-    }
-    if (onlineRoom && (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(active) ||
-        !GD.RoomSecurity.hasAuthority(active) ||
-        String(active.hostId || '') !== String(Net.myId || ''))) {
-      UI.toast('線上房間只能由已完成可信授權的房主開始對局。', 'warn');
-      return;
-    }
-
-    try {
-      let preflight = null;
-      if (onlineRoom) {
-        if (typeof GD.RoomSecurity.preflightStart !== 'function') {
-          UI.toast('無法確認全體真人座位授權，已阻止開局。', 'warn');
-          return;
-        }
-        preflight = await GD.RoomSecurity.preflightStart(active);
-        if (!preflight || preflight.ok !== true) {
-          UI.toast(preflight && preflight.message || '全體真人座位授權檢查未通過，已阻止開局。', 'warn');
-          return;
-        }
-        // Worker independently verifies all eight UID-bound human seats and
-        // issues a short-lived permit. The transaction and Firestore Rules require it.
-        await GD.RoomSecurity.authorizeStart(active);
-      }
-
-      const started = await Net.act(r => {
-        const transactionOnline = onlineRoom || String(r.mode || '') === 'online';
-        const humanCount = (r.players || []).filter(player => player && !player.isBot &&
-          String(player.seatStatus || 'active') === 'active').length;
-        const botCount = (r.players || []).filter(player => player && player.isBot).length;
-        const seatIndexes = (r.players || []).map(player => Number(player && player.seatIndex));
-        if (transactionOnline) {
-          if (humanCount !== 8 || botCount !== 0 || r.players.length !== 8 ||
-              (r.players || []).some(player => player && ['vacant', 'away'].includes(String(player.seatStatus || 'active'))) ||
-              seatIndexes.some(index => !Number.isInteger(index) || index < 0 || index > 7) ||
-              new Set(seatIndexes).size !== 8) return false;
-          if (!GD.RoomSecurity || !GD.RoomSecurity.isPreflightCurrent(r, preflight)) return false;
-        } else if (r.players.length < 8 && !Engine.fillBots(r)) {
-          return false;
-        }
-        return r.players.length === 8 && Engine.start(r);
-      }, onlineRoom ? {
-        requireTrustedSeatAuthorization: true,
-        seatAuthorizationPreflight: preflight
-      } : {});
-      if (!started) {
-        const latest = Net.room();
-        if (latest && latest.gameId && !['waiting', 'gameover'].includes(String(latest.status || ''))) {
-          UI.toast('房間已由房主開始，已同步最新局面。', 'ok');
-          return;
-        }
-        // Online transaction failures already publish their precise cause via
-        // Net's netwarn event. Avoid replacing it with a misleading duplicate.
-        if (!onlineRoom) UI.toast('開局未完成，請確認房間人數與狀態後再試。', 'warn');
-      }
-    } catch (error) {
-      UI.toast('開局前座位授權檢查失敗，已阻止開局：' + String(error && error.message || error), 'warn');
-    }
-  });
   UI.on('color', id => Net.act(r => Engine.setColor(r, Net.myId, id)));
 
   // 獸首前的籌碼堆：一票一枚，票越多疊越高（高度被壓縮在固定範圍內，票數太多時每枚變薄）。
@@ -762,7 +684,7 @@
     const lobbyBots = (room.players || []).filter(player => player && player.isBot).length;
     const vacancyPaused = !!(Engine.hasVacantOnlineSeats && Engine.hasVacantOnlineSeats(room));
     UI.text('bRound', onlineLobby && room.status === 'waiting'
-      ? `等待入座・真人 ${lobbyHumans}/8`
+      ? '等待真人入座'
       : (rd ? `第 ${rd.roundNum} 回合` : '大廳準備中'));
     UI.text('bPhase', onlineLobby && room.status === 'waiting'
       ? `真人 ${lobbyHumans}/8・空席 ${lobbyVacancies}・暫離 ${lobbyAway}・電腦 ${lobbyBots}`
@@ -773,33 +695,6 @@
        !!me && String(room.hostId || '') === String(me.id || '') &&
        String(Net.myId || '') === String(room.hostId || ''));
     UI.byId('board').dataset.onlineHost = onlineLobby && canStartRoom ? '1' : '0';
-    const onlineRosterReady = lobbyHumans === 8 && lobbyBots === 0 && room.players.length === 8 &&
-      lobbyVacancies === 0 && lobbyAway === 0 && onlineSeatIndexes.size === 8 &&
-      (room.players || []).every(player => player && Number.isInteger(Number(player.seatIndex)) &&
-        Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8 &&
-        String(player.seatStatus || 'active') === 'active');
-    const fillButton = UI.byId('bFill');
-    // Online controls are host-only. There is no Bot-fill action in online rooms.
-    // Online rooms never offer Bot-fill. Keep the start control hidden until
-    // all eight human seats are active; when available, label it explicitly as
-    // a host-only action rather than showing a disabled red "fill Bots" button.
-    UI.show('bFill', room.status === 'waiting' && isPlayer && canStartRoom &&
-      (!onlineLobby || onlineRosterReady));
-    if (fillButton) {
-      fillButton.disabled = onlineLobby && !onlineRosterReady;
-      fillButton.title = onlineLobby
-        ? '僅限可信房主開局；必須 8 位真人全部入座，線上房間不補電腦。' : '';
-    }
-    if (room.status === 'waiting' && fillButton) {
-      const fillLabel = onlineLobby
-        ? '👑 房主開局｜8/8 真人'
-        : (room.players.length >= 8 ? '🎮 立即開始遊戲' : '🤖 補電腦開局');
-      UI.text('bFill', fillLabel);
-    }
-    if (onlineLobby && !canStartRoom && fillButton) {
-      fillButton.hidden = true;
-      fillButton.disabled = true;
-    }
     UI.show('seatShift', room.status === 'waiting' && isPlayer);
     UI.show('colorBar', room.status === 'waiting' && isPlayer);
 

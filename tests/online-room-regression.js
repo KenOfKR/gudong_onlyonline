@@ -12,6 +12,7 @@ const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const config = fs.readFileSync(path.join(root, 'js/config.js'), 'utf8');
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 const board = fs.readFileSync(path.join(root, 'js/ui/board.js'), 'utf8');
+const consoleUi = fs.readFileSync(path.join(root, 'js/ui/console.js'), 'utf8');
 const home = fs.readFileSync(path.join(root, 'js/ui/home.js'), 'utf8');
 const style = fs.readFileSync(path.join(root, 'css/style.css'), 'utf8');
 const worker = fs.readFileSync(path.join(root, 'workers/room-auth/src/index.js'), 'utf8');
@@ -169,14 +170,16 @@ assert(takeoverRender.includes("seatStatus === 'vacant'") &&
   takeoverRender.includes('gd-seat-reject-btn'),
   'vacant seats must expose request controls to spectators and approve/reject controls to the host');
 assert(board.includes('GD.RoomSecurity.hasAuthority(room)') &&
-  board.includes('GD.RoomSecurity.hasAuthority(active)'),
-  'online start controls and click handler must require the trusted active host seat');
-assert(board.includes('activeIndexesValid') && board.includes('暫離：') &&
-  board.includes('readySeatIndexes') && board.includes('dataset.onlineHost') &&
-  board.includes('dataset.onlineLobby'),
+  consoleUi.includes('GD.RoomSecurity.hasAuthority(active)') &&
+  consoleUi.includes('preflightStart(active)') &&
+  consoleUi.includes('isPreflightCurrent(r, preflight)'),
+  'online start control and click handler must require the trusted active host seat and Worker permit');
+assert(board.includes('lobbyAway') && board.includes('readySeatIndexes') &&
+  board.includes('dataset.onlineHost') && board.includes('dataset.onlineLobby') &&
+  board.includes('暫離／狀態待確認'),
   'online lobby counts must use unique ready seat indexes and visibly label away players');
-assert.match(style, /#board\[data-online-host="1"\] #bFill:not\(\[hidden\]\)/,
-  'mobile Start control must be visible only when the trusted host state is true');
+assert.doesNotMatch(style, /data-online-host="1"[^\n]*#bFill/,
+  'the obsolete Bot-fill header button must have no mobile styling');
 assert.match(style, /#board\[data-online-lobby="1"\] #bPhase/,
   'mobile online rooms must retain the phase and waiting reason/count display');
 assert.match(style, /\.seat \.done \{\s*width: 20px; height: 20px/,
@@ -252,7 +255,7 @@ assert.match(net, /permitMatchesRoster/);
 assert.match(security, /ROOM_PRESENCE_INTERVAL_MS = 2 \* 60 \* 1000/);
 assert.match(security, /workerRequest\('\/v1\/room\/presence'/);
 assert.match(security, /async authorizeStart\(room\)/);
-assert.match(board, /authorizeStart\(active\)/,
+assert.match(consoleUi, /authorizeStart\(active\)/,
   'the Start handler must acquire a server-issued eight-human permit before commit');
 assert.match(net, /Legacy observer rows without a heartbeat are stale, not immortal/,
   'legacy observer rows without lastSeen must be reclaimed');
@@ -314,7 +317,7 @@ assert.match(board, /During an active game, a missing physical seat must have a 
   'active-game missing seats must retain the integrity warning unless a trusted seatBackup exists');
 assert.match(board, /room\.currentTurnPlayerId/,
   'the active first player must not be marked complete before acting');
-assert.match(board, /String\(active\.hostId \|\| ''\) !== String\(Net\.myId \|\| ''\)/,
+assert.match(consoleUi, /String\(Net\.myId \|\| ''\) !== String\(active\.hostId \|\| ''\)/,
   'only the actual room host may execute the online start action');
 assert.match(board, /房主已批准你的接手申請/);
 assert.match(board, /房主已拒絕申請，冷卻剩餘/);
