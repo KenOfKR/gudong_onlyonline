@@ -504,6 +504,11 @@ service cloud.firestore {
           && permit.get('playerAuth', []).size() == 8
           && permit.get('lobbyPlayers', []) is list
           && permit.get('lobbyPlayers', []).size() == 8
+          // Confirm the roster is unchanged since the Worker issued the permit.
+          // This replaces the overly broad whole-document roomRev equality.
+          && resource.data.get('playerIds', []) == ids
+          && resource.data.get('playerAuth', []) == permit.get('playerAuth', [])
+          && resource.data.get('lobbyPlayers', []) == permit.get('lobbyPlayers', [])
           && request.resource.data.get('playerIds', []) == ids
           && request.resource.data.get('playerAuth', []) == permit.get('playerAuth', [])
           && request.resource.data.get('lobbyPlayers', []) == permit.get('lobbyPlayers', [])
