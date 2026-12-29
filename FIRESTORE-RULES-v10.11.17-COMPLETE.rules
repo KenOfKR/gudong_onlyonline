@@ -453,7 +453,8 @@ service cloud.firestore {
           'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason'
         ]);
       }
-      // Legacy gudong_online compatibility: root-less room_<code> and 8888 active_room.
+      // Legacy gudong_online uses room_<four digits>; room 8888 uses active_room.
+      // This exception is deliberately root-less and waiting-room-only.
       function isLegacyRoomDocumentId() {
         return roomId.matches('^room_[0-9]{4}$') || roomId == 'active_room';
       }
@@ -465,11 +466,13 @@ service cloud.firestore {
               && roomId == 'room_' + data.get('roomId', '')));
       }
       function isLegacyRootlessRoom() {
-        return isLegacyRoomDocumentId() && !roomSecurityExists()
+        return isLegacyRoomDocumentId()
+          && !roomSecurityExists()
           && legacyRoomCodeMatches(resource.data);
       }
       function isLegacyRoomCreate() {
-        return isLegacyRoomDocumentId() && !roomSecurityExists()
+        return isLegacyRoomDocumentId()
+          && !roomSecurityExists()
           && legacyRoomCodeMatches(request.resource.data)
           && request.resource.data.get('status', '') == 'waiting'
           && request.resource.data.get('players', []) is list;
