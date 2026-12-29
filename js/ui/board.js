@@ -198,6 +198,16 @@
   UI.showBoard = () => { UI.show('home', false); UI.show('board', true); S.lastGame = null; UI.render(); };
   UI.showHome = () => { UI.show('board', false); UI.show('home', true); UI.initHome(); };
   UI.on('home', () => { GD.Voice.abort(); Net.leave(); UI.showHome(); });
+  GD.bus.on('session-superseded', event => {
+    UI.toast('此分頁已被較新的登入工作階段取代，正在切換唯讀觀戰。', 'warn');
+  });
+  GD.bus.on('session-spectator-ready', event => {
+    UI.toast('觀戰中：已確認觀戰登記與房間同步。', 'info');
+    UI.render();
+  });
+  GD.bus.on('session-spectator-failed', event => {
+    UI.toast(`觀戰切換失敗（${event && event.diagnosticCode || 'SPECTATOR_FAILED'}）：${event && event.message || '請重試。'}`, 'warn');
+  });
   GD.bus.on('closed', () => { UI.toast('此房間已被關閉', 'warn'); Net.leave(); UI.showHome(); });
   UI.on('tab', t => {
     S.tab = t; UI.byId('board').dataset.tab = t;
@@ -676,6 +686,8 @@
       renderPeopleTag('👀', '觀戰者', actualSpectators),
       renderPeopleTag('🏃', '大廳遊蕩中', lobbyWanderers)
     ].join('');
+    const ownSpectatorBadge = Net.isSpectator && Net.isSpectator(room)
+      ? '<span class="session-spectator-badge" role="status">👀 觀戰中</span>' : '';
     const isTrustedCoordinator = Net.mode() === 'online' &&
       !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
     const canClaimHost = Net.mode() === 'online' && isPlayer && !isTrustedCoordinator;
@@ -720,7 +732,7 @@
       .map(player => U.esc(player.name || '玩家'));
     const awayText = awayNames.length ? `・暫離：${awayNames.join('、')}` : '';
     const seatDecisionHtml = Net.mode() === 'online' ? renderSeatDecision(room.roomId) : '';
-    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${awayText}${lobbyWanderText}${specHtml}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}${seatDecisionHtml}`);
+    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${awayText}${lobbyWanderText}${specHtml}${ownSpectatorBadge}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}${seatDecisionHtml}`);
 
     const onlineLobby = Net.mode() === 'online';
     UI.byId('board').dataset.onlineLobby = onlineLobby ? '1' : '0';
