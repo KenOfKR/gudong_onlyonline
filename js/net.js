@@ -17,6 +17,7 @@
   // 離開進行中賽局時先完成座位接管交易；重新加入前等待，避免立即回房時讀到舊快照。
   let pendingSeatTakeover = Promise.resolve();
   let spectatorHeartbeatTimer = null;
+  const sessionStatusChecks = new Map();
   let lobbyInFlight = null, lobbyCache = null, lobbyCacheAt = 0;
   // A live room client reaps observer sessions after 90s without heartbeat;
   // the 20s sweep bounds the normal stale-presence cleanup delay to ~110s.
@@ -1441,12 +1442,16 @@
       const name = String(player && player.name || '觀戰者');
       const message = String(reason || '此分頁已被同帳號的較新工作階段取代。');
       GD.bus.emit('session-superseded', { roomId: code, playerId: String(Net.myId || ''), message });
-      Promise.resolve().then(() => Net.join({
-        code, name, asMode: 'online', spectatorOnly: true, requireExistingRoom: true
-      })).catch(error => {
+      Promise.resolve().then(() => {
+        if (!GD.RoomSecurity || typeof GD.RoomSecurity.demoteCurrentSessionToSpectator !== 'function') {
+          throw new Error('SPECTATOR_DEMOTION_UNAVAILABLE：目前版本無法安全建立獨立觀戰身分。');
+        }
+        return GD.RoomSecurity.demoteCurrentSessionToSpectator(active, message);
+      }).catch(error => {
         console.error('[net] 被取代分頁轉為觀戰失敗', error && error.message || error);
         GD.bus.emit('session-spectator-failed', {
-          roomId: code, message: String(error && error.message || error || '觀戰切換失敗')
+          roomId: code, diagnosticCode: 'SPECTATOR_DEMOTION_FAILED',
+          message: String(error && error.message || error || '觀戰切換失敗')
         });
       }).finally(() => { Net._demotingToSpectator = false; });
       return true;
@@ -2567,6 +2572,38 @@
       const raw = snap.data();
       
       const remote = unpackRoom(raw);
+      // A public room snapshot is only a trigger, never authority. If our own
+      // seat disappears/becomes vacant, ask the Worker to verify the trusted
+      // Seat/UID/Root binding before changing this client to spectator.
+      if (mode === 'online' && active && !isSpectatorSeat(active, Net.myId) &&
+          GD.RoomSecurity && typeof GD.RoomSecurity.checkClientSession === 'function') {
+        const own = (active.players || []).find(player => player && !player.isBot &&
+          String(player.id || '') === String(Net.myId || '') && player.seatStatus !== 'vacant');
+        const uid = auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
+        const sameUidRemote = uid && (remote.players || []).some(player =>
+          player && !player.isBot && player.seatStatus !== 'vacant' && String(player.authUid || '') === uid);
+        const remoteOwn = (remote.players || []).find(player => player &&
+          String(player.id || '') === String(Net.myId || ''));
+        const seatChanged = !!(own && !sameUidRemote &&
+          (!remoteOwn || remoteOwn.seatStatus === 'vacant' ||
+           (remoteOwn.authUid && uid && String(remoteOwn.authUid) !== uid)));
+        if (seatChanged && !sessionStatusChecks.has(String(active.roomId))) {
+          const roomId = String(active.roomId);
+          const check = GD.RoomSecurity.checkClientSession(active).then(status => {
+            if (String((room || bgRoom) && (room || bgRoom).roomId || '') !== roomId) return;
+            if (status && (status.state === 'revoked' || status.state === 'superseded')) {
+              Net.demoteToSpectator(status.state === 'superseded'
+                ? '此分頁已被同帳號的較新工作階段取代。'
+                : '原座位已被房主撤銷或接手，已切換為唯讀觀戰。');
+            }
+          }).catch(error => {
+            // Fail closed: never demote on a timeout, permission error or stale snapshot.
+            GD.bus.emit('netwarn', '座位狀態正在重新確認，暫不降級觀戰。診斷碼：SESSION_STATUS_CHECK_FAILED');
+            console.warn('[net] session status check failed', error && (error.code || error.message) || error);
+          }).finally(() => sessionStatusChecks.delete(roomId));
+          sessionStatusChecks.set(roomId, check);
+        }
+      }
       const remoteStatus = String(remote.status || '');
       const remoteIsActiveGame = !['waiting', 'gameover'].includes(remoteStatus);
       if (remote.closed === true && remoteIsActiveGame) {
