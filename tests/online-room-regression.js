@@ -321,7 +321,7 @@ assert.match(security, /async function rejectAuthorityTransferRequest/,
   'the trusted host must be able to reject a host handoff request');
 assert.match(security, /authority\/reject-transfer[\s\S]*result\.status !== 'rejected'/,
   'host handoff rejection must be confirmed by the trusted Worker');
-assert.match(read('workers/room-auth/src/index.js'), /hostTransferDecision[\s\S]*status: 'rejected'/,
+assert.match(worker, /hostTransferDecision[\s\S]*status: 'rejected'/,
   'the Worker must persist the rejection decision for the applicant');
 assert.match(board, /data-act="reject-host-transfer"/,
   'the host must have an explicit reject control');
