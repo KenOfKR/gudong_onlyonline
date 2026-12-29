@@ -236,19 +236,13 @@ test('per-tab session IDs are bounded and validated before claiming trusted leas
   }
 });
 
-test('session status preserves pre-fencing legacy clients while distinguishing revoked and superseded leases', async () => {
-  const code = '4536';
-  const uid = 'firebase_uid_123';
-  const sid = 'sess_0123456789abcdef0123456789abcdef';
-  const base = {
-    schema: 2, generation: 'g1', activePlayerIds: ['p_one'],
-    activeBindings: { p_one: uid }, activeSessions: {}
-  };
-  const status = await __test.getClientSessionStatus;
-  assert.equal(typeof status, 'function');
-  // The status resolver is exercised by the handler integration suite; this
-  // assertion pins the explicit legacy state contract used during Worker→Pages rollout.
-  assert.equal(base.activeSessions.p_one, undefined);
-  assert.match(sid, /^sess_[A-Za-z0-9_-]{20,100}$/);
-  assert.equal(code.length, 4);
+test('session lease classifier has exactly one active winner and preserves old clients', () => {
+  const classify = __test.classifyClientSessionLease;
+  assert.equal(classify({ trusted: false, lease: null, uid: 'u', sessionId: 'old' }).state, 'revoked');
+  assert.equal(classify({ trusted: true, lease: null, uid: 'u', sessionId: 'old' }).state, 'legacy');
+  assert.equal(classify({ trusted: true, lease: { uid: 'u', sessionId: 'new' }, uid: 'u', sessionId: 'new' }).state, 'active');
+  assert.equal(classify({ trusted: true, lease: { uid: 'u', sessionId: 'new' }, uid: 'u', sessionId: 'old' }).state, 'superseded');
+  const simultaneous = ['tab-a', 'tab-b', 'tab-c'].map(sessionId =>
+    classify({ trusted: true, lease: { uid: 'u', sessionId: 'tab-c' }, uid: 'u', sessionId }));
+  assert.deepEqual(simultaneous.map(result => result.state), ['superseded', 'superseded', 'active']);
 });
