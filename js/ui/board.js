@@ -713,8 +713,28 @@
     if (UI.renderConsole) UI.renderConsole(room, me, rd);
     if (UI.renderSpeechPanel) UI.renderSpeechPanel(room, me, rd);
     if (UI.renderGameOver) UI.renderGameOver(room, me);
+    renderMuseTerminal(room, me, rd);
   };
   GD.bus.on('room', () => UI.render());
+
+  function renderMuseTerminal(room, me, rd) {
+    const root = UI.byId('museConsole');
+    if (!root || root.hidden) return;
+    const phase = ({ waiting:'WAITING / SEAT ASSIGNMENT', playing:'ACTIVE / INSPECTION', discussion:'ACTIVE / DISCUSSION', voting:'ACTIVE / VOTING', person_voting:'ACTIVE / FINAL IDENTIFICATION', gameover:'CLOSED / REVIEW' })[room.status] || String(room.status || 'UNKNOWN').toUpperCase();
+    UI.text('musePhase', phase);
+    UI.text('museStatus', `ROOM ${room.roomId || 'LOCAL'} · ${phase} · ROUND ${rd ? rd.roundNum : '—'}/3`);
+    const players = Array.isArray(room.players) ? room.players : [];
+    UI.html('museSeats', players.slice().sort((a,b)=>(Number(a.seatIndex)||0)-(Number(b.seatIndex)||0)).map(p=>`<div>${String(Number(p.seatIndex)+1).padStart(2,'0')} · ${U.esc(p.name || '未命名')} · ${p.seatStatus === 'away' ? 'AWAY' : p.isBot ? 'BOT' : 'ONLINE'}</div>`).join('') || '—');
+    UI.html('museBeasts', rd && Array.isArray(rd.beasts) ? rd.beasts.map((b,i)=>`<span>${i+1}. ${U.esc(b.name)}</span>`).join('　') : '尚未抽出獸首');
+    const speeches = rd && Array.isArray(rd.speeches) ? rd.speeches.slice(-6) : [];
+    UI.html('museClaims', speeches.map(sp=>`<div>[${U.esc(sp.actorNameAtTime || sp.speakerName || '玩家')}] ${U.esc(sp.text || '')}</div>`).join('') || '尚無公開陳詞');
+    const results = rd && rd.voteResults;
+    UI.text('museVote', results ? `公開結算：${results.rank1 && results.rank1.name || '—'} / ${results.rank2 && results.rank2.name || '—'}` : room.status === 'voting' ? '投票進行中 · 票向與個人票單保密' : '尚未結算 · 票向保密');
+    UI.text('museMarkers', '個人標記仍由「順序」面板管理；不向其他玩家同步私有筆記。');
+    const events = [`房間狀態：${phase}`, `目前玩家：${players.length}/8`, rd ? `本回合獸首：${(rd.beasts || []).map(b=>b.name).join('、') || '尚未抽出'}` : '尚未開始回合'];
+    UI.html('museEvents', events.map(item=>`<div>› ${U.esc(item)}</div>`).join(''));
+    root.querySelectorAll('[data-muse-note]').forEach(node=>{ const key='gudong:muse-note:'+node.dataset.museNote; if (document.activeElement !== node) node.value=GD.store.get(key,'') || ''; });
+  }
 
   function renderIntel(room, me) {
     const box = UI.byId('intel');
