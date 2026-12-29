@@ -1777,25 +1777,34 @@
     const player = (room.players || []).find(item => item && String(item.id || '') === oldPlayerId);
     const name = String(player && player.name || '觀戰者');
     const observerId = getObserverId();
-    if (!observerId || observerId === oldPlayerId) throw new Error('無法建立獨立觀戰識別碼。');
+    if (!observerId || observerId === oldPlayerId) throw new Error('SPECTATOR_ID_INVALID：無法建立獨立觀戰識別碼。');
     Net.setMyId(observerId);
     Security.stop();
-    const observed = await originalJoin({
-      code: String(room.roomId), name, asMode: 'online',
-      spectatorOnly: true, requireExistingRoom: true, fillBots: false
-    });
-    if (!observed || !Net.isSpectator || !Net.isSpectator(observed) ||
-        (observed.players || []).some(item => String(item && item.id || '') === observerId) ||
-        !(observed.spectators || []).some(item => String(item && item.id || '') === observerId)) {
-      throw new Error('SPECTATOR_VERIFY_FAILED：觀戰註冊或房間資料驗證未完成。');
+    let lastError = null;
+    // Idempotent retry: the same per-tab observer ID updates the same presence row.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const observed = await originalJoin({
+          code: String(room.roomId), name, asMode: 'online',
+          spectatorOnly: true, requireExistingRoom: true, fillBots: false
+        });
+        if (!observed || !Net.isSpectator || !Net.isSpectator(observed) ||
+            (observed.players || []).some(item => String(item && item.id || '') === observerId) ||
+            !(observed.spectators || []).some(item => String(item && item.id || '') === observerId)) {
+          throw new Error('SPECTATOR_REGISTRATION_INVALID：觀戰者不得取得真人座位。');
+        }
+        GD.bus.emit('session-spectator-ready', {
+          roomId: String(room.roomId), observerId, diagnosticCode: 'SPECTATOR_READY',
+          message: String(reason || '此分頁已失去玩家座位，已切換為唯讀觀戰。')
+        });
+        return observed;
+      } catch (error) {
+        lastError = error;
+        if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 500));
+      }
     }
-    GD.bus.emit('session-spectator-ready', {
-      roomId: String(room.roomId), observerId, diagnosticCode: 'SPECTATOR_READY',
-      message: String(reason || '此分頁已失去玩家座位，已切換為唯讀觀戰。')
-    });
-    return observed;
+    throw new Error('SPECTATOR_RETRY_EXHAUSTED：' + String(lastError && lastError.message || lastError || '觀戰驗證失敗'));
   };
-
 
   Net.join = async options => {
     if (!options || options.asMode !== 'online') {
