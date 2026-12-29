@@ -1246,12 +1246,17 @@
     return { ok: true, duplicate: receiptResult.duplicate && markerResult.duplicate, replacedAbstention: !!receiptResult.replacedAbstention, serverConfirmed: true };
   }
 
+  // Player identity is scoped to this tab. localStorage is shared by every
+  // same-origin window, so using it here makes two independent players overwrite
+  // each other's playerId and nickname. Keep a new key to avoid reusing the old
+  // cross-tab identity during the staged rollout.
   function persistentPlayerId() {
     try {
-      let id = localStorage.getItem('gudong_v9_pid') || sessionStorage.getItem('gudong_v9_pid');
-      if (!id) id = U.uid('p');
-      localStorage.setItem('gudong_v9_pid', id);
-      sessionStorage.setItem('gudong_v9_pid', id);
+      let id = sessionStorage.getItem('gudong_v10_tab_pid');
+      if (!id) {
+        id = U.uid('p');
+        sessionStorage.setItem('gudong_v10_tab_pid', id);
+      }
       return id;
     } catch (e) { return U.uid('p'); }
   }
