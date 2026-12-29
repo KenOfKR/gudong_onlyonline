@@ -26,7 +26,6 @@ assert.doesNotMatch(consoleUi, /調整發言序，/,
 const versionMatch = config.match(/VERSION:\s*'([^']+)'/);
 assert.ok(versionMatch, 'application version must be declared in config.js');
 const version = versionMatch[1];
-const versionPattern = version.split('.').join('\\\\.');
-assert.match(index, new RegExp('v' + versionPattern));
-assert.match(sw, new RegExp('gudong-v' + versionPattern + '-shell'));
+assert.ok(index.includes('v' + version), 'index.html must display and load the configured version');
+assert.ok(sw.includes('gudong-v' + version + '-shell'), 'service worker cache must use the configured version');
 console.log('PASS borderless seat label typography and mobile copy regression for ' + version + '.');
