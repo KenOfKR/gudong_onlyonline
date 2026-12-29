@@ -242,8 +242,9 @@ assert(transactionGate.includes('playerAuth.map(item => item.uid)'),
   'the eight-human uniqueness check must count UID fields in the canonical object projection');
 assert(transactionGate.includes('開局授權檢查未通過：'),
   'a rejected start authorization must always publish a visible reason');
-assert(net.includes("code: 'START_PREFLIGHT_ROSTER_CHANGED'") &&
-  net.includes("code: 'START_PERMIT_ROSTER_MISMATCH'") &&
+assert(net.includes("failureCode = 'START_PREFLIGHT_ROSTER_CHANGED'") &&
+  net.includes("failureCode = 'START_PERMIT_ROSTER_MISMATCH'") &&
+  net.includes("code: failureCode") &&
   net.includes("GD.bus.emit('startfailure', failure)"),
   'start authorization failures must expose structured reason codes separately from toast text');
 assert(net.includes("code: 'START_TRANSACTION_CONDITION_FAILED'"),
