@@ -990,3 +990,48 @@ header.top .font-btn { white-space:nowrap; }
     overflow: visible; text-overflow: clip; font-size: 10px; line-height: 1.25;
   }
 }
+
+
+/* Seat-state labels: one transparent, large, centered label per physical seat. */
+.seat .seat-state-label {
+  position:absolute;
+  z-index:31;
+  top:50%;
+  left:50%;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-width:0;
+  max-width:calc(100% + 34px);
+  padding:0;
+  transform:translate(-50%,-50%);
+  border:0;
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+  font-family:inherit;
+  font-size:18px;
+  font-weight:900;
+  line-height:1.15;
+  letter-spacing:.08em;
+  white-space:nowrap;
+  text-shadow:0 1px 2px rgba(0,0,0,.72),0 0 4px rgba(255,255,255,.72);
+  pointer-events:none;
+}
+.seat .seat-state-label.is-empty { color:#dc2626; }
+.seat .seat-state-label.is-away { color:#2563eb; }
+.seat .seat-state-label.is-taken { color:#15803d; }
+.seat .seat-state-label.is-cooldown { color:#6b7280; font-size:14px; letter-spacing:0; }
+.seat .seat-state-label.is-request {
+  width:auto;
+  min-height:0;
+  margin:0;
+  padding:0;
+  color:#dc2626;
+  cursor:pointer;
+  pointer-events:auto;
+  appearance:none;
+  -webkit-appearance:none;
+}
+.seat .seat-state-label.is-request:hover,
+.seat .seat-state-label.is-request:focus-visible { color:#991b1b; text-decoration:underline; outline:0; }

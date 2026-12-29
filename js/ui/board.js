@@ -915,11 +915,11 @@
           const repairControl = canRepair
             ? `<button type="button" class="btn red gd-kick-btn" data-kick-id="${U.esc(backup.id)}" title="從安全快照修復並釋出此空席" style="position:absolute;bottom:-18px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 7px;font-size:10px;z-index:32">修復空席</button>`
             : '<span style="position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 7px;font-size:10px;z-index:32;background:#fff;color:#92400e;border:1px solid #d97706">待房主修復</span>';
-          seats += `<div class="seat empty" style="left:${left}%;top:${top}%"><div class="chip" style="background:${backupColor.hex};color:${backupColor.text};border-color:${backupColor.hex}"><small>${U.esc(backupColor.short || backupColor.name)}</small><span>空席</span></div>${repairControl}</div>`;
+          seats += `<div class="seat empty" style="left:${left}%;top:${top}%"><div class="chip" style="background:${backupColor.hex};color:${backupColor.text};border-color:${backupColor.hex}"><small>${U.esc(backupColor.short || backupColor.name)}</small></div><span class="seat-state-label is-empty">空</span>${repairControl}</div>`;
         } else if (room.status === 'waiting') {
           // A waiting room may legitimately have fewer than eight player rows.
           // These are ordinary joinable vacancies, not corrupted released seats.
-          seats += `<div class="seat empty" data-seat-index="${i}" style="left:${left}%;top:${top}%"><div class="chip"><small>第 ${i + 1} 席</small><span>空席</span></div></div>`;
+          seats += `<div class="seat empty" data-seat-index="${i}" style="left:${left}%;top:${top}%"><div class="chip"><small>第 ${i + 1} 席</small></div><span class="seat-state-label is-empty">空</span></div>`;
         } else {
           // During an active game, a missing physical seat must have a trusted
           // seatBackup; without it, keep the integrity warning visible.
@@ -971,12 +971,17 @@
         }, Math.max(0, 2000 - (Date.now() - takenAt)) + 20);
         seatTakenFlashTimers.set(takenKey, timer);
       }
+      const takeoverWindow = ['playing', 'discussion', 'voting', 'person_voting'].includes(String(room.status || ''));
+      const canRequestVacantSeat = Net.mode() === 'online' && takeoverWindow &&
+        seatStatus === 'vacant' && !isPlayer;
+      // Exactly one primary seat-state label is rendered: an applicant sees
+      // the actionable 坐下 label instead of a second 空 label.
       const seatStatusStamp = seatStatus === 'away'
-        ? '<span style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#fff;color:#1d4ed8;border:2px solid #2563eb;padding:2px 8px;font-size:10px;font-weight:900;z-index:31">暫離</span>'
-        : seatStatus === 'vacant'
-          ? '<span style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#fff;color:#dc2626;border:2px solid #dc2626;border-radius:50%;padding:3px 7px;font-size:10px;font-weight:900;z-index:31">空</span>'
+        ? '<span class="seat-state-label is-away">暫離</span>'
+        : seatStatus === 'vacant' && !canRequestVacantSeat
+          ? '<span class="seat-state-label is-empty">空</span>'
           : showTaken
-            ? '<span style="position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);white-space:nowrap;background:#166534;color:#fff;border:1px solid #86efac;border-radius:8px;padding:2px 7px;font-size:10px;font-weight:900;z-index:31">已接手</span>'
+            ? '<span class="seat-state-label is-taken">已接手</span>'
             : '';
       const publicCooldownUntil = Number((room.seatTakeoverCooldowns || {})[String(Net.myId || '')] || 0);
       const localCooldownUntil = Number(seatRequestCooldowns.get(String(Net.myId || '')) || 0);
@@ -991,11 +996,10 @@
         }, cooldownMs + 30);
         seatTakenFlashTimers.set(cooldownTimerKey, timer);
       }
-      const takeoverWindow = ['playing', 'discussion', 'voting', 'person_voting'].includes(String(room.status || ''));
-      const requestSeatControl = Net.mode() === 'online' && takeoverWindow && seatStatus === 'vacant' && !isPlayer
+      const requestSeatControl = canRequestVacantSeat
         ? cooldownMs > 0
-          ? `<span style="position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 8px;font-size:10px;z-index:32;background:#fff;color:#6b7280;border:1px solid #9ca3af">冷卻中 ${Math.ceil(cooldownMs / 1000)} 秒</span>`
-          : `<button type="button" class="btn gd-seat-request-btn" data-seat-request-id="${U.esc(p.id)}" style="position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 8px;font-size:10px;z-index:32;background:#fff;color:#dc2626;border:1px solid #dc2626">坐下</button>`
+          ? `<span class="seat-state-label is-cooldown">冷卻 ${Math.ceil(cooldownMs / 1000)} 秒</span>`
+          : `<button type="button" class="seat-state-label is-request gd-seat-request-btn" data-seat-request-id="${U.esc(p.id)}" aria-label="申請坐下">坐下</button>`
         : '';
       const hostCanReview = Net.mode() === 'online' && takeoverWindow && onlineCoordinator && !!me &&
         String(room.hostId || '') === String(me.id || '') && seatRequest && seatStatus === 'vacant';

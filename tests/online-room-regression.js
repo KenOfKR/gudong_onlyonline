@@ -307,8 +307,8 @@ assert.match(home, /catch \(e\) \{[\s\S]{0,180}加入失敗：/,
   'the join UI must display the original error message to the user');
 assert.match(home, /enter\(el\.dataset\.mode === 'solo' \? 'solo' : 'online', false, el\.dataset\.mode !== 'solo'\)/,
   'joining from the lobby must require the existing room instead of silently creating a new host room');
-assert.match(board, /else if \(room\.status === 'waiting'\)[\s\S]*?空席/,
-  'ordinary empty slots in a waiting room must render as indexed joinable vacancies, not data anomalies');
+assert.match(board, /else if \(room\.status === 'waiting'\)[\s\S]*?seat-state-label is-empty[^>]*>空/,
+  'ordinary empty slots in a waiting room must render as indexed vacancies with the new centered transparent state label');
 assert.match(board, /During an active game, a missing physical seat must have a trusted/,
   'active-game missing seats must retain the integrity warning unless a trusted seatBackup exists');
 assert.match(board, /room\.currentTurnPlayerId/,
@@ -328,7 +328,7 @@ assert.match(board, /房主已拒絕你的接任申請/,
 
 assert.match(index, /VERSION\.txt\?check=/,
   'the client must compare its loaded version with an uncached release marker');
-assert.match(index, /v10\.11\.75/);
+assert.match(index, /v10\.11\.76/);
 assert.match(home, /enterInFlight/,
   'duplicate join clicks must be serialized in the UI');
 assert.match(home, /replace\(\/\\D\/g/,

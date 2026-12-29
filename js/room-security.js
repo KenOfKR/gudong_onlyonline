@@ -68,10 +68,23 @@
     }
   }
 
+  // A revoked or stale seat binding must not strand an authenticated user at
+  // the join screen. These explicit authorization denials are safe to downgrade
+  // to read-only observation; transport, malformed-room and unrelated failures
+  // remain hard errors. Each tab receives its own observer ID below.
   function isNewMidGameJoinRejection(error) {
-    return !!(error && Number(error.status) === 409 &&
-      String(error.path || '') === '/v1/seat/ensure' &&
-      [MID_GAME_JOIN_REJECTION, OWN_SEAT_REJOIN_REJECTION].includes(String(error.message || '')));
+    const path = String(error && error.path || '');
+    const status = Number(error && error.status || 0);
+    const message = String(error && error.message || '');
+    const safeObserverFallbacks = [
+      MID_GAME_JOIN_REJECTION,
+      OWN_SEAT_REJOIN_REJECTION,
+      '原座位目前無法恢復，改以唯讀觀戰身分重新加入。',
+      '此座位目前沒有有效的重新加入或 Bot 取回授權。',
+      'Firebase UID 與座位綁定不一致，已拒絕使用此座位。'
+    ];
+    return !!(error && (status === 403 || status === 409) &&
+      path === '/v1/seat/ensure' && safeObserverFallbacks.includes(message));
   }
 
   async function readRoomForSpectating(code) {
