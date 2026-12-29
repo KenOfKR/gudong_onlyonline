@@ -31,7 +31,7 @@ const roomRules = section(rules, 'match /GudongOnlineGame/{roomId} {', 'match /G
 for (const helper of [
   'roomSecurityExists', 'roomServerFieldsUnchanged', 'isLegacyRoomDocumentId',
   'legacyRoomCodeMatches', 'isLegacyRootlessRoom', 'isLegacyRoomCreate',
-  'isNewV9RoomCreate', 'isLegacyWaitingRoomJoin', 'isLegacyWaitingToRolesStart',
+  'isNewV9RoomCreate', 'isLegacyWaitingRoomJoin', 'isLegacyRootlessRoomUpdate', 'isLegacyWaitingToRolesStart',
   'isLegacyRolesToPlayingStart', 'isLegacyRootlessStartTransition', 'isLegacyParticipant', 'isLeavingWaitingLobby',
   'isStartingGameplay', 'hasValidWorkerStartPermit'
 ]) {
@@ -81,14 +81,12 @@ assert.match(updateRule, /roomServerFieldsUnchanged\(\)/,
   'all room updates must protect Worker-owned lifecycle fields');
 assert.match(roomRules, /function isLegacyRootlessRoomDocument\(\)/,
   'legacy private documents must be tied to the root-less parent room');
-assert.match(roomRules, /function isLegacyPrivateCoordinatorWrite\(\)/,
-  'legacy role documents may only be written by the host during waiting -> roles');
+assert.match(roomRules, /function isLegacyPrivateWrite\(\)/,
+  'legacy role documents and _roleHistory must use the original hostAuthUid/getAfter write contract');
 assert.match(roomRules, /function isLegacyPrivateRead\(\)/,
   'legacy players must be able to read only their own private role and waiting-stage history');
-assert.match(updateRule, /isLegacyWaitingRoomJoin\(\)/,
-  'legacy waiting-room joins must remain supported');
-assert.match(updateRule, /isLegacyRootlessStartTransition\(\)/,
-  'legacy root-less clients may use only the two explicitly modelled start transitions');
+assert.match(updateRule, /isLegacyRootlessRoomUpdate\(\)/,
+  'authenticated root-less legacy clients must retain the original full room-state write contract');
 const legacyStart = section(roomRules, 'function isLegacyWaitingToRolesStart() {', 'function isLeavingWaitingLobby() {');
 assert.match(legacyStart, /isLegacyRootlessRoom\(\)/,
   'legacy start transitions must require a root-less legacy document');
@@ -100,10 +98,10 @@ assert.match(legacyStart, /hasOnly\(\[/,
   'legacy start transitions must restrict changed fields');
 assert.match(legacyStart, /hostAuthUid',\s*''\) == request\.auth\.uid/,
   'only the legacy host may deal roles');
-assert.match(legacyStart, /isLegacyParticipant\(resource\.data\.get\('players'/,
-  'only a seated legacy participant may finalize roles -> playing');
+assert.match(roomRules, /afterRoom\.get\('hostAuthUid',\s*''\) == request\.auth\.uid/,
+  'legacy private role transaction must authorize the original host through getAfter');
 assert.match(updateRule, /hasValidWorkerStartPermit\(\)/,
-  'leaving waiting or entering playing must retain the Worker permit gate');
+  'v9 and other non-legacy transitions must retain the Worker permit gate');
 assert.match(roomRules, /request\.resource\.data\.get\('status',\s*''\)\s*==\s*'playing'/,
   'Worker permit predicate must bind the requested state to playing');
 

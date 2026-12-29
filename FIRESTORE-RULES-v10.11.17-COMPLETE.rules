@@ -470,6 +470,10 @@ service cloud.firestore {
           && !roomSecurityExists()
           && legacyRoomCodeMatches(resource.data);
       }
+      function isLegacyRootlessRoomUpdate() {
+        return isLegacyRootlessRoom()
+          && legacyRoomCodeMatches(request.resource.data);
+      }
       function isLegacyRootlessRoomDocument() {
         let parentRoom = get(roomPath(roomId)).data;
         return isLegacyRoomDocumentId()
@@ -634,8 +638,7 @@ service cloud.firestore {
       allow update: if request.auth != null
         && !roomForceClosed()
         && roomServerFieldsUnchanged()
-        && (isLegacyWaitingRoomJoin()
-          || isLegacyRootlessStartTransition()
+        && (isLegacyRootlessRoomUpdate()
           || (!(isLeavingWaitingLobby() || isStartingGameplay()) || hasValidWorkerStartPermit()));
       allow delete: if request.auth != null && !roomForceClosed();
 
@@ -647,28 +650,14 @@ service cloud.firestore {
               || parentRoom.get('botClaimAuthUid', {}).get(playerId, '') == request.auth.uid
               || (playerId == '_roleHistory' && parentRoom.get('status', '') == 'waiting'));
         }
-        function isLegacyPrivateOwnerWrite() {
-          return isLegacyRootlessRoomDocument()
-            && playerId != '_roleHistory'
-            && request.resource.data.get('playerId', '') == playerId
-            && request.resource.data.get('authUid', '') == request.auth.uid
-            && request.resource.data.keys().hasOnly([
-              'playerId', 'authUid', 'role', 'confusedRound', 'knownTeammate', 'assignedAt'
-            ]);
-        }
-        function isLegacyPrivateCoordinatorWrite() {
-          let beforeRoom = get(roomPath(roomId)).data;
+        // Match the legacy index.html rule contract: a player may create/update
+        // their own role doc by authUid; the host may write all role docs and
+        // _roleHistory when hostAuthUid is present in the post-transaction room.
+        function isLegacyPrivateWrite() {
           let afterRoom = getAfter(roomPath(roomId)).data;
           return isLegacyRootlessRoomDocument()
-            && beforeRoom.get('status', '') == 'waiting'
-            && afterRoom.get('status', '') == 'roles'
-            && afterRoom.get('hostAuthUid', '') == request.auth.uid
-            && (playerId == '_roleHistory'
-              ? request.resource.data.keys().hasOnly(['history', 'sessionIndex', 'updatedAt'])
-              : request.resource.data.get('playerId', '') == playerId
-                && request.resource.data.keys().hasOnly([
-                  'playerId', 'authUid', 'role', 'confusedRound', 'knownTeammate', 'assignedAt'
-                ]));
+            && (request.resource.data.get('authUid', '') == request.auth.uid
+              || afterRoom.get('hostAuthUid', '') == request.auth.uid);
         }
         allow read: if request.auth != null && (
           playerId.matches('^mock_p_.*')
@@ -678,13 +667,13 @@ service cloud.firestore {
               && get(gameOverSealPath(roomId, roomData(roomId).gameId)).data.gameId == roomData(roomId).gameId)
           || isLegacyPrivateRead()
         );
-        allow write: if request.auth != null && (
+        allow create, update: if request.auth != null && (
           isBoundRoomPlayer(roomId, playerId)
           || isRoomCoordinator(roomId)
-          || playerId.matches('^mock_p_.*') && isRoomCoordinator(roomId)
-          || isLegacyPrivateOwnerWrite()
-          || isLegacyPrivateCoordinatorWrite()
+          || (playerId.matches('^mock_p_.*') && isRoomCoordinator(roomId))
+          || isLegacyPrivateWrite()
         );
+        allow delete: if false;
       }
 
       // Phase A: ballot-free commitments. Coordinator can count submissions,

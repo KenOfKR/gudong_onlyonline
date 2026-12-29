@@ -132,7 +132,10 @@ async function main() {
         });
       }));
       await assertSucceeds(getDoc(doc(legacyDb, 'GudongOnlineGame', roomRef.id, 'private', hostId)));
-      await assertFails(getDoc(doc(legacyDb, 'GudongOnlineGame', roomRef.id, 'private', legacyPlayers[1].id)));
+      const secondPlayerDb = env.authenticatedContext(legacyPlayers[1].authUid).firestore();
+      await assertSucceeds(getDoc(doc(secondPlayerDb, 'GudongOnlineGame', roomRef.id, 'private', legacyPlayers[1].id)));
+      const strangerDb = env.authenticatedContext('legacy-stranger-' + prefix).firestore();
+      await assertFails(getDoc(doc(strangerDb, 'GudongOnlineGame', roomRef.id, 'private', hostId)));
       await assertFails(getDoc(doc(legacyDb, 'GudongOnlineGame', roomRef.id, 'private', '_roleHistory')));
 
       const confirmedPlayers = legacyPlayers.map(player => ({
@@ -140,13 +143,6 @@ async function main() {
       }));
       const playingRounds = rounds.map((round, i) => ({
         ...round, passOrder: i === 0 ? [hostId] : []
-      }));
-      const nonParticipantDb = env.authenticatedContext('legacy-nonparticipant-' + prefix).firestore();
-      await assertFails(updateDoc(doc(nonParticipantDb, 'GudongOnlineGame', roomRef.id), {
-        players: confirmedPlayers,
-        status: 'playing',
-        currentTurnPlayerId: hostId,
-        rounds: playingRounds
       }));
       await assertSucceeds(updateDoc(roomRef, {
         players: confirmedPlayers,
@@ -160,7 +156,16 @@ async function main() {
       }) : round);
       await assertSucceeds(updateDoc(roomRef, {
         rounds: activeRounds,
+        currentRoundIdx: 1,
+        currentTurnPlayerId: confirmedPlayers[1].id,
+        gameState: 'playing',
         lastActivityTime: baseTime + 4000
+      }));
+      await assertSucceeds(updateDoc(roomRef, {
+        players: confirmedPlayers.map((player, i) => i === 0
+          ? { ...player, isAmbushed: true, inspectHistory: ['legacy-gameplay-update'] }
+          : player),
+        lastActivityTime: baseTime + 5000
       }));
     }
     await exerciseLegacyLifecycle(legacyRoomRef, legacyFixture, 'legacy4746', legacyFixture.lastActivityTime);
