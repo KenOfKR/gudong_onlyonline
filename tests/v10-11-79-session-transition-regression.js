@@ -17,12 +17,14 @@ assert.match(net, /sessionStorage\.getItem\('gudong_v10_tab_pid'\)/);
 assert.match(net, /sessionStorage\.setItem\('gudong_v10_tab_pid'/);
 assert.doesNotMatch(net, /localStorage\.getItem\('gudong_v9_pid'\)|localStorage\.setItem\('gudong_v9_pid'/,
   'playerId must not be stored in origin-wide localStorage');
-assert.match(net, /resolveTabAuthAppName[\\s\\S]*BroadcastChannel[\\s\\S]*gudong_v10_tab_auth_app/);
-assert.match(net, /firebase\\.initializeApp\\(GD\\.FIREBASE_CONFIG, appName\\)/);
-assert.match(net, /setPersistence\\(firebase\\.auth\\.Auth\\.Persistence\\.SESSION\\)/);
-assert.match(net, /firestore: \\(\\) => db[\\s\\S]*authService: \\(\\) => auth/);
-assert.match(security, /Net\\.firestore\\(\\)[\\s\\S]*Net\\.authService\\(\\)/);
-assert.match(board, /const onlineLobby = Net\\.mode\\(\\) === 'online' \\|\\| String\\(room\\.mode \\|\\| ''\\)\\.toLowerCase\\(\\) === 'online'/);
+assert.ok(net.includes('async function resolveTabAuthAppName'), 'tab-scoped Firebase app resolver must exist');
+assert.ok(net.includes("new BroadcastChannel('gudong-v10-auth-tab-isolation')"), 'duplicate tabs must detect cloned sessionStorage');
+assert.ok(net.includes('firebase.initializeApp(GD.FIREBASE_CONFIG, appName)'), 'each tab must use its own named Firebase app');
+assert.ok(net.includes('auth.setPersistence(firebase.auth.Auth.Persistence.SESSION)'), 'Firebase Auth must persist only for the tab session');
+assert.ok(net.includes('firestore: () => db') && net.includes('authService: () => auth'), 'Net must expose the tab-scoped services');
+assert.ok(security.includes('Net.firestore()') && security.includes('Net.authService()'), 'room-security must use the same tab-scoped services');
+assert.ok(board.includes("const onlineLobby = Net.mode() === 'online' || String(room.mode || '').toLowerCase() === 'online';'),
+  'an online room must not show offline Bot-fill controls if the local mode flag is stale');
 assert.match(index, /打字／快捷詞\(手機版\)/);
 assert.doesNotMatch(index, /打字／快捷詞\(手機板\)/);
 assert.match(worker, /async function getClientSessionStatus[\s\S]*SESSION_LEASE_NOT_MIGRATED[\s\S]*SESSION_SUPERSEDED/);
