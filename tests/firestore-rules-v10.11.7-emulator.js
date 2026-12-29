@@ -43,6 +43,28 @@ async function main() {
   });
 
   try {
+    // Cross-version compatibility: the older gudong_online Pages client uses
+    // root-less GudongOnlineGame/room_<code> documents and joins by updating
+    // players + lastActivityTime while status remains waiting. These writes
+    // must remain valid under the shared Rules deployed by gudong_onlyonline.
+    const legacyFixture = JSON.parse(fs.readFileSync(
+      path.join(__dirname, 'fixtures/gudong-online-legacy-room.json'), 'utf8'
+    ));
+    const legacyUid = 'legacy-anonymous-auth-regression';
+    const legacyDb = env.authenticatedContext(legacyUid).firestore();
+    const legacyRoomRef = doc(legacyDb, 'GudongOnlineGame', 'room_4746');
+    await assertSucceeds(setDoc(legacyRoomRef, legacyFixture));
+    await assertSucceeds(updateDoc(legacyRoomRef, {
+      players: legacyFixture.players.concat([{
+        id: 'p_legacy_joiner', name: 'legacy-joiner',
+        authUid: 'legacy-joiner-uid', seatIndex: 1, readyToStart: false
+      }]),
+      lastActivityTime: legacyFixture.lastActivityTime + 1000
+    }));
+    await assertFails(updateDoc(legacyRoomRef, {
+      lastActivityAt: Date.now()
+    }));
+
     await env.withSecurityRulesDisabled(async context => {
       const db = context.firestore();
       await setDoc(doc(db, 'GudongOnlineGame', roomDocId), {
