@@ -2269,24 +2269,9 @@
               const permitExpiry = permit && permit.expiresAt && typeof permit.expiresAt.toMillis === 'function'
                 ? permit.expiresAt.toMillis()
                 : (Date.parse(String(permit && permit.expiresAt || '')) || Number(permit && permit.expiresAt) || 0);
-              const permitIds = permit && Array.isArray(permit.playerIds) ? permit.playerIds.map(String) : [];
-              const permitAuth = permit && Array.isArray(permit.playerAuth)
-                ? permit.playerAuth.map(item => ({
-                    id: String(item && item.id || ''),
-                    uid: String(item && item.uid || '')
-                  })) : [];
-              const permitLobby = permit && Array.isArray(permit.lobbyPlayers)
-                ? permit.lobbyPlayers.map(player => ({
-                    id: String(player && player.id || ''),
-                    name: String(player && player.name || ''),
-                    isBot: !!(player && player.isBot === true),
-                    seatStatus: String(player && player.seatStatus || 'active'),
-                    seatIndex: player && player.seatIndex !== null && player.seatIndex !== undefined &&
-                      Number.isInteger(Number(player.seatIndex)) && Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8
-                      ? Number(player.seatIndex) : null,
-                    replacedHumanId: String(player && player.replacedHumanId || ''),
-                    reclaimable: !!(player && player.reclaimable === true)
-                  })) : [];
+              const permitRosterMatches = !!(security &&
+                typeof security.isStartPermitRosterMatch === 'function' &&
+                security.isStartPermitRosterMatch(base, permit));
               const seatIndexes = players.map(player => Number(player && player.seatIndex));
               const exactlyEightHumans = players.length === 8 &&
                 players.every(player => player && player.isBot !== true &&
@@ -2295,7 +2280,7 @@
                   Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8 &&
                   String(player.authUid || '') !== '') &&
                 new Set(playerIds).size === 8 &&
-                new Set(playerAuth.map(item => item[1])).size === 8 &&
+                new Set(playerAuth.map(item => item.uid)).size === 8 &&
                 new Set(seatIndexes).size === 8;
               const activeSeatSetValid = Number(authority && authority.activeSeats || 0) === 8 &&
                 Number(authority && authority.pendingSeats || 0) === 0 &&
@@ -2309,13 +2294,13 @@
                 String(permit && permit.hostUid || '') === uid &&
                 String(permit && permit.hostPlayerId || '') === String(base.hostId || '') &&
                 String(permit && permit.roomId || '') === String(base.roomId || ''));
+              // The permit seals the actual eight-seat roster, not the entire
+              // room document revision. Presence/observer heartbeats may advance
+              // rev without changing any player identity or seat authorization.
               const permitMatchesRoster = !!(permit &&
                 Number(permit.schema) === 1 &&
-                Number(permit.roomRev) === Number(base.rev || 0) &&
                 permitExpiry > Date.now() &&
-                JSON.stringify(permitIds) === JSON.stringify(playerIds) &&
-                JSON.stringify(permitAuth) === JSON.stringify(playerAuth) &&
-                JSON.stringify(permitLobby) === JSON.stringify(lobbyPlayers));
+                permitRosterMatches);
               if (!trustedRootSnap || !trustedRootSnap.exists || !audit.ok || !samePreflightRoster ||
                   !exactlyEightHumans || !activeSeatSetValid || !trustedHost ||
                   !permitMatchesRoster || String(base.status || '') !== 'waiting' ||
