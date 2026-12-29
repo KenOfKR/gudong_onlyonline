@@ -226,3 +226,12 @@ test('Worker CORS accepts both local development and the configured GitHub Pages
   }), env);
   assert.equal(rejected.status, 403);
 });
+
+test('per-tab session IDs are bounded and validated before claiming trusted leases', () => {
+  const valid = 'sess_0123456789abcdef0123456789abcdef';
+  assert.equal(__test.validateClientSessionId(valid), valid);
+  for (const invalid of ['', 'short', 'session with spaces', 'x'.repeat(101)]) {
+    assert.throws(() => __test.validateClientSessionId(invalid), error =>
+      error && error.code === 'SESSION_ID_INVALID');
+  }
+});
