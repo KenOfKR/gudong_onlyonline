@@ -1,108 +1,493 @@
 /* ============================================================================
- * config.js — 靜態設定與資料表（雙環境相容：Browser + Node.js）
+ * ui/speech.js — 發言面板
+ *   1) 打字與快捷詞區常駐展開，非自己回合也能隨時打字或點選快捷詞/座位預備草稿。
+ *   2) 還沒輪到自己時，「送出發言」與「直接過」按鈕同麥克風一樣呈現淡色鎖定狀態。
+ *   3) 輪到自己並按下「送出發言」時，觸發 2.5 秒延遲倒數動畫（可立即送出或取消）。
  * ========================================================================== */
-(function (root) {
+(function (GD) {
   'use strict';
-  // 確保在 Node.js (global) 或 瀏覽器 (window) 都能建立 GD 命名空間
-  const GD = root.GD || (root.GD = {});
+  const { U, UI, Net, Engine, Voice } = GD;
 
-  GD.CONFIG = {
-    VERSION: '10.11.87',
-    // Set to the deployed gudong-room-auth Worker URL before enabling online rooms.
-    ROOM_AUTH_URL: 'https://gudong-room-auth.gjack61112.workers.dev',
-    PROXY_URL: 'https://gudong-proxy.gjack61112.workers.dev',
-    GEMINI_MODELS: ['gemini-3.8-flash', 'gemini-3.5-flash-lite'],
-    GEMINI_TIMEOUT_MS: 30000,
-    GEMINI_TOTAL_TIMEOUT_MS: 60000,
-    GEMINI_TASK_WATCHDOG_MS: 85000,
-    GEMINI_DECISION_TEMPERATURE: 1.0,
-    GEMINI_SPEECH_TEMPERATURE: 1.0,
-    GEMINI_VOTE_TEMPERATURE: 1.0,
-    GEMINI_DEFAULT_THINKING_LEVEL: 'medium',
-    GEMINI_MAX_ATTEMPTS: 3,
-    GEMINI_SPEECH_MAX_GENERATIONS: 3,
-    GEMINI_SPEECH_MAX_HTTP_ATTEMPTS: 3,
-    GEMINI_SPEECH_MAX_OUTPUT_TOKENS: 2400,
-    GEMINI_TURN_MAX_OUTPUT_TOKENS: 1800,
-    GEMINI_VOTE_MAX_OUTPUT_TOKENS: 700,
-    // Client-side safety rails: reserve part of the user's NT$150 credit and prevent runaway retries.
-    // Billing is enforced by Google; these are local estimated-spend/request caps, not a billing lock.
-    GEMINI_MAX_COST_PER_GAME_TWD: 120,
-    GEMINI_MAX_LIFETIME_COST_TWD: 140,
-    GEMINI_MAX_HTTP_ATTEMPTS_PER_GAME: 240,
-    GEMINI_MAX_LIFETIME_HTTP_ATTEMPTS: 600,
-    GEMINI_ESTIMATED_USD_TWD: 32.5,
-    GEMINI_PRICING_USD_PER_MILLION: {
-      'gemini-3.8-flash': { input: 0.75, output: 3.75, cachedInput: 0.075 },
-      'gemini-3.5-flash-lite': { input: 0.30, output: 2.50, cachedInput: 0.03 }
-    },
-    GEMINI_PRICING_USD_PER_MILLION_AFTER_2027_01_01: {
-      'gemini-3.8-flash': { input: 1.50, output: 7.50, cachedInput: 0.15 },
-      'gemini-3.5-flash-lite': { input: 0.30, output: 2.50, cachedInput: 0.03 }
-    },
-    GEMINI_COOLDOWN_MS: 20000,
-    GEMINI_CIRCUIT_FAILURES: 3,
-    GEMINI_CIRCUIT_OPEN_MS: 30000,
-    ROOM_COLLECTION: 'GudongOnlineGame',
-    ROOM_PREFIX: 'v9_room_',
-    ROOM_STALE_MS: 10 * 60 * 1000,
-    LOBBY_REFRESH_MS: 30 * 1000,
-    CHIPS_PER_ROUND: 2,
-    WIN_SCORE: 6,
-    BOT_DELAY_MS: { turn: 700, speech: 900, vote: 350 },
-    SPEECH_SEND_DELAY_MS: 1000,
-    STORAGE: {
-      name: 'gudong_v9_name', room: 'gudong_v9_room_',
-      genes: 'gudong_v9_bot_genes', useGemini: 'gudong_v9_use_gemini',
-      tts: 'gudong_v9_tts', ttsSettings: 'gudong_v10_tts_settings',
-      turnNotify: 'gudong_v10_turn_notify'
+  let myTurn = false;
+  let sendTimer = null;
+  let activeVoiceMode = null;
+  let pendingVoiceCommand = null;
+  let publishingSubtitle = false;
+
+  const mic = () => UI.byId('mic');
+
+  function cancelPendingSend() {
+    if (sendTimer) {
+      clearTimeout(sendTimer);
+      sendTimer = null;
+    }
+    const sendBar = UI.byId('sendBar');
+    if (sendBar) {
+      sendBar.classList.remove('counting');
+      sendBar.hidden = true;
+    }
+  }
+
+  /* ---------------- 渲染 ---------------- */
+  UI.renderSpeechPanel = function (room, me, rd) {
+    const sp = U.byId(room, room.currentSpeakerId);
+    const nowMyTurn = !!(me && room.status === 'discussion' && sp && sp.id === me.id);
+    if (!nowMyTurn && myTurn) {
+      cancelPendingSend();
+    }
+    myTurn = nowMyTurn;
+
+    const hint = UI.byId('turnHint');
+    let t = '非發言階段，您可先在下方預打草稿，輪到您時即可送出。';
+    if (room.status === 'discussion') {
+      t = myTurn
+        ? '📢 輪到您了！可使用語音或下方打字框，確認後按「送出發言」。'
+        : (sp && sp.isBot
+          ? '🤖 電腦玩家正在準備發言，您可先在下方預打草稿。'
+          : `🗣️ 目前由【${sp ? sp.name : ''}】發言，您可先在下方預打草稿。`);
+    } else if (room.status === 'voting' || room.status === 'person_voting') {
+      t = '發言已結束，請在操作台進行投票。';
+    }
+    if (hint && hint.textContent !== t) hint.textContent = t;
+    if (hint) hint.className = 'note' + (myTurn ? ' evil' : '');
+
+    // 麥克風狀態
+    const m = mic();
+    if (m) {
+      m.disabled = !myTurn || !Voice.supported;
+      if (!Voice.isListening()) {
+        m.textContent = !Voice.supported ? '🎙️ 此瀏覽器不支援語音（請直接打字）' : '🎙️ 點擊開啟語音輸入（轉文字）';
+      }
+    }
+
+    // 送出發言與直接過按鈕：還沒輪到時鎖定並轉淡色
+    const btnType = UI.byId('btnSpeakType');
+    const btnPass = UI.byId('btnSpeakPass');
+    [btnType, btnPass].forEach(btn => {
+      if (!btn) return;
+      btn.disabled = !myTurn;
+      btn.style.opacity = myTurn ? '1' : '0.4';
+      btn.style.cursor = myTurn ? 'pointer' : 'not-allowed';
+    });
+
+    // 公開字幕改為手動輸入；不依賴瀏覽器語音辨識或麥克風權限。
+    const activeRoom = ['playing', 'discussion', 'voting', 'person_voting'].includes(room.status);
+    const canPublishSubtitle = !!(me && !me.isBot && activeRoom);
+    const canVoice = !!(me && !me.isBot && activeRoom && Voice.supported);
+    const subtitleInput = UI.byId('publicSubtitleInput');
+    const subtitleBtn = UI.byId('publicSubtitleBtn');
+    const commandBtn = UI.byId('voiceCommandBtn');
+    if (subtitleInput) subtitleInput.disabled = !canPublishSubtitle;
+    if (subtitleBtn) subtitleBtn.disabled = !canPublishSubtitle;
+    if (commandBtn) { commandBtn.disabled = !canVoice; commandBtn.classList.toggle('on', activeVoiceMode === 'command'); }
+    renderVoiceTranscriptLog(room, rd || U.curRound(room));
+
+    // 常駐顯示打字與快捷詞區
+    const typeBox = UI.byId('typeBox');
+    if (typeBox) UI.show(typeBox, true);
+
+    const curRd = rd || U.curRound(room);
+    // 獸首真假快捷詞只在正式開局後顯示，名稱與順序完全依當回合四尊資料。
+    // 不硬編「牛」，也不按生肖表重排；保留牌桌陣列順序並去除異常重複值。
+    const gameHasStarted = ['playing', 'discussion', 'voting', 'person_voting', 'gameover'].includes(room.status);
+    const seenBeastNames = new Set();
+    const uniqueBeastNames = gameHasStarted && curRd && Array.isArray(curRd.beasts)
+      ? curRd.beasts
+        .map(beast => String(beast && beast.name || '').trim())
+        .filter(name => {
+          if (!name || seenBeastNames.has(name)) return false;
+          seenBeastNames.add(name);
+          return true;
+        })
+      : [];
+    const beastQuickPhrases = uniqueBeastNames.flatMap(name => [
+      `<button class="btn red" data-act="quick" data-arg="【${U.esc(name)}】真，">${U.esc(name)}真</button>`,
+      `<button class="btn ink" data-act="quick" data-arg="【${U.esc(name)}】假，">${U.esc(name)}假</button>`
+    ]);
+    // 非獸首固定快捷詞仍可在大廳預打；獸首真假按鈕不會在未開局時出現。
+    const fixedQuickPhrases = [
+      '<button class="btn" data-act="quick" data-arg="我被偷襲，">我被偷襲</button>',
+      '<button class="btn" data-act="quick" data-arg="我驗不到，">我驗不到</button>',
+      '<button class="btn" data-act="quick" data-arg="大家一起投【">號召大家投</button>',
+      '<button class="btn" data-act="quick" data-arg="老朝奉大家一起投">老朝奉投…</button>',
+      '<button class="btn" data-act="quick" data-arg="許願大家一起投">許願投…</button>',
+      '<button class="btn" data-act="quick" data-arg="方震大家一起投">方震投…</button>'
+    ];
+    UI.html('quick', [...beastQuickPhrases, ...fixedQuickPhrases].join(''));
+
+    // Shortcuts stay inside the speech composer; never move into the hidden left column.
+    const quick = UI.byId('quick');
+    if (quick && typeBox && quick.parentElement !== typeBox) {
+      typeBox.insertBefore(quick, typeBox.querySelector('.row'));
     }
   };
 
-  GD.FIREBASE_CONFIG = {
-    apiKey: 'AIzaSyDYjZgkYowjqDt0tidAF5sgLlLAdU7Jhxw',
-    authDomain: 'gudong-787878.firebaseapp.com',
-    projectId: 'gudong-787878',
-    storageBucket: 'gudong-787878.firebasestorage.app',
-    messagingSenderId: '294046765776',
-    appId: '1:294046765776:web:e06dd1494009e6339784d5'
+  GD.bus.on('thinking', t => {
+    if (!t) { UI.html('thinking', ''); return; }
+    const phase = ({ turn: '傳牌／技能／查驗行動', speech: '公開發言', vote: '獸首投票', person_vote: '最終人物指認' })[t.taskType] || '自主決策';
+    if (t.waiting) {
+      if (t.exhausted) {
+        const requestTooLarge = t.failureCode === 'REQUEST_TOO_LARGE';
+        const message = requestTooLarge
+          ? '⚠️ Gemini 請求內容過大（HTTP 413），已停止對同一份內容反覆重送。'
+          : '⏳ 電腦玩家這一步暫時未完成。';
+        const button = t.retryAvailable
+          ? '<button class="btn xs jade" data-act="retryGeminiSpeech" style="margin-left:6px">重新嘗試</button>'
+          : requestTooLarge
+            ? '<span class="xs mute">請求仍超過代理限制；請先縮短公開發言內容或提示上下文，再重新嘗試。</span>'
+            : '<span class="xs mute">此 Bot 已耗盡安全重試額度，系統保留本局且不會代替它編票。</span>';
+        UI.html('thinking', `<span>${message}</span> ${button}`);
+      } else {
+        const progress = t.progress && t.progress.total > 0 ? `（AI 決策 ${Math.min(t.progress.completed, t.progress.total)}/${t.progress.total}）` : '';
+        UI.text('thinking', `⏳ 電腦玩家正在整理${phase}${progress}，請稍候。`);
+      }
+      return;
+    }
+    const progress = t.progress && t.progress.total > 0 ? `（AI 決策 ${Math.min(t.progress.completed, t.progress.total)}/${t.progress.total}）` : '';
+    UI.text('thinking', `🤖 電腦玩家正在進行自主${phase}${progress}…`);
+  });
+
+  UI.on('retryGeminiSpeech', () => {
+    const ok = GD.Driver && GD.Driver.retryCurrentGemini && GD.Driver.retryCurrentGemini();
+    UI.toast(ok ? '已重新排入 Gemini 任務，會沿用原局面與決策脈絡。' : '目前無法重試：可能尚未達重試上限，或已用完人工重試額度。', ok ? 'ok' : 'warn');
+  });
+
+  /* ---------------- 語音模式 ---------------- */
+  function stopActiveVoice() {
+    if (Voice.isListening()) Voice.stop();
+  }
+
+  function startVoiceMode(mode, callback) {
+    if (Voice.isListening()) Voice.abort();
+    activeVoiceMode = mode;
+    const ok = Voice.start((text, finalText) => {
+      const completedMode = activeVoiceMode;
+      activeVoiceMode = null;
+      refreshVoiceButtons();
+      callback(text, finalText, completedMode);
+    });
+    if (!ok) activeVoiceMode = null;
+    refreshVoiceButtons();
+    return ok;
+  }
+
+  function refreshVoiceButtons() {
+    const micButton = mic();
+    const commandBtn = UI.byId('voiceCommandBtn');
+    if (micButton) {
+      micButton.classList.toggle('live', activeVoiceMode === 'draft' && Voice.isListening());
+      if (!Voice.isListening() || activeVoiceMode !== 'draft') {
+        micButton.textContent = !Voice.supported ? '🎙️ 此瀏覽器不支援語音（請直接打字）' : '🎙️ 點擊開啟語音輸入（轉文字）';
+      } else micButton.textContent = '⏹️ 停止收音並轉入陳詞草稿';
+    }
+    if (commandBtn) commandBtn.textContent = activeVoiceMode === 'command' && Voice.isListening() ? '⏹️ 停止語音操作' : '🎮 語音操作';
+  }
+
+  function toggleMic(e) {
+    if (e) e.preventDefault();
+    if (!myTurn) return UI.toast('還沒輪到您發言，可先在下方打字預備', 'warn');
+    if (activeVoiceMode === 'draft' && Voice.isListening()) return stopActiveVoice();
+    if (Voice.isListening()) return UI.toast('請先停止目前的語音模式，再切換陳詞輸入。', 'warn');
+    startVoiceMode('draft', onTranscript);
+  }
+
+  function bindMic() {
+    const m = mic();
+    if (!m) return;
+    m.addEventListener('click', toggleMic);
+    m.addEventListener('contextmenu', e => e.preventDefault());
+  }
+
+  GD.bus.on('voiceend', () => {
+    if (!Voice.isListening()) { activeVoiceMode = null; refreshVoiceButtons(); }
+  });
+
+  GD.bus.on('voice', v => {
+    const live = UI.byId('liveText');
+    if (live) {
+      live.hidden = !v.listening && !v.interim;
+      if (v.listening) {
+        const label = activeVoiceMode === 'command' ? '語音指令辨識中' : '陳詞辨識中';
+        live.textContent = v.interim ? `🎙️ ${label}：${v.interim}` : `🟢 ${label}，說完再按一次同一按鈕停止。`;
+      }
+    }
+    refreshVoiceButtons();
+  });
+  GD.bus.on('voiceerror', msg => { UI.toast(msg, 'warn'); });
+
+  /* ---------------- 逐字稿 → 自動校正並填入 #draft 輸入框 ---------------- */
+  function onTranscript(raw) {
+    const live = UI.byId('liveText');
+    if (live) live.hidden = true;
+    if (!raw || raw.replace(/\s/g, '').length < 1) return UI.toast('沒有聽到清楚內容，可再點一下麥克風重說或直接打字', 'warn');
+
+    const corrected = Voice.correct ? Voice.correct(raw.trim()) : raw.trim();
+    const ta = UI.byId('draft');
+    if (ta) {
+      const prev = ta.value.trim();
+      ta.value = prev ? (prev + (/[，。！？、]$/.test(prev) ? '' : '，') + corrected) : corrected;
+      ta.focus();
+    }
+    UI.toast('✓ 語音已轉為文字填入下方輸入框，請確認後按「送出發言」', 'ok');
+  }
+
+  /* ---------------- 預打草稿與 2.5 秒延遲送出 ---------------- */
+  // 允許隨時插入快捷詞或點擊座位色名（不受 myTurn 限制）
+  UI.insertDraft = txt => {
+    const ta = UI.byId('draft');
+    if (!ta) return;
+    ta.value = Voice.correct ? Voice.correct((ta.value || '') + txt) : ((ta.value || '') + txt);
+    ta.focus();
   };
+  UI.on('quick', t => UI.insertDraft(t));
 
-  // ★ 實驗性演算法功能旗標：未達顯著標準前，主線預設全數關閉
-  GD.FLAGS = {
-    xuFingerprint: false, 
-    xuCounter: false,     
-    jointRoles: false     
-  };
+  async function executeSendSpeech() {
+    cancelPendingSend();
+    const room = Net.room(), me = UI.me(), ta = UI.byId('draft');
+    if (!myTurn || !me || !room) return UI.toast('還沒輪到您發言', 'warn');
+    if (Voice.isListening()) {
+      if (activeVoiceMode === 'draft') { Voice.stop(); return UI.toast('先等語音辨識完成，再按一次送出。', 'warn'); }
+      Voice.abort(); activeVoiceMode = null;
+    }
+    const raw = (ta ? ta.value.trim() : '');
+    if (!raw) return UI.toast('請先輸入或語音說出您的發言內容，再按送出（若不發言請按「直接過」）', 'warn');
+    const { text } = Voice.prepare(raw, room);
+    const ok = await Net.act(r => Engine.speak(r, me.id, { text, source: 'human' }));
+    if (ok) {
+      if (ta) ta.value = '';
+      const live = UI.byId('liveText');
+      if (live) live.hidden = true;
+      UI.toast('✓ 發言已送出！', 'ok');
+    } else {
+      UI.toast('送出失敗，請再點一次送出發言', 'warn');
+    }
+  }
 
-  GD.ZODIAC = ['鼠', '牛', '虎', '兔', '龍', '蛇', '馬', '羊', '猴', '雞', '狗', '豬'];
+  function startDelayedSend() {
+    const room = Net.room(), me = UI.me(), ta = UI.byId('draft');
+    if (!myTurn || !me || !room) return UI.toast('還沒輪到您發言，草稿已保留', 'warn');
+    if (Voice.isListening()) {
+      if (activeVoiceMode === 'draft') { Voice.stop(); return UI.toast('先等語音辨識完成，再按一次送出。', 'warn'); }
+      Voice.abort(); activeVoiceMode = null;
+    }
+    const raw = (ta ? ta.value.trim() : '');
+    if (!raw) return UI.toast('請先輸入或語音說出您的發言內容，再按送出（若不發言請按「直接過」）', 'warn');
 
-  GD.SEAL_COLORS = [
-    { id: 'black',  name: '黑色', short: '黑', hex: '#171717', text: '#ffffff' },
-    { id: 'red',    name: '紅色', short: '紅', hex: '#dc2626', text: '#ffffff' },
-    { id: 'orange', name: '橘色', short: '橘', hex: '#ff8c00', text: '#171717' },
-    { id: 'yellow', name: '黃色', short: '黃', hex: '#fde047', text: '#171717' },
-    { id: 'green',  name: '綠色', short: '綠', hex: '#16a34a', text: '#ffffff' },
-    { id: 'blue',   name: '藍色', short: '藍', hex: '#2563eb', text: '#ffffff' },
-    { id: 'purple', name: '紫色', short: '紫', hex: '#9333ea', text: '#ffffff' },
-    { id: 'white',  name: '白色', short: '白', hex: '#f8fafc', text: '#0f172a' }
-  ];
+    cancelPendingSend();
+    const sendBar = UI.byId('sendBar');
+    if (sendBar) {
+      sendBar.hidden = false;
+      // 觸發重繪以重新播放 1 秒 CSS 動畫（要與下面的 setTimeout 相同）
+      void sendBar.offsetWidth;
+      sendBar.classList.add('counting');
+    }
+    sendTimer = setTimeout(() => {
+      executeSendSpeech();
+    }, 1000);
+  }
 
-  GD.ROLE_ORDER = ['許願', '方震', '姬雲浮', '黃煙煙', '木戶加奈', '老朝奉', '藥不然', '鄭國渠'];
+  UI.on('speakType', startDelayedSend);
+  UI.on('sendNow', executeSendSpeech);
+  UI.on('sendCancel', () => {
+    cancelPendingSend();
+    if (Voice.isListening()) Voice.abort();
+    activeVoiceMode = null;
+    const live = UI.byId('liveText');
+    if (live) live.hidden = true;
+    UI.toast('已取消送出，您可繼續修改草稿', 'warn');
+  });
 
-  GD.ROLES = {
-    '許願':   { camp: 'good', campText: '許願陣營（好人）', badge: '許家傳人', weapon: '每輪查驗 2 尊獸首', desc: '白字門許家後人，經營「四悔齋」小古董鋪。看似玩世不恭，實則深諳《素鼎錄》絕學，因父親遺留的佛頭謎局被捲入五脈與老朝奉的宿命爭端。' },
-    '方震':   { camp: 'good', campText: '許願陣營（好人）', badge: '鐵血保鏢', weapon: '每輪查驗 1 人陣營', desc: '公安部指派保護許願的幹警，沉默寡言、警覺幹練。不懂古董鑑偽，卻精於洞察人心與危機防範，是許願一路探尋真相最信賴的後盾。' },
-    '姬雲浮': { camp: 'good', campText: '許願陣營（好人）', badge: '鑑寶泰斗', weapon: '免疫老朝奉擾亂', desc: '許一城昔日摯友，海鶴居主人，學識淵博的古董界名宿。手握當年佛頭案的關鍵線索，為人剛正孤介，在暗流湧動中恪守鑑古初心。' },
-    '黃煙煙': { camp: 'good', campText: '許願陣營（好人）', badge: '玄字千金', weapon: '隨機 1 輪無法查驗', desc: '五脈玄字門掌門黃克武的孫女，行事果斷幹練，外表冷艷內心剛烈。代表黃門隨行調查，在重重疑雲中全力守護五脈傳承與正道。' },
-    '木戶加奈': { camp: 'good', campText: '許願陣營（好人）', badge: '東瀛歸客', weapon: '隨機 1 輪無法查驗', desc: '日本木戶家族繼承人，木戶有三的孫女。溫婉堅毅、精通文博，為查清祖父與許家的佛頭因緣遠赴中國，執意追尋歷史掩蓋的真相。' },
-    '老朝奉': { camp: 'evil', campText: '老朝奉陣營（壞人）', badge: '造假首腦', weapon: '擾亂：反轉好人查驗', desc: '古董界神秘莫測的造假巨擘與地下組織魁首。數十年來隱於幕後操弄假古董黑產，設局滲透五脈，手段狠辣深沉，身分始終成謎。' },
-    '藥不然': { camp: 'evil', campText: '老朝奉陣營（壞人）', badge: '藥家少主', weapon: '偷襲 1 人致盲', desc: '五脈玄字門兼紅字門藥來之孫，綽號「藥二爺」。看似風流倜儻、幽默機智，身懷西洋科學鑑寶絕技，實則背負家族隱秘走上險徑。' },
-    '鄭國渠': { camp: 'evil', campText: '老朝奉陣營（壞人）', badge: '偽古心腹', weapon: '封鎖 1 尊獸首', desc: '老朝奉麾下的造假核心骨幹與執行爪牙。深諳江湖陰鷙手段與高仿作偽之術，隱匿於暗處替組織清掃障礙、混淆視聽。' }
-  };
+  UI.on('speakPass', () => {
+    cancelPendingSend();
+    const me = UI.me();
+    if (!myTurn || !me) return UI.toast('還沒輪到您發言', 'warn');
+    if (Voice.isListening()) Voice.abort();
+    activeVoiceMode = null;
+    Net.act(r => Engine.speak(r, me.id, { text: '', pass: true, source: 'human' }));
+  });
 
-  GD.isGood = function (role) { return !!GD.ROLES[role] && GD.ROLES[role].camp === 'good'; };
 
-  // Node.js 匯出支援
-  if (typeof module !== 'undefined' && module.exports) module.exports = GD;
-})(typeof window !== 'undefined' ? window : global);
+  function renderVoiceTranscriptLog(room, rd) {
+    const box = UI.byId('voiceTranscriptLog');
+    if (!box) return;
+    const rows = (rd && Array.isArray(rd.voiceTranscripts) ? rd.voiceTranscripts : []).slice(-8).reverse();
+    UI.html(box, rows.map(item => {
+      const player = U.byId(room, item.playerId) || { name: item.speakerName || '玩家', colorId: item.colorId };
+      const tag = U.esc(player.name || '玩家');
+      const color = U.colorOf(player);
+      const stamp = new Date(Number(item.createdAt) || Date.now()).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' });
+      return `<div class="voice-transcript-row"><div class="voice-transcript-meta"><span style="color:${U.esc(color.hex)}">${tag}</span><time>${U.esc(stamp)}</time></div><div>${U.esc(item.text || '')}</div></div>`;
+    }).join(''));
+  }
+
+  async function publishPublicSubtitle() {
+    const room = Net.room(), me = UI.me();
+    const input = UI.byId('publicSubtitleInput');
+    const button = UI.byId('publicSubtitleBtn');
+    const activeRoom = !!(room && ['playing', 'discussion', 'voting', 'person_voting'].includes(room.status));
+    if (!activeRoom || !me || me.isBot) return UI.toast('請先加入正在進行的遊戲房間。', 'warn');
+    if (publishingSubtitle) return;
+
+    const text = String(input && input.value || '').trim();
+    if (text.length < 2) return UI.toast('請先輸入至少 2 個字的公開字幕。', 'warn');
+    if (text.length > 260) return UI.toast('公開字幕最多 260 字，請縮短內容後再發布。', 'warn');
+
+    publishingSubtitle = true;
+    if (button) button.disabled = true;
+    try {
+      const ok = await Net.publishVoiceTranscript(text);
+      if (ok) {
+        if (input) input.value = '';
+        const currentRoom = Net.room() || room;
+        renderVoiceTranscriptLog(currentRoom, U.curRound(currentRoom));
+        UI.toast('公開字幕已同步給房內玩家，AI 會在下一次決策時讀取。', 'ok');
+      } else {
+        UI.toast('字幕未送出：請確認仍在遊戲房間，並稍後再試。', 'warn');
+      }
+    } catch (error) {
+      UI.toast('字幕發布失敗：' + String(error && error.message || '請稍後再試'), 'warn');
+    } finally {
+      publishingSubtitle = false;
+      const latestRoom = Net.room(), latestMe = UI.me();
+      const canPublish = !!(latestRoom && latestMe && !latestMe.isBot &&
+        ['playing', 'discussion', 'voting', 'person_voting'].includes(latestRoom.status));
+      if (button) button.disabled = !canPublish;
+      if (input) input.disabled = !canPublish;
+    }
+  }
+
+  function bindPublicSubtitleButton() {
+    const button = UI.byId('publicSubtitleBtn');
+    const input = UI.byId('publicSubtitleInput');
+    if (button) button.addEventListener('click', publishPublicSubtitle);
+    if (input) input.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        publishPublicSubtitle();
+      }
+    });
+  }
+
+  function showPendingVoiceCommand(command) {
+    pendingVoiceCommand = { ...command, roomId: (Net.room() || {}).roomId, playerId: (UI.me() || {}).id };
+    const panel = UI.byId('voiceCommandPanel');
+    if (!panel) return;
+    UI.html(panel, `<div class="voice-command-title">🎮 語音指令待確認</div><div>${U.esc(command.label || '執行遊戲操作')}</div><div class="row wrap mt"><button class="btn jade" data-act="voiceCommandConfirm">確認執行</button><button class="btn red" data-act="voiceCommandCancel">取消</button></div>`);
+    UI.show(panel, true);
+  }
+
+  function clearPendingVoiceCommand() {
+    pendingVoiceCommand = null;
+    const panel = UI.byId('voiceCommandPanel');
+    if (panel) { UI.show(panel, false); UI.html(panel, ''); }
+  }
+
+  async function executePendingVoiceCommand() {
+    const command = pendingVoiceCommand;
+    const room = Net.room(), me = UI.me();
+    if (!command || !room || !me || command.roomId !== room.roomId || command.playerId !== me.id) {
+      clearPendingVoiceCommand();
+      return UI.toast('指令已失效，請重新說一次。', 'warn');
+    }
+    if (Voice.isListening()) Voice.abort();
+    clearPendingVoiceCommand();
+    let ok = false;
+    try {
+      if (command.type === 'sendSpeech') return executeSendSpeech();
+      if (command.type === 'inspect') {
+        const rd = U.curRound(room);
+        if (room.status !== 'playing' || room.currentTurnPlayerId !== me.id || Engine.log(room, me.id).step !== 'a') throw new Error('現在不是你的查驗階段。');
+        ok = await Net.act(r => Engine.inspect(r, me.id, command.beast));
+      } else if (command.type === 'skill') {
+        const log = Engine.log(room, me.id);
+        if (room.status !== 'playing' || room.currentTurnPlayerId !== me.id || log.step !== 'b') throw new Error('現在不是你的技能操作階段。');
+        const expectedRole = { lao: '老朝奉', zheng: '鄭國渠', yao: '藥不然', fang: '方震' }[command.kind];
+        if (me.role !== expectedRole) throw new Error(`目前角色不是${expectedRole}，不能執行這項技能。`);
+        if (command.kind === 'yao' && UI.isLaoTarget && UI.isLaoTarget(room, command.targetId)) throw new Error('這位是你的秘密同伴老朝奉。要偷襲他，請改用畫面上的按鈕，並回答「你忍心嗎？」。');
+        const action = command.kind === 'lao' ? { kind: 'lao', active: true }
+          : command.kind === 'zheng' ? { kind: 'zheng', beast: command.beast }
+          : { kind: command.kind, targetId: command.targetId };
+        ok = await Net.act(r => Engine.skill(r, me.id, action));
+      } else if (command.type === 'pass') {
+        const rd = U.curRound(room);
+        if (room.status !== 'playing' || room.currentTurnPlayerId !== me.id || Engine.log(room, me.id).step !== 'c') throw new Error('現在還不能傳牌。');
+        if (!Engine.remainingToAct(room).some(player => player.id === command.targetId)) throw new Error('這位玩家已經行動，不能再傳給他。');
+        ok = await Net.act(r => Engine.pass(r, me.id, command.targetId));
+      } else if (command.type === 'vote') {
+        if (room.status !== 'voting') throw new Error('現在不是投票階段。');
+        const available = Engine.availableChips(room, me.id);
+        const spent = Object.values(command.ballot || {}).reduce((sum, n) => sum + Number(n || 0), 0);
+        if (spent > available) throw new Error(`你目前只有 ${available} 枚可用籌碼。`);
+        const rd = U.curRound(room);
+        if (rd.votes && rd.votes[me.id] !== undefined) throw new Error('本輪已經投過票，不能再次提交。');
+        const voteResult = await Net.submitVote(command.ballot || {});
+        ok = !!(voteResult && voteResult.ok);
+        if (!ok) throw new Error(voteResult && voteResult.reason || '伺服器尚未確認收到這張票。');
+      } else if (command.type === 'personVote') {
+        if (room.status !== 'person_voting') throw new Error('現在不是終局鑑人階段。');
+        if (command.targetId === me.id) throw new Error('不能指認自己。');
+        if (UI.isPersonVoteBlocked && UI.isPersonVoteBlocked(room, me, command.targetId)) throw new Error('這位是你的秘密同伴，不能指認。');
+        ok = await Net.act(r => Engine.personVote(r, me.id, command.targetId));
+      }
+      if (!ok) throw new Error('遊戲核心拒絕了這項操作，可能是階段、技能或目標不符合規則。');
+      UI.toast(`✓ 已執行：${command.label || '語音操作'}`, 'ok');
+    } catch (err) {
+      UI.toast(err && err.message ? err.message : '語音操作失敗。', 'warn');
+    }
+  }
+
+  function onVoiceCommand(raw, finalText) {
+    const phrase = String(finalText || '').trim();
+    if (!phrase) return UI.toast('沒有辨識到完整指令。', 'warn');
+    const command = (Voice.CommandInterceptor ? Voice.CommandInterceptor.parse : Voice.parseCommand)(phrase, Net.room(), UI.me());
+    if (command.type === 'confirm') {
+      if (!pendingVoiceCommand) return UI.toast('目前沒有待確認的語音指令。', 'warn');
+      return executePendingVoiceCommand();
+    }
+    if (command.type === 'cancel') {
+      clearPendingVoiceCommand();
+      return UI.toast('已取消語音指令。', 'warn');
+    }
+    if (command.type === 'speechDraft') {
+      UI.insertDraft(command.text);
+      return UI.toast(command.label, 'ok');
+    }
+    if (command.type === 'invalid') return UI.toast(command.reason, 'warn');
+    showPendingVoiceCommand(command);
+  }
+
+  function bindVoiceButton(id, mode, callback) {
+    const button = UI.byId(id);
+    if (!button) return;
+    button.addEventListener('click', () => {
+      const room = Net.room(), me = UI.me();
+      if (!room || !me || me.isBot || !['playing', 'discussion', 'voting', 'person_voting'].includes(room.status)) {
+        return UI.toast('請先加入正在進行的遊戲房間。', 'warn');
+      }
+      if (!Voice.supported) return UI.toast('此瀏覽器不支援語音辨識，請改用 Chrome／Edge 或文字輸入。', 'warn');
+      if (activeVoiceMode === mode && Voice.isListening()) return stopActiveVoice();
+      if (Voice.isListening()) return UI.toast('請先停止目前的語音模式，再切換語音指令。', 'warn');
+      startVoiceMode(mode, callback);
+    });
+  }
+
+  UI.on('voiceCommandConfirm', executePendingVoiceCommand);
+  UI.on('voiceCommandCancel', () => { clearPendingVoiceCommand(); UI.toast('已取消語音指令。', 'warn'); });
+  bindPublicSubtitleButton();
+  bindVoiceButton('voiceCommandBtn', 'command', onVoiceCommand);
+  function stopVoiceCapture() {
+    if (Voice.isListening()) Voice.abort();
+    activeVoiceMode = null;
+    clearPendingVoiceCommand();
+    refreshVoiceButtons();
+    const live = UI.byId('liveText');
+    if (live) live.hidden = true;
+  }
+  GD.bus.on('room', room => {
+    if (!room) return;
+    renderVoiceTranscriptLog(room, U.curRound(room));
+    if (room.status === 'gameover' || room.status === 'waiting') stopVoiceCapture();
+  });
+  GD.bus.on('left', stopVoiceCapture);
+  bindMic();
+})(window.GD);
