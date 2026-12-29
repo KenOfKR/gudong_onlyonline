@@ -1279,6 +1279,11 @@
         if (collision) {
           id = U.uid('tab');
           sessionStorage.setItem('gudong_v10_tab_auth_app', id);
+          // The duplicated tab also inherited the opener's playerId. Rotate both
+          // identities together before the tab-scoped Firebase app is created.
+          localPlayerId = U.uid('p');
+          sessionStorage.setItem('gudong_v10_tab_pid', localPlayerId);
+          if (typeof Net !== 'undefined') Net.myId = localPlayerId;
           tabAuthAppId = id;
         }
       }
@@ -1438,7 +1443,7 @@
     target.hostAuthUid = host && host.authUid ? String(host.authUid) : '';
   }
 
-  const localPlayerId = persistentPlayerId();
+  let localPlayerId = persistentPlayerId();
 
   function summarizeLobbyRoster(data, source) {
     const pList = Array.isArray(data && data.lobbyPlayers)
