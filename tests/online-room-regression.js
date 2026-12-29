@@ -9,6 +9,7 @@ const net = fs.readFileSync(path.join(root, 'js/net.js'), 'utf8');
 const security = fs.readFileSync(path.join(root, 'js/room-security.js'), 'utf8');
 const engine = fs.readFileSync(path.join(root, 'js/core/engine.js'), 'utf8');
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const config = fs.readFileSync(path.join(root, 'js/config.js'), 'utf8');
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 const board = fs.readFileSync(path.join(root, 'js/ui/board.js'), 'utf8');
 const home = fs.readFileSync(path.join(root, 'js/ui/home.js'), 'utf8');
@@ -330,7 +331,10 @@ assert.match(board, /房主已拒絕你的接任申請/,
 
 assert.match(index, /VERSION\.txt\?check=/,
   'the client must compare its loaded version with an uncached release marker');
-assert.match(index, /v10\.11\.79/);
+const appVersionMatch = config.match(/VERSION:\s*'([^']+)'/);
+assert(appVersionMatch, 'application version must be declared in config.js');
+assert(index.includes('v' + appVersionMatch[1]),
+  'index.html must reflect the configured application version');
 assert.match(home, /enterInFlight/,
   'duplicate join clicks must be serialized in the UI');
 assert.match(home, /replace\(\/\\D\/g/,

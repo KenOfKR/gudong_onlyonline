@@ -23,7 +23,9 @@ assert.match(consoleUi, /調整發言順序，並選擇印章顏色/,
 assert.doesNotMatch(consoleUi, /調整發言序，/,
   'old truncated wording 發言序 must not remain');
 
-assert.match(index, /v10\.11\.79/);
-assert.match(config, /VERSION: '10\.11\.79'/);
-assert.match(sw, /gudong-v10\.11\.79-shell/);
-console.log('PASS v10.11.79 borderless seat label typography and mobile copy regression.');
+const versionMatch = config.match(/VERSION:\s*'([^']+)'/);
+assert.ok(versionMatch, 'application version must be declared in config.js');
+const version = versionMatch[1];
+assert.ok(index.includes('v' + version), 'index.html must display and load the configured version');
+assert.ok(sw.includes('gudong-v' + version + '-shell'), 'service worker cache must use the configured version');
+console.log('PASS borderless seat label typography and mobile copy regression for ' + version + '.');

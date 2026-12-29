@@ -8,7 +8,8 @@
   const C = GD.CONFIG;
   const FirestoreRetry = GD.FirestoreRetry || null;
 
-  let db = null, auth = null, unsub = null;
+  let db = null, auth = null, authApp = null, authReady = Promise.resolve(false), unsub = null;
+  let tabAuthAppId = '', tabAuthChannel = null;
   let room = null, bgRoom = null, mode = 'solo';
   let chain = Promise.resolve();
   // Each foreground join starts a new local room lifecycle. Results and queued
@@ -85,7 +86,8 @@
   }
 
   function waitForAuth(timeoutMs = 9000) {
-    if (auth && auth.currentUser) return Promise.resolve(auth.currentUser);
+    return Promise.resolve(authReady).then(() => {
+    if (auth && auth.currentUser) return auth.currentUser;
     if (!auth || typeof auth.onAuthStateChanged !== 'function') return Promise.reject(new Error('Firebase Auth 尚未初始化'));
     return new Promise((resolve, reject) => {
       let done = false, unsubscribe = null;
@@ -98,6 +100,7 @@
       const timer = setTimeout(() => finish(new Error('等待 Firebase 身分驗證逾時')), timeoutMs);
       unsubscribe = auth.onAuthStateChanged(user => { if (user) finish(null, user); }, error => finish(error));
       if (done && unsubscribe) unsubscribe();
+    });
     });
   }
 
@@ -1246,12 +1249,62 @@
     return { ok: true, duplicate: receiptResult.duplicate && markerResult.duplicate, replacedAbstention: !!receiptResult.replacedAbstention, serverConfirmed: true };
   }
 
+  // Detect sessionStorage cloned into a duplicate tab before creating Firebase Auth.
+  async function resolveTabAuthAppName() {
+    let id = '';
+    try {
+      id = sessionStorage.getItem('gudong_v10_tab_auth_app') || U.uid('tab');
+      sessionStorage.setItem('gudong_v10_tab_auth_app', id);
+      tabAuthAppId = id;
+      if (typeof BroadcastChannel === 'function') {
+        if (!tabAuthChannel) {
+          tabAuthChannel = new BroadcastChannel('gudong-v10-auth-tab-isolation');
+          tabAuthChannel.addEventListener('message', event => {
+            const message = event && event.data || {};
+            if (message.type === 'probe' && message.appId === tabAuthAppId && message.nonce) {
+              tabAuthChannel.postMessage({ type: 'collision', appId: message.appId, nonce: message.nonce });
+            }
+          });
+        }
+        const nonce = U.uid('probe');
+        let collision = false;
+        const onMessage = event => {
+          const message = event && event.data || {};
+          if (message.type === 'collision' && message.appId === id && message.nonce === nonce) collision = true;
+        };
+        tabAuthChannel.addEventListener('message', onMessage);
+        tabAuthChannel.postMessage({ type: 'probe', appId: id, nonce });
+        await sleep(120);
+        tabAuthChannel.removeEventListener('message', onMessage);
+        if (collision) {
+          id = U.uid('tab');
+          sessionStorage.setItem('gudong_v10_tab_auth_app', id);
+          // The duplicated tab also inherited the opener's playerId. Rotate both
+          // identities together before the tab-scoped Firebase app is created.
+          localPlayerId = U.uid('p');
+          sessionStorage.setItem('gudong_v10_tab_pid', localPlayerId);
+          if (typeof Net !== 'undefined') Net.myId = localPlayerId;
+          tabAuthAppId = id;
+        }
+      }
+    } catch (_) {
+      id = U.uid('tab');
+      tabAuthAppId = id;
+    }
+    return 'gudong-tab-' + id;
+  }
+
+  // Player identity is scoped to this tab. localStorage is shared by every
+  // same-origin window, so using it here makes two independent players overwrite
+  // each other's playerId and nickname. Keep a new key to avoid reusing the old
+  // cross-tab identity during the staged rollout.
   function persistentPlayerId() {
     try {
-      let id = localStorage.getItem('gudong_v9_pid') || sessionStorage.getItem('gudong_v9_pid');
-      if (!id) id = U.uid('p');
-      localStorage.setItem('gudong_v9_pid', id);
-      sessionStorage.setItem('gudong_v9_pid', id);
+      let id = sessionStorage.getItem('gudong_v10_tab_pid');
+      if (!id) {
+        id = U.uid('p');
+        sessionStorage.setItem('gudong_v10_tab_pid', id);
+      }
       return id;
     } catch (e) { return U.uid('p'); }
   }
@@ -1390,7 +1443,7 @@
     target.hostAuthUid = host && host.authUid ? String(host.authUid) : '';
   }
 
-  const localPlayerId = persistentPlayerId();
+  let localPlayerId = persistentPlayerId();
 
   function summarizeLobbyRoster(data, source) {
     const pList = Array.isArray(data && data.lobbyPlayers)
@@ -1423,6 +1476,9 @@
   const Net = {
     myId: localPlayerId,
     localPlayerId: () => localPlayerId,
+    firestore: () => db,
+    authService: () => auth,
+    authUser: () => auth && auth.currentUser || null,
     setMyId(id) { Net.myId = String(id || localPlayerId); return Net.myId; },
     waitForPendingSeatTakeover: () => pendingSeatTakeover,
     room: () => room,
@@ -1513,18 +1569,42 @@
     user: null,
 
     init() {
-      try {
-        if (typeof firebase === 'undefined') return;
-        if (!firebase.apps.length) firebase.initializeApp(GD.FIREBASE_CONFIG);
-        db = firebase.firestore();
-        auth = firebase.auth();
+      if (typeof firebase === 'undefined') return Promise.resolve(false);
+      // A tab gets a named Firebase app and SESSION-only Auth store. sessionStorage
+      // survives reloads in this tab; BroadcastChannel detects duplicated tabs
+      // whose sessionStorage was copied by window.open/duplicate-tab.
+      authReady = (async () => {
+        const appName = await resolveTabAuthAppName();
+        if (typeof firebase.initializeApp === 'function' && typeof firebase.app === 'function') {
+          try { authApp = firebase.app(appName); }
+          catch (_) { authApp = firebase.initializeApp(GD.FIREBASE_CONFIG, appName); }
+          db = authApp.firestore();
+          auth = authApp.auth();
+        } else {
+          // Lightweight regression harnesses may provide only the legacy compat
+          // surface. Production Firebase compat always takes the named-app path.
+          db = firebase.firestore();
+          auth = firebase.auth();
+        }
+        if (auth && typeof auth.setPersistence === 'function' &&
+            firebase.auth && firebase.auth.Auth && firebase.auth.Auth.Persistence) {
+          await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+        }
         auth.onAuthStateChanged(u => {
           if (u && !u.isAnonymous) {
             Net.user = { uid: u.uid, name: String(u.displayName || (u.email || '').split('@')[0] || '').slice(0, 10), email: u.email || '' };
             GD.bus.emit('auth', Net.user);
-          } else if (!u) auth.signInAnonymously().catch(error => { console.error('[net] Anonymous Firebase sign-in failed', error); });
+          } else if (!u) {
+            auth.signInAnonymously().catch(error => { console.error('[net] Anonymous Firebase sign-in failed', error); });
+          }
         });
-      } catch (e) { console.warn('[net] Firebase 無法初始化，僅提供單人模式：', e); db = null; }
+        return true;
+      })().catch(error => {
+        console.warn('[net] 分頁 Firebase 身分初始化失敗：', error);
+        db = null; auth = null; authApp = null;
+        return false;
+      });
+      return authReady;
     },
 
     async googleLogin() {
