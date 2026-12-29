@@ -1886,7 +1886,7 @@ function normalizeStartRosterProjection(source) {
         return {
           id: String(player && player.id != null ? player.id : ''),
           name: String(player && player.name != null ? player.name : ''),
-          isBot: player && (player.isBot === true || player.isBot === 1 || player.isBot === 'true'),
+          isBot: !!(player && (player.isBot === true || player.isBot === 1 || player.isBot === 'true')),
           seatStatus: String(player && player.seatStatus != null && player.seatStatus !== ''
             ? player.seatStatus : 'active'),
           seatIndex: Number.isInteger(numericSeatIndex) && numericSeatIndex >= 0 && numericSeatIndex < 8
