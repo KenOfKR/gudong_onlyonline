@@ -173,10 +173,19 @@
     }
 
     if (st === 'waiting') {
-      const humanSeats = room.players.filter(player => player && !player.isBot && player.seatStatus !== 'vacant').length;
-      const isFull = humanSeats === 8 && room.players.length === 8 &&
-        room.players.every(player => player && !player.isBot && String(player.seatStatus || 'active') === 'active');
       const onlineRoom = Net.mode() === 'online' || String(room.mode || '').toLowerCase() === 'online';
+      const humanPlayers = room.players.filter(player => player && !player.isBot &&
+        String(player.seatStatus || 'active') === 'active');
+      const humanSeats = onlineRoom
+        ? new Set(humanPlayers.map(player => Number(player.seatIndex))
+          .filter(index => Number.isInteger(index) && index >= 0 && index < 8)).size
+        : humanPlayers.length;
+      const seatIndexes = room.players.map(player => Number(player && player.seatIndex));
+      const seatsUniqueAndValid = seatIndexes.length === 8 &&
+        seatIndexes.every(index => Number.isInteger(index) && index >= 0 && index < 8) &&
+        new Set(seatIndexes).size === 8;
+      const isFull = humanSeats === 8 && room.players.length === 8 &&
+        humanPlayers.length === 8 && (!onlineRoom || seatsUniqueAndValid);
       const trustedHost = !onlineRoom || (!!(GD.RoomSecurity &&
         GD.RoomSecurity.isCoordinator(room) && GD.RoomSecurity.hasAuthority(room)) &&
         !!me && String(room.hostId || '') === String(me.id || '') &&
@@ -336,7 +345,11 @@
       UI.toast('線上房間只能由已完成可信座位授權的房主開始對局。', 'warn');
       return;
     }
-    const validRoster = active.players.length === 8 &&
+    const activeSeatIndexes = active.players.map(player => Number(player && player.seatIndex));
+    const validSeatIndexes = !onlineRoom || (activeSeatIndexes.length === 8 &&
+      activeSeatIndexes.every(index => Number.isInteger(index) && index >= 0 && index < 8) &&
+      new Set(activeSeatIndexes).size === 8);
+    const validRoster = active.players.length === 8 && validSeatIndexes &&
       active.players.every(player => player && !player.isBot &&
         String(player.seatStatus || 'active') === 'active');
     if (!validRoster) {
