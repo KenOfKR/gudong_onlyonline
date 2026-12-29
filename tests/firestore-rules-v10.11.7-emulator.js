@@ -185,7 +185,7 @@ async function main() {
     await exerciseLegacyLifecycle(legacy8888Ref, legacy8888Fixture, 'legacy8888', legacy8888Fixture.lastActivityTime + 5000);
 
 
-    // The new v10.11.74 client creates v9_room_<code> documents. Exercise
+    // The new v10.11.75 client creates v9_room_<code> documents. Exercise
     // its create + waiting-room join independently of the legacy exception.
     const newRoomUid = 'new-v9-room-auth-regression';
     const newRoomDb = env.authenticatedContext(newRoomUid).firestore();
@@ -588,13 +588,13 @@ async function main() {
     });
     await assertFails(updateDoc(startRoomRef, { status: 'waiting', rev: 2 }));
 
-    console.log('Firestore Rules v10.11.74 emulator regression PASS');
+    console.log('Firestore Rules v10.11.75 emulator regression PASS');
   } finally {
     await env.cleanup();
   }
 }
 
 main().catch(error => {
-  console.error('Firestore Rules v10.11.74 emulator regression FAIL', error);
+  console.error('Firestore Rules v10.11.75 emulator regression FAIL', error);
   process.exitCode = 1;
 });
