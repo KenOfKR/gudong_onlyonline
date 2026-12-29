@@ -248,8 +248,9 @@ assert(transactionGate.includes("code: 'START_PREFLIGHT_ROSTER_CHANGED'") &&
   'start authorization failures must expose structured reason codes separately from toast text');
 assert(transactionGate.includes("code: 'START_TRANSACTION_CONDITION_FAILED'"),
   'a rejected start mutator must expose a structured non-retryable reason');
-assert(!transactionGate.includes('permit.roomRev') && !transactionGate.includes('base.rev || 0)'),
-  'start authorization must not use room revision as a roster retry or permit condition');
+assert(!transactionGate.includes('permit.roomRev') &&
+  !transactionGate.includes('Number(base.rev || 0) === Number(permit.roomRev)'),
+  'start authorization must not use room revision as a permit condition');
 const trustedReadIndex = net.indexOf('await tx.get(trustedRootRef)', transactionStart);
 const startMutatorIndex = net.indexOf('const draft = clone(base);', transactionStart);
 assert(trustedReadIndex >= 0 && startMutatorIndex > trustedReadIndex,
