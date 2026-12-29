@@ -319,8 +319,10 @@ assert.match(board, /房主已批准你的接手申請/);
 assert.match(board, /房主已拒絕申請，冷卻剩餘/);
 assert.match(security, /async function rejectAuthorityTransferRequest/,
   'the trusted host must be able to reject a host handoff request');
-assert.match(security, /status: 'rejected'/,
-  'host handoff rejection must be synchronized to the requester');
+assert.match(security, /authority\/reject-transfer[\s\S]*result\.status !== 'rejected'/,
+  'host handoff rejection must be confirmed by the trusted Worker');
+assert.match(read('workers/room-auth/src/index.js'), /hostTransferDecision[\s\S]*status: 'rejected'/,
+  'the Worker must persist the rejection decision for the applicant');
 assert.match(board, /data-act="reject-host-transfer"/,
   'the host must have an explicit reject control');
 assert.match(board, /房主已拒絕你的接任申請/,
