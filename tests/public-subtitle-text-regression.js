@@ -93,7 +93,7 @@ vm.runInNewContext(source, { window, setTimeout, clearTimeout, console });
 
   UI.renderSpeechPanel(room, human, round);
   const quick = element('quick');
-  for (const phrase of ['我被偷襲', '我驗不到', '號召大家投', '牛真', '牛假', '老朝奉是誰', '許願是誰', '方震是誰']) {
+  for (const phrase of ['我被偷襲', '我驗不到', '號召大家投', '牛真', '牛假', '老朝奉投…', '許願投…', '方震投…']) {
     assert(quick.innerHTML.includes(phrase), 'fixed quick phrase must render without round beast data: ' + phrase);
   }
   assert.strictEqual(button.disabled, false, 'manual public subtitle must work even when speech recognition is unsupported');
@@ -116,9 +116,12 @@ vm.runInNewContext(source, { window, setTimeout, clearTimeout, console });
     'duplicate or whitespace-padded beast names must render only one false shortcut');
   assert.strictEqual((quick.innerHTML.match(/>牛真</g) || []).length, 1,
     'the fixed ox true shortcut must not be duplicated by round beast data');
+  assert(!quick.innerHTML.includes('老朝奉是誰'), 'the obsolete 老朝奉是誰 shortcut must be removed');
+  assert(!quick.innerHTML.includes('許願是誰') && !quick.innerHTML.includes('方震是誰'),
+    'obsolete identity-question shortcuts must be removed');
   assert.strictEqual((quick.innerHTML.match(/>牛假</g) || []).length, 1,
     'the fixed ox false shortcut must not be duplicated by round beast data');
-  assert(quick.innerHTML.includes('我被偷襲') && quick.innerHTML.includes('方震是誰'),
+  assert(quick.innerHTML.includes('我被偷襲') && quick.innerHTML.includes('方震投…'),
     'fixed shortcuts must remain when round-specific beast shortcuts are added');
   assert(notices.some(item => item.level === 'ok' && item.message.includes('公開字幕已同步')), 'successful publishing should be acknowledged');
 
