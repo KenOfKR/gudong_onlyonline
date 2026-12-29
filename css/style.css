@@ -1101,7 +1101,6 @@ header.top .font-btn { white-space:nowrap; }
 /* v10.11.86：個人標記（含 R1/R2/R3）移至左欄個人掌眼筆記下方；獸首票型保留在中欄。 */
 @media (min-width: 961px) {
   #colL > #chainMarkerCard { order: 2; }
-  #colC > #voteCard { order: 3; }
 }
 @media (max-width: 960px) {
   #board[data-tab="markers"] #colC { display:none !important; }
