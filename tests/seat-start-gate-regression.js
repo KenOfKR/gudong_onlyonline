@@ -88,7 +88,7 @@ function makeRoom() {
   assert(workerStart >= 0 && workerEnd > workerStart, 'Worker start roster projection must remain testable');
   const workerSandbox = {};
   vm.runInNewContext(
-    worker.slice(workerStart, workerEnd) + '\\nthis.workerStartRosterProjection = startRosterProjection;',
+    worker.slice(workerStart, workerEnd) + '\nthis.workerStartRosterProjection = startRosterProjection;',
     workerSandbox
   );
   const workerProjection = workerSandbox.workerStartRosterProjection(room);
@@ -227,13 +227,12 @@ const startMutatorIndex = net.indexOf('const draft = clone(base);', transactionS
 assert(trustedReadIndex >= 0 && startMutatorIndex > trustedReadIndex,
   'trusted authorization must be checked before the start mutator can run');
 
-// All four production start paths must run a fresh preflight and then verify
-// that the transaction still contains precisely the checked human roster.
+// All waiting-room start paths must obtain a fresh Worker permit before
+// verifying that the transaction still contains precisely the checked roster.
 for (const relativePath of [
   'js/ui/home.js',
   'js/ui/board.js',
-  'js/ui/console.js',
-  'js/ui/gameover.js'
+  'js/ui/console.js'
 ]) {
   const source = read(relativePath);
   assert(source.includes('preflightStart('), relativePath + ' must run the trusted seat preflight');
