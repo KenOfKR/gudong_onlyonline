@@ -79,8 +79,10 @@ assert(net.includes('if (lobbyInFlight) return lobbyInFlight'),
   'concurrent lobby refreshes must share one in-flight Firestore read');
 assert(net.includes('lobbyCacheAt < 4000'),
   'rapid lobby refreshes must reuse a short-lived successful snapshot');
-assert(lobby.includes("orderBy('updatedAt', 'desc').limit(30).get(), 15000"),
-  'the lobby query must use a bounded page and tolerate normal Firestore latency');
+assert(lobby.includes(".where('updatedAt', '>', freshAfter).orderBy('updatedAt', 'desc').limit(LOBBY_QUERY_LIMIT).get(), 15000"),
+  'the lobby query must use a bounded page, only read rooms inside the freshness window, and tolerate normal Firestore latency');
+assert(/const LOBBY_QUERY_LIMIT = (?:[1-9]|1[0-2]);/.test(net),
+  'the lobby page size must stay bounded (at most the previous 30, now at most 12)');
 assert(net.includes('async join({ code, name, asMode, fillBots = false, spectatorOnly = false, requireExistingRoom = false'),
   'join must support an explicit existing-room requirement');
 assert(net.includes('尚未取得有效雲端資料；為避免建立錯誤房間'),

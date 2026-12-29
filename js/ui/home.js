@@ -564,7 +564,8 @@
       </div>`).join('') : emptyMessage);
   }
   UI.on('lobby', renderLobby);
-  setInterval(() => { if (!UI.byId('home').hidden) renderLobby(); }, C.LOBBY_REFRESH_MS);
+  // No periodic lobby polling: it cost up to 30 Firestore reads per tab every 30s.
+  // The lobby loads when the home page is shown and via the ↻ button (Net.lobby also caches briefly).
 
   /* ---------------- 登入 / 設定 ---------------- */
   UI.on('auth', () => {
