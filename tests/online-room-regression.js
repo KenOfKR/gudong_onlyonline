@@ -307,8 +307,8 @@ assert.match(home, /catch \(e\) \{[\s\S]{0,180}加入失敗：/,
   'the join UI must display the original error message to the user');
 assert.match(home, /enter\(el\.dataset\.mode === 'solo' \? 'solo' : 'online', false, el\.dataset\.mode !== 'solo'\)/,
   'joining from the lobby must require the existing room instead of silently creating a new host room');
-assert.match(board, /else if \(room\.status === 'waiting'\)[\s\S]*?空席/,
-  'ordinary empty slots in a waiting room must render as indexed joinable vacancies, not data anomalies');
+assert.match(board, /else if \(room\.status === 'waiting'\)[\s\S]*?seat-state-label is-empty[^>]*>空/,
+  'ordinary empty slots in a waiting room must render as indexed vacancies with the new centered transparent state label');
 assert.match(board, /During an active game, a missing physical seat must have a trusted/,
   'active-game missing seats must retain the integrity warning unless a trusted seatBackup exists');
 assert.match(board, /room\.currentTurnPlayerId/,
