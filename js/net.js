@@ -1432,6 +1432,25 @@
       return player && player.seatStatus !== 'vacant' && !player.isBot ? player : null;
     },
     isSpectator: target => isSpectatorSeat(target || room || bgRoom, Net.myId),
+    demoteToSpectator(reason) {
+      const active = room || bgRoom;
+      if (!active || mode !== 'online' || Net._demotingToSpectator) return false;
+      Net._demotingToSpectator = true;
+      const code = String(active.roomId || '');
+      const player = (active.players || []).find(item => item && String(item.id || '') === String(Net.myId || ''));
+      const name = String(player && player.name || '觀戰者');
+      const message = String(reason || '此分頁已被同帳號的較新工作階段取代。');
+      GD.bus.emit('session-superseded', { roomId: code, playerId: String(Net.myId || ''), message });
+      Promise.resolve().then(() => Net.join({
+        code, name, asMode: 'online', spectatorOnly: true, requireExistingRoom: true
+      })).catch(error => {
+        console.error('[net] 被取代分頁轉為觀戰失敗', error && error.message || error);
+        GD.bus.emit('session-spectator-failed', {
+          roomId: code, message: String(error && error.message || error || '觀戰切換失敗')
+        });
+      }).finally(() => { Net._demotingToSpectator = false; });
+      return true;
+    },
     onlineAvailable: () => !!db,
     submitVote(ballot) { return submitVote(ballot); },
     submitPersonVote(targetId) { return submitPersonVote(targetId); },
