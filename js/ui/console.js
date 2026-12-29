@@ -176,9 +176,16 @@
       const humanSeats = room.players.filter(player => player && !player.isBot && player.seatStatus !== 'vacant').length;
       const isFull = humanSeats === 8 && room.players.length === 8 &&
         room.players.every(player => player && !player.isBot && String(player.seatStatus || 'active') === 'active');
-      const startControl = isFull
+      const onlineRoom = Net.mode() === 'online' || String(room.mode || '').toLowerCase() === 'online';
+      const trustedHost = !onlineRoom || (!!(GD.RoomSecurity &&
+        GD.RoomSecurity.isCoordinator(room) && GD.RoomSecurity.hasAuthority(room)) &&
+        !!me && String(room.hostId || '') === String(me.id || '') &&
+        String(Net.myId || '') === String(room.hostId || ''));
+      const startControl = isFull && trustedHost
         ? `<button class="btn red big block" data-act="startNow">🎮 全真人 8 人就緒・立即開始遊戲 ➔</button>`
-        : `<div class="note center sm">⏳ 等待真人掌眼人入座（目前 ${humanSeats} / 8 人，滿 8 位真人即可開始）</div>`;
+        : isFull
+          ? `<div class="note center sm">8 位真人已入座，等待可信房主開始。</div>`
+          : `<div class="note center sm">⏳ 等待真人掌眼人入座（目前 ${humanSeats} / 8 人，滿 8 位真人即可開始）</div>`;
       return UI.html(box, `<div class="center col"><b class="lg">真人入座 ${humanSeats} / 8</b>
         <p class="sm" style="margin:0">開局前可點「◀ 換座 ▶」調整發言順序，並選擇印章顏色。多人連線時請其他玩家用同一個房號加入。</p>
         ${startControl}</div>`);
@@ -319,10 +326,26 @@
 
   UI.on('startNow', async () => {
     const active = Net.room();
-    if (!active) return;
+    const me = UI.me();
+    if (!active || !me) return;
+    const onlineRoom = Net.mode() === 'online' || String(active.mode || '').toLowerCase() === 'online';
+    if (onlineRoom && (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(active) ||
+        !GD.RoomSecurity.hasAuthority(active) ||
+        String(active.hostId || '') !== String(me.id || '') ||
+        String(Net.myId || '') !== String(active.hostId || ''))) {
+      UI.toast('線上房間只能由已完成可信座位授權的房主開始對局。', 'warn');
+      return;
+    }
+    const validRoster = active.players.length === 8 &&
+      active.players.every(player => player && !player.isBot &&
+        String(player.seatStatus || 'active') === 'active');
+    if (!validRoster) {
+      UI.toast('必須 8 位真人全部有效入座才能開始，線上房間不補電腦。', 'warn');
+      return;
+    }
     try {
       let preflight = null;
-      if (Net.mode() === 'online') {
+      if (onlineRoom) {
         if (!GD.RoomSecurity || typeof GD.RoomSecurity.preflightStart !== 'function') {
           UI.toast('無法確認全體真人座位授權，已阻止開局。', 'warn');
           return;
@@ -339,11 +362,11 @@
         if (transactionOnline &&
             (!GD.RoomSecurity || !GD.RoomSecurity.isPreflightCurrent(r, preflight))) return false;
         return r.players.length === 8 && Engine.start(r);
-      }, Net.mode() === 'online' ? {
+      }, onlineRoom ? {
         requireTrustedSeatAuthorization: true,
         seatAuthorizationPreflight: preflight
       } : {});
-      if (!started && Net.mode() !== 'online') UI.toast('開局未完成，請確認房間人數與狀態後再試。', 'warn');
+      if (!started && !onlineRoom) UI.toast('開局未完成，請確認房間人數與狀態後再試。', 'warn');
     } catch (error) {
       UI.toast('開局前座位授權檢查失敗，已阻止開局：' + String(error && error.message || error), 'warn');
     }
