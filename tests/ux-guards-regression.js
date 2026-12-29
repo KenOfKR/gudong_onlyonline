@@ -107,13 +107,14 @@ const version = read('VERSION.txt').trim();
 assert(new RegExp(`CACHE_VERSION = 'gudong-v${version.replace(/\./g, '\\.')}-shell'`).test(sw), 'service worker cache name must follow the version');
 assert(/delay:\s*6500/.test(read('js/bot/driver.js')), 'driver must leave time for the reveal');
 
-// ---- 7. quick phrases stay in the speech composer + game colours for 真 (red) and 假 (black) ----
+// ---- 7. quick phrases: actual round beasts only, in table order, no pre-game beast buttons ----
 assert(!/quickPhraseCard|quickPhraseSlot/.test(idx), 'quick phrases must not move into the hidden left-column phone card');
 assert(/<div class="xs b">打字／快捷詞<\/div>/.test(idx), 'speech panel keeps the plain label');
-assert(/<button class="btn red" data-act="quick" data-arg="【\$\{U\.esc\(name\)\}】真，">/.test(speech), 'dynamic 真 quick button must be red');
-assert(/<button class="btn ink" data-act="quick" data-arg="【\$\{U\.esc\(name\)\}】假，">/.test(speech), 'dynamic 假 quick button must be black');
-assert(/'<button class="btn red" data-act="quick" data-arg="【牛】真，">牛真<\/button>'/.test(speech), 'fixed 牛真 quick button must be red');
-assert(/'<button class="btn ink" data-act="quick" data-arg="【牛】假，">牛假<\/button>'/.test(speech), 'fixed 牛假 quick button must be black');
+assert(/gameHasStarted = \['playing', 'discussion', 'voting', 'person_voting', 'gameover'\]\.includes\(room\.status\)/.test(speech), 'beast shortcuts must be hidden before the game starts');
+assert(/gameHasStarted && curRd && Array\.isArray\(curRd\.beasts\)/.test(speech), 'beast shortcuts must require an active game and actual round beasts');
+assert(/\.map\(beast => String\(beast && beast\.name \|\| ''\)\.trim\(\)\)/.test(speech), 'beast shortcut order must follow the round beasts array');
+assert(/const beastQuickPhrases = uniqueBeastNames\.flatMap/.test(speech), 'each actual beast must render 真/假 buttons');
+assert(!/name === '牛'|【牛】真|【牛】假/.test(speech), 'do not hardcode 牛 as a beast shortcut');
 assert(!/btn jade" data-act="quick"/.test(speech), 'no green quick buttons left');
 assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: #fdf6e9; \}/.test(css), 'black button style must exist');
 
