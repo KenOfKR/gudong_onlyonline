@@ -87,12 +87,20 @@
     if (typeBox) UI.show(typeBox, true);
 
     const curRd = rd || U.curRound(room);
-    const beastQuickPhrases = curRd && Array.isArray(curRd.beasts)
-      ? curRd.beasts.filter(b => b && b.name && b.name !== '牛').flatMap(b => [
-        `<button class="btn red" data-act="quick" data-arg="【${U.esc(b.name)}】真，">${U.esc(b.name)}真</button>`,
-        `<button class="btn ink" data-act="quick" data-arg="【${U.esc(b.name)}】假，">${U.esc(b.name)}假</button>`
-      ])
+    const seenBeastNames = new Set();
+    const uniqueBeastNames = curRd && Array.isArray(curRd.beasts)
+      ? curRd.beasts
+        .map(beast => String(beast && beast.name || '').trim())
+        .filter(name => {
+          if (!name || name === '牛' || seenBeastNames.has(name)) return false;
+          seenBeastNames.add(name);
+          return true;
+        })
       : [];
+    const beastQuickPhrases = uniqueBeastNames.flatMap(name => [
+      `<button class="btn red" data-act="quick" data-arg="【${U.esc(name)}】真，">${U.esc(name)}真</button>`,
+      `<button class="btn ink" data-act="quick" data-arg="【${U.esc(name)}】假，">${U.esc(name)}假</button>`
+    ]);
     // 固定快捷詞必須獨立於當回合獸首資料；等待資料載入時也要照常可用。
     const fixedQuickPhrases = [
       '<button class="btn" data-act="quick" data-arg="我被偷襲，">我被偷襲</button>',
