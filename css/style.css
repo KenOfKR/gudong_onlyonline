@@ -1139,8 +1139,7 @@ body.muse-mode .muse-toggle { border-color:#49e4cf; color:#70ffe9; font-weight:9
 body.muse-mode:not(.muse-private-open) #intel { display:none !important; }
 body.muse-mode.muse-private-open #intel { display:block !important; border-color:#d5a84c; }
 body.muse-mode .oval, body.muse-mode .note { background-color:#0b202b; color:#d6f8f4; border-color:#246c6b; }
-body.muse-mode #board[data-status="playing"] #console:has(.current-turn), body.muse-mode #board[data-status="playing"] #console:has(.btn.red.big) { animation:museTurnPulse 1.1s ease-in-out infinite; }
-body.muse-mode #board[data-status="discussion"] #speechPanel:has(#turnHint:not(:empty)) { animation:museTurnPulse 1.1s ease-in-out infinite; }
+body.muse-mode #board[data-my-turn="1"] #console, body.muse-mode #board[data-my-turn="1"] #speechPanel { animation:museTurnPulse 1.1s ease-in-out infinite; }
 @keyframes museTurnPulse { 0%,100% { outline:1px solid rgba(58,229,207,.4); box-shadow:0 0 8px rgba(58,229,207,.12); } 50% { outline:3px solid #4fffe4; box-shadow:0 0 22px rgba(58,229,207,.55); } }
 @media (max-width:700px) { .muse-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .muse-events { grid-column:1/-1; } }
 @media (prefers-reduced-motion:reduce) { body.muse-mode #board[data-status="playing"] #console, body.muse-mode #board[data-status="discussion"] #speechPanel { animation:none !important; } }
