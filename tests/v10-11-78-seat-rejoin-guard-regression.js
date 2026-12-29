@@ -13,7 +13,7 @@ assert.match(security, /const publicRoom = await readRoomForSpectating\(targetRo
   'a still-listed UID-matched human must get one ensure retry before any observer fallback');
 assert.match(security, /UID-matched human seat remains in room; observer fallback blocked[\s\S]*已停止降級觀戰/,
   'if the retry still fails, fail closed and preserve the player identity instead of changing to obs_*');
-assert.match(security, /const spectatorId = getObserverId\(\);[\s\S]*else \{[\s\S]*hasOwnPublicHumanSeat/,
+assert.match(security, /if \(hasOwnPublicHumanSeat\(publicRoom, nowUid\(\)\)\) \{[\s\S]*reservation = await workerRequest[\s\S]*\} else \{[\s\S]*const spectatorId = getObserverId\(\)/,
   'observer fallback is only reachable when no matching human seat remains in the public roster');
 
 assert.match(css, /\.seat \.seat-state-label[\s\S]*top:50%;[\s\S]*left:50%;[\s\S]*border:0;[\s\S]*background:transparent !important;[\s\S]*box-shadow:none;[\s\S]*font-family:ui-monospace,Consolas,monospace;[\s\S]*font-size:18px;[\s\S]*font-weight:800;[\s\S]*-webkit-text-stroke:\.8px #000;/,
