@@ -1412,3 +1412,122 @@ body.muse-mode .muse-speech-bot { margin-top:4px; color:#9ab0b5; font-size:10px;
 }
 
 body.muse-mode #museClaims { max-height: min(62vh, 720px); overflow-y:auto; padding-right:4px; }
+
+
+/* v10.11.92 MUSE complete high-contrast skin: every hint, card, table and overlay. */
+body.muse-mode,
+body.muse-mode #home,
+body.muse-mode #board {
+  color:#effffb !important;
+  color-scheme:dark;
+}
+body.muse-mode #home > .panel,
+body.muse-mode #home .panel,
+body.muse-mode #board > .panel,
+body.muse-mode #board .cols > .col > .panel,
+body.muse-mode #board .cols > .col > section,
+body.muse-mode #board .bar,
+body.muse-mode #board .mtabs,
+body.muse-mode #board .col > .panel,
+body.muse-mode #board .col > section {
+  background-color:#081c28 !important;
+  background-image:
+    linear-gradient(135deg,rgba(26,91,100,.28),transparent 58%),
+    repeating-linear-gradient(0deg,rgba(74,226,209,.035) 0 1px,transparent 1px 6px),
+    repeating-linear-gradient(90deg,rgba(74,226,209,.035) 0 1px,transparent 1px 6px) !important;
+  color:#effffb !important;
+  border-color:#48bdb2 !important;
+}
+body.muse-mode #home :is(h1,h2,h3,h4,b,strong,label,summary,small,p,li,span),
+body.muse-mode #board :is(h1,h2,h3,h4,b,strong,label,summary,small,p,li,span),
+body.muse-mode .muse-console :is(h1,h2,h3,h4,b,strong,label,summary,small,p,li,span) {
+  text-shadow:none;
+}
+body.muse-mode #home :is(.mute,.xs,.sm,.sub,.hint,.help,.desc,[class*="hint"],[class*="help"]),
+body.muse-mode #board :is(.mute,.xs,.sm,.sub,.hint,.help,.desc,[class*="hint"],[class*="help"]) {
+  color:#c2e8e2 !important;
+  opacity:1 !important;
+}
+body.muse-mode #home :is(.note,.banner,.alert,.hint-box,[class*="hint"]),
+body.muse-mode #board :is(.note,.banner,.alert,.hint-box,[class*="hint"]) {
+  background:#102e39 !important;
+  color:#f0fffc !important;
+  border-color:#55cfc0 !important;
+}
+body.muse-mode #home :is(.red,.danger,.error),
+body.muse-mode #board :is(.red,.danger,.error) { color:#ff9a9a !important; }
+body.muse-mode #home :is(.gold,.warning,.warn),
+body.muse-mode #board :is(.gold,.warning,.warn) { color:#ffe6a3 !important; }
+body.muse-mode #home :is(.jade,.success,.good),
+body.muse-mode #board :is(.jade,.success,.good) { color:#a5ffcf !important; }
+body.muse-mode #home button,
+body.muse-mode #board button,
+body.muse-mode #home a,
+body.muse-mode #board a {
+  text-decoration-color:#79f5df;
+}
+body.muse-mode #home button:focus-visible,
+body.muse-mode #board button:focus-visible,
+body.muse-mode #home a:focus-visible,
+body.muse-mode #board a:focus-visible,
+body.muse-mode #home input:focus-visible,
+body.muse-mode #board input:focus-visible,
+body.muse-mode #home textarea:focus-visible,
+body.muse-mode #board textarea:focus-visible,
+body.muse-mode #home select:focus-visible,
+body.muse-mode #board select:focus-visible {
+  outline:3px solid #fff1a8 !important;
+  outline-offset:3px !important;
+  box-shadow:0 0 0 5px rgba(255,241,168,.2) !important;
+}
+body.muse-mode #home .panel-h,
+body.muse-mode #board .panel-h,
+body.muse-mode #home .panel-title,
+body.muse-mode #board .panel-title {
+  color:#9effed !important;
+  border-color:#398f8e !important;
+}
+body.muse-mode #lobbyList,
+body.muse-mode #modeHint,
+body.muse-mode #intel,
+body.muse-mode #console,
+body.muse-mode #speechPanel,
+body.muse-mode #voteBody,
+body.muse-mode #museClaims,
+body.muse-mode #museEvents {
+  color:#effffb !important;
+}
+body.muse-mode table,
+body.muse-mode th,
+body.muse-mode td,
+body.muse-mode .table,
+body.muse-mode .row,
+body.muse-mode .say,
+body.muse-mode .live-text {
+  border-color:#347e82;
+}
+body.muse-mode .muse-console {
+  border:2px solid #62e8d6 !important;
+  box-shadow:inset 0 0 24px rgba(39,205,190,.1),0 0 24px rgba(39,205,190,.2) !important;
+}
+body.muse-mode .muse-cell {
+  border:1px solid #48bdb2 !important;
+  box-shadow:inset 0 0 18px rgba(48,211,194,.11),0 0 10px rgba(0,0,0,.25);
+}
+body.muse-mode .muse-action-strip {
+  background:
+    linear-gradient(90deg,rgba(24,92,98,.38),transparent 38%,rgba(24,92,98,.2)),
+    repeating-linear-gradient(135deg,rgba(91,239,218,.05) 0 1px,transparent 1px 8px),
+    #061923 !important;
+}
+body.muse-mode #board[data-my-turn="1"] .muse-frame,
+body.muse-mode #board[data-my-turn="1"] .muse-frame-edge {
+  color:#ff3434 !important;
+  animation:museTurnRedAlert .48s steps(2,end) infinite;
+}
+body.muse-mode #board[data-my-turn="1"] .muse-frame-edge {
+  text-shadow:0 0 5px #ff1717,0 0 13px rgba(255,0,0,.95) !important;
+}
+@media (prefers-reduced-motion:reduce) {
+  body.muse-mode #board[data-my-turn="1"] .muse-frame-edge { animation:none !important; }
+}
