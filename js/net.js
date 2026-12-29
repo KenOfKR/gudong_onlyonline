@@ -2306,17 +2306,56 @@
                   !permitMatchesRoster || String(base.status || '') !== 'waiting' ||
                   authority.forcedClosed === true) {
                 const startFailures = [];
-                if (!trustedRootSnap || !trustedRootSnap.exists) startFailures.push('可信授權 Root 不存在');
-                if (!audit.ok) startFailures.push(String(audit && audit.message || '八位真人授權檢查未通過'));
-                if (!samePreflightRoster) startFailures.push('預檢名單與交易快照不同');
-                if (!exactlyEightHumans) startFailures.push('交易快照不是八位有效真人、零電腦');
-                if (!activeSeatSetValid) startFailures.push('可信 Root 的啟用座位集合不完整');
-                if (!trustedHost) startFailures.push('目前操作帳號不是可信房主');
-                if (!permitMatchesRoster) startFailures.push('Worker 開局許可與交易快照的名單格式、內容或版本不一致');
-                if (String(base.status || '') !== 'waiting') startFailures.push('房間已不在等待開局狀態');
-                if (authority && authority.forcedClosed === true) startFailures.push('房間已被安全清理關閉');
-                GD.bus.emit('netwarn', '開局授權檢查未通過：' + startFailures.join('；') + '。請重新確認房間狀態後再試。');
+                let failureCode = 'START_AUTHORIZATION_REJECTED';
+                if (!trustedRootSnap || !trustedRootSnap.exists) {
+                  failureCode = 'START_ROOT_MISSING';
+                  startFailures.push('可信授權 Root 不存在');
+                }
+                if (!audit.ok) {
+                  failureCode = 'START_SEAT_AUDIT_FAILED';
+                  startFailures.push(String(audit && audit.message || '八位真人授權檢查未通過'));
+                }
+                if (!samePreflightRoster) {
+                  failureCode = 'START_PREFLIGHT_ROSTER_CHANGED';
+                  startFailures.push('預檢名單與交易快照不同');
+                }
+                if (!exactlyEightHumans) {
+                  failureCode = 'START_HUMAN_SEATS_INVALID';
+                  startFailures.push('交易快照不是八位有效真人、零電腦');
+                }
+                if (!activeSeatSetValid) {
+                  failureCode = 'START_ROOT_SEAT_SET_INVALID';
+                  startFailures.push('可信 Root 的啟用座位集合不完整');
+                }
+                if (!trustedHost) {
+                  failureCode = 'START_HOST_MISMATCH';
+                  startFailures.push('目前操作帳號不是可信房主');
+                }
+                if (!permitMatchesRoster) {
+                  failureCode = 'START_PERMIT_ROSTER_MISMATCH';
+                  startFailures.push('Worker 開局許可與交易快照的名單或座位授權不一致');
+                }
+                if (String(base.status || '') !== 'waiting') {
+                  failureCode = 'START_ROOM_NOT_WAITING';
+                  startFailures.push('房間已不在等待開局狀態');
+                }
+                if (authority && authority.forcedClosed === true) {
+                  failureCode = 'START_ROOM_FORCE_CLOSED';
+                  startFailures.push('房間已被安全清理關閉');
+                }
+                const failure = {
+                  code: failureCode,
+                  message: startFailures.join('；'),
+                  roomId: String(base.roomId || ''),
+                  roomRev: Number(base.rev || 0),
+                  retryable: false
+                };
+                // Structured diagnostics are separate from the human-readable toast.
+                // Do not auto-retry a changed roster: the host must review the new seats.
+                GD.bus.emit('startfailure', failure);
+                GD.bus.emit('netwarn', '開局授權檢查未通過：' + failure.message + '。請重新確認房間狀態後再試。');
                 logFreshRoom('start-seat-authorization-blocked', {
+                  ...failure,
                   trustedRootExists: !!(trustedRootSnap && trustedRootSnap.exists),
                   auditPassed: !!audit.ok,
                   rosterUnchanged: !!samePreflightRoster,
@@ -2343,7 +2382,15 @@
             }
             if (!ok) {
               if (activeMode === 'online' && options && options.requireTrustedSeatAuthorization === true) {
-                GD.bus.emit('netwarn', '開局未完成：交易中的八人座位條件或遊戲狀態不符合開局要求。');
+                const failure = {
+                  code: 'START_TRANSACTION_CONDITION_FAILED',
+                  message: '交易中的八人座位條件或遊戲狀態不符合開局要求。',
+                  roomId: String(base.roomId || ''),
+                  roomRev: Number(base.rev || 0),
+                  retryable: false
+                };
+                GD.bus.emit('startfailure', failure);
+                GD.bus.emit('netwarn', '開局未完成：' + failure.message);
               }
               logFreshRoom('transaction-aborted', {
                 reason: 'join-callback-returned-false',
