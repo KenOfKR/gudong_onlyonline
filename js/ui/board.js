@@ -780,15 +780,19 @@
         String(player.seatStatus || 'active') === 'active');
     const fillButton = UI.byId('bFill');
     // Online controls are host-only. There is no Bot-fill action in online rooms.
-    UI.show('bFill', room.status === 'waiting' && isPlayer && canStartRoom);
+    // Online rooms never offer Bot-fill. Keep the start control hidden until
+    // all eight human seats are active; when available, label it explicitly as
+    // a host-only action rather than showing a disabled red "fill Bots" button.
+    UI.show('bFill', room.status === 'waiting' && isPlayer && canStartRoom &&
+      (!onlineLobby || onlineRosterReady));
     if (fillButton) {
       fillButton.disabled = onlineLobby && !onlineRosterReady;
-      fillButton.title = onlineLobby ? '線上房間僅允許 8 位真人、0 位電腦；只有可信房主可開始。' : '';
+      fillButton.title = onlineLobby
+        ? '僅限可信房主開局；必須 8 位真人全部入座，線上房間不補電腦。' : '';
     }
     if (room.status === 'waiting' && fillButton) {
       const fillLabel = onlineLobby
-        ? (onlineRosterReady ? '🎮 開始對局（8/8 真人）' :
-          `等待真人入座（${lobbyHumans}/8・空位 ${lobbyVacancies}・電腦 ${lobbyBots}）`)
+        ? '👑 房主開局｜8/8 真人'
         : (room.players.length >= 8 ? '🎮 立即開始遊戲' : '🤖 補電腦開局');
       UI.text('bFill', fillLabel);
     }
