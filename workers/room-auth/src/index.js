@@ -2358,6 +2358,77 @@ async function sweepStaleRooms(env, options = {}) {
   };
 }
 
+
+function validateClientSessionId(value) {
+  const id = String(value || '');
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(id)) {
+    throw new HttpError(400, '分頁工作階段識別碼無效。', false, 'SESSION_ID_INVALID');
+  }
+  return id;
+}
+
+// The Worker Root is the authoritative per-player session lease. Every claim
+// uses an updateTime precondition; a concurrent claimant must re-read Root and
+// wins only by committing against the latest version.
+async function claimClientSession(env, token, uid, code, sessionId) {
+  const sid = validateClientSessionId(sessionId);
+  const [roomSnap, rootSnap] = await Promise.all([
+    firestoreGet(env, token, roomDocPath(code)),
+    firestoreGet(env, token, rootDocPath(code))
+  ]);
+  if (!roomSnap || !rootSnap || Number(rootSnap.data.schema) !== 2) {
+    throw new HttpError(404, '找不到可註冊工作階段的新版房間。', false, 'SESSION_ROOM_MISSING');
+  }
+  const root = rootSnap.data || {};
+  const generation = rootGeneration(root);
+  const uidSnap = await firestoreGet(env, token, uidDocPath(code, uid, generation));
+  const playerId = String(uidSnap && uidSnap.data && uidSnap.data.playerId || '');
+  const seatSnap = playerId
+    ? await firestoreGet(env, token, seatDocPath(code, playerId, generation)) : null;
+  const room = decodeRoomDocument(roomSnap.data || {});
+  const activeIds = Array.isArray(root.activePlayerIds) ? root.activePlayerIds.map(String) : [];
+  if (!uidSnap || !seatSnap || !generationMatches(uidSnap.data, generation) ||
+      !generationMatches(seatSnap.data, generation) ||
+      uidSnap.data.active !== true || seatSnap.data.active !== true ||
+      String(uidSnap.data.authUid || '') !== uid || String(seatSnap.data.authUid || '') !== uid ||
+      String(uidSnap.data.playerId || '') !== playerId || String(seatSnap.data.playerId || '') !== playerId ||
+      String(uidSnap.data.roomId || '') !== code || String(seatSnap.data.roomId || '') !== code ||
+      !activeIds.includes(playerId) || !root.activeBindings ||
+      String(root.activeBindings[playerId] || '') !== uid ||
+      !isHumanPlayer(room, playerId, uid)) {
+    throw new HttpError(403, '此帳號沒有有效真人座位，不能取得分頁工作階段。', false, 'SESSION_SEAT_REVOKED');
+  }
+  const sessions = Object.assign({}, root.activeSessions || {});
+  const previous = sessions[playerId] || null;
+  sessions[playerId] = { uid, sessionId: sid, claimedAt: Date.now() };
+  await firestoreCommit(env, token, [
+    patchWrite(env, rootDocPath(code), { activeSessions: sessions }, rootSnap.updateTime)
+  ]);
+  return { roomCode: code, playerId, sessionId: sid,
+    supersededSessionId: previous && previous.sessionId && previous.sessionId !== sid
+      ? String(previous.sessionId) : '' };
+}
+
+async function assertCurrentClientSession(env, token, uid, code, sessionId) {
+  const sid = validateClientSessionId(sessionId);
+  const rootSnap = await firestoreGet(env, token, rootDocPath(code));
+  if (!rootSnap || Number(rootSnap.data.schema) !== 2) {
+    throw new HttpError(409, '房間工作階段已失效，請重新加入。', false, 'SESSION_ROOT_MISSING');
+  }
+  const root = rootSnap.data || {};
+  const generation = rootGeneration(root);
+  const uidSnap = await firestoreGet(env, token, uidDocPath(code, uid, generation));
+  const playerId = String(uidSnap && uidSnap.data && uidSnap.data.playerId || '');
+  const lease = root.activeSessions && root.activeSessions[playerId];
+  if (!uidSnap || !playerId || !lease || String(lease.uid || '') !== uid ||
+      String(lease.sessionId || '') !== sid ||
+      !(Array.isArray(root.activePlayerIds) && root.activePlayerIds.map(String).includes(playerId)) ||
+      !root.activeBindings || String(root.activeBindings[playerId] || '') !== uid) {
+    throw new HttpError(409, '此分頁已被同帳號的較新工作階段取代，現在只能唯讀觀戰。', false, 'SESSION_SUPERSEDED');
+  }
+  return { playerId, sessionId: sid };
+}
+
 async function handleRequest(request, env) {
   // Support the local development origin and GitHub Pages without requiring
   // a Worker config edit/deploy every time the same project changes context.
@@ -2394,11 +2465,22 @@ async function handleRequest(request, env) {
     const code = validateRoomCode(body.roomCode);
     const token = await getAdminToken(env);
     let result;
+    const sessionProtectedRoutes = new Set([
+      '/v1/seat/deactivate', '/v1/seat/deactivate-player', '/v1/seat/approve-bot-takeover',
+      '/v1/seat/release', '/v1/room/presence', '/v1/room/start-authorize',
+      '/v1/authority/heartbeat', '/v1/authority/transfer', '/v1/authority/sync-game'
+    ]);
+    if (sessionProtectedRoutes.has(route)) {
+      await assertCurrentClientSession(env, token, uid, code, body.sessionId);
+    }
 
     if (route === '/v1/seat/ensure') {
       result = await ensureSeatWithRetry(request, env, uid, body);
     } else if (route === '/v1/seat/activate') {
       result = await activateSeatWithRetry(env, token, uid, code);
+      if (body.sessionId) {
+        result.session = await claimClientSession(env, token, uid, code, body.sessionId);
+      }
     } else if (route === '/v1/seat/deactivate') {
       result = await deactivateSeatWithRetry(env, token, uid, code);
     } else if (route === '/v1/seat/deactivate-player') {
@@ -2440,6 +2522,9 @@ async function handleRequest(request, env) {
 
 export const __test = Object.freeze({
   validateRoomCode,
+  validateClientSessionId,
+  claimClientSession,
+  assertCurrentClientSession,
   documentResourceName,
   createWrite,
   patchWrite,
