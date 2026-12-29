@@ -121,6 +121,103 @@ test('Worker start authorization requires exactly eight active real humans', () 
   }, players[0].authUid), error => error.code === 'START_SEAT_AUTHORIZATION_INCOMPLETE');
 });
 
+test('start roster comparison ignores Firestore map key order and normalizes equivalent field types', () => {
+  const players = Array.from({ length: 8 }, (_, index) => ({
+    id: 'p_start_' + index,
+    name: '玩家' + index,
+    isBot: false,
+    authUid: 'uid_start_' + index,
+    seatStatus: 'active',
+    seatIndex: index
+  }));
+  const expected = __test.startRosterProjection({ players });
+
+  // Exact Firebase observation supplied by the maintainer:
+  // lobbyPlayers maps contain exactly seven keys in alphabetical order.
+  const firebaseAlphabeticalFixture = {
+    playerIds: expected.playerIds.slice(),
+    playerAuth: expected.playerAuth.map(binding => ({
+      id: binding.id,
+      uid: binding.uid
+    })),
+    lobbyPlayers: expected.lobbyPlayers.map(player => ({
+      id: player.id,
+      isBot: player.isBot,
+      name: player.name,
+      reclaimable: player.reclaimable,
+      replacedHumanId: player.replacedHumanId,
+      seatIndex: player.seatIndex,
+      seatStatus: player.seatStatus
+    }))
+  };
+  assert.deepEqual(Object.keys(firebaseAlphabeticalFixture.lobbyPlayers[0]), [
+    'id', 'isBot', 'name', 'reclaimable', 'replacedHumanId', 'seatIndex', 'seatStatus'
+  ], 'fixture must match the exact seven-field alphabetical Firebase lobbyPlayers map');
+  assert.equal(
+    __test.compareStartRosterProjection(firebaseAlphabeticalFixture, expected).matches,
+    true,
+    'the exact Firebase alphabetical seven-field lobbyPlayers map must match the Worker projection'
+  );
+
+  const reverseObjectKeys = value => {
+    if (Array.isArray(value)) return value.map(reverseObjectKeys);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.keys(value).reverse().map(key => [key, reverseObjectKeys(value[key])]));
+    }
+    return value;
+  };
+  const keyShuffledFixture = reverseObjectKeys({
+    playerIds: expected.playerIds.slice(),
+    playerAuth: expected.playerAuth.map(binding => ({
+      uid: binding.uid,
+      id: binding.id
+    })),
+    lobbyPlayers: expected.lobbyPlayers.map(player => ({
+      reclaimable: player.reclaimable,
+      replacedHumanId: player.replacedHumanId,
+      seatIndex: String(player.seatIndex),
+      seatStatus: player.seatStatus,
+      isBot: player.isBot,
+      name: player.name,
+      id: player.id
+    }))
+  });
+  const comparison = __test.compareStartRosterProjection(keyShuffledFixture, expected);
+  assert.equal(comparison.matches, true,
+    'the same roster must pass when Firestore returns every map with a different key order');
+  assert.deepEqual(comparison.differences, []);
+
+  const changedSeat = structuredClone(keyShuffledFixture);
+  changedSeat.lobbyPlayers[3].seatIndex = 7;
+  const seatMismatch = __test.compareStartRosterProjection(changedSeat, expected);
+  assert.equal(seatMismatch.matches, false,
+    'a real seat-index change must remain a mismatch after normalization');
+  assert.ok(seatMismatch.differences.some(item => item.field === 'lobbyPlayers[3].seatIndex'));
+
+  const changedIdentity = structuredClone(keyShuffledFixture);
+  changedIdentity.playerAuth[2].uid = 'uid_changed_after_permit';
+  const identityMismatch = __test.compareStartRosterProjection(changedIdentity, expected);
+  assert.equal(identityMismatch.matches, false,
+    'a real Firebase UID binding change must remain a mismatch');
+  assert.ok(identityMismatch.differences.some(item => item.field === 'playerAuth[2].uid'));
+  assert.equal(identityMismatch.differences.find(item => item.field === 'playerAuth[2].uid').expected,
+    '[redacted UID]', 'mismatch diagnostics must not write raw Firebase UIDs to logs');
+});
+
+test('start roster comparison reports the exact changed public roster field', () => {
+  const expected = {
+    playerIds: ['p_a', 'p_b'],
+    playerAuth: [{ id: 'p_a', uid: 'uid-a' }],
+    lobbyPlayers: [{ id: 'p_a', name: 'A', isBot: false, seatStatus: 'active',
+      seatIndex: 0, replacedHumanId: '', reclaimable: false }]
+  };
+  const actual = structuredClone(expected);
+  actual.lobbyPlayers[0].name = 'Changed';
+  const result = __test.compareStartRosterProjection(actual, expected);
+  assert.equal(result.matches, false);
+  assert.deepEqual(result.differences.map(item => item.field), ['lobbyPlayers[0].name']);
+});
+
 test('duplicate human display name blocks a second identity in a waiting room', () => {
   const room = { lobbyPlayers: [
     { id: 'p_existing', name: '炭治郎', isBot: false },

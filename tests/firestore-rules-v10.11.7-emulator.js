@@ -43,6 +43,89 @@ async function main() {
   });
 
   try {
+    // Cross-version compatibility: the older gudong_online Pages client uses
+    // root-less GudongOnlineGame/room_<code> documents and joins by updating
+    // players + lastActivityTime while status remains waiting. These writes
+    // must remain valid under the shared Rules deployed by gudong_onlyonline.
+    const legacyFixture = JSON.parse(fs.readFileSync(
+      path.join(__dirname, 'fixtures/gudong-online-legacy-room.json'), 'utf8'
+    ));
+    const legacyUid = 'legacy-anonymous-auth-regression';
+    const legacyDb = env.authenticatedContext(legacyUid).firestore();
+    const legacyRoomRef = doc(legacyDb, 'GudongOnlineGame', 'room_4746');
+    await assertSucceeds(setDoc(legacyRoomRef, legacyFixture));
+    await assertSucceeds(updateDoc(legacyRoomRef, {
+      players: legacyFixture.players.concat([{
+        id: 'p_legacy_joiner', name: 'legacy-joiner',
+        authUid: 'legacy-joiner-uid', seatIndex: 1, readyToStart: false
+      }]),
+      lastActivityTime: legacyFixture.lastActivityTime + 1000
+    }));
+    await assertFails(updateDoc(legacyRoomRef, {
+      lastActivityAt: Date.now()
+    }));
+    // The old site uses active_room for room code 8888; preserve that special
+    // path too, rather than accidentally supporting only room_<four digits>.
+    const legacy8888Ref = doc(legacyDb, 'GudongOnlineGame', 'active_room');
+    const legacy8888Fixture = { ...legacyFixture, roomId: '8888' };
+    await assertSucceeds(setDoc(legacy8888Ref, legacy8888Fixture));
+    await assertSucceeds(updateDoc(legacy8888Ref, {
+      players: legacy8888Fixture.players.concat([{
+        id: 'p_legacy_8888_joiner', name: 'legacy-8888-joiner',
+        authUid: 'legacy-8888-joiner-uid', seatIndex: 1, readyToStart: false
+      }]),
+      lastActivityTime: legacy8888Fixture.lastActivityTime + 1000
+    }));
+
+    // The new v10.11.73 client creates v9_room_<code> documents. Exercise
+    // its create + waiting-room join independently of the legacy exception.
+    const newRoomUid = 'new-v9-room-auth-regression';
+    const newRoomDb = env.authenticatedContext(newRoomUid).firestore();
+    const newRoomRef = doc(newRoomDb, 'GudongOnlineGame', 'v9_room_4747');
+    await assertSucceeds(setDoc(newRoomRef, {
+      roomId: '4747', status: 'waiting', gameId: '',
+      hostId: 'p_new_v9_host', rev: 0,
+      players: [{ id: 'p_new_v9_host', name: 'new-v9-host', seatIndex: 0 }],
+      playerIds: ['p_new_v9_host'],
+      playerAuth: [{ id: 'p_new_v9_host', uid: newRoomUid }],
+      lobbyPlayers: [{ id: 'p_new_v9_host', isBot: false, name: 'new-v9-host',
+        reclaimable: false, replacedHumanId: '', seatIndex: 0, seatStatus: 'active' }]
+    }));
+    await assertSucceeds(updateDoc(newRoomRef, {
+      players: [
+        { id: 'p_new_v9_host', name: 'new-v9-host', seatIndex: 0 },
+        { id: 'p_new_v9_guest', name: 'new-v9-guest', seatIndex: 1 }
+      ],
+      playerIds: ['p_new_v9_host', 'p_new_v9_guest'],
+      playerAuth: [
+        { id: 'p_new_v9_host', uid: newRoomUid },
+        { id: 'p_new_v9_guest', uid: 'new-v9-guest-uid' }
+      ],
+      lobbyPlayers: [
+        { id: 'p_new_v9_host', isBot: false, name: 'new-v9-host', reclaimable: false,
+          replacedHumanId: '', seatIndex: 0, seatStatus: 'active' },
+        { id: 'p_new_v9_guest', isBot: false, name: 'new-v9-guest', reclaimable: false,
+          replacedHumanId: '', seatIndex: 1, seatStatus: 'active' }
+      ],
+      rev: 1
+    }));
+    // A v9 room without a trusted Root/Worker permit still cannot start.
+    await assertFails(updateDoc(newRoomRef, { status: 'playing', rev: 2 }));
+
+    // Legacy-looking room IDs must not gain the root-less exception if a
+    // Trusted Root already exists for that document.
+    await env.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      await setDoc(doc(adminDb, 'GudongRoomSecurity', 'room_4750'), {
+        roomId: '4750', schema: 2, hostUid: legacyUid,
+        hostPlayerId: 'p_legacy_1700000000000_12345', activePlayerIds: [],
+        activeBindings: {}
+      });
+    });
+    await assertFails(setDoc(doc(legacyDb, 'GudongOnlineGame', 'room_4750'), {
+      ...legacyFixture, roomId: '4750'
+    }));
+
     await env.withSecurityRulesDisabled(async context => {
       const db = context.firestore();
       await setDoc(doc(db, 'GudongOnlineGame', roomDocId), {

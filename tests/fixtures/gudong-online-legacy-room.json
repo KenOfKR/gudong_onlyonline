@@ -1,0 +1,23 @@
+{
+  "roomId": "4746",
+  "status": "waiting",
+  "gameState": "ready",
+  "lastActivityTime": 1767000000000,
+  "startTimestamp": null,
+  "players": [
+    {
+      "id": "p_legacy_1700000000000_12345",
+      "name": "legacy-player",
+      "authUid": "legacy-anonymous-uid",
+      "seatIndex": 0,
+      "readyToStart": false,
+      "role": "",
+      "roleConfirmed": false
+    }
+  ],
+  "rounds": [],
+  "currentRoundIdx": 0,
+  "currentTurnPlayerId": null,
+  "currentSpeakerId": null,
+  "lastCalculatedResult": null
+}
