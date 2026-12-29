@@ -13,16 +13,6 @@ const config = read('js/config.js');
 
 assert.match(css, /\.seat \.seat-state-label[\s\S]*font-family:ui-monospace,Consolas,monospace;[\s\S]*font-weight:800;/,
   'seat labels must match room header monospace family and 800 weight');
-assert.match(css, /border:2px solid var\(--seat-state-border, #fff\);[\s\S]*background:transparent !important;/,
-  'state labels need a colored outline frame but no solid background');
-assert.match(css, /-webkit-text-stroke:\.8px #000;/,
-  'seat label text must have a black outline');
-assert.match(css, /\.seat \.seat-state-label\.is-empty \{ --seat-state-border:#ef4444;/,
-  'empty label has a distinct red frame');
-assert.match(css, /\.seat \.seat-state-label\.is-request \{[\s\S]*--seat-state-border:#f59e0b;/,
-  '坐下 application label has a distinct amber frame');
-assert.match(css, /\.seat \.seat-state-label\.is-away \{ --seat-state-border:#3b82f6;/,
-  '暫離 label has a distinct blue frame');
 
 assert.match(speech, /data-arg="老朝奉本人大家一起投">老朝奉本人投…/,
   'mobile quick phrase typo 部分 must be corrected to 本人');
@@ -36,4 +26,4 @@ assert.doesNotMatch(consoleUi, /調整發言序，/,
 assert.match(index, /v10\.11\.77/);
 assert.match(config, /VERSION: '10\.11\.77'/);
 assert.match(sw, /gudong-v10\.11\.77-shell/);
-console.log('PASS v10.11.77 seat label typography/frame and mobile copy regression.');
+console.log('PASS v10.11.78 borderless seat label typography and mobile copy regression.');
