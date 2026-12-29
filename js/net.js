@@ -1575,11 +1575,21 @@
       // whose sessionStorage was copied by window.open/duplicate-tab.
       authReady = (async () => {
         const appName = await resolveTabAuthAppName();
-        try { authApp = firebase.app(appName); }
-        catch (_) { authApp = firebase.initializeApp(GD.FIREBASE_CONFIG, appName); }
-        db = authApp.firestore();
-        auth = authApp.auth();
-        await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+        if (typeof firebase.initializeApp === 'function' && typeof firebase.app === 'function') {
+          try { authApp = firebase.app(appName); }
+          catch (_) { authApp = firebase.initializeApp(GD.FIREBASE_CONFIG, appName); }
+          db = authApp.firestore();
+          auth = authApp.auth();
+        } else {
+          // Lightweight regression harnesses may provide only the legacy compat
+          // surface. Production Firebase compat always takes the named-app path.
+          db = firebase.firestore();
+          auth = firebase.auth();
+        }
+        if (auth && typeof auth.setPersistence === 'function' &&
+            firebase.auth && firebase.auth.Auth && firebase.auth.Auth.Persistence) {
+          await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+        }
         auth.onAuthStateChanged(u => {
           if (u && !u.isAnonymous) {
             Net.user = { uid: u.uid, name: String(u.displayName || (u.email || '').split('@')[0] || '').slice(0, 10), email: u.email || '' };
