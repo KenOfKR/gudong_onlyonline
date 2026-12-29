@@ -182,7 +182,7 @@
              <button class="btn red block" data-act="fill">🤖 補滿電腦玩家並立即開局 ➔</button>
            </div>`;
       return UI.html(box, `<div class="center col"><b class="lg">已入座 ${room.players.length} / 8 位掌眼人</b>
-        <p class="sm" style="margin:0">開局前可點「◀ 換座 ▶」調整發言序，並選擇印章顏色。多人連線時請其他玩家用同一個房號加入。</p>
+        <p class="sm" style="margin:0">開局前可點「◀ 換座 ▶」調整發言順序，並選擇印章顏色。多人連線時請其他玩家用同一個房號加入。</p>
         ${startBtns}</div>`);
     }
 

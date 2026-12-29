@@ -7,6 +7,10 @@ on:
       - 'workers/room-auth/**'
       - 'js/room-security.js'
       - 'FIRESTORE-RULES-*.rules'
+      - 'css/style.css'
+      - 'js/ui/speech.js'
+      - 'js/ui/console.js'
+      - 'tests/v10-11-77-seat-label-mobile-copy-regression.js'
       - '.github/workflows/room-auth-worker.yml'
   push:
     branches: [main]
@@ -14,6 +18,10 @@ on:
       - 'workers/room-auth/**'
       - 'js/room-security.js'
       - 'FIRESTORE-RULES-*.rules'
+      - 'css/style.css'
+      - 'js/ui/speech.js'
+      - 'js/ui/console.js'
+      - 'tests/v10-11-77-seat-label-mobile-copy-regression.js'
       - '.github/workflows/room-auth-worker.yml'
   workflow_dispatch:
 

@@ -95,7 +95,7 @@
       '<button class="btn" data-act="quick" data-arg="我驗不到，">我驗不到</button>',
       '<button class="btn" data-act="quick" data-arg="我被偷襲，">我被偷襲</button>',
       '<button class="btn" data-act="quick" data-arg="大家一起投【">號召投…</button>',
-      '<button class="btn" data-act="quick" data-arg="老朝奉部分大家一起投">老朝奉投…</button>'
+      '<button class="btn" data-act="quick" data-arg="老朝奉本人大家一起投">老朝奉本人投…</button>'
     ].join('') : '');
 
     // Keep quick phrases above the ballot options on phones, while restoring their
