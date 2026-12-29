@@ -276,7 +276,9 @@
           UI.toast('房間已由房主開始，已同步最新局面。', 'ok');
           return;
         }
-        UI.toast('開局前房間名單或授權狀態已變動，請重新確認後再開始。', 'warn');
+        // Online transaction failures already publish their precise cause via
+        // Net's netwarn event. Avoid replacing it with a misleading duplicate.
+        if (!onlineRoom) UI.toast('開局未完成，請確認房間人數與狀態後再試。', 'warn');
       }
     } catch (error) {
       UI.toast('開局前座位授權檢查失敗，已阻止開局：' + String(error && error.message || error), 'warn');
