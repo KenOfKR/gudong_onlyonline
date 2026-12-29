@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>古董局中局 v10.11.89｜Gemini 自主玩家系統</title>
+  <title>古董局中局 v10.11.92｜Gemini 自主玩家系統</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=10.11.89">
+  <link rel="stylesheet" href="css/style.css?v=10.11.92">
   <link rel="icon" href="favicon.ico" type="image/x-icon">
   <style>
     /* 桌面版：讓陳詞紀錄橫跨「第一人稱牌桌 (#colC)」與「掌眼陳詞 (#colR)」兩欄總寬度 */
@@ -69,7 +69,7 @@
     <div class="row">
       <div class="logo" data-act="home" title="返回大廳">古</div>
       <div>
-        <h1>古董局中局 <span class="pill">v10.11.89</span></h1>
+        <h1>古董局中局 <span class="pill">v10.11.92</span></h1>
         <div class="sub">Muse掌眼博弈，自我進化版</div>
       </div>
     </div>
@@ -131,6 +131,7 @@
 
   <!-- ========== 牌桌 ========== -->
   <section id="board" hidden data-tab="table">
+    <div class="muse-frame" aria-hidden="true"><span class="muse-frame-top">MUSE!@#$MUSE%^&*MUSE!@#$MUSE%^&*MUSE!@#$MUSE%^&*MUSE!@#$MUSE%^&*</span><span class="muse-frame-right">MUSE!@#$MUSE%^&*MUSE!@#$MUSE%^&*MUSE!@#$MUSE%^&*</span><span class="muse-frame-bottom">MUSE!@#$MUSE%^&*MUSE!@#$MUSE%^&*MUSE!@#$MUSE%^&*MUSE!@#$MUSE%^&*</span><span class="muse-frame-left">MUSE!@#$MUSE%^&*MUSE!@#$MUSE%^&*MUSE!@#$MUSE%^&*</span></div>
     <div class="panel bar">
       <div class="row wrap">
         <span class="pill mono" id="bRoom"></span>
@@ -153,7 +154,7 @@
 
     <section id="museConsole" class="muse-console" aria-label="MUSE 終端機" hidden>
       <div class="muse-console-head"><span>MUSE // LIVE DEDUCTION TERMINAL</span><span id="musePhase">SYSTEM STANDBY</span></div>
-      <div class="muse-grid">
+      <section class="muse-action-strip" aria-live="polite" aria-label="MUSE 操作提示"><div><b>輪到誰</b><strong id="museTurnWho">—</strong></div><div><b>階段</b><strong id="museTurnPhase">—</strong></div><div class="muse-gate"><b>待辦閘門</b><strong id="museTodoGate">等待房間資料</strong></div><div class="muse-rules"><b>策略邊界</b><strong>宣稱／票型／標記分開記錄；已知贗品：零票；沒把握：一票；R3：留意跳邊。</strong></div></section><div class="muse-grid">
         <section class="muse-cell"><h3>01 / STATUS</h3><div id="museStatus">等待房間資料</div></section>
         <section class="muse-cell"><h3>02 / EIGHT SEATS</h3><div id="museSeats">—</div></section>
         <section class="muse-cell"><h3>03 / FOUR RELICS</h3><div id="museBeasts">—</div></section>
@@ -236,44 +237,44 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js" onerror="void 0"></script>
 
   <!-- 載入順序：設定 → 工具 → 規則 → 引擎 → 電腦大腦 → 網路/語音 → UI → 啟動 -->
-  <script src="js/config.js?v=10.11.89"></script>
-  <script src="js/utils.js?v=10.11.89"></script>
-  <script src="js/roster.js?v=10.11.89"></script>
-  <script src="js/core/rules.js?v=10.11.89"></script>
-  <script src="js/core/claims.js?v=10.11.89"></script>
-  <script src="js/core/conversation.js?v=10.11.89"></script>
-  <script src="js/core/engine.js?v=10.11.89"></script>
-  <script src="js/bot/genes.js?v=10.11.89"></script>
-  <script src="js/bot/mind.js?v=10.11.89"></script>
-  <script src="js/bot/dialogueBank.js?v=10.11.89"></script>
-  <script src="js/bot/tactics.js?v=10.11.89"></script>
-  <script src="js/bot/strategy.js?v=10.11.89"></script>
-  <script src="js/bot/speech.js?v=10.11.89"></script>
-  <script src="js/bot/gemini.js?v=10.11.89"></script>
-  <script src="js/bot/driver.js?v=10.11.89"></script>
-  <script src="js/bot/learning.js?v=10.11.89"></script>
-  <script src="js/bot/memory.js?v=10.11.89"></script>
-  <script src="js/bot/review.js?v=10.11.89"></script>
-  <script src="js/core/firestore-retry.js?v=10.11.89"></script>
-  <script src="js/net.js?v=10.11.89"></script>
-  <script src="js/room-security.js?v=10.11.89"></script>
-  <script src="js/voice.js?v=10.11.89"></script>
-  <script src="js/offline-voice.js?v=10.11.89"></script>
-  <script src="js/tts.js?v=10.11.89"></script>
-  <script src="js/ui/art.js?v=10.11.89"></script>
-  <script src="js/ui/ui.js?v=10.11.89"></script>
-  <script src="js/ui/home.js?v=10.11.89"></script>
-  <script src="js/ui/round-pager-state.js?v=10.11.89"></script>
-  <script src="js/ui/board.js?v=10.11.89"></script>
-  <script src="js/ui/zodiac-art.js?v=10.11.89"></script>
-  <script src="js/ui/chip-reveal.js?v=10.11.89"></script>
-  <script src="js/ui/material-motion.js?v=10.11.89"></script>
-  <script src="js/turn-notify.js?v=10.11.89"></script>
-  <script src="js/ui/font-scale.js?v=10.11.89"></script>
-  <script src="js/ui/console.js?v=10.11.89"></script>
-  <script src="js/ui/speech.js?v=10.11.89"></script>
-  <script src="js/ui/gameover.js?v=10.11.89"></script>
-  <script src="js/main.js?v=10.11.89"></script>
+  <script src="js/config.js?v=10.11.92"></script>
+  <script src="js/utils.js?v=10.11.92"></script>
+  <script src="js/roster.js?v=10.11.92"></script>
+  <script src="js/core/rules.js?v=10.11.92"></script>
+  <script src="js/core/claims.js?v=10.11.92"></script>
+  <script src="js/core/conversation.js?v=10.11.92"></script>
+  <script src="js/core/engine.js?v=10.11.92"></script>
+  <script src="js/bot/genes.js?v=10.11.92"></script>
+  <script src="js/bot/mind.js?v=10.11.92"></script>
+  <script src="js/bot/dialogueBank.js?v=10.11.92"></script>
+  <script src="js/bot/tactics.js?v=10.11.92"></script>
+  <script src="js/bot/strategy.js?v=10.11.92"></script>
+  <script src="js/bot/speech.js?v=10.11.92"></script>
+  <script src="js/bot/gemini.js?v=10.11.92"></script>
+  <script src="js/bot/driver.js?v=10.11.92"></script>
+  <script src="js/bot/learning.js?v=10.11.92"></script>
+  <script src="js/bot/memory.js?v=10.11.92"></script>
+  <script src="js/bot/review.js?v=10.11.92"></script>
+  <script src="js/core/firestore-retry.js?v=10.11.92"></script>
+  <script src="js/net.js?v=10.11.92"></script>
+  <script src="js/room-security.js?v=10.11.92"></script>
+  <script src="js/voice.js?v=10.11.92"></script>
+  <script src="js/offline-voice.js?v=10.11.92"></script>
+  <script src="js/tts.js?v=10.11.92"></script>
+  <script src="js/ui/art.js?v=10.11.92"></script>
+  <script src="js/ui/ui.js?v=10.11.92"></script>
+  <script src="js/ui/home.js?v=10.11.92"></script>
+  <script src="js/ui/round-pager-state.js?v=10.11.92"></script>
+  <script src="js/ui/board.js?v=10.11.92"></script>
+  <script src="js/ui/zodiac-art.js?v=10.11.92"></script>
+  <script src="js/ui/chip-reveal.js?v=10.11.92"></script>
+  <script src="js/ui/material-motion.js?v=10.11.92"></script>
+  <script src="js/turn-notify.js?v=10.11.92"></script>
+  <script src="js/ui/font-scale.js?v=10.11.92"></script>
+  <script src="js/ui/console.js?v=10.11.92"></script>
+  <script src="js/ui/speech.js?v=10.11.92"></script>
+  <script src="js/ui/gameover.js?v=10.11.92"></script>
+  <script src="js/main.js?v=10.11.92"></script>
   <script>
     // Explicitly register and refresh the shell worker. Older installs that
     // never registered sw.js now join the update lifecycle automatically.

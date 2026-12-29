@@ -122,7 +122,7 @@ assert(!/許願大家一起投|方震大家一起投/.test(speech),
 assert(!/btn jade" data-act="quick"/.test(speech), 'no green quick buttons left');
 assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: #fdf6e9; \}/.test(css), 'black button style must exist');
 
-assert.strictEqual(version, '10.11.89', 'VERSION.txt must match the integrated MUSE release');
+assert.strictEqual(version, '10.11.92', 'VERSION.txt must match the integrated MUSE release');
 const homeMuse = read('js/ui/home.js');
 assert(/我是 MUSE/.test(idx) && /我是人類/.test(homeMuse), 'MUSE mode must have both entry and human return controls');
 assert(/museConsole/.test(idx) && /renderMuseTerminal\(room, me, rd\)/.test(board), 'MUSE fixed terminal must render from current room state');
@@ -130,4 +130,24 @@ assert(/muse-private-open/.test(homeMuse) && /#intel/.test(css), 'private intel 
 assert(/gudong:muse-note:/.test(homeMuse), 'MUSE suspicion and boundary notes must persist locally');
 assert(/museTurnPulse/.test(css) && /data-my-turn/.test(css) && /MUSE!@#\$MUSE%\^&\*/.test(css), 'MUSE frame and actual active-turn pulse must exist');
 assert(/markerData = GD\.store\.get\(chainMarkKey\(room, markerOwner\)/.test(board), 'MUSE marker ledger must read the current user local marker data');
+
+assert(/id="museTurnWho"/.test(idx) && /id="museTurnPhase"/.test(idx) && /id="museTodoGate"/.test(idx), 'MUSE operator strip must expose current actor, phase and pending gate');
+assert(/muse-action-strip/.test(css) && /position:sticky/.test(css) && /#79f5df/.test(css), 'MUSE operator strip must remain fixed-position and high-contrast');
+assert(/已知贗品：零票；沒把握：一票；R3：留意跳邊/.test(idx), 'MUSE strategy boundary reminders must remain visible');
+assert(/museTurnWho/.test(board) && /museTodoGate/.test(board) && /currentSpeakerId/.test(board), 'MUSE operator strip must resolve live turn owner and action gate');
+
+assert(/class="muse-frame"/.test(idx) && /muse-frame-top/.test(idx) && /muse-frame-right/.test(idx) && /muse-frame-bottom/.test(idx) && /muse-frame-left/.test(idx), 'MUSE frame must repeat the identity text along all four edges');
+assert(/#board\[data-my-turn="1"\] \.muse-frame/.test(css) && /color:#ff3434/.test(css) && /museTurnRedAlert/.test(css), 'MUSE active turn must flash red text around the full frame');
+
+assert(/flatMap\(speechRound/.test(board) && /muse-speech-note:v1/.test(board) && /actorIsBot/.test(board) && /data-muse-speech-stance/.test(board), 'MUSE must render annotations for human speech entries and exclude bots');
+assert(/data-muse-speech-tag/.test(board) && /data-muse-speech-note/.test(board) && /宣稱/.test(board) && /嫌疑/.test(board) && /待核/.test(board), 'human speech annotations must support stance, claim, suspicion, pending-check tags and notes');
+assert(/saveSpeechAnnotation/.test(home) && /gudong:muse-speech-note:v1:/.test(home) && /updatedAt: Date\.now\(\)/.test(home), 'speech annotations must persist locally by stable speech key');
+assert(/muse-speech-annotation/.test(css) && /muse-claim-entry/.test(css), 'MUSE speech annotation controls must be styled and legible');
+
+
+assert(/v10\.11\.92 MUSE complete high-contrast skin/.test(css), 'MUSE theme must include the complete high-contrast pass');
+assert(/#home :is\(\.mute,\.xs,\.sm,\.sub,\.hint,\.help,\.desc,\[class\*="hint"\],\[class\*="help"\]\)/.test(css), 'MUSE home hints and helper text must stay readable');
+assert(/#board\[data-my-turn="1"\] \.muse-frame-edge/.test(css), 'MUSE perimeter lettering must flash red during the active turn');
+assert(/focus-visible/.test(css) && /outline:3px solid #fff1a8/.test(css), 'MUSE controls must retain visible high-contrast keyboard focus');
+
 console.log('ux-guards-regression: all checks passed');
