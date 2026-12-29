@@ -115,6 +115,10 @@ assert(/gameHasStarted && curRd && Array\.isArray\(curRd\.beasts\)/.test(speech)
 assert(/\.map\(beast => String\(beast && beast\.name \|\| ''\)\.trim\(\)\)/.test(speech), 'beast shortcut order must follow the round beasts array');
 assert(/const beastQuickPhrases = uniqueBeastNames\.flatMap/.test(speech), 'each actual beast must render 真/假 buttons');
 assert(!/name === '牛'|【牛】真|【牛】假/.test(speech), 'do not hardcode 牛 as a beast shortcut');
+assert(/data-arg="許願投【"/.test(speech) && /data-arg="方震投【"/.test(speech),
+  '許願 and 方震 shortcuts must insert role-specific 投 phrases');
+assert(!/許願大家一起投|方震大家一起投/.test(speech),
+  'role-specific shortcuts must not use the group-vote phrase');
 assert(!/btn jade" data-act="quick"/.test(speech), 'no green quick buttons left');
 assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: #fdf6e9; \}/.test(css), 'black button style must exist');
 
