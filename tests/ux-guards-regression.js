@@ -122,7 +122,7 @@ assert(!/許願大家一起投|方震大家一起投/.test(speech),
 assert(!/btn jade" data-act="quick"/.test(speech), 'no green quick buttons left');
 assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: #fdf6e9; \}/.test(css), 'black button style must exist');
 
-assert.strictEqual(version, '10.11.90', 'VERSION.txt must match the integrated MUSE release');
+assert.strictEqual(version, '10.11.91', 'VERSION.txt must match the integrated MUSE release');
 const homeMuse = read('js/ui/home.js');
 assert(/我是 MUSE/.test(idx) && /我是人類/.test(homeMuse), 'MUSE mode must have both entry and human return controls');
 assert(/museConsole/.test(idx) && /renderMuseTerminal\(room, me, rd\)/.test(board), 'MUSE fixed terminal must render from current room state');
@@ -140,3 +140,8 @@ console.log('ux-guards-regression: all checks passed');
 
 assert(/class="muse-frame"/.test(idx) && /muse-frame-top/.test(idx) && /muse-frame-right/.test(idx) && /muse-frame-bottom/.test(idx) && /muse-frame-left/.test(idx), 'MUSE frame must repeat the identity text along all four edges');
 assert(/#board\[data-my-turn="1"\] \.muse-frame/.test(css) && /color:#ff3434/.test(css) && /museTurnRedAlert/.test(css), 'MUSE active turn must flash red text around the full frame');
+
+assert(/muse-speech-note:v1/.test(board) && /actorIsBot/.test(board) && /data-muse-speech-stance/.test(board), 'MUSE must render annotations for human speech entries and exclude bots');
+assert(/data-muse-speech-tag/.test(board) && /data-muse-speech-note/.test(board) && /宣稱/.test(board) && /嫌疑/.test(board) && /待核/.test(board), 'human speech annotations must support stance, claim, suspicion, pending-check tags and notes');
+assert(/saveSpeechAnnotation/.test(home) && /gudong:muse-speech-note:v1:/.test(home) && /updatedAt: Date\.now\(\)/.test(home), 'speech annotations must persist locally by stable speech key');
+assert(/muse-speech-annotation/.test(css) && /muse-claim-entry/.test(css), 'MUSE speech annotation controls must be styled and legible');
