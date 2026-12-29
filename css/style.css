@@ -992,8 +992,8 @@ header.top .font-btn { white-space:nowrap; }
 }
 
 
-/* Seat-state labels mirror the room header's monospace family and 800 weight.
-   Keep the seat art visible: the colored frame is transparent, with black text stroke. */
+/* Seat-state labels: transparent, centered text with the room header's
+   monospace family/weight and a black outline. No frame or background plate. */
 .seat .seat-state-label {
   position:absolute;
   z-index:31;
@@ -1004,12 +1004,12 @@ header.top .font-btn { white-space:nowrap; }
   justify-content:center;
   min-width:0;
   max-width:calc(100% + 34px);
-  padding:2px 7px;
+  padding:0;
   transform:translate(-50%,-50%);
-  border:2px solid var(--seat-state-border, #fff);
-  border-radius:6px;
+  border:0;
+  border-radius:0;
   background:transparent !important;
-  box-shadow:0 1px 3px rgba(0,0,0,.55);
+  box-shadow:none;
   font-family:ui-monospace,Consolas,monospace;
   font-size:18px;
   font-weight:800;
@@ -1021,15 +1021,16 @@ header.top .font-btn { white-space:nowrap; }
   text-shadow:1px 1px 0 #000,-1px 1px 0 #000,1px -1px 0 #000,-1px -1px 0 #000,0 2px 3px rgba(0,0,0,.9);
   pointer-events:none;
 }
-.seat .seat-state-label.is-empty { --seat-state-border:#ef4444; color:#fff; }
-.seat .seat-state-label.is-away { --seat-state-border:#3b82f6; color:#fff; }
-.seat .seat-state-label.is-taken { --seat-state-border:#22c55e; color:#fff; }
-.seat .seat-state-label.is-cooldown { --seat-state-border:#9ca3af; color:#fff; font-size:14px; letter-spacing:0; }
+.seat .seat-state-label.is-empty,
+.seat .seat-state-label.is-away,
+.seat .seat-state-label.is-taken,
+.seat .seat-state-label.is-cooldown { color:#fff; }
+.seat .seat-state-label.is-cooldown { font-size:14px; letter-spacing:0; }
 .seat .seat-state-label.is-request {
-  --seat-state-border:#f59e0b;
   width:auto;
   min-height:0;
   margin:0;
+  padding:0;
   color:#fff;
   cursor:pointer;
   pointer-events:auto;
@@ -1037,4 +1038,4 @@ header.top .font-btn { white-space:nowrap; }
   -webkit-appearance:none;
 }
 .seat .seat-state-label.is-request:hover,
-.seat .seat-state-label.is-request:focus-visible { --seat-state-border:#fbbf24; color:#fff; text-decoration:underline; outline:0; }
+.seat .seat-state-label.is-request:focus-visible { color:#fff; text-decoration:underline; outline:0; }
