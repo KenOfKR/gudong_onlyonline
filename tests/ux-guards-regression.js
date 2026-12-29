@@ -128,5 +128,6 @@ assert(/我是 MUSE/.test(idx) && /我是人類/.test(homeMuse), 'MUSE mode must
 assert(/museConsole/.test(idx) && /renderMuseTerminal\(room, me, rd\)/.test(board), 'MUSE fixed terminal must render from current room state');
 assert(/muse-private-open/.test(homeMuse) && /#intel/.test(css), 'private intel must remain independently hidden in MUSE mode');
 assert(/gudong:muse-note:/.test(homeMuse), 'MUSE suspicion and boundary notes must persist locally');
-assert(/museTurnPulse/.test(css) && /MUSE!@#\$MUSE%\^&\*/.test(css), 'MUSE frame and active-turn pulse must exist');
+assert(/museTurnPulse/.test(css) && /data-my-turn/.test(css) && /MUSE!@#\$MUSE%\^&\*/.test(css), 'MUSE frame and actual active-turn pulse must exist');
+assert(/markerData = GD\.store\.get\(chainMarkKey\(room, markerOwner\)/.test(board), 'MUSE marker ledger must read the current user's local marker data');
 console.log('ux-guards-regression: all checks passed');
