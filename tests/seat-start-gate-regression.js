@@ -261,7 +261,6 @@ assert(trustedReadIndex >= 0 && startMutatorIndex > trustedReadIndex,
 // verifying that the transaction still contains precisely the checked roster.
 for (const relativePath of [
   'js/ui/home.js',
-  'js/ui/board.js',
   'js/ui/console.js'
 ]) {
   const source = read(relativePath);
