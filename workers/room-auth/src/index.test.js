@@ -131,6 +131,34 @@ test('start roster comparison ignores Firestore map key order and normalizes equ
     seatIndex: index
   }));
   const expected = __test.startRosterProjection({ players });
+
+  // Exact Firebase observation supplied by the maintainer:
+  // lobbyPlayers maps contain exactly seven keys in alphabetical order.
+  const firebaseAlphabeticalFixture = {
+    playerIds: expected.playerIds.slice(),
+    playerAuth: expected.playerAuth.map(binding => ({
+      id: binding.id,
+      uid: binding.uid
+    })),
+    lobbyPlayers: expected.lobbyPlayers.map(player => ({
+      id: player.id,
+      isBot: player.isBot,
+      name: player.name,
+      reclaimable: player.reclaimable,
+      replacedHumanId: player.replacedHumanId,
+      seatIndex: player.seatIndex,
+      seatStatus: player.seatStatus
+    }))
+  };
+  assert.deepEqual(Object.keys(firebaseAlphabeticalFixture.lobbyPlayers[0]), [
+    'id', 'isBot', 'name', 'reclaimable', 'replacedHumanId', 'seatIndex', 'seatStatus'
+  ], 'fixture must match the exact seven-field alphabetical Firebase lobbyPlayers map');
+  assert.equal(
+    __test.compareStartRosterProjection(firebaseAlphabeticalFixture, expected).matches,
+    true,
+    'the exact Firebase alphabetical seven-field lobbyPlayers map must match the Worker projection'
+  );
+
   const reverseObjectKeys = value => {
     if (Array.isArray(value)) return value.map(reverseObjectKeys);
     if (value && typeof value === 'object') {
