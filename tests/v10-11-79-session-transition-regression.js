@@ -17,6 +17,12 @@ assert.match(net, /sessionStorage\.getItem\('gudong_v10_tab_pid'\)/);
 assert.match(net, /sessionStorage\.setItem\('gudong_v10_tab_pid'/);
 assert.doesNotMatch(net, /localStorage\.getItem\('gudong_v9_pid'\)|localStorage\.setItem\('gudong_v9_pid'/,
   'playerId must not be stored in origin-wide localStorage');
+assert.match(net, /resolveTabAuthAppName[\\s\\S]*BroadcastChannel[\\s\\S]*gudong_v10_tab_auth_app/);
+assert.match(net, /firebase\\.initializeApp\\(GD\\.FIREBASE_CONFIG, appName\\)/);
+assert.match(net, /setPersistence\\(firebase\\.auth\\.Auth\\.Persistence\\.SESSION\\)/);
+assert.match(net, /firestore: \\(\\) => db[\\s\\S]*authService: \\(\\) => auth/);
+assert.match(security, /Net\\.firestore\\(\\)[\\s\\S]*Net\\.authService\\(\\)/);
+assert.match(board, /const onlineLobby = Net\\.mode\\(\\) === 'online' \\|\\| String\\(room\\.mode \\|\\| ''\\)\\.toLowerCase\\(\\) === 'online'/);
 assert.match(index, /打字／快捷詞\(手機版\)/);
 assert.doesNotMatch(index, /打字／快捷詞\(手機板\)/);
 assert.match(worker, /async function getClientSessionStatus[\s\S]*SESSION_LEASE_NOT_MIGRATED[\s\S]*SESSION_SUPERSEDED/);
