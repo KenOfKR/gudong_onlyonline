@@ -1867,6 +1867,125 @@ function startRosterProjection(room) {
     lobbyPlayers: players.map(publicLobbyPlayer)
   };
 }
+function normalizeStartRosterProjection(source) {
+  const data = source && typeof source === 'object' ? source : {};
+  const playerIds = Array.isArray(data.playerIds)
+    ? data.playerIds.map(value => String(value == null ? '' : value)).filter(Boolean)
+    : [];
+  const playerAuth = Array.isArray(data.playerAuth)
+    ? data.playerAuth.map(binding => ({
+        id: String(binding && binding.id != null ? binding.id : ''),
+        uid: String(binding && binding.uid != null ? binding.uid : '')
+      }))
+    : [];
+  const lobbyPlayers = Array.isArray(data.lobbyPlayers)
+    ? data.lobbyPlayers.map(player => {
+        const seatIndexValue = player && player.seatIndex;
+        const numericSeatIndex = seatIndexValue == null || seatIndexValue === ''
+          ? NaN : Number(seatIndexValue);
+        return {
+          id: String(player && player.id != null ? player.id : ''),
+          name: String(player && player.name != null ? player.name : ''),
+          isBot: player && (player.isBot === true || player.isBot === 1 || player.isBot === 'true'),
+          seatStatus: String(player && player.seatStatus != null && player.seatStatus !== ''
+            ? player.seatStatus : 'active'),
+          seatIndex: Number.isInteger(numericSeatIndex) && numericSeatIndex >= 0 && numericSeatIndex < 8
+            ? numericSeatIndex : null,
+          replacedHumanId: String(player && player.replacedHumanId != null ? player.replacedHumanId : ''),
+          reclaimable: !!(player && (player.reclaimable === true ||
+            player.reclaimable === 1 || player.reclaimable === 'true'))
+        };
+      })
+    : [];
+  return { playerIds, playerAuth, lobbyPlayers };
+}
+
+function stableRosterValue(value) {
+  if (Array.isArray(value)) return value.map(stableRosterValue);
+  if (value && typeof value === 'object') {
+    const sorted = {};
+    for (const key of Object.keys(value).sort()) {
+      if (value[key] !== undefined) sorted[key] = stableRosterValue(value[key]);
+    }
+    return sorted;
+  }
+  if (value === undefined) return null;
+  if (typeof value === 'number' && !Number.isFinite(value)) return null;
+  return value;
+}
+
+function stableRosterStringify(value) {
+  return JSON.stringify(stableRosterValue(value));
+}
+
+function startRosterDifferences(expected, actual, path = '') {
+  if (stableRosterStringify(expected) === stableRosterStringify(actual)) return [];
+  if (Array.isArray(expected) || Array.isArray(actual)) {
+    if (!Array.isArray(expected) || !Array.isArray(actual)) {
+      return [{ field: path || '(root)', expected: expected, actual: actual }];
+    }
+    const differences = [];
+    const length = Math.max(expected.length, actual.length);
+    for (let index = 0; index < length && differences.length < 40; index += 1) {
+      const childPath = path + '[' + index + ']';
+      if (index >= expected.length || index >= actual.length) {
+        differences.push({
+          field: childPath,
+          expected: index < expected.length ? expected[index] : '[missing]',
+          actual: index < actual.length ? actual[index] : '[missing]'
+        });
+      } else {
+        differences.push(...startRosterDifferences(expected[index], actual[index], childPath));
+      }
+    }
+    return differences.slice(0, 40);
+  }
+  if (expected && actual && typeof expected === 'object' && typeof actual === 'object') {
+    const keys = Array.from(new Set(Object.keys(expected).concat(Object.keys(actual)))).sort();
+    const differences = [];
+    for (const key of keys) {
+      const childPath = path ? path + '.' + key : key;
+      if (!(key in expected) || !(key in actual)) {
+        differences.push({
+          field: childPath,
+          expected: key in expected ? expected[key] : '[missing]',
+          actual: key in actual ? actual[key] : '[missing]'
+        });
+      } else {
+        differences.push(...startRosterDifferences(expected[key], actual[key], childPath));
+      }
+      if (differences.length >= 40) break;
+    }
+    return differences.slice(0, 40);
+  }
+  return [{ field: path || '(root)', expected: expected, actual: actual }];
+}
+
+function redactRosterDiagnosticValue(value, field) {
+  if (/\.uid$/.test(String(field || ''))) return '[redacted UID]';
+  if (Array.isArray(value)) return value.map((item, index) =>
+    redactRosterDiagnosticValue(item, String(field || '') + '[' + index + ']'));
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const key of Object.keys(value)) {
+      out[key] = redactRosterDiagnosticValue(value[key], (field ? field + '.' : '') + key);
+    }
+    return out;
+  }
+  return value;
+}
+
+function compareStartRosterProjection(publicData, expectedData) {
+  const actual = normalizeStartRosterProjection(publicData);
+  const expected = normalizeStartRosterProjection(expectedData);
+  const differences = startRosterDifferences(expected, actual).map(item => ({
+    field: item.field,
+    expected: redactRosterDiagnosticValue(item.expected, item.field),
+    actual: redactRosterDiagnosticValue(item.actual, item.field)
+  }));
+  return { matches: differences.length === 0, differences, expected, actual };
+}
+
 function startEligibility(room, root, uid) {
   if (!room || !root || Number(root.schema) !== 2 ||
       String(room.roomId || '') !== String(root.roomId || '')) {
@@ -1939,11 +2058,16 @@ async function authorizeRoomStart(env, token, uid, code) {
   const result = startEligibility(room, root, uid);
   const publicData = roomSnap.data || {};
   const expected = result.roster;
-  if (JSON.stringify(publicData.playerIds || []) !== JSON.stringify(expected.playerIds) ||
-      JSON.stringify(publicData.playerAuth || []) !== JSON.stringify(expected.playerAuth) ||
-      JSON.stringify(publicData.lobbyPlayers || []) !== JSON.stringify(expected.lobbyPlayers)) {
+  const rosterComparison = compareStartRosterProjection(publicData, expected);
+  if (!rosterComparison.matches) {
+    console.error('[room-auth] public roster projection mismatch', {
+      roomId: String(code),
+      differences: rosterComparison.differences
+    });
     throw new HttpError(409,
-      '不能開局：公開大廳名單與房間內部八人座位資料不同步，請重新整理房間後再試。',
+      '不能開局：公開大廳名單與房間內部八人座位資料不同步（' +
+      rosterComparison.differences.map(item => item.field).slice(0, 8).join(', ') +
+      '）；請檢查房間名單同步狀態。',
       false, 'START_PUBLIC_ROSTER_MISMATCH');
   }
   const activityAt = Date.now();
@@ -2347,6 +2471,11 @@ export const __test = Object.freeze({
   forceClosedError,
   assertRoomJoinable,
   startRosterProjection,
+  normalizeStartRosterProjection,
+  stableRosterValue,
+  stableRosterStringify,
+  startRosterDifferences,
+  compareStartRosterProjection,
   startEligibility,
   authorizeRoomStart,
   recordRoomPresence,
