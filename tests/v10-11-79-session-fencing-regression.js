@@ -15,7 +15,7 @@ assert.match(worker, /sessionProtectedRoutes[\s\S]*assertCurrentClientSession/);
 assert.match(worker, /route === '\/v1\/seat\/activate'[\s\S]*claimClientSession/);
 assert.match(security, /PAGE_SESSION_ID[\s\S]*sessionId: PAGE_SESSION_ID/);
 assert.match(security, /SESSION_SUPERSEDED[\s\S]*Net\.demoteToSpectator/);
-assert.match(net, /demoteToSpectator\(reason\)[\s\S]*spectatorOnly: true[\s\S]*session-spectator-failed/);
+assert.match(net, /demoteToSpectator\(reason\)[\s\S]*demoteCurrentSessionToSpectator[\s\S]*session-spectator-failed/);\nassert.match(security, /demoteCurrentSessionToSpectator[\s\S]*spectatorOnly: true/);
 
 // Preserve the v10.11.78 anti-false-downgrade rule: a public roster is only a
 // retry/fail-closed hint and never independently grants trusted seat authority.
