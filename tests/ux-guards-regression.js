@@ -130,4 +130,10 @@ assert(/muse-private-open/.test(homeMuse) && /#intel/.test(css), 'private intel 
 assert(/gudong:muse-note:/.test(homeMuse), 'MUSE suspicion and boundary notes must persist locally');
 assert(/museTurnPulse/.test(css) && /data-my-turn/.test(css) && /MUSE!@#\$MUSE%\^&\*/.test(css), 'MUSE frame and actual active-turn pulse must exist');
 assert(/markerData = GD\.store\.get\(chainMarkKey\(room, markerOwner\)/.test(board), 'MUSE marker ledger must read the current user local marker data');
+
+assert(/id="museTurnWho"/.test(idx) && /id="museTurnPhase"/.test(idx) && /id="museTodoGate"/.test(idx), 'MUSE operator strip must expose current actor, phase and pending gate');
+assert(/muse-action-strip/.test(css) && /position:sticky/.test(css) && /#79f5df/.test(css), 'MUSE operator strip must remain fixed-position and high-contrast');
+assert(/已知贗品：零票；沒把握：一票；R3：留意跳邊/.test(idx), 'MUSE strategy boundary reminders must remain visible');
+assert(/museTurnWho/.test(board) && /museTodoGate/.test(board) && /currentSpeakerId/.test(board), 'MUSE operator strip must resolve live turn owner and action gate');
+
 console.log('ux-guards-regression: all checks passed');
