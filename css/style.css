@@ -1061,3 +1061,23 @@ header.top .font-btn { white-space:nowrap; }
   .btn, button { touch-action: manipulation; }
   .row.wrap > * { max-width: 100%; }
 }
+
+.session-spectator-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding: 3px 9px;
+  border: 1px solid #0f766e;
+  border-radius: 999px;
+  background: #ccfbf1;
+  color: #134e4a;
+  font-weight: 900;
+  white-space: nowrap;
+}
+@media (max-width: 375px) {
+  #bRoom { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+  .session-spectator-badge { margin-left: 0; max-width: 100%; white-space: normal; }
+  #quickPhraseCard, #quickPhraseSlot, #quickPhraseSlot button { min-width: 0; max-width: 100%; }
+  #quickPhraseSlot { overflow-wrap: anywhere; }
+}
