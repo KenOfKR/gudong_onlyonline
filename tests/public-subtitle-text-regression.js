@@ -8,7 +8,7 @@ const elements = new Map();
 const allowedIds = new Set([
   'mic', 'turnHint', 'btnSpeakType', 'btnSpeakPass',
   'publicSubtitleInput', 'publicSubtitleBtn', 'voiceCommandBtn',
-  'voiceTranscriptLog'
+  'voiceTranscriptLog', 'quick'
 ]);
 
 function element(id) {
@@ -27,7 +27,7 @@ function element(id) {
 }
 
 const human = { id: 'human-1', name: '測試玩家', isBot: false, colorId: 'red' };
-const round = { beasts: [], voiceTranscripts: [] };
+const round = { voiceTranscripts: [] };
 const room = {
   roomId: '4242', status: 'discussion', currentSpeakerId: human.id,
   players: [human], rounds: [round], currentRoundIdx: 0
@@ -92,6 +92,10 @@ vm.runInNewContext(source, { window, setTimeout, clearTimeout, console });
   const voiceCommandButton = element('voiceCommandBtn');
 
   UI.renderSpeechPanel(room, human, round);
+  const quick = element('quick');
+  for (const phrase of ['我被偷襲', '我驗不到', '號召大家投', '牛真', '牛假', '老朝奉是誰', '許願是誰', '方震是誰']) {
+    assert(quick.innerHTML.includes(phrase), 'fixed quick phrase must render without round beast data: ' + phrase);
+  }
   assert.strictEqual(button.disabled, false, 'manual public subtitle must work even when speech recognition is unsupported');
   assert.strictEqual(input.disabled, false, 'manual subtitle input must not depend on microphone support');
   assert.strictEqual(voiceCommandButton.disabled, true, 'the separate voice-command button still respects speech support');
@@ -101,6 +105,13 @@ vm.runInNewContext(source, { window, setTimeout, clearTimeout, console });
   assert.deepStrictEqual(published, ['這輪的查驗結果需要公開說明。'], 'the typed text should be published as the caption');
   assert.strictEqual(input.value, '', 'successful publishing clears the input');
   assert.strictEqual(voiceStarts, 0, 'publishing a caption must never start microphone recognition');
+
+  round.beasts = [{ name: '狗' }];
+  UI.renderSpeechPanel(room, human, round);
+  assert(quick.innerHTML.includes('狗真') && quick.innerHTML.includes('狗假'),
+    'round-specific beast shortcuts should render when beast data arrives');
+  assert(quick.innerHTML.includes('我被偷襲') && quick.innerHTML.includes('方震是誰'),
+    'fixed shortcuts must remain when round-specific beast shortcuts are added');
   assert(notices.some(item => item.level === 'ok' && item.message.includes('公開字幕已同步')), 'successful publishing should be acknowledged');
 
   input.value = ' ';
