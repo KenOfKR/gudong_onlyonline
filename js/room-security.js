@@ -40,8 +40,10 @@
   const boundKeys = new Set();
   let lastWarnAt = 0;
   const docId = code => C.ROOM_PREFIX + String(code || '');
-  const db = () => typeof firebase !== 'undefined' && firebase.apps.length ? firebase.firestore() : null;
-  const authService = () => typeof firebase !== 'undefined' && firebase.apps.length ? firebase.auth() : null;
+  // Always use the same per-tab Firebase app as js/net.js; default-app access
+  // would reintroduce the shared anonymous UID and break session fencing.
+  const db = () => Net.firestore ? Net.firestore() : null;
+  const authService = () => Net.authService ? Net.authService() : null;
   const auth = () => { const service = authService(); return service && service.currentUser || null; };
   const roomAuthUrl = () => String(C.ROOM_AUTH_URL || '').trim().replace(/\/+$/, '');
   const MID_GAME_JOIN_REJECTION = '賽局已開始，新帳號不能中途加入。';
