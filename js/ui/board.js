@@ -567,6 +567,8 @@
     
     // ★ 關鍵防呆：判斷目前使用者是否在座位上（排除已轉觀戰的幽靈狀態）
     const isPlayer = me && typeof me.seatIndex === 'number';
+    const isMyTurn = !!(me && ((room.status === 'playing' && String(room.currentTurnPlayerId || '') === String(me.id || '')) || (room.status === 'discussion' && String(room.currentSpeakerId || '') === String(me.id || ''))));
+    UI.byId('board').dataset.myTurn = isMyTurn ? '1' : '0';
 
     if (S.lastGame !== room.gameId) { S.lastGame = room.gameId; S.ballot = {}; }
     if (S.lastRound !== room.currentRoundIdx) { S.lastRound = room.currentRoundIdx; S.ballot = {}; }
@@ -730,7 +732,15 @@
     UI.html('museClaims', speeches.map(sp=>`<div>[${U.esc(sp.actorNameAtTime || sp.speakerName || '玩家')}] ${U.esc(sp.text || '')}</div>`).join('') || '尚無公開陳詞');
     const results = rd && rd.voteResults;
     UI.text('museVote', results ? `公開結算：${results.rank1 && results.rank1.name || '—'} / ${results.rank2 && results.rank2.name || '—'}` : room.status === 'voting' ? '投票進行中 · 票向與個人票單保密' : '尚未結算 · 票向保密');
-    UI.text('museMarkers', '個人標記仍由「順序」面板管理；不向其他玩家同步私有筆記。');
+    const markerOwner = me && me.id || Net.myId || 'local';
+    const markerData = GD.store.get(chainMarkKey(room, markerOwner), {}) || {};
+    const markerLines = Object.entries(markerData).flatMap(([slot, values]) => {
+      if (!Array.isArray(values) || !values.length) return [];
+      const [roundIndex, playerId] = String(slot).split('|');
+      const target = U.byId(room, playerId);
+      return [`R${Number(roundIndex)+1} ${target ? U.esc(target.name) : '玩家'}：${values.join(' ')}`];
+    });
+    UI.html('museMarkers', markerLines.length ? markerLines.map(line=>`<div>› ${line}</div>`).join('') : '尚無個人標記（由「順序」面板管理）');
     const events = [`房間狀態：${phase}`, `目前玩家：${players.length}/8`, rd ? `本回合獸首：${(rd.beasts || []).map(b=>b.name).join('、') || '尚未抽出'}` : '尚未開始回合'];
     UI.html('museEvents', events.map(item=>`<div>› ${U.esc(item)}</div>`).join(''));
     root.querySelectorAll('[data-muse-note]').forEach(node=>{ const key='gudong:muse-note:'+node.dataset.museNote; if (document.activeElement !== node) node.value=GD.store.get(key,'') || ''; });
