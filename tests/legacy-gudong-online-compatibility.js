@@ -40,7 +40,8 @@ assert(roomRules.includes("roomId == 'active_room'"),
   'legacy room code 8888 must retain its active_room document path');
 assert(roomRules.includes("!roomSecurityExists()"),
   'legacy compatibility must be limited to documents without a Trusted Root');
-assert(roomRules.includes("roomId.matches('^v9_room_[0-9]{4}
+assert(roomRules.includes("roomId.matches('^v9_room_[0-9]{4}$')"),
+  'new v9 room creation must remain a separate supported path');
 const createRule = section(roomRules, 'allow create:', 'allow update:');
 const updateRule = section(roomRules, 'allow update:', 'allow delete:');
 
