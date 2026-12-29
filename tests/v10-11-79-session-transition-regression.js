@@ -7,6 +7,7 @@ const index = read('index.html');
 const net = read('js/net.js');
 const security = read('js/room-security.js');
 const board = read('js/ui/board.js');
+const consoleUi = read('js/ui/console.js');
 const worker = read('workers/room-auth/src/index.js');
 const rules = read('FIRESTORE-RULES-v10.11.7-COMPLETE.rules');
 const css = read('css/style.css');
@@ -42,8 +43,8 @@ assert.match(worker, /async function rejectAuthorityTransfer[\s\S]*assertTrusted
 assert.match(worker, /route === '\/v1\/authority\/reject-transfer'/);
 assert.match(security, /authority\/reject-transfer[\s\S]*requestId/);
 assert.match(net, /explicitlyVacated[\s\S]*SESSION_STATUS_CHECK_FAILED/);
-assert.match(board, /👑 房主開局｜8\/8 真人/);
-assert.match(board, /onlineRosterReady[\s\S]*線上房間不補電腦/);
+assert.doesNotMatch(board, /bFill|UI\\.on\\('fill'/, 'legacy Bot-fill board controls must be removed');
+assert.match(consoleUi, /真人入座 \\$\\{humanSeats\\} \\/ 8[\\s\\S]*全真人 8 人就緒/, 'only eight active human seats may start an online game');
 assert.match(security, /previousLease[\s\S]*PAGE_SESSION_ID[\s\S]*Net\.demoteToSpectator/,
   'Root listener must promptly demote a tab after another tab wins the lease');
 assert.match(security, /demoteCurrentSessionToSpectator[\s\S]*getObserverId\(\)[\s\S]*spectatorOnly: true/);
