@@ -106,10 +106,18 @@ vm.runInNewContext(source, { window, setTimeout, clearTimeout, console });
   assert.strictEqual(input.value, '', 'successful publishing clears the input');
   assert.strictEqual(voiceStarts, 0, 'publishing a caption must never start microphone recognition');
 
-  round.beasts = [{ name: '狗' }];
+  round.beasts = [{ name: '狗' }, { name: '狗' }, { name: ' 狗 ' }, { name: '牛' }, { name: '牛' }];
   UI.renderSpeechPanel(room, human, round);
   assert(quick.innerHTML.includes('狗真') && quick.innerHTML.includes('狗假'),
     'round-specific beast shortcuts should render when beast data arrives');
+  assert.strictEqual((quick.innerHTML.match(/>狗真</g) || []).length, 1,
+    'duplicate or whitespace-padded beast names must render only one true shortcut');
+  assert.strictEqual((quick.innerHTML.match(/>狗假</g) || []).length, 1,
+    'duplicate or whitespace-padded beast names must render only one false shortcut');
+  assert.strictEqual((quick.innerHTML.match(/>牛真</g) || []).length, 1,
+    'the fixed ox true shortcut must not be duplicated by round beast data');
+  assert.strictEqual((quick.innerHTML.match(/>牛假</g) || []).length, 1,
+    'the fixed ox false shortcut must not be duplicated by round beast data');
   assert(quick.innerHTML.includes('我被偷襲') && quick.innerHTML.includes('方震是誰'),
     'fixed shortcuts must remain when round-specific beast shortcuts are added');
   assert(notices.some(item => item.level === 'ok' && item.message.includes('公開字幕已同步')), 'successful publishing should be acknowledged');
