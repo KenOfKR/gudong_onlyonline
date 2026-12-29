@@ -454,7 +454,7 @@ service cloud.firestore {
         ]);
       }
       // Legacy gudong_online uses room_<four digits>; room 8888 uses active_room.
-      // This exception is deliberately root-less and waiting-room-only.
+      // Legacy exceptions are root-less only and limited to its original lifecycle.
       function isLegacyRoomDocumentId() {
         return roomId.matches('^room_[0-9]{4}$') || roomId == 'active_room';
       }
@@ -499,6 +499,21 @@ service cloud.firestore {
             'players', 'lastActivityTime', 'updatedAt'
           ]);
       }
+      function isLegacyParticipant(players, uid) {
+        return players is list && players.size() == 8
+          && players[0] is map && players[1] is map
+          && players[2] is map && players[3] is map
+          && players[4] is map && players[5] is map
+          && players[6] is map && players[7] is map
+          && (players[0].get('authUid', '') == uid
+            || players[1].get('authUid', '') == uid
+            || players[2].get('authUid', '') == uid
+            || players[3].get('authUid', '') == uid
+            || players[4].get('authUid', '') == uid
+            || players[5].get('authUid', '') == uid
+            || players[6].get('authUid', '') == uid
+            || players[7].get('authUid', '') == uid);
+      }
       // The legacy client starts in two distinct, historical writes:
       // waiting -> roles (role dealing), then roles -> playing (all roles confirmed).
       // These narrow root-less transitions must never authorize v9 rooms or any
@@ -518,6 +533,7 @@ service cloud.firestore {
           && request.resource.data.get('currentTurnPlayerId', '').size() > 0
           && request.resource.data.get('hostId', '') is string
           && request.resource.data.get('hostId', '').size() > 0
+          && request.resource.data.get('hostAuthUid', '') == request.auth.uid
           && request.resource.data.get('startTimestamp', 0) is number
           && launchLock is map
           && launchLock.get('lockedBy', '') == request.resource.data.get('hostId', '')
@@ -538,6 +554,7 @@ service cloud.firestore {
           && nextRounds is list && nextRounds.size() == 3
           && request.resource.data.get('currentTurnPlayerId', '') is string
           && request.resource.data.get('currentTurnPlayerId', '').size() > 0
+          && isLegacyParticipant(resource.data.get('players', []), request.auth.uid)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'players', 'status', 'currentTurnPlayerId', 'rounds'
           ]);

@@ -32,7 +32,7 @@ for (const helper of [
   'roomSecurityExists', 'roomServerFieldsUnchanged', 'isLegacyRoomDocumentId',
   'legacyRoomCodeMatches', 'isLegacyRootlessRoom', 'isLegacyRoomCreate',
   'isNewV9RoomCreate', 'isLegacyWaitingRoomJoin', 'isLegacyWaitingToRolesStart',
-  'isLegacyRolesToPlayingStart', 'isLegacyRootlessStartTransition', 'isLeavingWaitingLobby',
+  'isLegacyRolesToPlayingStart', 'isLegacyRootlessStartTransition', 'isLegacyParticipant', 'isLeavingWaitingLobby',
   'isStartingGameplay', 'hasValidWorkerStartPermit'
 ]) {
   assert.equal(hasFunction(roomRules, helper), true,
@@ -98,6 +98,10 @@ assert.match(legacyStart, /status',\s*''\) == 'playing'/,
   'legacy start must model roles -> playing');
 assert.match(legacyStart, /hasOnly\(\[/,
   'legacy start transitions must restrict changed fields');
+assert.match(legacyStart, /hostAuthUid',\s*''\) == request\.auth\.uid/,
+  'only the legacy host may deal roles');
+assert.match(legacyStart, /isLegacyParticipant\(resource\.data\.get\('players'/,
+  'only a seated legacy participant may finalize roles -> playing');
 assert.match(updateRule, /hasValidWorkerStartPermit\(\)/,
   'leaving waiting or entering playing must retain the Worker permit gate');
 assert.match(roomRules, /request\.resource\.data\.get\('status',\s*''\)\s*==\s*'playing'/,

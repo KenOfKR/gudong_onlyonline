@@ -141,6 +141,13 @@ async function main() {
       const playingRounds = rounds.map((round, i) => ({
         ...round, passOrder: i === 0 ? [hostId] : []
       }));
+      const nonParticipantDb = env.authenticatedContext('legacy-nonparticipant-' + prefix).firestore();
+      await assertFails(updateDoc(doc(nonParticipantDb, 'GudongOnlineGame', roomRef.id), {
+        players: confirmedPlayers,
+        status: 'playing',
+        currentTurnPlayerId: hostId,
+        rounds: playingRounds
+      }));
       await assertSucceeds(updateDoc(roomRef, {
         players: confirmedPlayers,
         status: 'playing',
