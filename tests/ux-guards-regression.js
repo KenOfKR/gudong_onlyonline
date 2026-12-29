@@ -122,4 +122,11 @@ assert(!/許願大家一起投|方震大家一起投/.test(speech),
 assert(!/btn jade" data-act="quick"/.test(speech), 'no green quick buttons left');
 assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: #fdf6e9; \}/.test(css), 'black button style must exist');
 
+assert.strictEqual(version, '10.11.89', 'VERSION.txt must match the integrated MUSE release');
+const homeMuse = read('js/ui/home.js');
+assert(/我是 MUSE/.test(idx) && /我是人類/.test(homeMuse), 'MUSE mode must have both entry and human return controls');
+assert(/museConsole/.test(idx) && /renderMuseTerminal\(room, me, rd\)/.test(board), 'MUSE fixed terminal must render from current room state');
+assert(/muse-private-open/.test(homeMuse) && /#intel/.test(css), 'private intel must remain independently hidden in MUSE mode');
+assert(/gudong:muse-note:/.test(homeMuse), 'MUSE suspicion and boundary notes must persist locally');
+assert(/museTurnPulse/.test(css) && /MUSE!@#\$MUSE%\^&\*/.test(css), 'MUSE frame and active-turn pulse must exist');
 console.log('ux-guards-regression: all checks passed');
