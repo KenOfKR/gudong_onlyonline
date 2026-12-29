@@ -6,6 +6,9 @@ on:
     paths:
       - 'workers/room-auth/**'
       - 'js/room-security.js'
+      - 'js/net.js'
+      - 'js/ui/board.js'
+      - 'tests/v10-11-79-spectator-mobile-regression.js'
       - 'FIRESTORE-RULES-*.rules'
       - 'css/style.css'
       - 'js/ui/speech.js'
