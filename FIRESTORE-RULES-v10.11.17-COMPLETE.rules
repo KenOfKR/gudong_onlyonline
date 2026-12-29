@@ -1,3 +1,4 @@
+// Deployment trigger for merged v10.11.81. No Firestore authorization semantics changed.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
