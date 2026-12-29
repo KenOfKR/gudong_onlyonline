@@ -2617,9 +2617,12 @@
           player && !player.isBot && player.seatStatus !== 'vacant' && String(player.authUid || '') === uid);
         const remoteOwn = (remote.players || []).find(player => player &&
           String(player.id || '') === String(Net.myId || ''));
-        const seatChanged = !!(own && !sameUidRemote &&
-          (!remoteOwn || remoteOwn.seatStatus === 'vacant' ||
-           (remoteOwn.authUid && uid && String(remoteOwn.authUid) !== uid)));
+        const explicitlyVacated = !!(remoteOwn && String(remoteOwn.seatStatus || '') === 'vacant');
+        const seatChanged = !!(own && (
+          explicitlyVacated ||
+          (!sameUidRemote && (!remoteOwn ||
+            (remoteOwn.authUid && uid && String(remoteOwn.authUid) !== uid)))
+        ));
         if (seatChanged && !sessionStatusChecks.has(String(active.roomId))) {
           const roomId = String(active.roomId);
           const check = GD.RoomSecurity.checkClientSession(active).then(status => {
