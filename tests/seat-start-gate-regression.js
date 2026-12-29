@@ -267,9 +267,12 @@ assert(rulesStart >= 0 && rulesEnd > rulesStart, 'Firestore start-permit Rules f
 const startRules = rules.slice(rulesStart, rulesEnd);
 assert(!startRules.includes("permit.get('roomRev', -1) == resource.data.get('rev', 0)"),
   'Firestore Rules must not invalidate the permit on unrelated room revision changes');
-assert(startRules.includes("request.resource.data.get('playerAuth', []) == permit.get('playerAuth', [])") &&
+assert(startRules.includes("resource.data.get('playerIds', []) == ids") &&
+  startRules.includes("resource.data.get('playerAuth', []) == permit.get('playerAuth', [])") &&
+  startRules.includes("resource.data.get('lobbyPlayers', []) == permit.get('lobbyPlayers', [])") &&
+  startRules.includes("request.resource.data.get('playerAuth', []) == permit.get('playerAuth', [])") &&
   startRules.includes("request.resource.data.get('lobbyPlayers', []) == permit.get('lobbyPlayers', [])"),
-  'Firestore Rules must continue to seal the exact authorized player and seat roster');
+  'Firestore Rules must compare both the current and proposed exact authorized player/seat roster');
 
 // The frontend gate relies on the Worker's existing UID/Seat checks; guard
 // against accidentally removing cross-room or cross-identity rejection.
