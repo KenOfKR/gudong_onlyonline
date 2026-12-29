@@ -12,6 +12,7 @@ const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const config = fs.readFileSync(path.join(root, 'js/config.js'), 'utf8');
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 const board = fs.readFileSync(path.join(root, 'js/ui/board.js'), 'utf8');
+const consoleUi = fs.readFileSync(path.join(root, 'js/ui/console.js'), 'utf8');
 const home = fs.readFileSync(path.join(root, 'js/ui/home.js'), 'utf8');
 const style = fs.readFileSync(path.join(root, 'css/style.css'), 'utf8');
 const worker = fs.readFileSync(path.join(root, 'workers/room-auth/src/index.js'), 'utf8');
