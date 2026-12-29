@@ -122,7 +122,7 @@ assert(!/許願大家一起投|方震大家一起投/.test(speech),
 assert(!/btn jade" data-act="quick"/.test(speech), 'no green quick buttons left');
 assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: #fdf6e9; \}/.test(css), 'black button style must exist');
 
-assert.strictEqual(version, '10.11.89', 'VERSION.txt must match the integrated MUSE release');
+assert.strictEqual(version, '10.11.90', 'VERSION.txt must match the integrated MUSE release');
 const homeMuse = read('js/ui/home.js');
 assert(/我是 MUSE/.test(idx) && /我是人類/.test(homeMuse), 'MUSE mode must have both entry and human return controls');
 assert(/museConsole/.test(idx) && /renderMuseTerminal\(room, me, rd\)/.test(board), 'MUSE fixed terminal must render from current room state');
@@ -137,3 +137,6 @@ assert(/已知贗品：零票；沒把握：一票；R3：留意跳邊/.test(idx
 assert(/museTurnWho/.test(board) && /museTodoGate/.test(board) && /currentSpeakerId/.test(board), 'MUSE operator strip must resolve live turn owner and action gate');
 
 console.log('ux-guards-regression: all checks passed');
+
+assert(/class="muse-frame"/.test(idx) && /muse-frame-top/.test(idx) && /muse-frame-right/.test(idx) && /muse-frame-bottom/.test(idx) && /muse-frame-left/.test(idx), 'MUSE frame must repeat the identity text along all four edges');
+assert(/#board\[data-my-turn="1"\] \.muse-frame/.test(css) && /color:#ff3434/.test(css) && /museTurnRedAlert/.test(css), 'MUSE active turn must flash red text around the full frame');
