@@ -1081,3 +1081,16 @@ header.top .font-btn { white-space:nowrap; }
   #quickPhraseCard, #quickPhraseSlot, #quickPhraseSlot button { min-width: 0; max-width: 100%; }
   #quickPhraseSlot { overflow-wrap: anywhere; }
 }
+
+@media (max-width: 320px) {
+  #board .cols, #board .col, #bRoom, #quickPhraseCard, #quickPhraseSlot { min-width: 0; max-width: 100%; }
+  #bRoom { display: flex; flex-wrap: wrap; overflow-wrap: anywhere; }
+  #quickPhraseSlot { overflow-x: hidden; }
+  #quickPhraseSlot button, #board button { max-width: 100%; min-height: 36px; white-space: normal; overflow-wrap: anywhere; }
+}
+@media (min-width: 321px) and (max-width: 375px) {
+  #board .cols, #board .col, #bRoom, #quickPhraseCard, #quickPhraseSlot { min-width: 0; max-width: 100%; }
+  #bRoom { display: flex; flex-wrap: wrap; gap: 5px; }
+  #quickPhraseSlot { overflow-x: hidden; }
+  #quickPhraseSlot button, #board button { min-height: 36px; white-space: normal; }
+}
