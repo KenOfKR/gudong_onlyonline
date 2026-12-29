@@ -1039,3 +1039,25 @@ header.top .font-btn { white-space:nowrap; }
 }
 .seat .seat-state-label.is-request:hover,
 .seat .seat-state-label.is-request:focus-visible { color:#fff; text-decoration:underline; outline:0; }
+
+
+/* v10.11.79：窄螢幕的安全狀態提示與操作區避免互相覆蓋。 */
+.session-state-banner {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 80;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 8px 12px;
+  border: 2px solid var(--red);
+  border-radius: 8px;
+  background: #fff1f2;
+  color: #7f1d1d;
+  font-weight: 900;
+}
+@media (max-width: 520px) {
+  .session-state-banner { font-size: 13px; line-height: 1.45; }
+  #board, #home, .panel, .row, .grid { min-width: 0; }
+  .btn, button { touch-action: manipulation; }
+  .row.wrap > * { max-width: 100%; }
+}
