@@ -454,7 +454,7 @@ service cloud.firestore {
         ]);
       }
       // Legacy gudong_online uses room_<four digits>; room 8888 uses active_room.
-      // This exception is deliberately root-less and waiting-room-only.
+      // Preserve the legacy client contract only for its original room IDs and only while no Trusted Root exists.
       function isLegacyRoomDocumentId() {
         return roomId.matches('^room_[0-9]{4}$') || roomId == 'active_room';
       }
@@ -470,6 +470,16 @@ service cloud.firestore {
           && !roomSecurityExists()
           && legacyRoomCodeMatches(resource.data);
       }
+      function isLegacyRootlessRoomUpdate() {
+        return isLegacyRootlessRoom()
+          && legacyRoomCodeMatches(request.resource.data);
+      }
+      function isLegacyRootlessRoomDocument() {
+        let parentRoom = get(roomPath(roomId)).data;
+        return isLegacyRoomDocumentId()
+          && !roomSecurityExists()
+          && legacyRoomCodeMatches(parentRoom);
+      }
       function isLegacyRoomCreate() {
         return isLegacyRoomDocumentId()
           && !roomSecurityExists()
@@ -483,15 +493,6 @@ service cloud.firestore {
           && request.resource.data.get('roomId', '').matches('^[0-9]{4}$')
           && roomId == 'v9_room_' + request.resource.data.get('roomId', '')
           && request.resource.data.get('status', '') == 'waiting';
-      }
-      function isLegacyWaitingRoomJoin() {
-        return isLegacyRootlessRoom()
-          && resource.data.get('status', '') == 'waiting'
-          && request.resource.data.get('status', '') == 'waiting'
-          && request.resource.data.get('players', []) is list
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'players', 'lastActivityTime', 'updatedAt'
-          ]);
       }
       function isLeavingWaitingLobby() {
         // Any transition out of a waiting lobby is a start attempt, regardless
@@ -565,23 +566,42 @@ service cloud.firestore {
       allow update: if request.auth != null
         && !roomForceClosed()
         && roomServerFieldsUnchanged()
-        && (isLegacyWaitingRoomJoin()
+        && (isLegacyRootlessRoomUpdate()
           || (!(isLeavingWaitingLobby() || isStartingGameplay()) || hasValidWorkerStartPermit()));
       allow delete: if request.auth != null && !roomForceClosed();
 
       match /private/{playerId} {
+        function isLegacyPrivateRead() {
+          let parentRoom = get(roomPath(roomId)).data;
+          return isLegacyRootlessRoomDocument()
+            && (resource.data.get('authUid', '') == request.auth.uid
+              || parentRoom.get('botClaimAuthUid', {}).get(playerId, '') == request.auth.uid
+              || (playerId == '_roleHistory' && parentRoom.get('status', '') == 'waiting'));
+        }
+        // Match the legacy index.html rule contract: a player may create/update
+        // their own role doc by authUid; the host may write all role docs and
+        // _roleHistory when hostAuthUid is present in the post-transaction room.
+        function isLegacyPrivateWrite() {
+          let afterRoom = getAfter(roomPath(roomId)).data;
+          return isLegacyRootlessRoomDocument()
+            && (request.resource.data.get('authUid', '') == request.auth.uid
+              || afterRoom.get('hostAuthUid', '') == request.auth.uid);
+        }
         allow read: if request.auth != null && (
           playerId.matches('^mock_p_.*')
           || isBoundRoomPlayer(roomId, playerId)
           || roomData(roomId).get('botClaimAuthUid', {}).get(playerId, '') == request.auth.uid
           || (exists(gameOverSealPath(roomId, roomData(roomId).gameId))
               && get(gameOverSealPath(roomId, roomData(roomId).gameId)).data.gameId == roomData(roomId).gameId)
+          || isLegacyPrivateRead()
         );
-        allow write: if request.auth != null && (
+        allow create, update: if request.auth != null && (
           isBoundRoomPlayer(roomId, playerId)
           || isRoomCoordinator(roomId)
-          || playerId.matches('^mock_p_.*') && isRoomCoordinator(roomId)
+          || (playerId.matches('^mock_p_.*') && isRoomCoordinator(roomId))
+          || isLegacyPrivateWrite()
         );
+        allow delete: if false;
       }
 
       // Phase A: ballot-free commitments. Coordinator can count submissions,
