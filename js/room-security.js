@@ -105,6 +105,25 @@
     return data;
   }
 
+  // Public room projections are not authorization. This predicate is used only
+  // to prevent a still-listed, UID-matched human from being silently demoted to
+  // an observer when /seat/ensure temporarily disagrees with the room snapshot.
+  // Worker Seat/UID documents remain the only authority for actual activation.
+  function hasOwnPublicHumanSeat(roomData, uid) {
+    const wantedUid = String(uid || '');
+    if (!roomData || !wantedUid) return false;
+    const bindings = new Map((Array.isArray(roomData.playerAuth) ? roomData.playerAuth : [])
+      .filter(item => item && item.id && item.uid)
+      .map(item => [String(item.id), String(item.uid)]));
+    const lists = [roomData.lobbyPlayers, roomData.players].filter(Array.isArray);
+    return lists.some(players => players.some(player => {
+      if (!player || player.isBot === true || String(player.seatStatus || 'active') === 'vacant') return false;
+      const playerId = String(player.id || '');
+      if (!playerId) return false;
+      return String(player.authUid || '') === wantedUid || bindings.get(playerId) === wantedUid;
+    }));
+  }
+
   async function waitForFirebaseUser(timeoutMs = 20000) {
     const service = authService();
     if (!service) throw new Error('Firebase Auth 尚未初始化。');
@@ -1765,38 +1784,58 @@
         displayName: String(options.name || '')
       });
     } catch (error) {
-      // Only explicit Worker responses may transition to spectator mode:
-      // new accounts during a live game, or a known account whose old seat
-      // has no safe player-seat replacement. Other errors remain hard failures.
+      // A known UID may be rejected while the public room still lists that
+      // same UID on a live human seat (for example, a transient projection /
+      // authorization race during a version-triggered reload). Never silently
+      // turn that player into an observer: retry ensure once, then fail closed.
       if (!isNewMidGameJoinRejection(error)) throw error;
-      await readRoomForSpectating(targetRoomCode);
-
-      if (!isRejoiningSameRoom && (Net.room() || Net.bgRoom())) {
-        const leaveResult = Net.leave(true);
-        if (leaveResult && typeof leaveResult.then === 'function') await leaveResult;
-        if (Net.waitForPendingSeatTakeover) await Net.waitForPendingSeatTakeover();
-      }
-
-      const spectatorId = getObserverId();
-      Net.setMyId(spectatorId);
-      Security.stop();
-      try {
-        const observed = await originalJoin({
-          ...normalizedOptions,
-          fillBots: false,
-          spectatorOnly: true
-        });
-        if (!Net.isSpectator || !Net.isSpectator(observed) ||
-            (observed.players || []).some(player => String(player.id) === spectatorId) ||
-            !(observed.spectators || []).some(spectator => String(spectator.id) === spectatorId)) {
-          throw new Error('觀戰加入驗證失敗：觀戰者不得取得真人座位。');
+      const publicRoom = await readRoomForSpectating(targetRoomCode);
+      if (hasOwnPublicHumanSeat(publicRoom, nowUid())) {
+        await new Promise(resolve => setTimeout(resolve, 200));
+        try {
+          reservation = await workerRequest('/v1/seat/ensure', {
+            roomCode: targetRoomCode,
+            displayName: String(options.name || '')
+          });
+        } catch (retryError) {
+          console.error('[room-security] UID-matched human seat remains in room; observer fallback blocked', {
+            roomCode: targetRoomCode,
+            status: Number(retryError && retryError.status || 0),
+            code: String(retryError && retryError.code || ''),
+            message: String(retryError && retryError.message || retryError || '').slice(0, 180)
+          });
+          throw new Error('房間名單仍保留本人真人座位，但授權服務暫時拒絕恢復。為保護原座位，已停止降級觀戰；請保留房間狀態並重試。');
         }
-        console.info('[room-security] 已以唯讀觀戰身分重新加入房間。', { roomCode: targetRoomCode });
-        return observed;
-      } catch (observerError) {
-        try { Net.leave(true, true); } catch (_) {}
-        Net.setMyId(Net.localPlayerId());
-        throw observerError;
+      } else {
+        // Only an account with no UID-matched human seat may take the
+        // read-only observer path after an explicit Worker authorization denial.
+        if (!isRejoiningSameRoom && (Net.room() || Net.bgRoom())) {
+          const leaveResult = Net.leave(true);
+          if (leaveResult && typeof leaveResult.then === 'function') await leaveResult;
+          if (Net.waitForPendingSeatTakeover) await Net.waitForPendingSeatTakeover();
+        }
+
+        const spectatorId = getObserverId();
+        Net.setMyId(spectatorId);
+        Security.stop();
+        try {
+          const observed = await originalJoin({
+            ...normalizedOptions,
+            fillBots: false,
+            spectatorOnly: true
+          });
+          if (!Net.isSpectator || !Net.isSpectator(observed) ||
+              (observed.players || []).some(player => String(player.id) === spectatorId) ||
+              !(observed.spectators || []).some(spectator => String(spectator.id) === spectatorId)) {
+            throw new Error('觀戰加入驗證失敗：觀戰者不得取得真人座位。');
+          }
+          console.info('[room-security] 已以唯讀觀戰身分重新加入房間。', { roomCode: targetRoomCode });
+          return observed;
+        } catch (observerError) {
+          try { Net.leave(true, true); } catch (_) {}
+          Net.setMyId(Net.localPlayerId());
+          throw observerError;
+        }
       }
     }
     if (!reservation || !reservation.playerId ||
