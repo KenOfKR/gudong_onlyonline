@@ -169,14 +169,16 @@ assert(takeoverRender.includes("seatStatus === 'vacant'") &&
   takeoverRender.includes('gd-seat-reject-btn'),
   'vacant seats must expose request controls to spectators and approve/reject controls to the host');
 assert(board.includes('GD.RoomSecurity.hasAuthority(room)') &&
-  board.includes('GD.RoomSecurity.hasAuthority(active)'),
-  'online start controls and click handler must require the trusted active host seat');
-assert(board.includes('activeIndexesValid') && board.includes('暫離：') &&
-  board.includes('readySeatIndexes') && board.includes('dataset.onlineHost') &&
-  board.includes('dataset.onlineLobby'),
+  consoleUi.includes('GD.RoomSecurity.hasAuthority(active)') &&
+  consoleUi.includes('preflightStart(active)') &&
+  consoleUi.includes('isPreflightCurrent(r, preflight)'),
+  'online start control and click handler must require the trusted active host seat and Worker permit');
+assert(board.includes('lobbyAway') && board.includes('readySeatIndexes') &&
+  board.includes('dataset.onlineHost') && board.includes('dataset.onlineLobby') &&
+  board.includes('暫離／狀態待確認'),
   'online lobby counts must use unique ready seat indexes and visibly label away players');
-assert.match(style, /#board\[data-online-host="1"\] #bFill:not\(\[hidden\]\)/,
-  'mobile Start control must be visible only when the trusted host state is true');
+assert.doesNotMatch(style, /data-online-host="1"[^\n]*#bFill/,
+  'the obsolete Bot-fill header button must have no mobile styling');
 assert.match(style, /#board\[data-online-lobby="1"\] #bPhase/,
   'mobile online rooms must retain the phase and waiting reason/count display');
 assert.match(style, /\.seat \.done \{\s*width: 20px; height: 20px/,
