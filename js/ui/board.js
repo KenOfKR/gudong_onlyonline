@@ -746,14 +746,16 @@
     UI.text('museTodoGate', todo);
     UI.html('museSeats', Array.from({length:8},(_,seatIndex)=>{ const p=players.find(player=>Number(player && player.seatIndex)===seatIndex); return `<div>${String(seatIndex+1).padStart(2,'0')} · ${p ? U.esc(p.name || '未命名')+' · '+(p.seatStatus === 'away' ? 'AWAY' : p.isBot ? 'BOT' : 'ONLINE') : 'EMPTY · 等待入座'}</div>`; }).join(''));
     UI.html('museBeasts', rd && Array.isArray(rd.beasts) ? rd.beasts.map((b,i)=>`<span>${i+1}. ${U.esc(b.name)}</span>`).join('　') : '尚未抽出獸首');
-    const speeches = rd && Array.isArray(rd.speeches) ? rd.speeches.slice(-6) : [];
+    const speeches = (Array.isArray(room.rounds) ? room.rounds : []).flatMap(speechRound =>
+      (Array.isArray(speechRound.speeches) ? speechRound.speeches : []).map((sp, index) => ({ sp, speechRound, index }))
+    );
     const museRoomKey = String(room.roomId || room.id || 'local');
     const museGameKey = String(room.gameId || 'game');
-    UI.html('museClaims', speeches.map((sp, index) => {
+    UI.html('museClaims', speeches.map(({ sp, speechRound, index }) => {
       const actorIsBot = typeof sp.actorIsBotAtTime === 'boolean' ? sp.actorIsBotAtTime : sp.source !== 'human';
       const actorName = sp.actorNameAtTime || sp.speakerName || '玩家';
-      const speechId = String(sp.id || `${sp.playerId || actorName}-${rd.roundNum}-${index}`);
-      const annotationKey = `gudong:muse-speech-note:v1:${encodeURIComponent(museRoomKey)}:${encodeURIComponent(museGameKey)}:${Number(rd.roundNum)||0}:${encodeURIComponent(speechId)}`;
+      const speechId = String(sp.id || `${sp.playerId || actorName}-${speechRound.roundNum}-${index}`);
+      const annotationKey = `gudong:muse-speech-note:v1:${encodeURIComponent(museRoomKey)}:${encodeURIComponent(museGameKey)}:${Number(speechRound.roundNum)||0}:${encodeURIComponent(speechId)}`;
       const annotation = !actorIsBot ? (GD.store.get(annotationKey, {}) || {}) : {};
       const tags = Array.isArray(annotation.tags) ? annotation.tags : [];
       const stance = ['信','不信'].includes(annotation.stance) ? annotation.stance : '';
