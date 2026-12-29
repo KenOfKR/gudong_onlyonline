@@ -19,6 +19,7 @@ assert.doesNotMatch(net, /localStorage\.getItem\('gudong_v9_pid'\)|localStorage\
   'playerId must not be stored in origin-wide localStorage');
 assert.ok(net.includes('async function resolveTabAuthAppName'), 'tab-scoped Firebase app resolver must exist');
 assert.ok(net.includes("new BroadcastChannel('gudong-v10-auth-tab-isolation')"), 'duplicate tabs must detect cloned sessionStorage');
+assert.ok(net.includes("sessionStorage.setItem('gudong_v10_tab_pid', localPlayerId)") && net.includes('Net.myId = localPlayerId'), 'a duplicated tab must rotate both playerId and Firebase app identity');
 assert.ok(net.includes('firebase.initializeApp(GD.FIREBASE_CONFIG, appName)'), 'each tab must use its own named Firebase app');
 assert.ok(net.includes('auth.setPersistence(firebase.auth.Auth.Persistence.SESSION)'), 'Firebase Auth must persist only for the tab session');
 assert.ok(net.includes('firestore: () => db') && net.includes('authService: () => auth'), 'Net must expose the tab-scoped services');
