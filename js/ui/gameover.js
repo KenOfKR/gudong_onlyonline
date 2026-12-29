@@ -256,7 +256,6 @@
           UI.toast(preflight && preflight.message || '全體真人座位授權檢查未通過，已阻止重新開局。', 'warn');
           return;
         }
-        await GD.RoomSecurity.authorizeStart(active);
       }
       const started = await Net.act(r => {
         const transactionOnline = Net.mode() === 'online' || String(r.mode || '') === 'online';
