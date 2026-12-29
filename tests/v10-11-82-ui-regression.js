@@ -35,6 +35,12 @@ assert.doesNotMatch(speech, /name === '牛'|【牛】真|【牛】假/,
   '牛 must not be hardcoded; it appears only when present in the current round');
 assert.match(speech, /fixedQuickPhrases/,
   'non-beast fixed phrases remain available independently of round beast data');
+assert.match(speech, /data-arg="許願投【"/,
+  '許願 quick phrase must insert 許願投, not 大家一起投');
+assert.match(speech, /data-arg="方震投【"/,
+  '方震 quick phrase must insert 方震投, not 大家一起投');
+assert.doesNotMatch(speech, /許願大家一起投|方震大家一起投/,
+  '許願 and 方震 shortcuts must not append 大家一起投');
 assert.match(speech, /Shortcuts stay inside the speech composer/,
   'quick phrases must remain in the speech composer');
 

@@ -568,6 +568,18 @@
   setInterval(() => { if (!UI.byId('home').hidden) renderLobby(); }, C.LOBBY_REFRESH_MS);
 
   /* ---------------- 登入 / 設定 ---------------- */
+  const MUSE_MODE_KEY = 'gudong:muse-mode:v1';
+  const applyMuseMode = enabled => {
+    document.body.classList.toggle('muse-mode', !!enabled);
+    document.body.classList.remove('muse-private-open');
+    const button = UI.byId('btnMuseMode');
+    if (button) { button.textContent = enabled ? '我是人類' : '我是 MUSE'; button.setAttribute('aria-pressed', enabled ? 'true' : 'false'); }
+    const terminal = UI.byId('museConsole'); if (terminal) terminal.hidden = !enabled;
+    if (enabled) document.querySelectorAll('[data-muse-note]').forEach(node => { node.value = GD.store.get('gudong:muse-note:'+node.dataset.museNote, '') || ''; });
+  };
+  UI.on('museMode', () => { const enabled = !document.body.classList.contains('muse-mode'); GD.store.set(MUSE_MODE_KEY, enabled); applyMuseMode(enabled); });
+  UI.on('musePrivate', () => { document.body.classList.toggle('muse-private-open'); const button = document.querySelector('[data-act="musePrivate"]'); if (button) button.textContent = document.body.classList.contains('muse-private-open') ? '▾ 收起私密資料' : '▸ 私密資料（僅本機顯示）'; });
+  document.querySelectorAll('[data-muse-note]').forEach(node => node.addEventListener('input', () => GD.store.set('gudong:muse-note:'+node.dataset.museNote, node.value)));
   UI.on('auth', () => {
     if (Net.user) {
       UI.modal(`<div class="panel-h"><span class="lg">Google 帳號</span><button class="btn red" data-act="close">✕</button></div>
@@ -765,6 +777,7 @@
     UI.byId('inName').value = GD.store.get(C.STORAGE.name, '');
     UI.text('btnTts', GD.store.get(C.STORAGE.tts, true) === false ? '🔇' : '🔊');
     renderGallery(); renderHints(); renderLobby();
+    applyMuseMode(GD.store.get(MUSE_MODE_KEY, false) === true);
 
     initMediaSystem();
     if (floatPlayer) floatPlayer.style.display = 'flex';

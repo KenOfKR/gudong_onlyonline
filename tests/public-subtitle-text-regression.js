@@ -98,6 +98,12 @@ vm.runInNewContext(source, { window, setTimeout, clearTimeout, console });
   }
   assert(!/真<\/button>|假<\/button>/.test(quick.innerHTML),
     'no beast true/false shortcuts may appear when the round has no beast data');
+  assert(quick.innerHTML.includes('data-arg="許願投【"'),
+    '許願 shortcut must insert 許願投 without 大家一起投');
+  assert(quick.innerHTML.includes('data-arg="方震投【"'),
+    '方震 shortcut must insert 方震投 without 大家一起投');
+  assert(!quick.innerHTML.includes('許願大家一起投') && !quick.innerHTML.includes('方震大家一起投'),
+    'role-specific shortcuts must not append 大家一起投');
   assert.strictEqual(button.disabled, false, 'manual public subtitle must work even when speech recognition is unsupported');
   assert.strictEqual(input.disabled, false, 'manual subtitle input must not depend on microphone support');
   assert.strictEqual(voiceCommandButton.disabled, true, 'the separate voice-command button still respects speech support');

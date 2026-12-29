@@ -110,8 +110,8 @@
       '<button class="btn" data-act="quick" data-arg="我驗不到，">我驗不到</button>',
       '<button class="btn" data-act="quick" data-arg="大家一起投【">號召大家投</button>',
       '<button class="btn" data-act="quick" data-arg="老朝奉大家一起投">老朝奉投…</button>',
-      '<button class="btn" data-act="quick" data-arg="許願大家一起投">許願投…</button>',
-      '<button class="btn" data-act="quick" data-arg="方震大家一起投">方震投…</button>'
+      '<button class="btn" data-act="quick" data-arg="許願投【">許願投…</button>',
+      '<button class="btn" data-act="quick" data-arg="方震投【">方震投…</button>'
     ];
     UI.html('quick', [...beastQuickPhrases, ...fixedQuickPhrases].join(''));
 
