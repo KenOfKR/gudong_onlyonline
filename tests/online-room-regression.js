@@ -317,7 +317,7 @@ assert.match(board, /During an active game, a missing physical seat must have a 
   'active-game missing seats must retain the integrity warning unless a trusted seatBackup exists');
 assert.match(board, /room\.currentTurnPlayerId/,
   'the active first player must not be marked complete before acting');
-assert.match(consoleUi, /String\(active\.hostId \|\| ''\) !== String\(Net\.myId \|\| ''\)/,
+assert.match(consoleUi, /String\(Net\.myId \|\| ''\) !== String\(active\.hostId \|\| ''\)/,
   'only the actual room host may execute the online start action');
 assert.match(board, /房主已批准你的接手申請/);
 assert.match(board, /房主已拒絕申請，冷卻剩餘/);
