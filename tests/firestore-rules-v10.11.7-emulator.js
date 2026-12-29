@@ -8,7 +8,7 @@ const {
   assertSucceeds,
   assertFails
 } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, serverTimestamp, Timestamp } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, runTransaction, serverTimestamp, Timestamp } = require('firebase/firestore');
 
 const projectId = 'demo-gudong-vote-rules';
 const rules = fs.readFileSync(
@@ -75,7 +75,7 @@ async function main() {
         ...(i === 0 ? fixture.players[0] : {}),
         id: i === 0 ? hostId : prefix + '_p' + i,
         name: i === 0 ? fixture.players[0].name : 'legacy-player-' + i,
-        authUid: i === 0 ? fixture.players[0].authUid : prefix + '-uid-' + i,
+        authUid: i === 0 ? legacyUid : prefix + '-uid-' + i,
         seatIndex: i,
         readyToStart: false,
         roleConfirmed: false,
@@ -92,23 +92,48 @@ async function main() {
         laoChaoFengActive: false
       }));
       rounds[0].starterPlayerId = hostId;
-      await assertSucceeds(updateDoc(roomRef, {
-        status: 'roles',
-        gameState: 'roles',
-        hostId,
-        hostAuthUid: legacyUid,
-        botClaimAuthUid: {},
-        launchLock: { lockedBy: hostId, timestamp: baseTime + 3000 },
-        startTimestamp: baseTime + 3000,
-        sessionIndex: 1,
-        players: legacyPlayers,
-        sealedRolesToken: 'legacy-sealed-role-token',
-        botActionKeys: {},
-        rounds,
-        currentRoundIdx: 0,
-        currentTurnPlayerId: hostId,
-        waitingSince: null
+      await env.withSecurityRulesDisabled(async context => {
+        await setDoc(doc(context.firestore(), 'GudongOnlineGame', roomRef.id, 'private', '_roleHistory'), {
+          history: {}, sessionIndex: 1, updatedAt: baseTime + 2500
+        });
+      });
+      await assertSucceeds(getDoc(doc(legacyDb, 'GudongOnlineGame', roomRef.id, 'private', '_roleHistory')));
+      await assertSucceeds(runTransaction(legacyDb, async transaction => {
+        transaction.update(roomRef, {
+          status: 'roles',
+          gameState: 'roles',
+          hostId,
+          hostAuthUid: legacyUid,
+          botClaimAuthUid: {},
+          launchLock: { lockedBy: hostId, timestamp: baseTime + 3000 },
+          startTimestamp: baseTime + 3000,
+          sessionIndex: 1,
+          players: legacyPlayers,
+          sealedRolesToken: 'legacy-sealed-role-token',
+          botActionKeys: {},
+          rounds,
+          currentRoundIdx: 0,
+          currentTurnPlayerId: hostId,
+          waitingSince: null
+        });
+        legacyPlayers.forEach((player, i) => transaction.set(
+          doc(legacyDb, 'GudongOnlineGame', roomRef.id, 'private', player.id),
+          {
+            playerId: player.id,
+            authUid: player.authUid,
+            role: i === 0 ? '許願' : '方震',
+            confusedRound: null,
+            knownTeammate: null,
+            assignedAt: baseTime + 3000
+          }
+        ));
+        transaction.set(doc(legacyDb, 'GudongOnlineGame', roomRef.id, 'private', '_roleHistory'), {
+          history: {}, sessionIndex: 1, updatedAt: baseTime + 3000
+        });
       }));
+      await assertSucceeds(getDoc(doc(legacyDb, 'GudongOnlineGame', roomRef.id, 'private', hostId)));
+      await assertFails(getDoc(doc(legacyDb, 'GudongOnlineGame', roomRef.id, 'private', legacyPlayers[1].id)));
+      await assertFails(getDoc(doc(legacyDb, 'GudongOnlineGame', roomRef.id, 'private', '_roleHistory')));
 
       const confirmedPlayers = legacyPlayers.map(player => ({
         ...player, roleConfirmed: true

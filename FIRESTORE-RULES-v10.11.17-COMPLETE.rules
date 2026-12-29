@@ -470,6 +470,12 @@ service cloud.firestore {
           && !roomSecurityExists()
           && legacyRoomCodeMatches(resource.data);
       }
+      function isLegacyRootlessRoomDocument() {
+        let parentRoom = get(roomPath(roomId)).data;
+        return isLegacyRoomDocumentId()
+          && !roomSecurityExists()
+          && legacyRoomCodeMatches(parentRoom);
+      }
       function isLegacyRoomCreate() {
         return isLegacyRoomDocumentId()
           && !roomSecurityExists()
@@ -617,17 +623,50 @@ service cloud.firestore {
       allow delete: if request.auth != null && !roomForceClosed();
 
       match /private/{playerId} {
+        function isLegacyPrivateRead() {
+          let parentRoom = get(roomPath(roomId)).data;
+          return isLegacyRootlessRoomDocument()
+            && (resource.data.get('authUid', '') == request.auth.uid
+              || parentRoom.get('botClaimAuthUid', {}).get(playerId, '') == request.auth.uid
+              || (playerId == '_roleHistory' && parentRoom.get('status', '') == 'waiting'));
+        }
+        function isLegacyPrivateOwnerWrite() {
+          return isLegacyRootlessRoomDocument()
+            && playerId != '_roleHistory'
+            && request.resource.data.get('playerId', '') == playerId
+            && request.resource.data.get('authUid', '') == request.auth.uid
+            && request.resource.data.keys().hasOnly([
+              'playerId', 'authUid', 'role', 'confusedRound', 'knownTeammate', 'assignedAt'
+            ]);
+        }
+        function isLegacyPrivateCoordinatorWrite() {
+          let beforeRoom = get(roomPath(roomId)).data;
+          let afterRoom = getAfter(roomPath(roomId)).data;
+          return isLegacyRootlessRoomDocument()
+            && beforeRoom.get('status', '') == 'waiting'
+            && afterRoom.get('status', '') == 'roles'
+            && afterRoom.get('hostAuthUid', '') == request.auth.uid
+            && (playerId == '_roleHistory'
+              ? request.resource.data.keys().hasOnly(['history', 'sessionIndex', 'updatedAt'])
+              : request.resource.data.get('playerId', '') == playerId
+                && request.resource.data.keys().hasOnly([
+                  'playerId', 'authUid', 'role', 'confusedRound', 'knownTeammate', 'assignedAt'
+                ]));
+        }
         allow read: if request.auth != null && (
           playerId.matches('^mock_p_.*')
           || isBoundRoomPlayer(roomId, playerId)
           || roomData(roomId).get('botClaimAuthUid', {}).get(playerId, '') == request.auth.uid
           || (exists(gameOverSealPath(roomId, roomData(roomId).gameId))
               && get(gameOverSealPath(roomId, roomData(roomId).gameId)).data.gameId == roomData(roomId).gameId)
+          || isLegacyPrivateRead()
         );
         allow write: if request.auth != null && (
           isBoundRoomPlayer(roomId, playerId)
           || isRoomCoordinator(roomId)
           || playerId.matches('^mock_p_.*') && isRoomCoordinator(roomId)
+          || isLegacyPrivateOwnerWrite()
+          || isLegacyPrivateCoordinatorWrite()
         );
       }
 

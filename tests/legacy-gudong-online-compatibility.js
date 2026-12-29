@@ -31,7 +31,8 @@ const roomRules = section(rules, 'match /GudongOnlineGame/{roomId} {', 'match /G
 for (const helper of [
   'roomSecurityExists', 'roomServerFieldsUnchanged', 'isLegacyRoomDocumentId',
   'legacyRoomCodeMatches', 'isLegacyRootlessRoom', 'isLegacyRoomCreate',
-  'isNewV9RoomCreate', 'isLegacyWaitingRoomJoin', 'isLegacyWaitingToRolesStart',\n  'isLegacyRolesToPlayingStart', 'isLegacyRootlessStartTransition', 'isLeavingWaitingLobby',
+  'isNewV9RoomCreate', 'isLegacyWaitingRoomJoin', 'isLegacyWaitingToRolesStart',
+  'isLegacyRolesToPlayingStart', 'isLegacyRootlessStartTransition', 'isLeavingWaitingLobby',
   'isStartingGameplay', 'hasValidWorkerStartPermit'
 ]) {
   assert.equal(hasFunction(roomRules, helper), true,
@@ -78,6 +79,12 @@ for (const field of ['lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCl
 }
 assert.match(updateRule, /roomServerFieldsUnchanged\(\)/,
   'all room updates must protect Worker-owned lifecycle fields');
+assert.match(roomRules, /function isLegacyRootlessRoomDocument\(\)/,
+  'legacy private documents must be tied to the root-less parent room');
+assert.match(roomRules, /function isLegacyPrivateCoordinatorWrite\(\)/,
+  'legacy role documents may only be written by the host during waiting -> roles');
+assert.match(roomRules, /function isLegacyPrivateRead\(\)/,
+  'legacy players must be able to read only their own private role and waiting-stage history');
 assert.match(updateRule, /isLegacyWaitingRoomJoin\(\)/,
   'legacy waiting-room joins must remain supported');
 assert.match(updateRule, /isLegacyRootlessStartTransition\(\)/,
