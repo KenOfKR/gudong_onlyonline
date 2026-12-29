@@ -255,7 +255,7 @@ assert.match(net, /permitMatchesRoster/);
 assert.match(security, /ROOM_PRESENCE_INTERVAL_MS = 2 \* 60 \* 1000/);
 assert.match(security, /workerRequest\('\/v1\/room\/presence'/);
 assert.match(security, /async authorizeStart\(room\)/);
-assert.match(board, /authorizeStart\(active\)/,
+assert.match(consoleUi, /authorizeStart\(active\)/,
   'the Start handler must acquire a server-issued eight-human permit before commit');
 assert.match(net, /Legacy observer rows without a heartbeat are stale, not immortal/,
   'legacy observer rows without lastSeen must be reclaimed');
