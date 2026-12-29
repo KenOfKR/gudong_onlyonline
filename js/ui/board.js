@@ -726,7 +726,7 @@
     UI.text('musePhase', phase);
     UI.text('museStatus', `ROOM ${room.roomId || 'LOCAL'} · ${phase} · ROUND ${rd ? rd.roundNum : '—'}/3`);
     const players = Array.isArray(room.players) ? room.players : [];
-    UI.html('museSeats', players.slice().sort((a,b)=>(Number(a.seatIndex)||0)-(Number(b.seatIndex)||0)).map(p=>`<div>${String(Number(p.seatIndex)+1).padStart(2,'0')} · ${U.esc(p.name || '未命名')} · ${p.seatStatus === 'away' ? 'AWAY' : p.isBot ? 'BOT' : 'ONLINE'}</div>`).join('') || '—');
+    UI.html('museSeats', Array.from({length:8},(_,seatIndex)=>{ const p=players.find(player=>Number(player && player.seatIndex)===seatIndex); return `<div>${String(seatIndex+1).padStart(2,'0')} · ${p ? U.esc(p.name || '未命名')+' · '+(p.seatStatus === 'away' ? 'AWAY' : p.isBot ? 'BOT' : 'ONLINE') : 'EMPTY · 等待入座'}</div>`; }).join(''));
     UI.html('museBeasts', rd && Array.isArray(rd.beasts) ? rd.beasts.map((b,i)=>`<span>${i+1}. ${U.esc(b.name)}</span>`).join('　') : '尚未抽出獸首');
     const speeches = rd && Array.isArray(rd.speeches) ? rd.speeches.slice(-6) : [];
     UI.html('museClaims', speeches.map(sp=>`<div>[${U.esc(sp.actorNameAtTime || sp.speakerName || '玩家')}] ${U.esc(sp.text || '')}</div>`).join('') || '尚無公開陳詞');
