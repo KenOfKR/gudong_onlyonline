@@ -43,8 +43,8 @@ assert.match(worker, /async function rejectAuthorityTransfer[\s\S]*assertTrusted
 assert.match(worker, /route === '\/v1\/authority\/reject-transfer'/);
 assert.match(security, /authority\/reject-transfer[\s\S]*requestId/);
 assert.match(net, /explicitlyVacated[\s\S]*SESSION_STATUS_CHECK_FAILED/);
-assert.doesNotMatch(board, /bFill|UI\\.on\\('fill'/, 'legacy Bot-fill board controls must be removed');
-assert.match(consoleUi, /真人入座 \\$\\{humanSeats\\} \\/ 8[\\s\\S]*全真人 8 人就緒/, 'only eight active human seats may start an online game');
+assert.doesNotMatch(board, /bFill|UI\.on\('fill'/, 'legacy Bot-fill board controls must be removed');
+assert.match(consoleUi, /真人入座 \$\{humanSeats\} \/ 8[\s\S]*全真人 8 人就緒/, 'only eight active human seats may start an online game');
 assert.match(security, /previousLease[\s\S]*PAGE_SESSION_ID[\s\S]*Net\.demoteToSpectator/,
   'Root listener must promptly demote a tab after another tab wins the lease');
 assert.match(security, /demoteCurrentSessionToSpectator[\s\S]*getObserverId\(\)[\s\S]*spectatorOnly: true/);
