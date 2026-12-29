@@ -603,7 +603,7 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   #board { min-height:100dvh; padding:6px 8px 132px; }
   #board > .bar { position:sticky; top:0; z-index:45; min-height:38px; margin:-6px -8px 5px; padding:4px 8px; flex-wrap:nowrap; background:rgba(35,24,16,.96); }
   #board > .bar .row { flex-wrap:nowrap; gap:5px; }
-  #bRound,#bPhase,#bChips,#bRole,#bFill { display:none !important; }
+  #bRound,#bPhase,#bChips,#bRole { display:none !important; }
   #bRoom { max-width:70vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #board .cols { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; }
   #board[data-tab="table"] #colL,#board[data-tab="table"] #colR,
@@ -614,6 +614,9 @@ button[data-act="inspect"].has-zodiac-art > .zodiac-name {
   #board[data-tab="speech"] #colR { display:flex; }
   #board[data-tab="markers"] #intel,#board[data-tab="markers"] #voteCard,
   #board[data-tab="votes"] #intel,#board[data-tab="votes"] #chainMarkerCard { display:none !important; }
+  #board[data-tab="markers"] #colC { display:flex !important; }
+  #board[data-tab="markers"] #colC > :not(#chainMarkerCard) { display:none !important; }
+  #board[data-tab="markers"] #chainMarkerCard { display:flex !important; }
   #board[data-tab="table"] #colC > .panel:first-child { padding:7px; }
   #board[data-tab="table"] #colC > .panel:first-child > .row { display:none; }
   #board[data-tab="table"] .oval { height:58dvh; min-height:370px; max-height:560px; aspect-ratio:auto; }
