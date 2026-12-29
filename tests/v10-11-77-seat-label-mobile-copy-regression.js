@@ -26,10 +26,7 @@ assert.doesNotMatch(consoleUi, /調整發言序，/,
 const versionMatch = config.match(/VERSION:\s*'([^']+)'/);
 assert.ok(versionMatch, 'application version must be declared in config.js');
 const version = versionMatch[1];
-const escapedVersion = version.replace(/[.*+?^$\u007b\u007d()|[\]\\]/g, '\\assert.match(index, /v10\.11\.79/);
-assert.match(config, /VERSION: '10\.11\.79'/);
-assert.match(sw, /gudong-v10\.11\.79-shell/);
-console.log('PASS v10.11.79 borderless seat label typography and mobile copy regression.');');
-assert.match(index, new RegExp('v' + escapedVersion));
-assert.match(sw, new RegExp('gudong-' + escapedVersion.replace(/\\./g, '\\.') + '-shell'));
+const versionPattern = version.split('.').join('\\\\.');
+assert.match(index, new RegExp('v' + versionPattern));
+assert.match(sw, new RegExp('gudong-v' + versionPattern + '-shell'));
 console.log('PASS borderless seat label typography and mobile copy regression for ' + version + '.');
