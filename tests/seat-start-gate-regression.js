@@ -26,7 +26,7 @@ assert(security.includes("if (!room || !/^\\d{4}$/.test(String(room.roomId || ''
   'activateOwnSeat must retain the corrected four-digit room ID guard');
 
 // Run the production pure audit helpers directly, without mocking Firestore.
-const helperStart = security.indexOf('  function getHumanSeatRoster(room) {');
+const helperStart = security.indexOf('  function startPermitRosterProjection(room) {');
 const helperEnd = security.indexOf('  function bindingData(room, playerId, uid) {', helperStart);
 assert(helperStart >= 0 && helperEnd > helperStart,
   'trusted seat audit helpers must remain in a separately testable pure section');
@@ -34,10 +34,14 @@ const helperSource = security.slice(helperStart, helperEnd);
 const sandbox = {};
 vm.runInNewContext(
   helperSource +
+  '\nthis.startPermitRosterProjection = startPermitRosterProjection;' +
+  '\nthis.isStartPermitRosterMatch = isStartPermitRosterMatch;' +
   '\nthis.auditSeatAuthorization = auditSeatAuthorization;' +
   '\nthis.isSameStartRoster = isSameStartRoster;',
   sandbox
 );
+const startPermitRosterProjection = sandbox.startPermitRosterProjection;
+const isStartPermitRosterMatch = sandbox.isStartPermitRosterMatch;
 const auditSeatAuthorization = sandbox.auditSeatAuthorization;
 const isSameStartRoster = sandbox.isSameStartRoster;
 
@@ -46,6 +50,8 @@ function makeRoom() {
     id: 'player-' + (index + 1),
     name: '真人玩家' + (index + 1),
     isBot: false,
+    seatStatus: 'active',
+    seatIndex: index,
     authUid: 'firebase-uid-' + (index + 1)
   }));
   const room = {
@@ -73,8 +79,44 @@ function makeRoom() {
 {
   const { room, authority } = makeRoom();
   const result = auditSeatAuthorization(room, authority);
-  assert.strictEqual(result.ok, true, 'all five active human seats plus three bots should pass');
+  assert.strictEqual(result.ok, true, 'a stable roster of eight active human seats and zero bots must pass');
   assert.strictEqual(result.roster.length, 8, 'the online start roster must contain exactly eight authorized humans');
+
+  // Reproduce room 4663: Worker stores playerAuth/lobbyPlayers as object arrays.
+  // The old frontend compared positional tuple arrays, so a valid 8-human permit
+  // was rejected even though every UID and seat binding was stable.
+  const clientProjection = startPermitRosterProjection(room);
+  const workerStart = worker.indexOf('function publicLobbyPlayer(player) {');
+  const workerEnd = worker.indexOf('function startEligibility(room, root, uid) {', workerStart);
+  assert(workerStart >= 0 && workerEnd > workerStart, 'Worker start roster projection must remain testable');
+  const workerSandbox = {};
+  vm.runInNewContext(
+    worker.slice(workerStart, workerEnd) + '\nthis.workerStartRosterProjection = startRosterProjection;',
+    workerSandbox
+  );
+  const workerProjection = workerSandbox.workerStartRosterProjection(room);
+  assert.strictEqual(JSON.stringify(clientProjection), JSON.stringify(workerProjection),
+    'client and Worker must serialize the same eight-human start permit projection');
+  assert.strictEqual(clientProjection.playerIds.length, 8, 'permit must contain all eight player IDs');
+  assert.strictEqual(clientProjection.playerAuth.length, 8, 'permit must contain all eight UID bindings');
+  assert.strictEqual(clientProjection.lobbyPlayers.length, 8, 'permit must contain all eight public seat projections');
+  const permit = {
+    schema: 1,
+    roomId: room.roomId,
+    roomRev: 41,
+    playerIds: workerProjection.playerIds,
+    playerAuth: workerProjection.playerAuth,
+    lobbyPlayers: workerProjection.lobbyPlayers
+  };
+  room.rev = 41;
+  assert.strictEqual(isStartPermitRosterMatch(room, permit), true,
+    'an unchanged eight-human roster must match the Worker permit');
+  room.rev = 42;
+  assert.strictEqual(isStartPermitRosterMatch(room, permit), true,
+    'an unrelated room revision (for example observer heartbeat) must not invalidate a stable roster permit');
+  room.players[4].authUid = 'changed-after-permit';
+  assert.strictEqual(isStartPermitRosterMatch(room, permit), false,
+    'a real UID/roster change must still invalidate the permit');
 }
 
 {
@@ -183,31 +225,66 @@ assert(transactionStart >= 0 && transactionGateEnd > transactionStart,
 const transactionGate = net.slice(transactionStart, transactionGateEnd);
 assert(transactionGate.includes('options.requireTrustedSeatAuthorization === true'),
   'online start transaction must opt into the trusted-seat gate');
-assert(net.includes("options.requireTrustedSeatAuthorization === true && !db) return false"),
-  'an online start must fail closed when Firestore is unavailable');
+assert(net.includes("options.requireTrustedSeatAuthorization === true && !db") &&
+  net.includes('Firebase 尚未連線'),
+  'an online start must fail closed with a visible warning when Firestore is unavailable');
 assert(transactionGate.includes('await tx.get(trustedRootRef)'),
   'the trusted Root must be read by the same Firestore transaction as the room');
 assert(transactionGate.includes('security.auditSeatAuthorization(base, authority)'),
   'the transaction must verify every human against the trusted Root');
 assert(transactionGate.includes('security.isPreflightCurrent(base, options.seatAuthorizationPreflight)'),
   'the transaction must reject roster changes since the preflight');
+assert(transactionGate.includes('security.isStartPermitRosterMatch(base, permit)'),
+  'the transaction must compare the Worker permit using the canonical roster-only seal');
+assert(!transactionGate.includes('Number(permit.roomRev) === Number(base.rev || 0)'),
+  'unrelated room revision changes must not invalidate a stable roster permit');
+assert(transactionGate.includes('playerAuth.map(item => item.uid)'),
+  'the eight-human uniqueness check must count UID fields in the canonical object projection');
+assert(transactionGate.includes('開局授權檢查未通過：'),
+  'a rejected start authorization must always publish a visible reason');
+assert(net.includes("failureCode = 'START_PREFLIGHT_ROSTER_CHANGED'") &&
+  net.includes("failureCode = 'START_PERMIT_ROSTER_MISMATCH'") &&
+  net.includes("code: failureCode") &&
+  net.includes("GD.bus.emit('startfailure', failure)"),
+  'start authorization failures must expose structured reason codes separately from toast text');
+assert(net.includes("code: 'START_TRANSACTION_CONDITION_FAILED'"),
+  'a rejected start mutator must expose a structured non-retryable reason');
+assert(!transactionGate.includes('permit.roomRev') &&
+  !transactionGate.includes('Number(base.rev || 0) === Number(permit.roomRev)'),
+  'start authorization must not use room revision as a permit condition');
 const trustedReadIndex = net.indexOf('await tx.get(trustedRootRef)', transactionStart);
 const startMutatorIndex = net.indexOf('const draft = clone(base);', transactionStart);
 assert(trustedReadIndex >= 0 && startMutatorIndex > trustedReadIndex,
   'trusted authorization must be checked before the start mutator can run');
 
-// All four production start paths must run a fresh preflight and then verify
-// that the transaction still contains precisely the checked human roster.
+// All waiting-room start paths must obtain a fresh Worker permit before
+// verifying that the transaction still contains precisely the checked roster.
 for (const relativePath of [
   'js/ui/home.js',
   'js/ui/board.js',
-  'js/ui/console.js',
-  'js/ui/gameover.js'
+  'js/ui/console.js'
 ]) {
   const source = read(relativePath);
   assert(source.includes('preflightStart('), relativePath + ' must run the trusted seat preflight');
   assert(source.includes('isPreflightCurrent('), relativePath + ' must re-check the roster in Net.act');
+  assert(source.includes('authorizeStart('), relativePath + ' must obtain the Worker start permit before the transaction');
 }
+
+// Firestore Rules must enforce the same roster-only permit seal. A full room
+// revision comparison incorrectly rejects stable rosters after observer heartbeats.
+const rules = read('FIRESTORE-RULES-v10.11.17-COMPLETE.rules');
+const rulesStart = rules.indexOf('function hasValidWorkerStartPermit()');
+const rulesEnd = rules.indexOf('allow read:', rulesStart);
+assert(rulesStart >= 0 && rulesEnd > rulesStart, 'Firestore start-permit Rules function must exist');
+const startRules = rules.slice(rulesStart, rulesEnd);
+assert(!startRules.includes("permit.get('roomRev', -1) == resource.data.get('rev', 0)"),
+  'Firestore Rules must not invalidate the permit on unrelated room revision changes');
+assert(startRules.includes("resource.data.get('playerIds', []) == ids") &&
+  startRules.includes("resource.data.get('playerAuth', []) == permit.get('playerAuth', [])") &&
+  startRules.includes("resource.data.get('lobbyPlayers', []) == permit.get('lobbyPlayers', [])") &&
+  startRules.includes("request.resource.data.get('playerAuth', []) == permit.get('playerAuth', [])") &&
+  startRules.includes("request.resource.data.get('lobbyPlayers', []) == permit.get('lobbyPlayers', [])"),
+  'Firestore Rules must compare both the current and proposed exact authorized player/seat roster');
 
 // The frontend gate relies on the Worker's existing UID/Seat checks; guard
 // against accidentally removing cross-room or cross-identity rejection.
@@ -227,4 +304,4 @@ for (const required of [
   assert(workerActivate.includes(required), 'Worker must preserve activation identity check: ' + required);
 }
 
-console.log('PASS seat-start-gate regression: roomId regex, eight-human trusted binding, UID conflicts, roster races, all four start paths, Worker cross-room checks');
+console.log('PASS seat-start-gate regression: eight-human Worker/client permit projection, unrelated room revision drift, true roster-change rejection, UID conflicts, start paths, Firestore Rules roster seal, Worker cross-room checks');

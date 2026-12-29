@@ -2150,7 +2150,10 @@
     const freshReservationRequired = activeMode === 'online' &&
       !!(options && options.requireFreshRoomReservation === true);
     if (activeMode === 'online' && options &&
-        options.requireTrustedSeatAuthorization === true && !db) return false;
+        options.requireTrustedSeatAuthorization === true && !db) {
+      GD.bus.emit('netwarn', '開局失敗：Firebase 尚未連線，無法完成可信座位授權交易。');
+      return false;
+    }
     const logFreshRoom = (stage, details = {}) => {
       if (!freshReservationRequired) return;
       console.info('[net][fresh-room]', stage, {
@@ -2250,18 +2253,13 @@
                 typeof security.isPreflightCurrent === 'function' &&
                 security.isPreflightCurrent(base, options.seatAuthorizationPreflight);
               const players = Array.isArray(base && base.players) ? base.players : [];
-              const playerIds = players.map(player => String(player && player.id || ''));
-              const playerAuth = players.filter(player => player && player.isBot !== true && player.authUid)
-                .map(player => [String(player.id), String(player.authUid)]);
-              const lobbyPlayers = players.map(player => [
-                String(player && player.id || ''),
-                String(player && player.name || ''),
-                !!(player && player.isBot === true),
-                String(player && player.seatStatus || 'active'),
-                Number(player && player.seatIndex),
-                String(player && player.replacedHumanId || ''),
-                !!(player && player.reclaimable === true)
-              ]);
+              // Worker startRosterProjection stores object records. Reuse the
+              // production canonical projection so arrays have identical shapes.
+              const startProjection = security && typeof security.startPermitRosterProjection === 'function'
+                ? security.startPermitRosterProjection(base) : null;
+              const playerIds = startProjection ? startProjection.playerIds : [];
+              const playerAuth = startProjection ? startProjection.playerAuth : [];
+              const lobbyPlayers = startProjection ? startProjection.lobbyPlayers : [];
               const bindings = authority && authority.activeBindings && typeof authority.activeBindings === 'object'
                 ? authority.activeBindings : {};
               const activeIds = Array.isArray(authority && authority.activePlayerIds)
@@ -2271,19 +2269,9 @@
               const permitExpiry = permit && permit.expiresAt && typeof permit.expiresAt.toMillis === 'function'
                 ? permit.expiresAt.toMillis()
                 : (Date.parse(String(permit && permit.expiresAt || '')) || Number(permit && permit.expiresAt) || 0);
-              const permitIds = permit && Array.isArray(permit.playerIds) ? permit.playerIds.map(String) : [];
-              const permitAuth = permit && Array.isArray(permit.playerAuth)
-                ? permit.playerAuth.map(item => [String(item && item.id || ''), String(item && item.uid || '')]) : [];
-              const permitLobby = permit && Array.isArray(permit.lobbyPlayers)
-                ? permit.lobbyPlayers.map(player => [
-                    String(player && player.id || ''),
-                    String(player && player.name || ''),
-                    !!(player && player.isBot === true),
-                    String(player && player.seatStatus || 'active'),
-                    Number(player && player.seatIndex),
-                    String(player && player.replacedHumanId || ''),
-                    !!(player && player.reclaimable === true)
-                  ]) : [];
+              const permitRosterMatches = !!(security &&
+                typeof security.isStartPermitRosterMatch === 'function' &&
+                security.isStartPermitRosterMatch(base, permit));
               const seatIndexes = players.map(player => Number(player && player.seatIndex));
               const exactlyEightHumans = players.length === 8 &&
                 players.every(player => player && player.isBot !== true &&
@@ -2292,7 +2280,7 @@
                   Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8 &&
                   String(player.authUid || '') !== '') &&
                 new Set(playerIds).size === 8 &&
-                new Set(playerAuth.map(item => item[1])).size === 8 &&
+                new Set(playerAuth.map(item => item.uid)).size === 8 &&
                 new Set(seatIndexes).size === 8;
               const activeSeatSetValid = Number(authority && authority.activeSeats || 0) === 8 &&
                 Number(authority && authority.pendingSeats || 0) === 0 &&
@@ -2306,18 +2294,68 @@
                 String(permit && permit.hostUid || '') === uid &&
                 String(permit && permit.hostPlayerId || '') === String(base.hostId || '') &&
                 String(permit && permit.roomId || '') === String(base.roomId || ''));
+              // The permit seals the actual eight-seat roster, not the entire
+              // room document revision. Presence/observer heartbeats may advance
+              // rev without changing any player identity or seat authorization.
               const permitMatchesRoster = !!(permit &&
                 Number(permit.schema) === 1 &&
-                Number(permit.roomRev) === Number(base.rev || 0) &&
                 permitExpiry > Date.now() &&
-                JSON.stringify(permitIds) === JSON.stringify(playerIds) &&
-                JSON.stringify(permitAuth) === JSON.stringify(playerAuth) &&
-                JSON.stringify(permitLobby) === JSON.stringify(lobbyPlayers));
+                permitRosterMatches);
               if (!trustedRootSnap || !trustedRootSnap.exists || !audit.ok || !samePreflightRoster ||
                   !exactlyEightHumans || !activeSeatSetValid || !trustedHost ||
                   !permitMatchesRoster || String(base.status || '') !== 'waiting' ||
                   authority.forcedClosed === true) {
+                const startFailures = [];
+                let failureCode = 'START_AUTHORIZATION_REJECTED';
+                if (!trustedRootSnap || !trustedRootSnap.exists) {
+                  failureCode = 'START_ROOT_MISSING';
+                  startFailures.push('可信授權 Root 不存在');
+                }
+                if (!audit.ok) {
+                  failureCode = 'START_SEAT_AUDIT_FAILED';
+                  startFailures.push(String(audit && audit.message || '八位真人授權檢查未通過'));
+                }
+                if (!samePreflightRoster) {
+                  failureCode = 'START_PREFLIGHT_ROSTER_CHANGED';
+                  startFailures.push('預檢名單與交易快照不同');
+                }
+                if (!exactlyEightHumans) {
+                  failureCode = 'START_HUMAN_SEATS_INVALID';
+                  startFailures.push('交易快照不是八位有效真人、零電腦');
+                }
+                if (!activeSeatSetValid) {
+                  failureCode = 'START_ROOT_SEAT_SET_INVALID';
+                  startFailures.push('可信 Root 的啟用座位集合不完整');
+                }
+                if (!trustedHost) {
+                  failureCode = 'START_HOST_MISMATCH';
+                  startFailures.push('目前操作帳號不是可信房主');
+                }
+                if (!permitMatchesRoster) {
+                  failureCode = 'START_PERMIT_ROSTER_MISMATCH';
+                  startFailures.push('Worker 開局許可與交易快照的名單或座位授權不一致');
+                }
+                if (String(base.status || '') !== 'waiting') {
+                  failureCode = 'START_ROOM_NOT_WAITING';
+                  startFailures.push('房間已不在等待開局狀態');
+                }
+                if (authority && authority.forcedClosed === true) {
+                  failureCode = 'START_ROOM_FORCE_CLOSED';
+                  startFailures.push('房間已被安全清理關閉');
+                }
+                const failure = {
+                  code: failureCode,
+                  message: startFailures.join('；'),
+                  roomId: String(base.roomId || ''),
+                  roomRev: Number(base.rev || 0),
+                  retryable: false
+                };
+                // Structured diagnostics are separate from the human-readable toast.
+                // Do not auto-retry a changed roster: the host must review the new seats.
+                GD.bus.emit('startfailure', failure);
+                GD.bus.emit('netwarn', '開局授權檢查未通過：' + failure.message + '。請重新確認房間狀態後再試。');
                 logFreshRoom('start-seat-authorization-blocked', {
+                  ...failure,
                   trustedRootExists: !!(trustedRootSnap && trustedRootSnap.exists),
                   auditPassed: !!audit.ok,
                   rosterUnchanged: !!samePreflightRoster,
@@ -2343,6 +2381,17 @@
               });
             }
             if (!ok) {
+              if (activeMode === 'online' && options && options.requireTrustedSeatAuthorization === true) {
+                const failure = {
+                  code: 'START_TRANSACTION_CONDITION_FAILED',
+                  message: '交易中的八人座位條件或遊戲狀態不符合開局要求。',
+                  roomId: String(base.roomId || ''),
+                  roomRev: Number(base.rev || 0),
+                  retryable: false
+                };
+                GD.bus.emit('startfailure', failure);
+                GD.bus.emit('netwarn', '開局未完成：' + failure.message);
+              }
               logFreshRoom('transaction-aborted', {
                 reason: 'join-callback-returned-false',
                 baseRev: Number(base.rev || 0),

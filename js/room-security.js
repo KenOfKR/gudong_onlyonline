@@ -277,6 +277,56 @@
       .map(p => ({ playerId: String(p.id), authUid: String(p.authUid) }));
   }
 
+  // Canonical shape shared with Worker startRosterProjection(). Keep object
+  // records (not positional tuples): Firestore startPermit stores these exact
+  // object arrays, and JSON serialization must preserve the same structure.
+  function startPermitRosterProjection(room) {
+    const players = Array.isArray(room && room.players) ? room.players : [];
+    return {
+      playerIds: players.map(player => String(player && player.id || '')).filter(Boolean),
+      playerAuth: players.filter(player => player && player.isBot !== true && player.authUid)
+        .map(player => ({ id: String(player.id), uid: String(player.authUid) })),
+      lobbyPlayers: players.map(player => ({
+        id: String(player && player.id || ''),
+        name: String(player && player.name || ''),
+        isBot: !!(player && player.isBot === true),
+        seatStatus: String(player && player.seatStatus || 'active'),
+        seatIndex: player && player.seatIndex !== null && player.seatIndex !== undefined &&
+          Number.isInteger(Number(player.seatIndex)) && Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8
+          ? Number(player.seatIndex) : null,
+        replacedHumanId: String(player && player.replacedHumanId || ''),
+        reclaimable: !!(player && player.reclaimable === true)
+      }))
+    };
+  }
+
+  function isStartPermitRosterMatch(room, permit) {
+    if (!room || !permit || !Array.isArray(permit.playerIds) ||
+        !Array.isArray(permit.playerAuth) || !Array.isArray(permit.lobbyPlayers)) return false;
+    const expected = startPermitRosterProjection(room);
+    const actual = {
+      playerIds: permit.playerIds.map(String),
+      playerAuth: permit.playerAuth.map(item => ({
+        id: String(item && item.id || ''),
+        uid: String(item && item.uid || '')
+      })),
+      lobbyPlayers: permit.lobbyPlayers.map(player => ({
+        id: String(player && player.id || ''),
+        name: String(player && player.name || ''),
+        isBot: !!(player && player.isBot === true),
+        seatStatus: String(player && player.seatStatus || 'active'),
+        seatIndex: player && player.seatIndex !== null && player.seatIndex !== undefined &&
+          Number.isInteger(Number(player.seatIndex)) && Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8
+          ? Number(player.seatIndex) : null,
+        replacedHumanId: String(player && player.replacedHumanId || ''),
+        reclaimable: !!(player && player.reclaimable === true)
+      }))
+    };
+    return JSON.stringify(expected.playerIds) === JSON.stringify(actual.playerIds) &&
+      JSON.stringify(expected.playerAuth) === JSON.stringify(actual.playerAuth) &&
+      JSON.stringify(expected.lobbyPlayers) === JSON.stringify(actual.lobbyPlayers);
+  }
+
   // Derive the current human roster from the decrypted room plus the public
   // playerAuth index. UID conflicts are rejected rather than merged by display name.
   function getHumanSeatRoster(room) {
@@ -1263,6 +1313,12 @@
 
   const Security = {
     isNewMidGameJoinRejection,
+    startPermitRosterProjection(room) {
+      return startPermitRosterProjection(room);
+    },
+    isStartPermitRosterMatch(room, permit) {
+      return isStartPermitRosterMatch(room, permit);
+    },
     async preflightStart(room) {
       const roomId = String(room && room.roomId || '');
       if (Net.mode() !== 'online') {

@@ -495,13 +495,20 @@ service cloud.firestore {
           && request.resource.data.get('status', '') == 'playing'
           && permit.get('hostUid', '') == request.auth.uid
           && permit.get('hostPlayerId', '') == resource.data.hostId
-          && permit.get('roomRev', -1) == resource.data.get('rev', 0)
+          // Do not bind the permit to the whole room revision: observer/presence
+          // heartbeats can increment rev while the eight-seat roster stays stable.
+          // The playerIds/playerAuth/lobbyPlayers equality checks below seal the roster.
           && permit.get('expiresAt', timestamp.date(1970, 1, 1)) is timestamp
           && permit.get('expiresAt', timestamp.date(1970, 1, 1)) > request.time
           && permit.get('playerAuth', []) is list
           && permit.get('playerAuth', []).size() == 8
           && permit.get('lobbyPlayers', []) is list
           && permit.get('lobbyPlayers', []).size() == 8
+          // Confirm the roster is unchanged since the Worker issued the permit.
+          // This replaces the overly broad whole-document roomRev equality.
+          && resource.data.get('playerIds', []) == ids
+          && resource.data.get('playerAuth', []) == permit.get('playerAuth', [])
+          && resource.data.get('lobbyPlayers', []) == permit.get('lobbyPlayers', [])
           && request.resource.data.get('playerIds', []) == ids
           && request.resource.data.get('playerAuth', []) == permit.get('playerAuth', [])
           && request.resource.data.get('lobbyPlayers', []) == permit.get('lobbyPlayers', [])
