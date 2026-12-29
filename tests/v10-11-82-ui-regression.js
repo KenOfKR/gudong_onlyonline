@@ -23,10 +23,12 @@ assert.match(board, /\? '等待真人入座'/,
 for (const phrase of ['我被偷襲','我驗不到','號召大家投','牛真','牛假','老朝奉是誰','許願是誰','方震是誰']) {
   assert.ok(speech.includes(phrase), 'missing quick phrase: ' + phrase);
 }
+assert.match(speech, /fixedQuickPhrases/,
+  'fixed quick phrases must render independently of round beast data');
 assert.match(speech, /Shortcuts stay inside the speech composer/,
   'quick phrases must remain in the speech composer');
 assert.ok(html.indexOf('id="console"') < html.indexOf('id="chainMarkerCard"'),
   'personal marker card must follow the R1/R2/R3 console cards');
 assert.match(css, /#board\[data-tab="markers"\] #colC \{ display:flex !important; \}/,
   'moved personal marker panel must remain accessible in mobile marker tab');
-console.log('v10.11.82 UI regression PASS');
+console.log('v10.11.83 UI regression PASS');

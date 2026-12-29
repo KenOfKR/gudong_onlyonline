@@ -87,21 +87,25 @@
     if (typeBox) UI.show(typeBox, true);
 
     const curRd = rd || U.curRound(room);
-    UI.html('quick', curRd && curRd.beasts ? [
-      ...curRd.beasts.flatMap(b => [
-        `<button class="btn red" data-act="quick" data-arg="【${b.name}】真，">${b.name}真</button>`,
-        `<button class="btn ink" data-act="quick" data-arg="【${b.name}】假，">${b.name}假</button>`
-      ]),
+    const beastQuickPhrases = curRd && Array.isArray(curRd.beasts)
+      ? curRd.beasts.filter(b => b && b.name && b.name !== '牛').flatMap(b => [
+        `<button class="btn red" data-act="quick" data-arg="【${U.esc(b.name)}】真，">${U.esc(b.name)}真</button>`,
+        `<button class="btn ink" data-act="quick" data-arg="【${U.esc(b.name)}】假，">${U.esc(b.name)}假</button>`
+      ])
+      : [];
+    // 固定快捷詞必須獨立於當回合獸首資料；等待資料載入時也要照常可用。
+    const fixedQuickPhrases = [
       '<button class="btn" data-act="quick" data-arg="我被偷襲，">我被偷襲</button>',
       '<button class="btn" data-act="quick" data-arg="我驗不到，">我驗不到</button>',
       '<button class="btn" data-act="quick" data-arg="大家一起投【">號召大家投</button>',
-      '<button class="btn" data-act="quick" data-arg="【牛】真，">牛真</button>',
-      '<button class="btn" data-act="quick" data-arg="【牛】假，">牛假</button>',
+      '<button class="btn red" data-act="quick" data-arg="【牛】真，">牛真</button>',
+      '<button class="btn ink" data-act="quick" data-arg="【牛】假，">牛假</button>',
       '<button class="btn" data-act="quick" data-arg="老朝奉本人大家一起投">老朝奉本人投…</button>',
       '<button class="btn" data-act="quick" data-arg="老朝奉是誰？">老朝奉是誰</button>',
       '<button class="btn" data-act="quick" data-arg="許願是誰？">許願是誰</button>',
       '<button class="btn" data-act="quick" data-arg="方震是誰？">方震是誰</button>'
-    ].join('') : '');
+    ];
+    UI.html('quick', [...beastQuickPhrases, ...fixedQuickPhrases].join(''));
 
     // Shortcuts stay inside the speech composer; never move into the hidden left column.
     const quick = UI.byId('quick');
