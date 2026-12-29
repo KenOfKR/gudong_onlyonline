@@ -108,10 +108,10 @@
       '<button class="btn" data-act="quick" data-arg="大家一起投【">號召大家投</button>',
       '<button class="btn red" data-act="quick" data-arg="【牛】真，">牛真</button>',
       '<button class="btn ink" data-act="quick" data-arg="【牛】假，">牛假</button>',
-      '<button class="btn" data-act="quick" data-arg="老朝奉本人大家一起投">老朝奉本人投…</button>',
-      '<button class="btn" data-act="quick" data-arg="老朝奉是誰？">老朝奉是誰</button>',
-      '<button class="btn" data-act="quick" data-arg="許願是誰？">許願是誰</button>',
-      '<button class="btn" data-act="quick" data-arg="方震是誰？">方震是誰</button>'
+      '<button class="btn" data-act="quick" data-arg="老朝奉大家一起投">老朝奉投…</button>',
+
+      '<button class="btn" data-act="quick" data-arg="許願大家一起投">許願投…</button>',
+      '<button class="btn" data-act="quick" data-arg="方震大家一起投">方震投…</button>'
     ];
     UI.html('quick', [...beastQuickPhrases, ...fixedQuickPhrases].join(''));
 
