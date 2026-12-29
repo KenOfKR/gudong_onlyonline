@@ -40,6 +40,8 @@ vm.runInNewContext(
   '\nthis.isSameStartRoster = isSameStartRoster;',
   sandbox
 );
+const startPermitRosterProjection = sandbox.startPermitRosterProjection;
+const isStartPermitRosterMatch = sandbox.isStartPermitRosterMatch;
 const auditSeatAuthorization = sandbox.auditSeatAuthorization;
 const isSameStartRoster = sandbox.isSameStartRoster;
 
