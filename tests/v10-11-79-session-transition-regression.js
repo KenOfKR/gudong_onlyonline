@@ -24,6 +24,12 @@ assert.match(worker, /sessionProtectedRoutes\.has\(route\) && body\.sessionId/,
   'old clients without sessionId remain accepted during Worker→Pages rollout');
 assert.match(worker, /function classifyClientSessionLease[\s\S]*state: 'legacy'[\s\S]*state: 'superseded'/);
 assert.match(security, /checkClientSession[\s\S]*seat\/session-status/);
+assert.match(worker, /async function rejectAuthorityTransfer[\s\S]*assertTrustedHost[\s\S]*HOST_TRANSFER_REQUEST_EXPIRED/);
+assert.match(worker, /route === '\/v1\/authority\/reject-transfer'/);
+assert.match(security, /authority\/reject-transfer[\s\S]*requestId/);
+assert.match(net, /explicitlyVacated[\s\S]*SESSION_STATUS_CHECK_FAILED/);
+assert.match(board, /👑 房主開局｜8\/8 真人/);
+assert.match(board, /onlineRosterReady[\s\S]*線上房間不補電腦/);
 assert.match(security, /previousLease[\s\S]*PAGE_SESSION_ID[\s\S]*Net\.demoteToSpectator/,
   'Root listener must promptly demote a tab after another tab wins the lease');
 assert.match(security, /demoteCurrentSessionToSpectator[\s\S]*getObserverId\(\)[\s\S]*spectatorOnly: true/);
