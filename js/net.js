@@ -17,6 +17,7 @@
   // 離開進行中賽局時先完成座位接管交易；重新加入前等待，避免立即回房時讀到舊快照。
   let pendingSeatTakeover = Promise.resolve();
   let spectatorHeartbeatTimer = null;
+  const sessionStatusChecks = new Map();
   let lobbyInFlight = null, lobbyCache = null, lobbyCacheAt = 0;
   // A live room client reaps observer sessions after 90s without heartbeat;
   // the 20s sweep bounds the normal stale-presence cleanup delay to ~110s.
@@ -1432,6 +1433,29 @@
       return player && player.seatStatus !== 'vacant' && !player.isBot ? player : null;
     },
     isSpectator: target => isSpectatorSeat(target || room || bgRoom, Net.myId),
+    demoteToSpectator(reason) {
+      const active = room || bgRoom;
+      if (!active || mode !== 'online' || Net._demotingToSpectator) return false;
+      Net._demotingToSpectator = true;
+      const code = String(active.roomId || '');
+      const player = (active.players || []).find(item => item && String(item.id || '') === String(Net.myId || ''));
+      const name = String(player && player.name || '觀戰者');
+      const message = String(reason || '此分頁已被同帳號的較新工作階段取代。');
+      GD.bus.emit('session-superseded', { roomId: code, playerId: String(Net.myId || ''), message });
+      Promise.resolve().then(() => {
+        if (!GD.RoomSecurity || typeof GD.RoomSecurity.demoteCurrentSessionToSpectator !== 'function') {
+          throw new Error('SPECTATOR_DEMOTION_UNAVAILABLE：目前版本無法安全建立獨立觀戰身分。');
+        }
+        return GD.RoomSecurity.demoteCurrentSessionToSpectator(active, message);
+      }).catch(error => {
+        console.error('[net] 被取代分頁轉為觀戰失敗', error && error.message || error);
+        GD.bus.emit('session-spectator-failed', {
+          roomId: code, diagnosticCode: 'SPECTATOR_DEMOTION_FAILED',
+          message: String(error && error.message || error || '觀戰切換失敗')
+        });
+      }).finally(() => { Net._demotingToSpectator = false; });
+      return true;
+    },
     onlineAvailable: () => !!db,
     submitVote(ballot) { return submitVote(ballot); },
     submitPersonVote(targetId) { return submitPersonVote(targetId); },
@@ -1671,6 +1695,7 @@
           if (mode === 'online' && mine.seatStatus === 'away') {
             mine.seatStatus = 'active';
             delete mine.seatAwayAt;
+            delete mine.seatAwayReason;
           }
         } else if (r.status === 'waiting' && r.players.length < 8) {
           r.spectators = r.spectators.filter(s => s.id !== Net.myId && (mode === 'solo' ? s.name !== cleanName : true));
@@ -1748,7 +1773,28 @@
         throw new Error('新房間交易後未確認預約真人座位，已停止啟用授權。請重新加入。');
       }
 
-      if (mode === 'online') subscribe(key);
+      if (mode === 'online') {
+        const subscriptionReady = subscribe(key);
+        if (spectatorOnly) {
+          let synced = null;
+          try {
+            synced = await withTimeout(subscriptionReady, 10000);
+          } catch (error) {
+            throw new Error('SPECTATOR_SUBSCRIPTION_TIMEOUT：觀戰已寫入，但尚未確認伺服器即時訂閱。請重試。');
+          }
+          const ownPresence = (synced.spectators || []).some(spec =>
+            spec && String(spec.id || '') === String(Net.myId || ''));
+          const seatedIdentity = (synced.players || []).some(player =>
+            player && !player.isBot && player.seatStatus !== 'vacant' &&
+            (String(player.id || '') === String(Net.myId || '') ||
+             (auth && auth.currentUser && String(player.authUid || '') === String(auth.currentUser.uid || ''))));
+          if (!ownPresence || seatedIdentity) {
+            throw new Error('SPECTATOR_REGISTRATION_INVALID：觀戰登記未確認或身分仍占用真人座位。');
+          }
+        } else {
+          void subscriptionReady.catch(error => console.warn('[net] initial room subscription failed', error));
+        }
+      }
       startSpectatorHeartbeat();
       GD.bus.emit('joined', room);
       return room;
@@ -1858,10 +1904,12 @@
             if (!meInSeat || meInSeat.seatStatus === 'vacant') return false;
             meInSeat.seatStatus = 'away';
             meInSeat.seatAwayAt = Date.now();
+            meInSeat.seatAwayReason = 'manual';
             return true;
           }, leavingMode);
           pendingSeatTakeover = task.catch(error => {
             console.error('[net] 線上玩家暫離狀態寫入失敗', error);
+            GD.bus.emit('netwarn', '手動暫離狀態同步失敗，伺服器仍保留原座位狀態。診斷碼：AWAY_WRITE_FAILED');
             return false;
           });
         } else if (Engine.replaceWithBot) {
@@ -2541,6 +2589,11 @@
   function subscribe(key) {
     stopRoundVoteSubscription();
     const subscriptionLifecycleToken = roomLifecycleToken;
+    let resolveInitial, rejectInitial, initialSettled = false;
+    const initialSnapshot = new Promise((resolve, reject) => {
+      resolveInitial = resolve;
+      rejectInitial = reject;
+    });
     unsub = db.doc(`${C.ROOM_COLLECTION}/${key}`).onSnapshot(snap => {
       if (subscriptionLifecycleToken !== roomLifecycleToken) return;
       const active = room || bgRoom;
@@ -2548,6 +2601,45 @@
       const raw = snap.data();
       
       const remote = unpackRoom(raw);
+      if (!initialSettled && (!snap.metadata || snap.metadata.fromCache !== true)) {
+        initialSettled = true;
+        resolveInitial(remote);
+      }
+      // A public room snapshot is only a trigger, never authority. If our own
+      // seat disappears/becomes vacant, ask the Worker to verify the trusted
+      // Seat/UID/Root binding before changing this client to spectator.
+      if (mode === 'online' && active && !isSpectatorSeat(active, Net.myId) &&
+          GD.RoomSecurity && typeof GD.RoomSecurity.checkClientSession === 'function') {
+        const own = (active.players || []).find(player => player && !player.isBot &&
+          String(player.id || '') === String(Net.myId || '') && player.seatStatus !== 'vacant');
+        const uid = auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
+        const sameUidRemote = uid && (remote.players || []).some(player =>
+          player && !player.isBot && player.seatStatus !== 'vacant' && String(player.authUid || '') === uid);
+        const remoteOwn = (remote.players || []).find(player => player &&
+          String(player.id || '') === String(Net.myId || ''));
+        const explicitlyVacated = !!(remoteOwn && String(remoteOwn.seatStatus || '') === 'vacant');
+        const seatChanged = !!(own && (
+          explicitlyVacated ||
+          (!sameUidRemote && (!remoteOwn ||
+            (remoteOwn.authUid && uid && String(remoteOwn.authUid) !== uid)))
+        ));
+        if (seatChanged && !sessionStatusChecks.has(String(active.roomId))) {
+          const roomId = String(active.roomId);
+          const check = GD.RoomSecurity.checkClientSession(active).then(status => {
+            if (String((room || bgRoom) && (room || bgRoom).roomId || '') !== roomId) return;
+            if (status && (status.state === 'revoked' || status.state === 'superseded')) {
+              Net.demoteToSpectator(status.state === 'superseded'
+                ? '此分頁已被同帳號的較新工作階段取代。'
+                : '原座位已被房主撤銷或接手，已切換為唯讀觀戰。');
+            }
+          }).catch(error => {
+            // Fail closed: never demote on a timeout, permission error or stale snapshot.
+            GD.bus.emit('netwarn', '座位狀態正在重新確認，暫不降級觀戰。診斷碼：SESSION_STATUS_CHECK_FAILED');
+            console.warn('[net] session status check failed', error && (error.code || error.message) || error);
+          }).finally(() => sessionStatusChecks.delete(roomId));
+          sessionStatusChecks.set(roomId, check);
+        }
+      }
       const remoteStatus = String(remote.status || '');
       const remoteIsActiveGame = !['waiting', 'gameover'].includes(remoteStatus);
       if (remote.closed === true && remoteIsActiveGame) {
@@ -2589,8 +2681,16 @@
         applyCachedRoundVotes(active);
         syncRoundVoteSubscription(active);
       }
-    }, err => console.warn('[net] 訂閱中斷', err && err.message));
+    }, err => {
+      if (!initialSettled) {
+        initialSettled = true;
+        rejectInitial(err);
+      } else {
+        console.warn('[net] 訂閱中斷', err && err.message);
+      }
+    });
     syncRoundVoteSubscription(room || bgRoom);
+    return initialSnapshot;
   }
 
   if (typeof root.addEventListener === 'function') {

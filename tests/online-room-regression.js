@@ -319,8 +319,10 @@ assert.match(board, /房主已批准你的接手申請/);
 assert.match(board, /房主已拒絕申請，冷卻剩餘/);
 assert.match(security, /async function rejectAuthorityTransferRequest/,
   'the trusted host must be able to reject a host handoff request');
-assert.match(security, /status: 'rejected'/,
-  'host handoff rejection must be synchronized to the requester');
+assert.match(security, /authority\/reject-transfer[\s\S]*result\.status !== 'rejected'/,
+  'host handoff rejection must be confirmed by the trusted Worker');
+assert.match(worker, /hostTransferDecision[\s\S]*status: 'rejected'/,
+  'the Worker must persist the rejection decision for the applicant');
 assert.match(board, /data-act="reject-host-transfer"/,
   'the host must have an explicit reject control');
 assert.match(board, /房主已拒絕你的接任申請/,
@@ -328,7 +330,7 @@ assert.match(board, /房主已拒絕你的接任申請/,
 
 assert.match(index, /VERSION\.txt\?check=/,
   'the client must compare its loaded version with an uncached release marker');
-assert.match(index, /v10\.11\.78/);
+assert.match(index, /v10\.11\.79/);
 assert.match(home, /enterInFlight/,
   'duplicate join clicks must be serialized in the UI');
 assert.match(home, /replace\(\/\\D\/g/,
@@ -491,7 +493,7 @@ function createFakeFirestore(initialRoom, concurrentRoom, initialRoot = null, op
       return {
         path,
         get: async () => snapshot(path),
-        onSnapshot: () => () => {},
+        onSnapshot: callback => { if (path.startsWith('GudongOnlineGame/')) callback(snapshot(path)); return () => {}; },
         update: async patch => {
           const previous = documents.get(path) || {};
           documents.set(path, Object.assign({}, previous, cloneJson(patch)));

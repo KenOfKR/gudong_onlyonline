@@ -47,6 +47,7 @@
   const MID_GAME_JOIN_REJECTION = '賽局已開始，新帳號不能中途加入。';
   const OWN_SEAT_REJOIN_REJECTION = '原座位目前無法恢復，改以唯讀觀戰身分重新加入。';
   const OBSERVER_SESSION_KEY = 'gudong_v10_observer_id';
+  const PAGE_SESSION_ID = (() => { try { return 'sess_' + (root.crypto && root.crypto.randomUUID ? root.crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`); } catch (_) { return `sess_${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } })();
   const PAGE_OBSERVER_NONCE = (() => { try { return root.crypto && root.crypto.randomUUID ? root.crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } catch (_) { return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } })();
   let pageObserverId = '';
   let legacyObserverId = '';
@@ -151,10 +152,14 @@
     const response = await fetch(base + path, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + idToken },
-      body: JSON.stringify(payload || {})
+      body: JSON.stringify(Object.assign({}, payload || {}, { sessionId: PAGE_SESSION_ID }))
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result || result.ok !== true) {
+      if (String(result && result.code || '') === 'SESSION_SUPERSEDED' &&
+          Net && typeof Net.demoteToSpectator === 'function') {
+        Net.demoteToSpectator(result.error || '此分頁已被同帳號的較新工作階段取代。');
+      }
       const message = result && result.error ? result.error : `房間授權服務回應失敗（HTTP ${response.status}）。`;
       const error = new Error(message);
       error.status = response.status;
@@ -547,6 +552,21 @@
         return;
       }
       const next = snapshot.data() || {};
+      // Once this tab has held the trusted lease, a later Root update that
+      // replaces it is authoritative proof that this tab was superseded.
+      // Do not compare an unclaimed tab against an older lease during join.
+      const playerKey = String(Net.myId || '');
+      const previousLease = previous && previous.activeSessions && previous.activeSessions[playerKey];
+      const nextLease = next.activeSessions && next.activeSessions[playerKey];
+      const activeClient = Net.room() || Net.bgRoom();
+      if (previousLease && String(previousLease.uid || '') === nowUid() &&
+          String(previousLease.sessionId || '') === PAGE_SESSION_ID &&
+          nextLease && String(nextLease.uid || '') === nowUid() &&
+          String(nextLease.sessionId || '') !== PAGE_SESSION_ID &&
+          activeClient && String(activeClient.roomId || '') === String(room.roomId || '') &&
+          Net.demoteToSpectator) {
+        Net.demoteToSpectator('此帳號已在其他瀏覽器或分頁取得較新的座位工作階段。');
+      }
       authorityCache.set(key, next);
       const identityChanged = !previous || String(previous.hostUid) !== String(next.hostUid) ||
         String(previous.hostPlayerId) !== String(next.hostPlayerId) ||
@@ -1327,19 +1347,14 @@
     }
     const request = freshHostTransferRequest(active);
     if (!request) throw new Error('接任申請已逾時或不存在，無須拒絕。');
-    const committed = await Net.act(draft => {
-      if (!Security.isCoordinator(draft) || !Security.hasAuthority(draft) ||
-          String(draft.roomId || '') !== String(active.roomId || '')) return false;
-      const latest = freshHostTransferRequest(draft);
-      if (!latest || String(latest.requestId || '') !== String(request.requestId || '')) return false;
-      draft.hostTransferDecision = {
-        requestId: String(request.requestId), playerId: String(request.playerId),
-        authUid: String(request.authUid), status: 'rejected', updatedAt: Date.now()
-      };
-      delete draft.hostTransferRequest;
-      return true;
+    // Reject through the trusted Worker, not a best-effort public room write.
+    // The Worker verifies the current host Seat/UID and atomically consumes the exact request ID.
+    const result = await workerRequest('/v1/authority/reject-transfer', {
+      roomCode: String(active.roomId), requestId: String(request.requestId)
     });
-    if (!committed) throw new Error('接任申請已改變或房間狀態已更新，拒絕操作未完成。');
+    if (!result || result.status !== 'rejected' || String(result.requestId || '') !== String(request.requestId)) {
+      throw new Error('Worker 未確認拒絕結果，接任申請仍視為待處理。');
+    }
     return true;
   }
 
@@ -1672,6 +1687,11 @@
   };
   GD.RoomSecurity = Security;
 
+  Security.checkClientSession = async room => {
+    if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) throw new Error('房間資料不完整，無法檢查分頁授權。');
+    return workerRequest('/v1/seat/session-status', { roomCode: String(room.roomId) });
+  };
+
   Security.activateOwnSeat = async room => {
     if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) {
       throw new Error('加入流程未取得有效房間資料（roomId 缺失），已停止啟用座位授權。請重新整理後再加入。');
@@ -1745,6 +1765,42 @@
   };
 
   const originalJoin = Net.join.bind(Net);
+
+  Security.demoteCurrentSessionToSpectator = async (room, reason) => {
+    if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) throw new Error('房間資料不完整，無法切換觀戰。');
+    const oldPlayerId = String(Net.myId || '');
+    const player = (room.players || []).find(item => item && String(item.id || '') === oldPlayerId);
+    const name = String(player && player.name || '觀戰者');
+    const observerId = getObserverId();
+    if (!observerId || observerId === oldPlayerId) throw new Error('SPECTATOR_ID_INVALID：無法建立獨立觀戰識別碼。');
+    Net.setMyId(observerId);
+    Security.stop();
+    let lastError = null;
+    // Idempotent retry: the same per-tab observer ID updates the same presence row.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const observed = await originalJoin({
+          code: String(room.roomId), name, asMode: 'online',
+          spectatorOnly: true, requireExistingRoom: true, fillBots: false
+        });
+        if (!observed || !Net.isSpectator || !Net.isSpectator(observed) ||
+            (observed.players || []).some(item => String(item && item.id || '') === observerId) ||
+            !(observed.spectators || []).some(item => String(item && item.id || '') === observerId)) {
+          throw new Error('SPECTATOR_REGISTRATION_INVALID：觀戰者不得取得真人座位。');
+        }
+        GD.bus.emit('session-spectator-ready', {
+          roomId: String(room.roomId), observerId, diagnosticCode: 'SPECTATOR_READY',
+          message: String(reason || '此分頁已失去玩家座位，已切換為唯讀觀戰。')
+        });
+        return observed;
+      } catch (error) {
+        lastError = error;
+        if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 500));
+      }
+    }
+    throw new Error('SPECTATOR_RETRY_EXHAUSTED：' + String(lastError && lastError.message || lastError || '觀戰驗證失敗'));
+  };
+
   Net.join = async options => {
     if (!options || options.asMode !== 'online') {
       if (Net.room() || Net.bgRoom()) {

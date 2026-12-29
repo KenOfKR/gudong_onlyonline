@@ -198,6 +198,16 @@
   UI.showBoard = () => { UI.show('home', false); UI.show('board', true); S.lastGame = null; UI.render(); };
   UI.showHome = () => { UI.show('board', false); UI.show('home', true); UI.initHome(); };
   UI.on('home', () => { GD.Voice.abort(); Net.leave(); UI.showHome(); });
+  GD.bus.on('session-superseded', event => {
+    UI.toast('此分頁已被較新的登入工作階段取代，正在切換唯讀觀戰。', 'warn');
+  });
+  GD.bus.on('session-spectator-ready', event => {
+    UI.toast('觀戰中：已確認觀戰登記與房間同步。', 'info');
+    UI.render();
+  });
+  GD.bus.on('session-spectator-failed', event => {
+    UI.toast(`觀戰切換失敗（${event && event.diagnosticCode || 'SPECTATOR_FAILED'}）：${event && event.message || '請重試。'}`, 'warn');
+  });
   GD.bus.on('closed', () => { UI.toast('此房間已被關閉', 'warn'); Net.leave(); UI.showHome(); });
   UI.on('tab', t => {
     S.tab = t; UI.byId('board').dataset.tab = t;
@@ -676,6 +686,8 @@
       renderPeopleTag('👀', '觀戰者', actualSpectators),
       renderPeopleTag('🏃', '大廳遊蕩中', lobbyWanderers)
     ].join('');
+    const ownSpectatorBadge = Net.isSpectator && Net.isSpectator(room)
+      ? '<span class="session-spectator-badge" role="status">👀 觀戰中</span>' : '';
     const isTrustedCoordinator = Net.mode() === 'online' &&
       !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
     const canClaimHost = Net.mode() === 'online' && isPlayer && !isTrustedCoordinator;
@@ -715,12 +727,18 @@
     const hostNameText = currentHost ? `・房主：${U.esc(currentHost.name || '未命名')}` : '';
     const lobbyWanderText = lobbyWanderers
       .map(spectator => `・${U.esc(spectator.name || '玩家')}在大廳遊蕩`).join('');
-    const awayNames = (room.players || []).filter(player =>
-      player && !player.isBot && player.seatStatus === 'away')
+    const awayPlayers = (room.players || []).filter(player =>
+      player && !player.isBot && player.seatStatus === 'away');
+    const manualAwayNames = awayPlayers.filter(player => player.seatAwayReason === 'manual')
       .map(player => U.esc(player.name || '玩家'));
-    const awayText = awayNames.length ? `・暫離：${awayNames.join('、')}` : '';
+    const legacyAwayNames = awayPlayers.filter(player => player.seatAwayReason !== 'manual')
+      .map(player => U.esc(player.name || '玩家'));
+    const awayText = [
+      manualAwayNames.length ? `・手動暫離：${manualAwayNames.join('、')}` : '',
+      legacyAwayNames.length ? `・暫離／狀態待確認：${legacyAwayNames.join('、')}` : ''
+    ].filter(Boolean).join('');
     const seatDecisionHtml = Net.mode() === 'online' ? renderSeatDecision(room.roomId) : '';
-    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${awayText}${lobbyWanderText}${specHtml}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}${seatDecisionHtml}`);
+    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${awayText}${lobbyWanderText}${specHtml}${ownSpectatorBadge}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}${seatDecisionHtml}`);
 
     const onlineLobby = Net.mode() === 'online';
     UI.byId('board').dataset.onlineLobby = onlineLobby ? '1' : '0';
@@ -762,15 +780,19 @@
         String(player.seatStatus || 'active') === 'active');
     const fillButton = UI.byId('bFill');
     // Online controls are host-only. There is no Bot-fill action in online rooms.
-    UI.show('bFill', room.status === 'waiting' && isPlayer && canStartRoom);
+    // Online rooms never offer Bot-fill. Keep the start control hidden until
+    // all eight human seats are active; when available, label it explicitly as
+    // a host-only action rather than showing a disabled red "fill Bots" button.
+    UI.show('bFill', room.status === 'waiting' && isPlayer && canStartRoom &&
+      (!onlineLobby || onlineRosterReady));
     if (fillButton) {
       fillButton.disabled = onlineLobby && !onlineRosterReady;
-      fillButton.title = onlineLobby ? '線上房間僅允許 8 位真人、0 位電腦；只有可信房主可開始。' : '';
+      fillButton.title = onlineLobby
+        ? '僅限可信房主開局；必須 8 位真人全部入座，線上房間不補電腦。' : '';
     }
     if (room.status === 'waiting' && fillButton) {
       const fillLabel = onlineLobby
-        ? (onlineRosterReady ? '🎮 開始對局（8/8 真人）' :
-          `等待真人入座（${lobbyHumans}/8・空位 ${lobbyVacancies}・電腦 ${lobbyBots}）`)
+        ? '👑 房主開局｜8/8 真人'
         : (room.players.length >= 8 ? '🎮 立即開始遊戲' : '🤖 補電腦開局');
       UI.text('bFill', fillLabel);
     }

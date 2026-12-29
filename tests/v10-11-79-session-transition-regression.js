@@ -1,0 +1,56 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+const index = read('index.html');
+const net = read('js/net.js');
+const security = read('js/room-security.js');
+const board = read('js/ui/board.js');
+const worker = read('workers/room-auth/src/index.js');
+const rules = read('FIRESTORE-RULES-v10.11.7-COMPLETE.rules');
+const css = read('css/style.css');
+const legacyStart = read('tests/online-room-regression.js');
+
+assert.match(index, /打字／快捷詞\(手機版\)/);
+assert.doesNotMatch(index, /打字／快捷詞\(手機板\)/);
+assert.match(worker, /async function getClientSessionStatus[\s\S]*SESSION_LEASE_NOT_MIGRATED[\s\S]*SESSION_SUPERSEDED/);
+assert.match(worker, /route === '\/v1\/seat\/session-status'/);
+assert.match(worker, /patchWrite\(env, rootDocPath\(code\), \{ activeSessions: sessions \}, rootSnap\.updateTime\)/,
+  'session lease claim must use Root updateTime compare-and-set');
+assert.match(worker, /withConflictRetry\(\(\) => claimClientSession/,
+  'simultaneous session claims must retry against the latest Root');
+assert.match(worker, /sessionProtectedRoutes\.has\(route\) && body\.sessionId/,
+  'old clients without sessionId remain accepted during Worker→Pages rollout');
+assert.match(worker, /function classifyClientSessionLease[\s\S]*state: 'legacy'[\s\S]*state: 'superseded'/);
+assert.match(security, /checkClientSession[\s\S]*seat\/session-status/);
+assert.match(worker, /async function rejectAuthorityTransfer[\s\S]*assertTrustedHost[\s\S]*HOST_TRANSFER_REQUEST_EXPIRED/);
+assert.match(worker, /route === '\/v1\/authority\/reject-transfer'/);
+assert.match(security, /authority\/reject-transfer[\s\S]*requestId/);
+assert.match(net, /explicitlyVacated[\s\S]*SESSION_STATUS_CHECK_FAILED/);
+assert.match(board, /👑 房主開局｜8\/8 真人/);
+assert.match(board, /onlineRosterReady[\s\S]*線上房間不補電腦/);
+assert.match(security, /previousLease[\s\S]*PAGE_SESSION_ID[\s\S]*Net\.demoteToSpectator/,
+  'Root listener must promptly demote a tab after another tab wins the lease');
+assert.match(security, /demoteCurrentSessionToSpectator[\s\S]*getObserverId\(\)[\s\S]*spectatorOnly: true/);
+assert.match(net, /public room snapshot is only a trigger, never authority[\s\S]*SESSION_STATUS_CHECK_FAILED/);
+assert.match(net, /SPECTATOR_SUBSCRIPTION_TIMEOUT[\s\S]*SPECTATOR_REGISTRATION_INVALID/,
+  'spectator success requires server snapshot and unique presence confirmation');
+assert.match(net, /seatAwayReason = 'manual'/);
+assert.match(net, /AWAY_WRITE_FAILED/);
+assert.match(board, /session-spectator-badge[\s\S]*觀戰中/);
+assert.match(board, /session-spectator-ready[\s\S]*觀戰切換失敗/);
+assert.match(board, /手動暫離[\s\S]*暫離／狀態待確認/);
+assert.match(css, /@media \(max-width: 320px\)/);
+assert.match(css, /@media \(min-width: 321px\) and \(max-width: 375px\)/);
+assert.match(css, /safe-area-inset-top/);
+assert.match(index, /viewport-fit=cover/);
+
+// Backward compatibility: keep the old room write contract until every client
+// writer can prove its session. Existing old-client games must still start;
+// a new client may join the same existing room before the final Rules cutover.
+assert.match(rules, /allow read, write: if request\.auth != null/);
+assert.match(legacyStart, /Engine\.start\(onlineStartRoom\)/);
+assert.match(net, /existing = snap\.exists \? unpackRoom\(snap\.data\(\)\) : null/);
+assert.match(net, /forceSpectator[\s\S]*r\.spectators\.push/);
+console.log('PASS v10.11.79 session transition, CAS, old/new client rollout compatibility and 320/375px layout guards.');

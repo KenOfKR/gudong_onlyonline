@@ -226,3 +226,23 @@ test('Worker CORS accepts both local development and the configured GitHub Pages
   }), env);
   assert.equal(rejected.status, 403);
 });
+
+test('per-tab session IDs are bounded and validated before claiming trusted leases', () => {
+  const valid = 'sess_0123456789abcdef0123456789abcdef';
+  assert.equal(__test.validateClientSessionId(valid), valid);
+  for (const invalid of ['', 'short', 'session with spaces', 'x'.repeat(101)]) {
+    assert.throws(() => __test.validateClientSessionId(invalid), error =>
+      error && error.code === 'SESSION_ID_INVALID');
+  }
+});
+
+test('session lease classifier has exactly one active winner and preserves old clients', () => {
+  const classify = __test.classifyClientSessionLease;
+  assert.equal(classify({ trusted: false, lease: null, uid: 'u', sessionId: 'old' }).state, 'revoked');
+  assert.equal(classify({ trusted: true, lease: null, uid: 'u', sessionId: 'old' }).state, 'legacy');
+  assert.equal(classify({ trusted: true, lease: { uid: 'u', sessionId: 'new' }, uid: 'u', sessionId: 'new' }).state, 'active');
+  assert.equal(classify({ trusted: true, lease: { uid: 'u', sessionId: 'new' }, uid: 'u', sessionId: 'old' }).state, 'superseded');
+  const simultaneous = ['tab-a', 'tab-b', 'tab-c'].map(sessionId =>
+    classify({ trusted: true, lease: { uid: 'u', sessionId: 'tab-c' }, uid: 'u', sessionId }));
+  assert.deepEqual(simultaneous.map(result => result.state), ['superseded', 'superseded', 'active']);
+});

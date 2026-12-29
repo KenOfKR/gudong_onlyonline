@@ -108,7 +108,7 @@ assert(new RegExp(`CACHE_VERSION = 'gudong-v${version.replace(/\./g, '\\.')}-she
 assert(/delay:\s*6500/.test(read('js/bot/driver.js')), 'driver must leave time for the reveal');
 
 // ---- 7. quick phrases: phone card label + game colours for 真 (red) and 假 (black) ------------------
-assert(/<span>打字／快捷詞\(手機板\)<\/span>/.test(idx), 'left-column card is the phone one and must say so');
+assert(/<span>打字／快捷詞\(手機版\)<\/span>/.test(idx), 'left-column card is the phone one and must say so');
 assert(/<div class="xs b">打字／快捷詞<\/div>/.test(idx), 'speech panel keeps the plain label');
 assert(/<button class="btn red" data-act="quick" data-arg="【\$\{b\.name\}】真，">/.test(speech), '真 quick button must be red');
 assert(/<button class="btn ink" data-act="quick" data-arg="【\$\{b\.name\}】假，">/.test(speech), '假 quick button must be black');

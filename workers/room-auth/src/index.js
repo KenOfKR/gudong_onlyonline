@@ -1680,6 +1680,38 @@ const targetSeat = await firestoreGet(env, token, seatDocPath(code, newHostPlaye
   return { roomCode: code, hostPlayerId: newHostPlayerId, transferred: true };
 }
 
+async function rejectAuthorityTransfer(env, token, uid, code, requestId) {
+  const wantedRequestId = String(requestId || '').trim();
+  if (!wantedRequestId || wantedRequestId.length > 160) throw new HttpError(400, '接任申請識別碼格式錯誤。', false, 'INVALID_REQUEST');
+  const [roomSnap, rootSnap] = await Promise.all([
+    firestoreGet(env, token, roomDocPath(code)), firestoreGet(env, token, rootDocPath(code))
+  ]);
+  if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到房間授權。');
+  const room = decodeRoomDocument(roomSnap.data || {});
+  const root = rootSnap.data || {};
+  const ctx = { room, root, roomSnap, rootSnap, generation: rootGeneration(root) };
+  await assertTrustedHost(env, token, uid, code, ctx);
+  const request = room.hostTransferRequest;
+  if (!request || String(request.requestId || '') !== wantedRequestId) {
+    throw new HttpError(409, '接任申請已失效或已由其他操作處理。', false, 'HOST_TRANSFER_REQUEST_EXPIRED');
+  }
+  const requestedAt = Number(request.requestedAt || 0);
+  if (!requestedAt || Date.now() - requestedAt > 120000 || requestedAt > Date.now() + 30000) {
+    throw new HttpError(409, '接任申請已逾時，請對方重新申請。', false, 'HOST_TRANSFER_REQUEST_EXPIRED');
+  }
+  room.hostTransferDecision = {
+    requestId: wantedRequestId, playerId: String(request.playerId || ''),
+    authUid: String(request.authUid || ''), status: 'rejected', updatedAt: Date.now()
+  };
+  delete room.hostTransferRequest;
+  room.updatedAt = Date.now();
+  room.rev = Math.max(0, Number(room.rev || 0)) + 1;
+  await firestoreCommit(env, token, [
+    patchWrite(env, roomDocPath(code), packRoomPatch(room), roomSnap.updateTime)
+  ]);
+  return { roomCode: code, requestId: wantedRequestId, status: 'rejected' };
+}
+
 async function approveBotTakeover(env, token, uid, code, botId) {
   if (!/^bot_[A-Za-z0-9_-]{1,140}$/.test(String(botId || ''))) {
     throw new HttpError(400, '電腦座位 ID 格式錯誤。');
@@ -2358,6 +2390,130 @@ async function sweepStaleRooms(env, options = {}) {
   };
 }
 
+
+function validateClientSessionId(value) {
+  const id = String(value || '');
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(id)) {
+    throw new HttpError(400, '分頁工作階段識別碼無效。', false, 'SESSION_ID_INVALID');
+  }
+  return id;
+}
+
+// The Worker Root is the authoritative per-player session lease. Every claim
+// uses an updateTime precondition; a concurrent claimant must re-read Root and
+// wins only by committing against the latest version.
+async function claimClientSession(env, token, uid, code, sessionId) {
+  const sid = validateClientSessionId(sessionId);
+  const [roomSnap, rootSnap] = await Promise.all([
+    firestoreGet(env, token, roomDocPath(code)),
+    firestoreGet(env, token, rootDocPath(code))
+  ]);
+  if (!roomSnap || !rootSnap || Number(rootSnap.data.schema) !== 2) {
+    throw new HttpError(404, '找不到可註冊工作階段的新版房間。', false, 'SESSION_ROOM_MISSING');
+  }
+  const root = rootSnap.data || {};
+  const generation = rootGeneration(root);
+  const uidSnap = await firestoreGet(env, token, uidDocPath(code, uid, generation));
+  const playerId = String(uidSnap && uidSnap.data && uidSnap.data.playerId || '');
+  const seatSnap = playerId
+    ? await firestoreGet(env, token, seatDocPath(code, playerId, generation)) : null;
+  const room = decodeRoomDocument(roomSnap.data || {});
+  const activeIds = Array.isArray(root.activePlayerIds) ? root.activePlayerIds.map(String) : [];
+  if (!uidSnap || !seatSnap || !generationMatches(uidSnap.data, generation) ||
+      !generationMatches(seatSnap.data, generation) ||
+      uidSnap.data.active !== true || seatSnap.data.active !== true ||
+      String(uidSnap.data.authUid || '') !== uid || String(seatSnap.data.authUid || '') !== uid ||
+      String(uidSnap.data.playerId || '') !== playerId || String(seatSnap.data.playerId || '') !== playerId ||
+      String(uidSnap.data.roomId || '') !== code || String(seatSnap.data.roomId || '') !== code ||
+      !activeIds.includes(playerId) || !root.activeBindings ||
+      String(root.activeBindings[playerId] || '') !== uid ||
+      !isHumanPlayer(room, playerId, uid)) {
+    throw new HttpError(403, '此帳號沒有有效真人座位，不能取得分頁工作階段。', false, 'SESSION_SEAT_REVOKED');
+  }
+  const sessions = Object.assign({}, root.activeSessions || {});
+  const previous = sessions[playerId] || null;
+  sessions[playerId] = { uid, sessionId: sid, claimedAt: Date.now() };
+  await firestoreCommit(env, token, [
+    patchWrite(env, rootDocPath(code), { activeSessions: sessions }, rootSnap.updateTime)
+  ]);
+  return { roomCode: code, playerId, sessionId: sid,
+    supersededSessionId: previous && previous.sessionId && previous.sessionId !== sid
+      ? String(previous.sessionId) : '' };
+}
+
+async function assertCurrentClientSession(env, token, uid, code, sessionId) {
+  const sid = validateClientSessionId(sessionId);
+  const rootSnap = await firestoreGet(env, token, rootDocPath(code));
+  if (!rootSnap || Number(rootSnap.data.schema) !== 2) {
+    throw new HttpError(409, '房間工作階段已失效，請重新加入。', false, 'SESSION_ROOT_MISSING');
+  }
+  const root = rootSnap.data || {};
+  const generation = rootGeneration(root);
+  const uidSnap = await firestoreGet(env, token, uidDocPath(code, uid, generation));
+  const playerId = String(uidSnap && uidSnap.data && uidSnap.data.playerId || '');
+  const lease = root.activeSessions && root.activeSessions[playerId];
+  if (!uidSnap || !playerId || !lease || String(lease.uid || '') !== uid ||
+      String(lease.sessionId || '') !== sid ||
+      !(Array.isArray(root.activePlayerIds) && root.activePlayerIds.map(String).includes(playerId)) ||
+      !root.activeBindings || String(root.activeBindings[playerId] || '') !== uid) {
+    throw new HttpError(409, '此分頁已被同帳號的較新工作階段取代，現在只能唯讀觀戰。', false, 'SESSION_SUPERSEDED');
+  }
+  return { playerId, sessionId: sid };
+}
+
+
+function classifyClientSessionLease({ trusted, lease, uid, sessionId }) {
+  if (!trusted) return { state: 'revoked' };
+  if (!lease || !lease.sessionId) return { state: 'legacy' };
+  if (String(lease.uid || '') !== String(uid || '') ||
+      String(lease.sessionId || '') !== String(sessionId || '')) return { state: 'superseded' };
+  return { state: 'active' };
+}
+
+async function getClientSessionStatus(env, token, uid, code, sessionId) {
+  const sid = validateClientSessionId(sessionId);
+  const [rootSnap, roomSnap] = await Promise.all([
+    firestoreGet(env, token, rootDocPath(code)),
+    firestoreGet(env, token, roomDocPath(code))
+  ]);
+  // Legacy/rootless rooms remain usable during the staged rollout. The
+  // status endpoint must never revoke an old client merely because it has no lease.
+  if (!rootSnap || Number(rootSnap.data.schema) !== 2 || !roomSnap) {
+    return { state: 'legacy', roomCode: code, reason: 'LEGACY_ROOT_OR_ROOM' };
+  }
+  const root = rootSnap.data || {};
+  const generation = rootGeneration(root);
+  const uidSnap = await firestoreGet(env, token, uidDocPath(code, uid, generation));
+  const playerId = String(uidSnap && uidSnap.data && uidSnap.data.playerId || '');
+  const seatSnap = playerId
+    ? await firestoreGet(env, token, seatDocPath(code, playerId, generation)) : null;
+  const room = decodeRoomDocument(roomSnap.data || {});
+  const trusted = !!(uidSnap && seatSnap &&
+    generationMatches(uidSnap.data, generation) &&
+    generationMatches(seatSnap.data, generation) &&
+    uidSnap.data.active === true && seatSnap.data.active === true &&
+    String(uidSnap.data.authUid || '') === uid &&
+    String(seatSnap.data.authUid || '') === uid &&
+    String(uidSnap.data.playerId || '') === playerId &&
+    String(seatSnap.data.playerId || '') === playerId &&
+    String(uidSnap.data.roomId || '') === code &&
+    String(seatSnap.data.roomId || '') === code &&
+    Array.isArray(root.activePlayerIds) && root.activePlayerIds.map(String).includes(playerId) &&
+    root.activeBindings && String(root.activeBindings[playerId] || '') === uid &&
+    isHumanPlayer(room, playerId, uid));
+  const classified = classifyClientSessionLease({ trusted, lease: root.activeSessions && root.activeSessions[playerId], uid, sessionId: sid });
+  if (classified.state === 'revoked') {
+    return { state: 'revoked', roomCode: code, playerId, diagnosticCode: 'SESSION_SEAT_REVOKED' };
+  }
+  if (classified.state === 'legacy') {
+    return { state: 'legacy', roomCode: code, playerId, diagnosticCode: 'SESSION_LEASE_NOT_MIGRATED' };
+  }
+  if (classified.state === 'superseded') {
+    return { state: 'superseded', roomCode: code, playerId, diagnosticCode: 'SESSION_SUPERSEDED' };
+  }
+  return { state: 'active', roomCode: code, playerId, sessionId: sid };
+}
+
 async function handleRequest(request, env) {
   // Support the local development origin and GitHub Pages without requiring
   // a Worker config edit/deploy every time the same project changes context.
@@ -2394,11 +2550,25 @@ async function handleRequest(request, env) {
     const code = validateRoomCode(body.roomCode);
     const token = await getAdminToken(env);
     let result;
+    const sessionProtectedRoutes = new Set([
+      '/v1/seat/deactivate', '/v1/seat/deactivate-player', '/v1/seat/approve-bot-takeover',
+      '/v1/seat/release', '/v1/seat/approve-takeover', '/v1/seat/reject-takeover',
+      '/v1/room/presence', '/v1/room/start-authorize',
+      '/v1/authority/heartbeat', '/v1/authority/transfer', '/v1/authority/reject-transfer', '/v1/authority/sync-game'
+    ]);
+    if (sessionProtectedRoutes.has(route) && body.sessionId) {
+      await assertCurrentClientSession(env, token, uid, code, body.sessionId);
+    }
 
-    if (route === '/v1/seat/ensure') {
+    if (route === '/v1/seat/session-status') {
+      result = await getClientSessionStatus(env, token, uid, code, body.sessionId);
+    } else if (route === '/v1/seat/ensure') {
       result = await ensureSeatWithRetry(request, env, uid, body);
     } else if (route === '/v1/seat/activate') {
       result = await activateSeatWithRetry(env, token, uid, code);
+      if (body.sessionId) {
+        result.session = await withConflictRetry(() => claimClientSession(env, token, uid, code, body.sessionId), 5);
+      }
     } else if (route === '/v1/seat/deactivate') {
       result = await deactivateSeatWithRetry(env, token, uid, code);
     } else if (route === '/v1/seat/deactivate-player') {
@@ -2422,6 +2592,8 @@ async function handleRequest(request, env) {
       result = await heartbeat(env, token, uid, code);
     } else if (route === '/v1/authority/transfer') {
       result = await transferAuthority(env, token, uid, code, String(body.newHostPlayerId || ''));
+    } else if (route === '/v1/authority/reject-transfer') {
+      result = await rejectAuthorityTransfer(env, token, uid, code, String(body.requestId || ''));
     } else if (route === '/v1/authority/sync-game') {
       result = await syncGame(env, token, uid, code, body.gameId);
     } else {
@@ -2440,6 +2612,11 @@ async function handleRequest(request, env) {
 
 export const __test = Object.freeze({
   validateRoomCode,
+  validateClientSessionId,
+  claimClientSession,
+  assertCurrentClientSession,
+  getClientSessionStatus,
+  classifyClientSessionLease,
   documentResourceName,
   createWrite,
   patchWrite,
@@ -2496,7 +2673,8 @@ export const __test = Object.freeze({
   releaseSeatWithRetry,
   requestSeatTakeoverWithRetry,
   approveSeatTakeoverWithRetry,
-  rejectSeatTakeoverWithRetry
+  rejectSeatTakeoverWithRetry,
+  rejectAuthorityTransfer
 });
 
 export default {
