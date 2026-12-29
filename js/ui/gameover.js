@@ -256,6 +256,7 @@
           UI.toast(preflight && preflight.message || '全體真人座位授權檢查未通過，已阻止重新開局。', 'warn');
           return;
         }
+        await GD.RoomSecurity.authorizeStart(active);
       }
       const started = await Net.act(r => {
         const transactionOnline = Net.mode() === 'online' || String(r.mode || '') === 'online';
@@ -266,7 +267,7 @@
         requireTrustedSeatAuthorization: true,
         seatAuthorizationPreflight: preflight
       } : {});
-      if (!started) UI.toast('重新開局前房間名單或授權狀態已變動，請重新確認後再開始。', 'warn');
+      if (!started && Net.mode() !== 'online') UI.toast('重新開局未完成，請確認房間人數與狀態後再試。', 'warn');
     } catch (error) {
       UI.toast('重新開局前座位授權檢查失敗，已阻止開局：' + String(error && error.message || error), 'warn');
     }
