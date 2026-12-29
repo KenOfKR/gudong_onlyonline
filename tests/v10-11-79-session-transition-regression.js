@@ -23,7 +23,7 @@ assert.ok(net.includes('firebase.initializeApp(GD.FIREBASE_CONFIG, appName)'), '
 assert.ok(net.includes('auth.setPersistence(firebase.auth.Auth.Persistence.SESSION)'), 'Firebase Auth must persist only for the tab session');
 assert.ok(net.includes('firestore: () => db') && net.includes('authService: () => auth'), 'Net must expose the tab-scoped services');
 assert.ok(security.includes('Net.firestore()') && security.includes('Net.authService()'), 'room-security must use the same tab-scoped services');
-assert.ok(board.includes("const onlineLobby = Net.mode() === 'online' || String(room.mode || '').toLowerCase() === 'online';'),
+assert.ok(board.includes("const onlineLobby = Net.mode() === 'online' || String(room.mode || '').toLowerCase() === 'online';"),
   'an online room must not show offline Bot-fill controls if the local mode flag is stale');
 assert.match(index, /打字／快捷詞\(手機版\)/);
 assert.doesNotMatch(index, /打字／快捷詞\(手機板\)/);
