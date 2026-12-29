@@ -1650,12 +1650,24 @@
           // per-tab and UID-tagged so seat approval can remove every session.
           if (r.closed) { joinFailureReason = '此房間已被關閉，無法加入觀戰。'; return false; }
           const spectatorUid = auth && auth.currentUser ? String(auth.currentUser.uid || '') : '';
-          const spec = r.spectators.find(s => String(s.id) === String(Net.myId));
-          if (spec) Object.assign(spec, { name: cleanName, uid: spectatorUid, lastSeen: Date.now() });
-          else {
-            r.spectators.push({ id: Net.myId, name: cleanName, uid: spectatorUid, lastSeen: Date.now() });
-            if (r.spectators.length > 20) r.spectators.shift();
+          if (!spectatorUid) {
+            joinFailureReason = '觀戰身分尚未完成 Firebase 驗證（SPECTATOR_AUTH_MISSING）。';
+            return false;
           }
+          // A UID already occupying a live human seat must never also become
+          // a spectator. For observer-only joins, retain one presence row per
+          // Firebase UID; concurrent transactions serialize this replacement.
+          const seatedUid = r.players.find(player => player && !player.isBot &&
+            player.seatStatus !== 'vacant' && String(player.authUid || '') === spectatorUid);
+          if (seatedUid) {
+            joinFailureReason = '此 Firebase 帳號仍綁定有效玩家座位，拒絕重複加入觀戰（SPECTATOR_UID_STILL_SEATED）。';
+            return false;
+          }
+          r.spectators = r.spectators.filter(item => item && item.lobbyWander === true
+            ? true
+            : String(item.uid || '') !== spectatorUid && String(item.id || '') !== String(Net.myId));
+          r.spectators.push({ id: Net.myId, name: cleanName, uid: spectatorUid, lastSeen: Date.now() });
+          if (r.spectators.length > 20) r.spectators.shift();
         } else if (ownedBotSeat) {
           if (!Engine.reclaimBotSeat(r, Net.myId, cleanName, mode !== 'online')) {
             joinFailureReason = '原電腦託管座位已無法取回，請重新整理後確認座位狀態。';
@@ -1750,6 +1762,18 @@
 
       if (mode === 'online') subscribe(key);
       startSpectatorHeartbeat();
+      if (mode === 'online' && spectatorOnly) {
+        try {
+          await verifySpectatorRegistration(key, String(Net.myId || ''), String(auth.currentUser && auth.currentUser.uid || ''));
+        } catch (error) {
+          stopSpectatorHeartbeat();
+          if (unsub) { const stop = unsub; unsub = null; try { stop(); } catch (_) {} }
+          stopRoundVoteSubscription();
+          room = null;
+          throw error;
+        }
+        GD.bus.emit('spectatorJoined', room);
+      }
       GD.bus.emit('joined', room);
       return room;
     },
@@ -2536,6 +2560,40 @@
         return draft.spectators.length !== before.length || !!own;
       }).catch(error => console.warn('[net] 觀戰 presence 回收/心跳失敗', error && error.message || error));
     }, SPECTATOR_HEARTBEAT_MS);
+  }
+
+  // A successful local transaction is not enough to announce spectator
+  // entry. Confirm the committed server document contains exactly this tab's
+  // UID-bound presence and that the room listener was installed.
+  async function verifySpectatorRegistration(key, observerId, uid) {
+    let lastError = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const snap = await db.doc(`${C.ROOM_COLLECTION}/${key}`).get({ source: 'server' });
+        if (!snap.exists) throw new Error('觀戰房間已不存在。');
+        const latest = unpackRoom(snap.data());
+        const seated = (latest.players || []).some(player => player && !player.isBot &&
+          player.seatStatus !== 'vacant' && String(player.authUid || '') === String(uid || ''));
+        if (seated) {
+          const error = new Error('此 Firebase 帳號仍有有效玩家座位，觀戰註冊遭拒（SPECTATOR_UID_STILL_SEATED）。');
+          error.code = 'SPECTATOR_UID_STILL_SEATED';
+          throw error;
+        }
+        const own = (latest.spectators || []).filter(item => item &&
+          item.lobbyWander !== true && String(item.uid || '') === String(uid || ''));
+        if (own.length === 1 && String(own[0].id || '') === String(observerId || '') &&
+            typeof unsub === 'function') return true;
+        lastError = new Error('伺服器尚未確認觀戰 presence 或即時訂閱（SPECTATOR_PRESENCE_UNCONFIRMED）。');
+        lastError.code = 'SPECTATOR_PRESENCE_UNCONFIRMED';
+      } catch (error) {
+        lastError = error;
+        if (error && error.code === 'SPECTATOR_UID_STILL_SEATED') throw error;
+      }
+      if (attempt < 2) await sleep(180 * (attempt + 1));
+    }
+    const failure = new Error(`觀戰加入未完成：${String(lastError && lastError.message || '無法確認觀戰狀態')} 請重試；診斷碼：${String(lastError && lastError.code || 'SPECTATOR_PRESENCE_UNCONFIRMED')}。`);
+    failure.code = String(lastError && lastError.code || 'SPECTATOR_PRESENCE_UNCONFIRMED');
+    throw failure;
   }
 
   function subscribe(key) {

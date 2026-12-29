@@ -1039,3 +1039,8 @@ header.top .font-btn { white-space:nowrap; }
 }
 .seat .seat-state-label.is-request:hover,
 .seat .seat-state-label.is-request:focus-visible { color:#fff; text-decoration:underline; outline:0; }
+
+
+/* v10.11.79: persistent read-only observer state and mobile safe-area fit. */
+#gdSpectatorStatusBadge{display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:4px 10px;border:1px solid #64748b;border-radius:999px;background:#334155;color:#fff;font-size:12px;font-weight:900;letter-spacing:.04em;white-space:nowrap}
+@media(max-width:520px){#gdSpectatorStatusBadge{min-height:32px;padding:5px 12px;font-size:13px}.panel{min-width:0;max-width:100%}#quickPhraseCard,#quickPhraseSlot{min-width:0;max-width:100%;overflow-wrap:anywhere}}

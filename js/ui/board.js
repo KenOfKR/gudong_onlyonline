@@ -199,6 +199,7 @@
   UI.showHome = () => { UI.show('board', false); UI.show('home', true); UI.initHome(); };
   UI.on('home', () => { GD.Voice.abort(); Net.leave(); UI.showHome(); });
   GD.bus.on('closed', () => { UI.toast('此房間已被關閉', 'warn'); Net.leave(); UI.showHome(); });
+  GD.bus.on('spectatorJoined', () => UI.toast('觀戰身分已由伺服器確認；目前為唯讀模式。', 'ok'));
   UI.on('tab', t => {
     S.tab = t; UI.byId('board').dataset.tab = t;
     UI.$$('.mtabs .btn').forEach(b => b.classList.toggle('red', b.dataset.arg === t));
@@ -606,6 +607,18 @@
     const room = Net.room();
     if (!room || UI.byId('board').hidden) return;
     UI.byId('board').dataset.status = room.status || '';
+    const observing = Net.mode() === 'online' && typeof Net.isSpectator === 'function' && Net.isSpectator(room);
+    let observerBadge = document.getElementById('gdSpectatorStatusBadge');
+    if (observing) {
+      if (!observerBadge) {
+        observerBadge = document.createElement('span');
+        observerBadge.id = 'gdSpectatorStatusBadge';
+        observerBadge.setAttribute('role', 'status');
+        observerBadge.textContent = '👀 觀戰中';
+        const roomLabel = UI.byId('bRoom');
+        if (roomLabel && roomLabel.parentNode) roomLabel.parentNode.insertBefore(observerBadge, roomLabel.nextSibling);
+      }
+    } else if (observerBadge) observerBadge.remove();
     const me = UI.me(), rd = room.rounds[room.currentRoundIdx];
 
     // Bring the table forward once when a new action becomes available to this player.
