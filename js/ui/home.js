@@ -568,6 +568,33 @@
   setInterval(() => { if (!UI.byId('home').hidden) renderLobby(); }, C.LOBBY_REFRESH_MS);
 
   /* ---------------- 登入 / 設定 ---------------- */
+  // 每則真人留言的 MUSE 註解：依留言唯一鍵存入本機，重新整理／離開房間後仍可找回。
+  const museAnnotationRoot = UI.byId('museConsole');
+  if (museAnnotationRoot && !museAnnotationRoot.dataset.annotationBound) {
+    museAnnotationRoot.dataset.annotationBound = '1';
+    const saveSpeechAnnotation = (key, patch) => {
+      if (!key || !key.startsWith('gudong:muse-speech-note:v1:')) return;
+      const current = GD.store.get(key, {}) || {};
+      GD.store.set(key, { ...current, ...patch, updatedAt: Date.now() });
+    };
+    museAnnotationRoot.addEventListener('change', event => {
+      const target = event.target;
+      const key = target && target.dataset && target.dataset.museSpeechKey;
+      if (!key) return;
+      if (target.matches('[data-muse-speech-stance]')) saveSpeechAnnotation(key, { stance: target.value });
+      else if (target.matches('[data-muse-speech-tag]')) {
+        const current = GD.store.get(key, {}) || {};
+        const tags = new Set(Array.isArray(current.tags) ? current.tags : []);
+        if (target.checked) tags.add(target.dataset.museSpeechTag); else tags.delete(target.dataset.museSpeechTag);
+        saveSpeechAnnotation(key, { tags: [...tags] });
+      }
+    });
+    museAnnotationRoot.addEventListener('input', event => {
+      const target = event.target;
+      if (target && target.matches('[data-muse-speech-note]')) saveSpeechAnnotation(target.dataset.museSpeechKey, { note: target.value });
+    });
+  }
+
   const MUSE_MODE_KEY = 'gudong:muse-mode:v1';
   const applyMuseMode = enabled => {
     document.body.classList.toggle('muse-mode', !!enabled);
