@@ -20,15 +20,21 @@ assert.match(consoleUi, /真人入座 \$\{humanSeats\} \/ 8/,
   'the waiting console must report unique human seat count');
 assert.match(board, /\? '等待真人入座'/,
   'top bar must not duplicate the human/vacancy statistics');
-for (const phrase of ['我被偷襲','我驗不到','號召大家投','牛真','牛假','老朝奉投…','許願投…','方震投…']) {
+for (const phrase of ['我被偷襲','我驗不到','號召大家投','老朝奉投…','許願投…','方震投…']) {
   assert.ok(speech.includes(phrase), 'missing quick phrase: ' + phrase);
 }
 assert.doesNotMatch(speech, /老朝奉是誰|許願是誰|方震是誰/,
   'obsolete identity-question shortcuts must stay removed');
 assert.match(speech, /seenBeastNames/,
   'round-specific beast shortcut names must be deduplicated');
+assert.match(speech, /gameHasStarted && curRd && Array\.isArray\(curRd\.beasts\)/,
+  'beast shortcuts must only render after a game has started and actual round beasts exist');
+assert.match(speech, /\.map\(beast => String\(beast && beast\.name \|\| ''\)\.trim\(\)\)/,
+  'beast shortcuts must follow the actual round array order, not a hardcoded zodiac order');
+assert.doesNotMatch(speech, /name === '牛'|【牛】真|【牛】假/,
+  '牛 must not be hardcoded; it appears only when present in the current round');
 assert.match(speech, /fixedQuickPhrases/,
-  'fixed quick phrases must render independently of round beast data');
+  'non-beast fixed phrases remain available independently of round beast data');
 assert.match(speech, /Shortcuts stay inside the speech composer/,
   'quick phrases must remain in the speech composer');
 
@@ -48,4 +54,4 @@ assert.match(css, /#board\[data-tab="markers"\] #colL \{ display:flex !important
   'mobile marker tab must expose the left column');
 assert.match(css, /#board\[data-tab="markers"\] #colL > #chainMarkerCard \{[\s\S]*display:flex !important;/,
   'moved personal marker panel must remain accessible in mobile marker tab');
-console.log('v10.11.86 UI regression PASS');
+console.log('v10.11.87 UI regression PASS');
