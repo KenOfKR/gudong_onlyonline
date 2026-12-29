@@ -20,17 +20,32 @@ assert.match(consoleUi, /真人入座 \$\{humanSeats\} \/ 8/,
   'the waiting console must report unique human seat count');
 assert.match(board, /\? '等待真人入座'/,
   'top bar must not duplicate the human/vacancy statistics');
-for (const phrase of ['我被偷襲','我驗不到','號召大家投','牛真','牛假','老朝奉是誰','許願是誰','方震是誰']) {
+for (const phrase of ['我被偷襲','我驗不到','號召大家投','牛真','牛假','老朝奉投…','許願投…','方震投…']) {
   assert.ok(speech.includes(phrase), 'missing quick phrase: ' + phrase);
 }
+assert.doesNotMatch(speech, /老朝奉是誰|許願是誰|方震是誰/,
+  'obsolete identity-question shortcuts must stay removed');
 assert.match(speech, /seenBeastNames/,
   'round-specific beast shortcut names must be deduplicated');
 assert.match(speech, /fixedQuickPhrases/,
   'fixed quick phrases must render independently of round beast data');
 assert.match(speech, /Shortcuts stay inside the speech composer/,
   'quick phrases must remain in the speech composer');
-assert.ok(html.indexOf('id="console"') < html.indexOf('id="chainMarkerCard"'),
-  'personal marker card must follow the R1/R2/R3 console cards');
-assert.match(css, /#board\[data-tab="markers"\] #colC \{ display:flex !important; \}/,
+
+// v10.11.86 layout: intel -> marker card (R1/R2/R3 first, tools below) -> vote card.
+const intelAt = html.indexOf('id="intel"');
+const markerAt = html.indexOf('id="chainMarkerCard"');
+const chainsAt = html.indexOf('id="chains"');
+const toolsAt = html.indexOf('id="chainMarkerTools"');
+const voteAt = html.indexOf('id="voteCard"');
+assert.ok(intelAt >= 0 && intelAt < markerAt && markerAt < voteAt,
+  'left column must order personal notes, marker card, then beast vote card');
+assert.ok(markerAt < chainsAt && chainsAt < toolsAt && toolsAt < voteAt,
+  'R1/R2/R3 cards must appear above marker tools inside the marker card');
+assert.match(css, /#board\[data-tab="markers"\] #colC \{ display:none !important; \}/,
+  'mobile marker tab must hide the center column');
+assert.match(css, /#board\[data-tab="markers"\] #colL \{ display:flex !important; \}/,
+  'mobile marker tab must expose the left column');
+assert.match(css, /#board\[data-tab="markers"\] #colL > #chainMarkerCard \{[\s\S]*display:flex !important;/,
   'moved personal marker panel must remain accessible in mobile marker tab');
-console.log('v10.11.84 UI regression PASS');
+console.log('v10.11.86 UI regression PASS');

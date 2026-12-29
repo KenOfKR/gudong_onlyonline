@@ -14,10 +14,10 @@ const config = read('js/config.js');
 assert.match(css, /\.seat \.seat-state-label[\s\S]*font-family:ui-monospace,Consolas,monospace;[\s\S]*font-weight:800;/,
   'seat labels must match room header monospace family and 800 weight');
 
-assert.match(speech, /data-arg="老朝奉本人大家一起投">老朝奉本人投…/,
-  'mobile quick phrase typo 部分 must be corrected to 本人');
-assert.doesNotMatch(speech, /老朝奉部分大家一起投/,
-  'old malformed quick phrase must not remain');
+assert.match(speech, /data-arg="老朝奉大家一起投">老朝奉投…/,
+  'the 老朝奉 quick phrase must use the current concise 投… label and insertion text');
+assert.doesNotMatch(speech, /老朝奉本人大家一起投|老朝奉本人投…|老朝奉部分大家一起投/,
+  'obsolete 老朝奉 identity wording must not remain');
 assert.match(consoleUi, /調整發言順序，並選擇印章顏色/,
   'mobile room instruction must say 發言順序');
 assert.doesNotMatch(consoleUi, /調整發言序，/,
