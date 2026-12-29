@@ -454,7 +454,7 @@ service cloud.firestore {
         ]);
       }
       // Legacy gudong_online uses room_<four digits>; room 8888 uses active_room.
-      // Legacy exceptions are root-less only and limited to its original lifecycle.
+      // Preserve the legacy client contract only for its original room IDs and only while no Trusted Root exists.
       function isLegacyRoomDocumentId() {
         return roomId.matches('^room_[0-9]{4}$') || roomId == 'active_room';
       }
@@ -493,78 +493,6 @@ service cloud.firestore {
           && request.resource.data.get('roomId', '').matches('^[0-9]{4}$')
           && roomId == 'v9_room_' + request.resource.data.get('roomId', '')
           && request.resource.data.get('status', '') == 'waiting';
-      }
-      function isLegacyWaitingRoomJoin() {
-        return isLegacyRootlessRoom()
-          && resource.data.get('status', '') == 'waiting'
-          && request.resource.data.get('status', '') == 'waiting'
-          && request.resource.data.get('players', []) is list
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'players', 'lastActivityTime', 'updatedAt'
-          ]);
-      }
-      function isLegacyParticipant(players, uid) {
-        return players is list && players.size() == 8
-          && players[0] is map && players[1] is map
-          && players[2] is map && players[3] is map
-          && players[4] is map && players[5] is map
-          && players[6] is map && players[7] is map
-          && (players[0].get('authUid', '') == uid
-            || players[1].get('authUid', '') == uid
-            || players[2].get('authUid', '') == uid
-            || players[3].get('authUid', '') == uid
-            || players[4].get('authUid', '') == uid
-            || players[5].get('authUid', '') == uid
-            || players[6].get('authUid', '') == uid
-            || players[7].get('authUid', '') == uid);
-      }
-      // The legacy client starts in two distinct, historical writes:
-      // waiting -> roles (role dealing), then roles -> playing (all roles confirmed).
-      // These narrow root-less transitions must never authorize v9 rooms or any
-      // document that has acquired a Trusted Root.
-      function isLegacyWaitingToRolesStart() {
-        let nextPlayers = request.resource.data.get('players', []);
-        let nextRounds = request.resource.data.get('rounds', []);
-        let launchLock = request.resource.data.get('launchLock', {});
-        return isLegacyRootlessRoom()
-          && resource.data.get('status', '') == 'waiting'
-          && request.resource.data.get('status', '') == 'roles'
-          && request.resource.data.get('gameState', '') == 'roles'
-          && nextPlayers is list && nextPlayers.size() == 8
-          && nextRounds is list && nextRounds.size() == 3
-          && request.resource.data.get('currentRoundIdx', -1) == 0
-          && request.resource.data.get('currentTurnPlayerId', '') is string
-          && request.resource.data.get('currentTurnPlayerId', '').size() > 0
-          && request.resource.data.get('hostId', '') is string
-          && request.resource.data.get('hostId', '').size() > 0
-          && request.resource.data.get('hostAuthUid', '') == request.auth.uid
-          && request.resource.data.get('startTimestamp', 0) is number
-          && launchLock is map
-          && launchLock.get('lockedBy', '') == request.resource.data.get('hostId', '')
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'status', 'gameState', 'hostId', 'hostAuthUid', 'botClaimAuthUid',
-            'launchLock', 'startTimestamp', 'sessionIndex', 'players',
-            'sealedRolesToken', 'botActionKeys', 'rounds', 'currentRoundIdx',
-            'currentTurnPlayerId', 'waitingSince'
-          ]);
-      }
-      function isLegacyRolesToPlayingStart() {
-        let nextPlayers = request.resource.data.get('players', []);
-        let nextRounds = request.resource.data.get('rounds', []);
-        return isLegacyRootlessRoom()
-          && resource.data.get('status', '') == 'roles'
-          && request.resource.data.get('status', '') == 'playing'
-          && nextPlayers is list && nextPlayers.size() == 8
-          && nextRounds is list && nextRounds.size() == 3
-          && request.resource.data.get('currentTurnPlayerId', '') is string
-          && request.resource.data.get('currentTurnPlayerId', '').size() > 0
-          && isLegacyParticipant(resource.data.get('players', []), request.auth.uid)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'players', 'status', 'currentTurnPlayerId', 'rounds'
-          ]);
-      }
-      function isLegacyRootlessStartTransition() {
-        return isLegacyWaitingToRolesStart() || isLegacyRolesToPlayingStart();
       }
       function isLeavingWaitingLobby() {
         // Any transition out of a waiting lobby is a start attempt, regardless

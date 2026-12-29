@@ -31,8 +31,7 @@ const roomRules = section(rules, 'match /GudongOnlineGame/{roomId} {', 'match /G
 for (const helper of [
   'roomSecurityExists', 'roomServerFieldsUnchanged', 'isLegacyRoomDocumentId',
   'legacyRoomCodeMatches', 'isLegacyRootlessRoom', 'isLegacyRoomCreate',
-  'isNewV9RoomCreate', 'isLegacyWaitingRoomJoin', 'isLegacyRootlessRoomUpdate', 'isLegacyWaitingToRolesStart',
-  'isLegacyRolesToPlayingStart', 'isLegacyRootlessStartTransition', 'isLegacyParticipant', 'isLeavingWaitingLobby',
+  'isNewV9RoomCreate', 'isLegacyRootlessRoomUpdate', 'isLeavingWaitingLobby',
   'isStartingGameplay', 'hasValidWorkerStartPermit'
 ]) {
   assert.equal(hasFunction(roomRules, helper), true,
@@ -87,17 +86,10 @@ assert.match(roomRules, /function isLegacyPrivateRead\(\)/,
   'legacy players must be able to read only their own private role and waiting-stage history');
 assert.match(updateRule, /isLegacyRootlessRoomUpdate\(\)/,
   'authenticated root-less legacy clients must retain the original full room-state write contract');
-const legacyStart = section(roomRules, 'function isLegacyWaitingToRolesStart() {', 'function isLeavingWaitingLobby() {');
-assert.match(legacyStart, /isLegacyRootlessRoom\(\)/,
-  'legacy start transitions must require a root-less legacy document');
-assert.match(legacyStart, /status',\s*''\) == 'roles'/,
-  'legacy start must model waiting -> roles');
-assert.match(legacyStart, /status',\s*''\) == 'playing'/,
-  'legacy start must model roles -> playing');
-assert.match(legacyStart, /hasOnly\(\[/,
-  'legacy start transitions must restrict changed fields');
-assert.match(legacyStart, /hostAuthUid',\s*''\) == request\.auth\.uid/,
-  'only the legacy host may deal roles');
+assert.match(roomRules, /function isLegacyRootlessRoomUpdate\(\)/,
+  'legacy root writes must remain limited to root-less legacy document IDs');
+assert.match(roomRules, /legacyRoomCodeMatches\(request\.resource\.data\)/,
+  'legacy root updates must preserve the room-code/document-ID binding');
 assert.match(roomRules, /afterRoom\.get\('hostAuthUid',\s*''\) == request\.auth\.uid/,
   'legacy private role transaction must authorize the original host through getAfter');
 assert.match(updateRule, /hasValidWorkerStartPermit\(\)/,
@@ -127,4 +119,4 @@ assert.deepEqual(Object.keys(joinPatch).sort(), ['lastActivityTime', 'players'])
 assert.equal(fixture.status, 'waiting',
   'legacy join operation must be a waiting-to-waiting update');
 
-console.log('PASS legacy gudong_online compatibility contract: root-less create/join/roles/playing lifecycle is isolated from v9 Worker start authorization');
+console.log('PASS legacy gudong_online v10.11.7 Rules contract: root-less authenticated room writes and hostAuthUid private-role transactions remain isolated from v9 Worker start authorization');
