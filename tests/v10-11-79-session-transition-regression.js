@@ -26,7 +26,7 @@ assert.ok(net.includes('firestore: () => db') && net.includes('authService: () =
 assert.ok(security.includes('Net.firestore()') && security.includes('Net.authService()'), 'room-security must use the same tab-scoped services');
 assert.ok(board.includes("const onlineLobby = Net.mode() === 'online' || String(room.mode || '').toLowerCase() === 'online';"),
   'an online room must not show offline Bot-fill controls if the local mode flag is stale');
-assert.match(index, /打字／快捷詞\(手機版\)/);
+assert.ok(index.includes('id="typeBox"') && index.includes('打字／快捷詞'), 'speech composer must retain the quick-phrase heading');
 assert.doesNotMatch(index, /打字／快捷詞\(手機板\)/);
 assert.match(worker, /async function getClientSessionStatus[\s\S]*SESSION_LEASE_NOT_MIGRATED[\s\S]*SESSION_SUPERSEDED/);
 assert.match(worker, /route === '\/v1\/seat\/session-status'/);
