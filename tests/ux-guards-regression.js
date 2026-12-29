@@ -107,8 +107,8 @@ const version = read('VERSION.txt').trim();
 assert(new RegExp(`CACHE_VERSION = 'gudong-v${version.replace(/\./g, '\\.')}-shell'`).test(sw), 'service worker cache name must follow the version');
 assert(/delay:\s*6500/.test(read('js/bot/driver.js')), 'driver must leave time for the reveal');
 
-// ---- 7. quick phrases: phone card label + game colours for 真 (red) and 假 (black) ------------------
-assert(/<span>打字／快捷詞\(手機版\)<\/span>/.test(idx), 'left-column card is the phone one and must say so');
+// ---- 7. quick phrases stay in the speech composer + game colours for 真 (red) and 假 (black) ----
+assert(!/quickPhraseCard|quickPhraseSlot/.test(idx), 'quick phrases must not move into the hidden left-column phone card');
 assert(/<div class="xs b">打字／快捷詞<\/div>/.test(idx), 'speech panel keeps the plain label');
 assert(/<button class="btn red" data-act="quick" data-arg="【\$\{b\.name\}】真，">/.test(speech), '真 quick button must be red');
 assert(/<button class="btn ink" data-act="quick" data-arg="【\$\{b\.name\}】假，">/.test(speech), '假 quick button must be black');
