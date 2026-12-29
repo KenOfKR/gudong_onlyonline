@@ -552,6 +552,21 @@
         return;
       }
       const next = snapshot.data() || {};
+      // Once this tab has held the trusted lease, a later Root update that
+      // replaces it is authoritative proof that this tab was superseded.
+      // Do not compare an unclaimed tab against an older lease during join.
+      const playerKey = String(Net.myId || '');
+      const previousLease = previous && previous.activeSessions && previous.activeSessions[playerKey];
+      const nextLease = next.activeSessions && next.activeSessions[playerKey];
+      const activeClient = Net.room() || Net.bgRoom();
+      if (previousLease && String(previousLease.uid || '') === nowUid() &&
+          String(previousLease.sessionId || '') === PAGE_SESSION_ID &&
+          nextLease && String(nextLease.uid || '') === nowUid() &&
+          String(nextLease.sessionId || '') !== PAGE_SESSION_ID &&
+          activeClient && String(activeClient.roomId || '') === String(room.roomId || '') &&
+          Net.demoteToSpectator) {
+        Net.demoteToSpectator('此帳號已在其他瀏覽器或分頁取得較新的座位工作階段。');
+      }
       authorityCache.set(key, next);
       const identityChanged = !previous || String(previous.hostUid) !== String(next.hostUid) ||
         String(previous.hostPlayerId) !== String(next.hostPlayerId) ||
@@ -1678,7 +1693,7 @@
   GD.RoomSecurity = Security;
 
   Security.checkClientSession = async room => {
-    if (!room || !/^\\d{4}$/.test(String(room.roomId || ''))) throw new Error('房間資料不完整，無法檢查分頁授權。');
+    if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) throw new Error('房間資料不完整，無法檢查分頁授權。');
     return workerRequest('/v1/seat/session-status', { roomCode: String(room.roomId) });
   };
 
@@ -1757,7 +1772,7 @@
   const originalJoin = Net.join.bind(Net);
 
   Security.demoteCurrentSessionToSpectator = async (room, reason) => {
-    if (!room || !/^\\d{4}$/.test(String(room.roomId || ''))) throw new Error('房間資料不完整，無法切換觀戰。');
+    if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) throw new Error('房間資料不完整，無法切換觀戰。');
     const oldPlayerId = String(Net.myId || '');
     const player = (room.players || []).find(item => item && String(item.id || '') === oldPlayerId);
     const name = String(player && player.name || '觀戰者');
