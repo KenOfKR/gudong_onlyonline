@@ -491,7 +491,7 @@ function createFakeFirestore(initialRoom, concurrentRoom, initialRoot = null, op
       return {
         path,
         get: async () => snapshot(path),
-        onSnapshot: () => () => {},
+        onSnapshot: callback => { if (path.startsWith('GudongOnlineGame/')) callback(snapshot(path)); return () => {}; },
         update: async patch => {
           const previous = documents.get(path) || {};
           documents.set(path, Object.assign({}, previous, cloneJson(patch)));
