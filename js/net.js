@@ -21,6 +21,8 @@
   // A live room client reaps observer sessions after 90s without heartbeat;
   // the 20s sweep bounds the normal stale-presence cleanup delay to ~110s.
   const SPECTATOR_HEARTBEAT_MS = 20 * 1000;
+  // Lobby page size: only rooms updated within ROOM_STALE_MS are queried, so this is a ceiling, not a typical cost.
+  const LOBBY_QUERY_LIMIT = 12;
   const SPECTATOR_EXPIRE_MS = 90 * 1000;
 
   const clone = o => JSON.parse(JSON.stringify(o));
@@ -1992,8 +1994,12 @@
 
       const consider = (data, source) => {
         if (!data || !data.roomId) return;
+        // Display-only rule, reversible and write-free: a room with no update for
+        // ROOM_STALE_MS (any status, including in-game) is not listed; a live room reappears
+        // as soon as its next real action refreshes updatedAt. A legacy `closed` flag still
+        // hides only waiting/gameover rooms and never hides an active match.
         const staleEligible = ['waiting', 'gameover'].includes(String(data.status || ''));
-        const stale = staleEligible && now - (data.updatedAt || 0) > C.ROOM_STALE_MS;
+        const stale = now - (data.updatedAt || 0) > C.ROOM_STALE_MS;
         if (stale || (data.closed && staleEligible)) return;
 
         const { humans, away, bots, total, vacancies } = summarizeLobbyRoster(data, source);
@@ -2059,14 +2065,23 @@
             throw new Error('Firebase Auth has no current user');
           }
 
-          const snap = await readWithRetry(() => db.collection(C.ROOM_COLLECTION).orderBy('updatedAt', 'desc').limit(30).get(), 15000, '大廳');
+          // The freshness window is the query itself: rooms idle longer than
+          // ROOM_STALE_MS are never read, so stale rooms cost no Firestore reads.
+          const freshAfter = now - C.ROOM_STALE_MS;
+          const snap = await readWithRetry(() => db.collection(C.ROOM_COLLECTION)
+            .where('updatedAt', '>', freshAfter).orderBy('updatedAt', 'desc').limit(LOBBY_QUERY_LIMIT).get(), 15000, '大廳');
           snap.forEach(d => {
             if (!d.id.startsWith(C.ROOM_PREFIX)) return;
             cloudRoomDocIds.add(d.id);
-            const data = d.data();
-            if (!data.closed && ['waiting', 'gameover'].includes(String(data.status || '')) &&
-                now - (data.updatedAt || 0) > C.ROOM_STALE_MS) staleOnline.push(d.ref);
-            consider(data, 'online');
+            // One malformed room must not take the whole lobby down.
+            try {
+              const data = d.data();
+              if (!data.closed && ['waiting', 'gameover'].includes(String(data.status || '')) &&
+                  now - (data.updatedAt || 0) > C.ROOM_STALE_MS) staleOnline.push(d.ref);
+              consider(data, 'online');
+            } catch (roomError) {
+              console.warn('[net] 大廳略過資料異常的房間', d.id, roomError && roomError.message || roomError);
+            }
           });
         } catch (e) {
           Net.lobbyError = String(e && e.message || e || '未知錯誤');
@@ -2090,6 +2105,8 @@
         // Only explicitly local rooms may be listed without a cloud document.
         // A room previously cached from online mode must never be re-labelled Solo.
         if (String(data.mode || '') !== 'solo') continue;
+        // Stale local rooms are not listed, so skip the cloud existence read too.
+        if (now - (data.updatedAt || 0) > C.ROOM_STALE_MS) continue;
 
         if (db) {
           const key = docId(data.roomId);
