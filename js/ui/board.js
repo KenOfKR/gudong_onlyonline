@@ -727,10 +727,16 @@
     const hostNameText = currentHost ? `・房主：${U.esc(currentHost.name || '未命名')}` : '';
     const lobbyWanderText = lobbyWanderers
       .map(spectator => `・${U.esc(spectator.name || '玩家')}在大廳遊蕩`).join('');
-    const awayNames = (room.players || []).filter(player =>
-      player && !player.isBot && player.seatStatus === 'away')
+    const awayPlayers = (room.players || []).filter(player =>
+      player && !player.isBot && player.seatStatus === 'away');
+    const manualAwayNames = awayPlayers.filter(player => player.seatAwayReason === 'manual')
       .map(player => U.esc(player.name || '玩家'));
-    const awayText = awayNames.length ? `・手動暫離：${awayNames.join('、')}` : '';
+    const legacyAwayNames = awayPlayers.filter(player => player.seatAwayReason !== 'manual')
+      .map(player => U.esc(player.name || '玩家'));
+    const awayText = [
+      manualAwayNames.length ? `・手動暫離：${manualAwayNames.join('、')}` : '',
+      legacyAwayNames.length ? `・暫離／狀態待確認：${legacyAwayNames.join('、')}` : ''
+    ].filter(Boolean).join('');
     const seatDecisionHtml = Net.mode() === 'online' ? renderSeatDecision(room.roomId) : '';
     UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${awayText}${lobbyWanderText}${specHtml}${ownSpectatorBadge}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}${seatDecisionHtml}`);
 
