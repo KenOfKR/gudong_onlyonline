@@ -740,7 +740,7 @@
     const seatDecisionHtml = Net.mode() === 'online' ? renderSeatDecision(room.roomId) : '';
     UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${awayText}${lobbyWanderText}${specHtml}${ownSpectatorBadge}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}${seatDecisionHtml}`);
 
-    const onlineLobby = Net.mode() === 'online';
+    const onlineLobby = Net.mode() === 'online' || String(room.mode || '').toLowerCase() === 'online';
     UI.byId('board').dataset.onlineLobby = onlineLobby ? '1' : '0';
     const onlineOccupiedPlayers = (room.players || []).filter(player =>
       player && !player.isBot && player.seatStatus !== 'vacant');
