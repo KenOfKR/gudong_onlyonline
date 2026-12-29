@@ -93,9 +93,11 @@ vm.runInNewContext(source, { window, setTimeout, clearTimeout, console });
 
   UI.renderSpeechPanel(room, human, round);
   const quick = element('quick');
-  for (const phrase of ['我被偷襲', '我驗不到', '號召大家投', '牛真', '牛假', '老朝奉投…', '許願投…', '方震投…']) {
-    assert(quick.innerHTML.includes(phrase), 'fixed quick phrase must render without round beast data: ' + phrase);
+  for (const phrase of ['我被偷襲', '我驗不到', '號召大家投', '老朝奉投…', '許願投…', '方震投…']) {
+    assert(quick.innerHTML.includes(phrase), 'fixed non-beast quick phrase must render without round beast data: ' + phrase);
   }
+  assert(!/真<\/button>|假<\/button>/.test(quick.innerHTML),
+    'no beast true/false shortcuts may appear when the round has no beast data');
   assert.strictEqual(button.disabled, false, 'manual public subtitle must work even when speech recognition is unsupported');
   assert.strictEqual(input.disabled, false, 'manual subtitle input must not depend on microphone support');
   assert.strictEqual(voiceCommandButton.disabled, true, 'the separate voice-command button still respects speech support');
@@ -106,21 +108,28 @@ vm.runInNewContext(source, { window, setTimeout, clearTimeout, console });
   assert.strictEqual(input.value, '', 'successful publishing clears the input');
   assert.strictEqual(voiceStarts, 0, 'publishing a caption must never start microphone recognition');
 
+  room.status = 'waiting';
+  UI.renderSpeechPanel(room, human, round);
+  assert(!/真<\/button>|假<\/button>/.test(quick.innerHTML),
+    'waiting lobby must hide all beast true/false shortcuts even if stale round data exists');
+  room.status = 'discussion';
   round.beasts = [{ name: '狗' }, { name: '狗' }, { name: ' 狗 ' }, { name: '牛' }, { name: '牛' }];
   UI.renderSpeechPanel(room, human, round);
   assert(quick.innerHTML.includes('狗真') && quick.innerHTML.includes('狗假'),
-    'round-specific beast shortcuts should render when beast data arrives');
+    'round-specific beast shortcuts should render after the game starts');
   assert.strictEqual((quick.innerHTML.match(/>狗真</g) || []).length, 1,
     'duplicate or whitespace-padded beast names must render only one true shortcut');
   assert.strictEqual((quick.innerHTML.match(/>狗假</g) || []).length, 1,
     'duplicate or whitespace-padded beast names must render only one false shortcut');
   assert.strictEqual((quick.innerHTML.match(/>牛真</g) || []).length, 1,
-    'the fixed ox true shortcut must not be duplicated by round beast data');
+    'the ox true shortcut must appear once because 牛 is present in this round');
   assert(!quick.innerHTML.includes('老朝奉是誰'), 'the obsolete 老朝奉是誰 shortcut must be removed');
   assert(!quick.innerHTML.includes('許願是誰') && !quick.innerHTML.includes('方震是誰'),
     'obsolete identity-question shortcuts must be removed');
   assert.strictEqual((quick.innerHTML.match(/>牛假</g) || []).length, 1,
-    'the fixed ox false shortcut must not be duplicated by round beast data');
+    'the ox false shortcut must appear once because 牛 is present in this round');
+  assert(quick.innerHTML.indexOf('>狗真<') < quick.innerHTML.indexOf('>牛真<'),
+    'beast shortcut order must follow the actual round array order, not a fixed zodiac order');
   assert(quick.innerHTML.includes('我被偷襲') && quick.innerHTML.includes('方震投…'),
     'fixed shortcuts must remain when round-specific beast shortcuts are added');
   assert(notices.some(item => item.level === 'ok' && item.message.includes('公開字幕已同步')), 'successful publishing should be acknowledged');
