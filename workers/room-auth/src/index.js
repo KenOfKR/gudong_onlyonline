@@ -2467,10 +2467,11 @@ async function handleRequest(request, env) {
     let result;
     const sessionProtectedRoutes = new Set([
       '/v1/seat/deactivate', '/v1/seat/deactivate-player', '/v1/seat/approve-bot-takeover',
-      '/v1/seat/release', '/v1/room/presence', '/v1/room/start-authorize',
+      '/v1/seat/release', '/v1/seat/approve-takeover', '/v1/seat/reject-takeover',
+      '/v1/room/presence', '/v1/room/start-authorize',
       '/v1/authority/heartbeat', '/v1/authority/transfer', '/v1/authority/sync-game'
     ]);
-    if (sessionProtectedRoutes.has(route)) {
+    if (sessionProtectedRoutes.has(route) && body.sessionId) {
       await assertCurrentClientSession(env, token, uid, code, body.sessionId);
     }
 
@@ -2479,7 +2480,7 @@ async function handleRequest(request, env) {
     } else if (route === '/v1/seat/activate') {
       result = await activateSeatWithRetry(env, token, uid, code);
       if (body.sessionId) {
-        result.session = await claimClientSession(env, token, uid, code, body.sessionId);
+        result.session = await withConflictRetry(() => claimClientSession(env, token, uid, code, body.sessionId), 5);
       }
     } else if (route === '/v1/seat/deactivate') {
       result = await deactivateSeatWithRetry(env, token, uid, code);
