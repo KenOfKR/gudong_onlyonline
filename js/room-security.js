@@ -17,6 +17,10 @@
   const FirestoreRetry = GD.FirestoreRetry || null;
   const authorityCache = new Map();
   const pendingSeatActivation = new Set();
+  const ROOM_PRESENCE_INTERVAL_MS = 2 * 60 * 1000;
+  let roomPresenceTimer = null;
+  let roomPresenceInFlight = null;
+  let roomPresenceRoomId = '';
   const explicitAuthorityHandoffs = new Set();
   const gameSyncInFlight = new Map();
   const refreshInFlight = new Map();
@@ -76,9 +80,11 @@
     const snapshot = await service.doc(`${C.ROOM_COLLECTION}/${docId(code)}`).get();
     if (!snapshot.exists) throw new Error('觀戰房間已不存在，請重新整理大廳。');
     const data = snapshot.data() || {};
-    const updatedAt = Number(data.updatedAt || 0);
-    const fresh = updatedAt > 0 && Date.now() - updatedAt <= Number(C.ROOM_STALE_MS || 600000);
-    if (String(data.roomId || '') !== String(code) || data.closed === true || !fresh ||
+    // Online spectator entry is valid only while a Worker-verified activity
+    // mirror exists; a client-written updatedAt alone is not presence evidence.
+    const lastActivityAt = Number(data.lastActivityAt || 0);
+    const fresh = lastActivityAt > 0 && Date.now() - lastActivityAt <= Number(C.ROOM_STALE_MS || 600000);
+    if (String(data.roomId || '') !== String(code) || data.closed === true || data.forcedClosed === true || !fresh ||
         !data.status || data.status === 'waiting' || !Array.isArray(data.playerIds) ||
         !Array.isArray(data.lobbyPlayers)) {
       throw new Error('房間狀態已改變或已逾時，無法以觀戰身分加入。');
@@ -135,6 +141,61 @@
       throw error;
     }
     return result.data || {};
+  }
+
+
+  function stopRoomPresence() {
+    if (roomPresenceTimer) root.clearInterval(roomPresenceTimer);
+    roomPresenceTimer = null;
+    roomPresenceRoomId = '';
+    roomPresenceInFlight = null;
+  }
+
+  async function sendRoomPresence(room) {
+    const current = Net.room() || Net.bgRoom();
+    if (!room || !current || String(current.roomId || '') !== String(room.roomId || '') ||
+        Net.mode() !== 'online' || (Net.isSpectator && Net.isSpectator(current))) return false;
+    const player = (current.players || []).find(item =>
+      item && !item.isBot && String(item.id || '') === String(Net.myId || ''));
+    if (!player || String(player.seatStatus || 'active') !== 'active') return false;
+    if (roomPresenceInFlight) return roomPresenceInFlight;
+    const task = workerRequest('/v1/room/presence', { roomCode: String(room.roomId) })
+      .then(result => {
+        console.debug('[room-security][presence] verified', {
+          roomId: String(room.roomId), playerId: String(Net.myId || ''),
+          lastActivityAt: Number(result.lastActivityAt) || 0
+        });
+        return true;
+      })
+      .catch(error => {
+        console.warn('[room-security][presence] worker heartbeat failed', {
+          roomId: String(room.roomId), error: String(error && error.message || error)
+        });
+        return false;
+      })
+      .finally(() => { if (roomPresenceInFlight === task) roomPresenceInFlight = null; });
+    roomPresenceInFlight = task;
+    return task;
+  }
+
+  function startRoomPresence(room) {
+    stopRoomPresence();
+    const current = Net.room() || Net.bgRoom();
+    if (!room || !current || String(current.roomId || '') !== String(room.roomId || '') ||
+        Net.mode() !== 'online' || (Net.isSpectator && Net.isSpectator(current))) return;
+    const player = (current.players || []).find(item =>
+      item && !item.isBot && String(item.id || '') === String(Net.myId || ''));
+    if (!player || String(player.seatStatus || 'active') !== 'active') return;
+    roomPresenceRoomId = String(room.roomId);
+    void sendRoomPresence(room);
+    roomPresenceTimer = root.setInterval(() => {
+      const latest = Net.room() || Net.bgRoom();
+      if (!latest || String(latest.roomId || '') !== roomPresenceRoomId) {
+        stopRoomPresence();
+        return;
+      }
+      void sendRoomPresence(latest);
+    }, ROOM_PRESENCE_INTERVAL_MS);
   }
 
   const rootRef = room => {
@@ -1248,6 +1309,21 @@
     isPreflightCurrent(room, preflight) {
       return isSameStartRoster(room, preflight);
     },
+    async authorizeStart(room) {
+      if (!room || Net.mode() !== 'online' || !/^\d{4}$/.test(String(room.roomId || ''))) {
+        throw new Error('目前不是有效的線上房間，不能申請開局授權。');
+      }
+      const result = await workerRequest('/v1/room/start-authorize', {
+        roomCode: String(room.roomId)
+      });
+      if (!result || result.authorized !== true || Number(result.humanCount) !== 8) {
+        throw new Error('伺服器沒有核發八人開局許可，已阻止開局。');
+      }
+      const snapshot = await rootRef(room).get();
+      if (!snapshot.exists) throw new Error('伺服器已核准，但讀取開局許可時找不到可信授權 Root。');
+      authorityCache.set(docId(room.roomId), snapshot.data() || {});
+      return result;
+    },
     async afterJoin(room) {
       if (!room || Net.mode() !== 'online') return true;
       if (Net.isSpectator && Net.isSpectator(room)) {
@@ -1280,6 +1356,7 @@
       watchActiveSeals(room);
       if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
       Net.commit(Net.room() || room); // Re-evaluate vote coordination after the security cache is ready.
+      startRoomPresence(Net.room() || room);
       return true;
     },
     registerOwnSeat,
@@ -1483,6 +1560,7 @@
       return task;
     },
     stop() {
+      stopRoomPresence();
       authorityWatchers.forEach(off => { try { off(); } catch (_) {} });
       authorityWatchers.clear();
       sealWatchers.forEach(off => { try { off(); } catch (_) {} });
