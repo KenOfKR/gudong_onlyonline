@@ -64,6 +64,75 @@ async function main() {
     await assertFails(updateDoc(legacyRoomRef, {
       lastActivityAt: Date.now()
     }));
+
+    // Reproduce the old index.html lifecycle exactly:
+    // waiting -> roles writes the dealt roster/rounds/launch lock; after all
+    // eight role confirmations, roles -> playing writes players/status/rounds;
+    // gameplay then continues with ordinary round + activity updates.
+    async function exerciseLegacyLifecycle(roomRef, fixture, prefix, baseTime) {
+      const hostId = fixture.players[0].id;
+      const legacyPlayers = Array.from({ length: 8 }, (_, i) => ({
+        ...(i === 0 ? fixture.players[0] : {}),
+        id: i === 0 ? hostId : prefix + '_p' + i,
+        name: i === 0 ? fixture.players[0].name : 'legacy-player-' + i,
+        authUid: i === 0 ? fixture.players[0].authUid : prefix + '-uid-' + i,
+        seatIndex: i,
+        readyToStart: false,
+        roleConfirmed: false,
+        role: ''
+      }));
+      await assertSucceeds(updateDoc(roomRef, {
+        players: legacyPlayers,
+        lastActivityTime: baseTime + 2000
+      }));
+
+      const rounds = Array.from({ length: 3 }, (_, i) => ({
+        roundNum: i + 1, beasts: [], passOrder: [], speeches: [],
+        votes: {}, voteResults: null, blockedBeast: null,
+        laoChaoFengActive: false
+      }));
+      rounds[0].starterPlayerId = hostId;
+      await assertSucceeds(updateDoc(roomRef, {
+        status: 'roles',
+        gameState: 'roles',
+        hostId,
+        hostAuthUid: legacyUid,
+        botClaimAuthUid: {},
+        launchLock: { lockedBy: hostId, timestamp: baseTime + 3000 },
+        startTimestamp: baseTime + 3000,
+        sessionIndex: 1,
+        players: legacyPlayers,
+        sealedRolesToken: 'legacy-sealed-role-token',
+        botActionKeys: {},
+        rounds,
+        currentRoundIdx: 0,
+        currentTurnPlayerId: hostId,
+        waitingSince: null
+      }));
+
+      const confirmedPlayers = legacyPlayers.map(player => ({
+        ...player, roleConfirmed: true
+      }));
+      const playingRounds = rounds.map((round, i) => ({
+        ...round, passOrder: i === 0 ? [hostId] : []
+      }));
+      await assertSucceeds(updateDoc(roomRef, {
+        players: confirmedPlayers,
+        status: 'playing',
+        currentTurnPlayerId: hostId,
+        rounds: playingRounds
+      }));
+
+      const activeRounds = playingRounds.map((round, i) => i === 0 ? ({
+        ...round, turnLogs: { [hostId]: { inspect: ['馬'] } }
+      }) : round);
+      await assertSucceeds(updateDoc(roomRef, {
+        rounds: activeRounds,
+        lastActivityTime: baseTime + 4000
+      }));
+    }
+    await exerciseLegacyLifecycle(legacyRoomRef, legacyFixture, 'legacy4746', legacyFixture.lastActivityTime);
+
     // The old site uses active_room for room code 8888; preserve that special
     // path too, rather than accidentally supporting only room_<four digits>.
     const legacy8888Ref = doc(legacyDb, 'GudongOnlineGame', 'active_room');
@@ -76,8 +145,10 @@ async function main() {
       }]),
       lastActivityTime: legacy8888Fixture.lastActivityTime + 1000
     }));
+    await exerciseLegacyLifecycle(legacy8888Ref, legacy8888Fixture, 'legacy8888', legacy8888Fixture.lastActivityTime + 5000);
 
-    // The new v10.11.73 client creates v9_room_<code> documents. Exercise
+
+    // The new v10.11.74 client creates v9_room_<code> documents. Exercise
     // its create + waiting-room join independently of the legacy exception.
     const newRoomUid = 'new-v9-room-auth-regression';
     const newRoomDb = env.authenticatedContext(newRoomUid).firestore();
@@ -125,6 +196,32 @@ async function main() {
     await assertFails(setDoc(doc(legacyDb, 'GudongOnlineGame', 'room_4750'), {
       ...legacyFixture, roomId: '4750'
     }));
+    const rootedLegacyRoomRef = doc(legacyDb, 'GudongOnlineGame', 'room_4750');
+    await env.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'GudongOnlineGame', 'room_4750'), {
+        ...legacyFixture, roomId: '4750'
+      });
+    });
+    await assertFails(updateDoc(rootedLegacyRoomRef, {
+      status: 'roles', gameState: 'roles',
+      hostId: legacyFixture.players[0].id,
+      hostAuthUid: legacyUid,
+      botClaimAuthUid: {},
+      launchLock: { lockedBy: legacyFixture.players[0].id, timestamp: Date.now() },
+      startTimestamp: Date.now(),
+      sessionIndex: 1,
+      players: Array.from({ length: 8 }, (_, i) => ({
+        id: 'rooted_legacy_' + i, name: 'rooted-' + i, seatIndex: i,
+        roleConfirmed: false
+      })),
+      sealedRolesToken: 'blocked',
+      botActionKeys: {},
+      rounds: [{ roundNum: 1 }, { roundNum: 2 }, { roundNum: 3 }],
+      currentRoundIdx: 0,
+      currentTurnPlayerId: 'rooted_legacy_0',
+      waitingSince: null
+    }));
+
 
     await env.withSecurityRulesDisabled(async context => {
       const db = context.firestore();
@@ -454,13 +551,13 @@ async function main() {
     });
     await assertFails(updateDoc(startRoomRef, { status: 'waiting', rev: 2 }));
 
-    console.log('Firestore Rules v10.11.17 emulator regression PASS');
+    console.log('Firestore Rules v10.11.74 emulator regression PASS');
   } finally {
     await env.cleanup();
   }
 }
 
 main().catch(error => {
-  console.error('Firestore Rules v10.11.17 emulator regression FAIL', error);
+  console.error('Firestore Rules v10.11.74 emulator regression FAIL', error);
   process.exitCode = 1;
 });

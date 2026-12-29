@@ -493,6 +493,52 @@ service cloud.firestore {
             'players', 'lastActivityTime', 'updatedAt'
           ]);
       }
+      // The legacy client starts in two distinct, historical writes:
+      // waiting -> roles (role dealing), then roles -> playing (all roles confirmed).
+      // These narrow root-less transitions must never authorize v9 rooms or any
+      // document that has acquired a Trusted Root.
+      function isLegacyWaitingToRolesStart() {
+        let nextPlayers = request.resource.data.get('players', []);
+        let nextRounds = request.resource.data.get('rounds', []);
+        let launchLock = request.resource.data.get('launchLock', {});
+        return isLegacyRootlessRoom()
+          && resource.data.get('status', '') == 'waiting'
+          && request.resource.data.get('status', '') == 'roles'
+          && request.resource.data.get('gameState', '') == 'roles'
+          && nextPlayers is list && nextPlayers.size() == 8
+          && nextRounds is list && nextRounds.size() == 3
+          && request.resource.data.get('currentRoundIdx', -1) == 0
+          && request.resource.data.get('currentTurnPlayerId', '') is string
+          && request.resource.data.get('currentTurnPlayerId', '').size() > 0
+          && request.resource.data.get('hostId', '') is string
+          && request.resource.data.get('hostId', '').size() > 0
+          && request.resource.data.get('startTimestamp', 0) is number
+          && launchLock is map
+          && launchLock.get('lockedBy', '') == request.resource.data.get('hostId', '')
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'gameState', 'hostId', 'hostAuthUid', 'botClaimAuthUid',
+            'launchLock', 'startTimestamp', 'sessionIndex', 'players',
+            'sealedRolesToken', 'botActionKeys', 'rounds', 'currentRoundIdx',
+            'currentTurnPlayerId', 'waitingSince'
+          ]);
+      }
+      function isLegacyRolesToPlayingStart() {
+        let nextPlayers = request.resource.data.get('players', []);
+        let nextRounds = request.resource.data.get('rounds', []);
+        return isLegacyRootlessRoom()
+          && resource.data.get('status', '') == 'roles'
+          && request.resource.data.get('status', '') == 'playing'
+          && nextPlayers is list && nextPlayers.size() == 8
+          && nextRounds is list && nextRounds.size() == 3
+          && request.resource.data.get('currentTurnPlayerId', '') is string
+          && request.resource.data.get('currentTurnPlayerId', '').size() > 0
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'players', 'status', 'currentTurnPlayerId', 'rounds'
+          ]);
+      }
+      function isLegacyRootlessStartTransition() {
+        return isLegacyWaitingToRolesStart() || isLegacyRolesToPlayingStart();
+      }
       function isLeavingWaitingLobby() {
         // Any transition out of a waiting lobby is a start attempt, regardless
         // of which client or status value is submitted.
@@ -566,6 +612,7 @@ service cloud.firestore {
         && !roomForceClosed()
         && roomServerFieldsUnchanged()
         && (isLegacyWaitingRoomJoin()
+          || isLegacyRootlessStartTransition()
           || (!(isLeavingWaitingLobby() || isStartingGameplay()) || hasValidWorkerStartPermit()));
       allow delete: if request.auth != null && !roomForceClosed();
 

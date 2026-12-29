@@ -31,7 +31,7 @@ const roomRules = section(rules, 'match /GudongOnlineGame/{roomId} {', 'match /G
 for (const helper of [
   'roomSecurityExists', 'roomServerFieldsUnchanged', 'isLegacyRoomDocumentId',
   'legacyRoomCodeMatches', 'isLegacyRootlessRoom', 'isLegacyRoomCreate',
-  'isNewV9RoomCreate', 'isLegacyWaitingRoomJoin', 'isLeavingWaitingLobby',
+  'isNewV9RoomCreate', 'isLegacyWaitingRoomJoin', 'isLegacyWaitingToRolesStart',\n  'isLegacyRolesToPlayingStart', 'isLegacyRootlessStartTransition', 'isLeavingWaitingLobby',
   'isStartingGameplay', 'hasValidWorkerStartPermit'
 ]) {
   assert.equal(hasFunction(roomRules, helper), true,
@@ -79,7 +79,18 @@ for (const field of ['lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCl
 assert.match(updateRule, /roomServerFieldsUnchanged\(\)/,
   'all room updates must protect Worker-owned lifecycle fields');
 assert.match(updateRule, /isLegacyWaitingRoomJoin\(\)/,
-  'only legacy waiting-room joins may use the legacy exception');
+  'legacy waiting-room joins must remain supported');
+assert.match(updateRule, /isLegacyRootlessStartTransition\(\)/,
+  'legacy root-less clients may use only the two explicitly modelled start transitions');
+const legacyStart = section(roomRules, 'function isLegacyWaitingToRolesStart() {', 'function isLeavingWaitingLobby() {');
+assert.match(legacyStart, /isLegacyRootlessRoom\(\)/,
+  'legacy start transitions must require a root-less legacy document');
+assert.match(legacyStart, /status',\s*''\) == 'roles'/,
+  'legacy start must model waiting -> roles');
+assert.match(legacyStart, /status',\s*''\) == 'playing'/,
+  'legacy start must model roles -> playing');
+assert.match(legacyStart, /hasOnly\(\[/,
+  'legacy start transitions must restrict changed fields');
 assert.match(updateRule, /hasValidWorkerStartPermit\(\)/,
   'leaving waiting or entering playing must retain the Worker permit gate');
 assert.match(roomRules, /request\.resource\.data\.get\('status',\s*''\)\s*==\s*'playing'/,
@@ -107,4 +118,4 @@ assert.deepEqual(Object.keys(joinPatch).sort(), ['lastActivityTime', 'players'])
 assert.equal(fixture.status, 'waiting',
   'legacy join operation must be a waiting-to-waiting update');
 
-console.log('PASS legacy gudong_online compatibility contract: root-less legacy create/join is isolated from v9 create and Worker-only start authorization');
+console.log('PASS legacy gudong_online compatibility contract: root-less create/join/roles/playing lifecycle is isolated from v9 Worker start authorization');
