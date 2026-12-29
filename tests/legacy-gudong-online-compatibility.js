@@ -1,13 +1,8 @@
 'use strict';
 
-// Cross-version contract test for the legacy gudong_online Pages client.
-// The legacy client stores rooms at GudongOnlineGame/room_<4-digit-code>,
-// creates a waiting document with { roomId, status, gameState, lastActivityTime,
-// players, ... }, and joins by updating players + lastActivityTime while
-// keeping status === 'waiting'. It has no GudongRoomSecurity Root or Worker
-// start permit. These are open/join compatibility checks only; legacy game
-// start is not authorized by the new Worker permit contract.
-
+// Static cross-version contract checks. Runtime authorization is exercised by
+// tests/firestore-rules-v10.11.7-emulator.js; this file verifies that the
+// checked-in shared Rules keep the two client namespaces and security gates.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -24,83 +19,89 @@ function section(source, start, end) {
   assert(a >= 0 && b > a, 'missing Rules section: ' + start);
   return source.slice(a, b);
 }
+function hasFunction(source, name) {
+  return new RegExp('function\\s+' + name + '\\s*\\([^)]*\\)\\s*\\{').test(source);
+}
 
 assert.match(rules, /match \/GudongOnlineGame\/\{roomId\}/,
-  'shared Rules must continue matching the legacy GudongOnlineGame room collection');
-
+  'shared Rules must match the GudongOnlineGame collection');
 const roomRules = section(rules, 'match /GudongOnlineGame/{roomId} {', 'match /GudongDatabase/{docId}');
-for (const helper of ['isLegacyRoomDocumentId', 'legacyRoomCodeMatches',
-  'isLegacyRootlessRoom', 'isLegacyRoomCreate', 'isNewV9RoomCreate',
-  'isLegacyWaitingRoomJoin']) {
-  assert(roomRules.includes('function ' + helper + '()') ||
-    roomRules.includes('function ' + helper + '(data)'),
-    'shared Rules must explicitly define compatibility helper ' + helper);
+
+// Check every helper declaration independent of whether it takes parameters.
+for (const helper of [
+  'roomSecurityExists', 'roomServerFieldsUnchanged', 'isLegacyRoomDocumentId',
+  'legacyRoomCodeMatches', 'isLegacyRootlessRoom', 'isLegacyRoomCreate',
+  'isNewV9RoomCreate', 'isLegacyWaitingRoomJoin', 'isLeavingWaitingLobby',
+  'isStartingGameplay', 'hasValidWorkerStartPermit'
+]) {
+  assert.equal(hasFunction(roomRules, helper), true,
+    'shared Rules must define helper ' + helper);
 }
-assert(roomRules.includes("roomId == 'active_room'"),
-  'legacy room code 8888 must retain its active_room document path');
-assert(roomRules.includes("!roomSecurityExists()"),
-  'legacy compatibility must be limited to documents without a Trusted Root');
-assert(roomRules.includes("roomId.matches('^v9_room_[0-9]{4}$')"),
-  'new v9 room creation must remain a separate supported path');
+
+// Legacy namespace: room_<4 digits>, plus the historic 8888 active_room alias.
+assert.match(roomRules, /roomId\.matches\('\^room_\[0-9\]\{4\}\$'\)/,
+  'legacy room document IDs must be limited to room_<four digits>');
+assert.match(roomRules, /roomId\s*==\s*'active_room'/,
+  'legacy room code 8888 must retain active_room');
+assert.match(roomRules, /data\.get\('roomId',\s*''\)\s*==\s*'8888'/,
+  'active_room must be bound specifically to legacy room code 8888');
+assert.match(roomRules, /!roomSecurityExists\(\)/,
+  'legacy exception must be restricted to documents without a Trusted Root');
+assert.match(roomRules, /request\.resource\.data\.get\('status',\s*''\)\s*==\s*'waiting'/,
+  'legacy creation must begin in waiting state');
+assert.match(roomRules, /request\.resource\.data\.get\('players',\s*\[\]\)\s+is\s+list/,
+  'legacy creation must require a players list');
+
+// New namespace must remain separate from the root-less legacy exception.
+assert.match(roomRules, /roomId\.matches\('\^v9_room_\[0-9\]\{4\}\$'\)/,
+  'new client must retain v9_room_<four digits>');
+assert.match(roomRules, /roomId\s*==\s*'v9_room_'\s*\+\s*request\.resource\.data\.get\('roomId'/,
+  'new v9 document ID must agree with roomId');
+
+// Check actual top-level create/update authorization expressions.
 const createRule = section(roomRules, 'allow create:', 'allow update:');
 const updateRule = section(roomRules, 'allow update:', 'allow delete:');
-
-assert(createRule.includes('request.auth != null'),
-  'legacy room creation must remain available to authenticated (including anonymous) clients');
-assert(createRule.includes('!trustedRootForceClosed()'),
-  'legacy room creation must remain allowed when no trusted Root exists');
-assert(createRule.includes("request.resource.data.keys().hasAny(["),
-  'room creation must reject only server-owned lifecycle fields, not legacy room fields');
+assert.match(createRule, /request\.auth\s*!=\s*null/,
+  'both clients must require authenticated (including anonymous Auth) users');
+assert.match(createRule, /!trustedRootForceClosed\(\)/,
+  'create must continue honoring trusted Root forced-close state');
+assert.match(createRule, /isLegacyRoomCreate\(\)\s*\|\|\s*isNewV9RoomCreate\(\)/,
+  'create must explicitly route legacy and v9 room IDs to separate predicates');
 for (const field of ['lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason']) {
   assert(createRule.includes("'" + field + "'"),
-    'create guard must explicitly reserve server-owned field ' + field);
+    'create must reserve server-owned field ' + field);
+  assert(updateRule.includes("'" + field + "'"),
+    'update must reserve server-owned field ' + field);
 }
-for (const legacyField of ['roomId', 'status', 'gameState', 'lastActivityTime', 'players']) {
-  assert(!createRule.includes("'" + legacyField + "'"),
-    'legacy room field must not be blocked by the create guard: ' + legacyField);
+assert.match(updateRule, /roomServerFieldsUnchanged\(\)/,
+  'all room updates must protect Worker-owned lifecycle fields');
+assert.match(updateRule, /isLegacyWaitingRoomJoin\(\)/,
+  'only legacy waiting-room joins may use the legacy exception');
+assert.match(updateRule, /hasValidWorkerStartPermit\(\)/,
+  'leaving waiting or entering playing must retain the Worker permit gate');
+assert.match(roomRules, /request\.resource\.data\.get\('status',\s*''\)\s*==\s*'playing'/,
+  'Worker permit predicate must bind the requested state to playing');
+
+// Old fixture must reflect the legacy client contract and not masquerade as v9.
+assert.equal(fixture.roomId, '4746');
+assert.equal(fixture.status, 'waiting');
+assert.equal(fixture.gameState, 'ready');
+assert.ok(Array.isArray(fixture.players) && fixture.players.length > 0);
+assert.ok(Number.isFinite(fixture.lastActivityTime) && fixture.lastActivityTime > 0);
+for (const field of ['playerIds', 'playerAuth', 'lobbyPlayers', 'rev',
+  'lastActivityAt', 'forcedClosed']) {
+  assert.equal(Object.prototype.hasOwnProperty.call(fixture, field), false,
+    'legacy fixture must remain root-less and use the old schema: ' + field);
 }
-
-assert(updateRule.includes('request.auth != null'),
-  'legacy waiting-room join writes must remain authenticated');
-assert(updateRule.includes('roomServerFieldsUnchanged()'),
-  'legacy join writes must still protect Worker-owned lifecycle fields');
-assert(updateRule.includes('!(isLeavingWaitingLobby() || isStartingGameplay()) || hasValidWorkerStartPermit()'),
-  'the Worker permit must be required only for leaving the waiting lobby or entering gameplay');
-
-const legacyWaitingUpdate = {
+const joinPatch = {
   players: fixture.players.concat([{
-    id: 'p_legacy_joiner',
-    name: 'legacy-joiner',
-    authUid: 'legacy-joiner-uid',
-    seatIndex: 1,
-    readyToStart: false
+    id: 'p_legacy_joiner', name: 'legacy-joiner', authUid: 'legacy-joiner-uid',
+    seatIndex: 1, readyToStart: false
   }]),
   lastActivityTime: fixture.lastActivityTime + 1000
 };
-const changedKeys = Object.keys(legacyWaitingUpdate);
-const serverOwnedKeys = new Set(['lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason']);
-const serverFieldsUnchanged = changedKeys.every(key => !serverOwnedKeys.has(key));
-const remainsWaiting = fixture.status === 'waiting';
-const startsGameplay = Object.prototype.hasOwnProperty.call(legacyWaitingUpdate, 'status') &&
-  legacyWaitingUpdate.status === 'playing';
-const leavesWaiting = Object.prototype.hasOwnProperty.call(legacyWaitingUpdate, 'status') &&
-  legacyWaitingUpdate.status !== 'waiting';
+assert.deepEqual(Object.keys(joinPatch).sort(), ['lastActivityTime', 'players']);
+assert.equal(fixture.status, 'waiting',
+  'legacy join operation must be a waiting-to-waiting update');
 
-assert.equal(fixture.status, 'waiting');
-assert.equal(fixture.gameState, 'ready');
-assert.equal(fixture.players.length, 1);
-assert.equal(fixture.lastActivityTime > 0, true);
-assert.equal(serverFieldsUnchanged, true,
-  'legacy join patch must not touch Worker-owned lastActivityAt/force-close fields');
-assert.equal(remainsWaiting, true);
-assert.equal(leavesWaiting || startsGameplay, false,
-  'legacy waiting-to-waiting join must not require a Worker start permit');
-
-// Guard the fixture against accidentally drifting into the new v10.11.73
-// roster/Root schema. The old app intentionally has no trusted seat projection.
-for (const field of ['playerIds', 'playerAuth', 'lobbyPlayers', 'rev', 'lastActivityAt', 'forcedClosed']) {
-  assert.equal(Object.prototype.hasOwnProperty.call(fixture, field), false,
-    'legacy fixture must remain Root-less and use the old room schema: ' + field);
-}
-
-console.log('PASS legacy gudong_online compatibility: authenticated room create + waiting-room join remain allowed under shared Rules without Worker Root/startPermit');
+console.log('PASS legacy gudong_online compatibility contract: root-less legacy create/join is isolated from v9 create and Worker-only start authorization');
