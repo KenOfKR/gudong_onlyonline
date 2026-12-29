@@ -156,6 +156,10 @@
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result || result.ok !== true) {
+      if (String(result && result.code || '') === 'SESSION_SUPERSEDED' &&
+          Net && typeof Net.demoteToSpectator === 'function') {
+        Net.demoteToSpectator(result.error || '此分頁已被同帳號的較新工作階段取代。');
+      }
       const message = result && result.error ? result.error : `房間授權服務回應失敗（HTTP ${response.status}）。`;
       const error = new Error(message);
       error.status = response.status;
