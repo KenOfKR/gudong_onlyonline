@@ -96,7 +96,7 @@ vm.runInNewContext(source, { window, setTimeout, clearTimeout, console });
   for (const phrase of ['我被偷襲', '我驗不到', '號召大家投', '老朝奉投…', '許願投…', '方震投…']) {
     assert(quick.innerHTML.includes(phrase), 'fixed non-beast quick phrase must render without round beast data: ' + phrase);
   }
-  assert(!/真<\\/button>|假<\\/button>/.test(quick.innerHTML),
+  assert(!/真<\/button>|假<\/button>/.test(quick.innerHTML),
     'no beast true/false shortcuts may appear when the round has no beast data');
   assert.strictEqual(button.disabled, false, 'manual public subtitle must work even when speech recognition is unsupported');
   assert.strictEqual(input.disabled, false, 'manual subtitle input must not depend on microphone support');
@@ -110,7 +110,7 @@ vm.runInNewContext(source, { window, setTimeout, clearTimeout, console });
 
   room.status = 'waiting';
   UI.renderSpeechPanel(room, human, round);
-  assert(!/真<\\/button>|假<\\/button>/.test(quick.innerHTML),
+  assert(!/真<\/button>|假<\/button>/.test(quick.innerHTML),
     'waiting lobby must hide all beast true/false shortcuts even if stale round data exists');
   room.status = 'discussion';
   round.beasts = [{ name: '狗' }, { name: '狗' }, { name: ' 狗 ' }, { name: '牛' }, { name: '牛' }];
