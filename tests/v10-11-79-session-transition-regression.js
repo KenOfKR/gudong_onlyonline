@@ -12,6 +12,11 @@ const rules = read('FIRESTORE-RULES-v10.11.7-COMPLETE.rules');
 const css = read('css/style.css');
 const legacyStart = read('tests/online-room-regression.js');
 
+// Same-origin windows must never share the persisted player identity.
+assert.match(net, /sessionStorage\.getItem\('gudong_v10_tab_pid'\)/);
+assert.match(net, /sessionStorage\.setItem\('gudong_v10_tab_pid'/);
+assert.doesNotMatch(net, /localStorage\.getItem\('gudong_v9_pid'\)|localStorage\.setItem\('gudong_v9_pid'/,
+  'playerId must not be stored in origin-wide localStorage');
 assert.match(index, /打字／快捷詞\(手機版\)/);
 assert.doesNotMatch(index, /打字／快捷詞\(手機板\)/);
 assert.match(worker, /async function getClientSessionStatus[\s\S]*SESSION_LEASE_NOT_MIGRATED[\s\S]*SESSION_SUPERSEDED/);
