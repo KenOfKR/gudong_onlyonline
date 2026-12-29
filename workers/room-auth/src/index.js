@@ -2430,6 +2430,14 @@ async function assertCurrentClientSession(env, token, uid, code, sessionId) {
 }
 
 
+function classifyClientSessionLease({ trusted, lease, uid, sessionId }) {
+  if (!trusted) return { state: 'revoked' };
+  if (!lease || !lease.sessionId) return { state: 'legacy' };
+  if (String(lease.uid || '') !== String(uid || '') ||
+      String(lease.sessionId || '') !== String(sessionId || '')) return { state: 'superseded' };
+  return { state: 'active' };
+}
+
 async function getClientSessionStatus(env, token, uid, code, sessionId) {
   const sid = validateClientSessionId(sessionId);
   const [rootSnap, roomSnap] = await Promise.all([
@@ -2461,14 +2469,14 @@ async function getClientSessionStatus(env, token, uid, code, sessionId) {
     Array.isArray(root.activePlayerIds) && root.activePlayerIds.map(String).includes(playerId) &&
     root.activeBindings && String(root.activeBindings[playerId] || '') === uid &&
     isHumanPlayer(room, playerId, uid));
-  if (!trusted) {
+  const classified = classifyClientSessionLease({ trusted, lease: root.activeSessions && root.activeSessions[playerId], uid, sessionId: sid });
+  if (classified.state === 'revoked') {
     return { state: 'revoked', roomCode: code, playerId, diagnosticCode: 'SESSION_SEAT_REVOKED' };
   }
-  const lease = root.activeSessions && root.activeSessions[playerId];
-  if (!lease || !lease.sessionId) {
+  if (classified.state === 'legacy') {
     return { state: 'legacy', roomCode: code, playerId, diagnosticCode: 'SESSION_LEASE_NOT_MIGRATED' };
   }
-  if (String(lease.uid || '') !== uid || String(lease.sessionId || '') !== sid) {
+  if (classified.state === 'superseded') {
     return { state: 'superseded', roomCode: code, playerId, diagnosticCode: 'SESSION_SUPERSEDED' };
   }
   return { state: 'active', roomCode: code, playerId, sessionId: sid };
@@ -2574,6 +2582,7 @@ export const __test = Object.freeze({
   claimClientSession,
   assertCurrentClientSession,
   getClientSessionStatus,
+  classifyClientSessionLease,
   documentResourceName,
   createWrite,
   patchWrite,
