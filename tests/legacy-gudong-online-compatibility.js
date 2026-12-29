@@ -61,6 +61,9 @@ assert.match(roomRules, /roomId\s*==\s*'v9_room_'\s*\+\s*request\.resource\.data
 // Check actual top-level create/update authorization expressions.
 const createRule = section(roomRules, 'allow create:', 'allow update:');
 const updateRule = section(roomRules, 'allow update:', 'allow delete:');
+const serverFieldsGuard = section(
+  roomRules, 'function roomServerFieldsUnchanged() {', 'function isLegacyRoomDocumentId() {'
+);
 assert.match(createRule, /request\.auth\s*!=\s*null/,
   'both clients must require authenticated (including anonymous Auth) users');
 assert.match(createRule, /!trustedRootForceClosed\(\)/,
@@ -70,8 +73,8 @@ assert.match(createRule, /isLegacyRoomCreate\(\)\s*\|\|\s*isNewV9RoomCreate\(\)/
 for (const field of ['lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason']) {
   assert(createRule.includes("'" + field + "'"),
     'create must reserve server-owned field ' + field);
-  assert(updateRule.includes("'" + field + "'"),
-    'update must reserve server-owned field ' + field);
+  assert(serverFieldsGuard.includes("'" + field + "'"),
+    'shared update guard must reserve server-owned field ' + field);
 }
 assert.match(updateRule, /roomServerFieldsUnchanged\(\)/,
   'all room updates must protect Worker-owned lifecycle fields');
