@@ -110,8 +110,10 @@ assert(/delay:\s*6500/.test(read('js/bot/driver.js')), 'driver must leave time f
 // ---- 7. quick phrases stay in the speech composer + game colours for 真 (red) and 假 (black) ----
 assert(!/quickPhraseCard|quickPhraseSlot/.test(idx), 'quick phrases must not move into the hidden left-column phone card');
 assert(/<div class="xs b">打字／快捷詞<\/div>/.test(idx), 'speech panel keeps the plain label');
-assert(/<button class="btn red" data-act="quick" data-arg="【\$\{b\.name\}】真，">/.test(speech), '真 quick button must be red');
-assert(/<button class="btn ink" data-act="quick" data-arg="【\$\{b\.name\}】假，">/.test(speech), '假 quick button must be black');
+assert(/<button class="btn red" data-act="quick" data-arg="【\\$\\{U\\.esc\\(name\\)\\}】真，">/.test(speech), 'dynamic 真 quick button must be red');
+assert(/<button class="btn ink" data-act="quick" data-arg="【\\$\\{U\\.esc\\(name\\)\\}】假，">/.test(speech), 'dynamic 假 quick button must be black');
+assert(/'<button class="btn red" data-act="quick" data-arg="【牛】真，">牛真<\\/button>'/.test(speech), 'fixed 牛真 quick button must be red');
+assert(/'<button class="btn ink" data-act="quick" data-arg="【牛】假，">牛假<\\/button>'/.test(speech), 'fixed 牛假 quick button must be black');
 assert(!/btn jade" data-act="quick"/.test(speech), 'no green quick buttons left');
 assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: #fdf6e9; \}/.test(css), 'black button style must exist');
 
