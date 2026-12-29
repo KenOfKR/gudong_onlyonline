@@ -87,12 +87,15 @@
     if (typeBox) UI.show(typeBox, true);
 
     const curRd = rd || U.curRound(room);
+    // 獸首真假快捷詞只在正式開局後顯示，名稱與順序完全依當回合四尊資料。
+    // 不硬編「牛」，也不按生肖表重排；保留牌桌陣列順序並去除異常重複值。
+    const gameHasStarted = ['playing', 'discussion', 'voting', 'person_voting', 'gameover'].includes(room.status);
     const seenBeastNames = new Set();
-    const uniqueBeastNames = curRd && Array.isArray(curRd.beasts)
+    const uniqueBeastNames = gameHasStarted && curRd && Array.isArray(curRd.beasts)
       ? curRd.beasts
         .map(beast => String(beast && beast.name || '').trim())
         .filter(name => {
-          if (!name || name === '牛' || seenBeastNames.has(name)) return false;
+          if (!name || seenBeastNames.has(name)) return false;
           seenBeastNames.add(name);
           return true;
         })
@@ -101,15 +104,12 @@
       `<button class="btn red" data-act="quick" data-arg="【${U.esc(name)}】真，">${U.esc(name)}真</button>`,
       `<button class="btn ink" data-act="quick" data-arg="【${U.esc(name)}】假，">${U.esc(name)}假</button>`
     ]);
-    // 固定快捷詞必須獨立於當回合獸首資料；等待資料載入時也要照常可用。
+    // 非獸首固定快捷詞仍可在大廳預打；獸首真假按鈕不會在未開局時出現。
     const fixedQuickPhrases = [
       '<button class="btn" data-act="quick" data-arg="我被偷襲，">我被偷襲</button>',
       '<button class="btn" data-act="quick" data-arg="我驗不到，">我驗不到</button>',
       '<button class="btn" data-act="quick" data-arg="大家一起投【">號召大家投</button>',
-      '<button class="btn red" data-act="quick" data-arg="【牛】真，">牛真</button>',
-      '<button class="btn ink" data-act="quick" data-arg="【牛】假，">牛假</button>',
       '<button class="btn" data-act="quick" data-arg="老朝奉大家一起投">老朝奉投…</button>',
-
       '<button class="btn" data-act="quick" data-arg="許願大家一起投">許願投…</button>',
       '<button class="btn" data-act="quick" data-arg="方震大家一起投">方震投…</button>'
     ];
