@@ -92,21 +92,20 @@
         `<button class="btn red" data-act="quick" data-arg="【${b.name}】真，">${b.name}真</button>`,
         `<button class="btn ink" data-act="quick" data-arg="【${b.name}】假，">${b.name}假</button>`
       ]),
-      '<button class="btn" data-act="quick" data-arg="我驗不到，">我驗不到</button>',
       '<button class="btn" data-act="quick" data-arg="我被偷襲，">我被偷襲</button>',
-      '<button class="btn" data-act="quick" data-arg="大家一起投【">號召投…</button>',
-      '<button class="btn" data-act="quick" data-arg="老朝奉本人大家一起投">老朝奉本人投…</button>'
+      '<button class="btn" data-act="quick" data-arg="我驗不到，">我驗不到</button>',
+      '<button class="btn" data-act="quick" data-arg="大家一起投【">號召大家投</button>',
+      '<button class="btn" data-act="quick" data-arg="【牛】真，">牛真</button>',
+      '<button class="btn" data-act="quick" data-arg="【牛】假，">牛假</button>',
+      '<button class="btn" data-act="quick" data-arg="老朝奉是誰？">老朝奉是誰</button>',
+      '<button class="btn" data-act="quick" data-arg="許願是誰？">許願是誰</button>',
+      '<button class="btn" data-act="quick" data-arg="方震是誰？">方震是誰</button>'
     ].join('') : '');
 
-    // Keep quick phrases above the ballot options on phones, while restoring their
-    // original speech composer location on wider screens. Delegated actions survive moves.
-    const quick = UI.byId('quick'), quickPhraseSlot = UI.byId('quickPhraseSlot');
-    if (quick && quickPhraseSlot && typeBox) {
-      if (window.matchMedia('(max-width: 520px)').matches) {
-        if (quick.parentElement !== quickPhraseSlot) quickPhraseSlot.appendChild(quick);
-      } else if (quick.parentElement !== typeBox) {
-        typeBox.insertBefore(quick, typeBox.querySelector('.row'));
-      }
+    // Shortcuts stay inside the speech composer; never move into the hidden left column.
+    const quick = UI.byId('quick');
+    if (quick && typeBox && quick.parentElement !== typeBox) {
+      typeBox.insertBefore(quick, typeBox.querySelector('.row'));
     }
   };
 
