@@ -1677,6 +1677,11 @@
   };
   GD.RoomSecurity = Security;
 
+  Security.checkClientSession = async room => {
+    if (!room || !/^\\d{4}$/.test(String(room.roomId || ''))) throw new Error('房間資料不完整，無法檢查分頁授權。');
+    return workerRequest('/v1/seat/session-status', { roomCode: String(room.roomId) });
+  };
+
   Security.activateOwnSeat = async room => {
     if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) {
       throw new Error('加入流程未取得有效房間資料（roomId 缺失），已停止啟用座位授權。請重新整理後再加入。');
@@ -1750,6 +1755,33 @@
   };
 
   const originalJoin = Net.join.bind(Net);
+
+  Security.demoteCurrentSessionToSpectator = async (room, reason) => {
+    if (!room || !/^\\d{4}$/.test(String(room.roomId || ''))) throw new Error('房間資料不完整，無法切換觀戰。');
+    const oldPlayerId = String(Net.myId || '');
+    const player = (room.players || []).find(item => item && String(item.id || '') === oldPlayerId);
+    const name = String(player && player.name || '觀戰者');
+    const observerId = getObserverId();
+    if (!observerId || observerId === oldPlayerId) throw new Error('無法建立獨立觀戰識別碼。');
+    Net.setMyId(observerId);
+    Security.stop();
+    const observed = await originalJoin({
+      code: String(room.roomId), name, asMode: 'online',
+      spectatorOnly: true, requireExistingRoom: true, fillBots: false
+    });
+    if (!observed || !Net.isSpectator || !Net.isSpectator(observed) ||
+        (observed.players || []).some(item => String(item && item.id || '') === observerId) ||
+        !(observed.spectators || []).some(item => String(item && item.id || '') === observerId)) {
+      throw new Error('SPECTATOR_VERIFY_FAILED：觀戰註冊或房間資料驗證未完成。');
+    }
+    GD.bus.emit('session-spectator-ready', {
+      roomId: String(room.roomId), observerId, diagnosticCode: 'SPECTATOR_READY',
+      message: String(reason || '此分頁已失去玩家座位，已切換為唯讀觀戰。')
+    });
+    return observed;
+  };
+
+
   Net.join = async options => {
     if (!options || options.asMode !== 'online') {
       if (Net.room() || Net.bgRoom()) {
