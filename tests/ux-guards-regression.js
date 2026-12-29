@@ -136,12 +136,12 @@ assert(/muse-action-strip/.test(css) && /position:sticky/.test(css) && /#79f5df/
 assert(/已知贗品：零票；沒把握：一票；R3：留意跳邊/.test(idx), 'MUSE strategy boundary reminders must remain visible');
 assert(/museTurnWho/.test(board) && /museTodoGate/.test(board) && /currentSpeakerId/.test(board), 'MUSE operator strip must resolve live turn owner and action gate');
 
-console.log('ux-guards-regression: all checks passed');
-
-assert(/class="muse-frame"/.test(idx) && /muse-frame-top/.test(idx) && /muse-frame-right/.test(idx) && /muse-frame-bottom/.test(idx) && /muse-frame-left/.test(idx), 'MUSE frame must repeat the identity text along all four edges');
+assert(/class="muse-frame".test(idx) && /muse-frame-top/.test(idx) && /muse-frame-right/.test(idx) && /muse-frame-bottom/.test(idx) && /muse-frame-left/.test(idx), 'MUSE frame must repeat the identity text along all four edges');
 assert(/#board\[data-my-turn="1"\] \.muse-frame/.test(css) && /color:#ff3434/.test(css) && /museTurnRedAlert/.test(css), 'MUSE active turn must flash red text around the full frame');
 
-assert(/muse-speech-note:v1/.test(board) && /actorIsBot/.test(board) && /data-muse-speech-stance/.test(board), 'MUSE must render annotations for human speech entries and exclude bots');
+assert(/flatMap\(speechRound/.test(board) && /muse-speech-note:v1/.test(board) && /actorIsBot/.test(board) && /data-muse-speech-stance/.test(board), 'MUSE must render annotations for human speech entries and exclude bots');
 assert(/data-muse-speech-tag/.test(board) && /data-muse-speech-note/.test(board) && /宣稱/.test(board) && /嫌疑/.test(board) && /待核/.test(board), 'human speech annotations must support stance, claim, suspicion, pending-check tags and notes');
 assert(/saveSpeechAnnotation/.test(home) && /gudong:muse-speech-note:v1:/.test(home) && /updatedAt: Date\.now\(\)/.test(home), 'speech annotations must persist locally by stable speech key');
 assert(/muse-speech-annotation/.test(css) && /muse-claim-entry/.test(css), 'MUSE speech annotation controls must be styled and legible');
+
+console.log('ux-guards-regression: all checks passed');
