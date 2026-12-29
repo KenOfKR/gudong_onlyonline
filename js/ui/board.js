@@ -747,7 +747,24 @@
     UI.html('museSeats', Array.from({length:8},(_,seatIndex)=>{ const p=players.find(player=>Number(player && player.seatIndex)===seatIndex); return `<div>${String(seatIndex+1).padStart(2,'0')} · ${p ? U.esc(p.name || '未命名')+' · '+(p.seatStatus === 'away' ? 'AWAY' : p.isBot ? 'BOT' : 'ONLINE') : 'EMPTY · 等待入座'}</div>`; }).join(''));
     UI.html('museBeasts', rd && Array.isArray(rd.beasts) ? rd.beasts.map((b,i)=>`<span>${i+1}. ${U.esc(b.name)}</span>`).join('　') : '尚未抽出獸首');
     const speeches = rd && Array.isArray(rd.speeches) ? rd.speeches.slice(-6) : [];
-    UI.html('museClaims', speeches.map(sp=>`<div>[${U.esc(sp.actorNameAtTime || sp.speakerName || '玩家')}] ${U.esc(sp.text || '')}</div>`).join('') || '尚無公開陳詞');
+    const museRoomKey = String(room.roomId || room.id || 'local');
+    const museGameKey = String(room.gameId || 'game');
+    UI.html('museClaims', speeches.map((sp, index) => {
+      const actorIsBot = typeof sp.actorIsBotAtTime === 'boolean' ? sp.actorIsBotAtTime : sp.source !== 'human';
+      const actorName = sp.actorNameAtTime || sp.speakerName || '玩家';
+      const speechId = String(sp.id || `${sp.playerId || actorName}-${rd.roundNum}-${index}`);
+      const annotationKey = `gudong:muse-speech-note:v1:${encodeURIComponent(museRoomKey)}:${encodeURIComponent(museGameKey)}:${Number(rd.roundNum)||0}:${encodeURIComponent(speechId)}`;
+      const annotation = !actorIsBot ? (GD.store.get(annotationKey, {}) || {}) : {};
+      const tags = Array.isArray(annotation.tags) ? annotation.tags : [];
+      const stance = ['信','不信'].includes(annotation.stance) ? annotation.stance : '';
+      const tagOptions = ['宣稱','嫌疑','待核'];
+      const controls = !actorIsBot ? `<div class="muse-speech-annotation" data-muse-speech-annotation>
+        <div class="muse-speech-tools"><label>判斷 <select data-muse-speech-stance data-muse-speech-key="${U.esc(annotationKey)}"><option value="">未判斷</option><option value="信" ${stance==='信'?'selected':''}>信</option><option value="不信" ${stance==='不信'?'selected':''}>不信</option></select></label>
+        ${tagOptions.map(tag=>`<label class="muse-speech-tag"><input type="checkbox" data-muse-speech-tag="${U.esc(tag)}" data-muse-speech-key="${U.esc(annotationKey)}" ${tags.includes(tag)?'checked':''}> ${tag}</label>`).join('')}
+        </div><textarea rows="2" maxlength="1200" placeholder="記錄這則留言的理由、宣稱內容、疑點或待查事項…" data-muse-speech-note data-muse-speech-key="${U.esc(annotationKey)}">${U.esc(annotation.note || '')}</textarea>
+        <small>僅本機保存 · 房號／局次／回合／留言獨立歸檔</small></div>` : '<div class="muse-speech-bot">電腦玩家留言（不建立真人註解）</div>';
+      return `<article class="muse-claim-entry ${actorIsBot?'is-bot':'is-human'}"><div class="muse-claim-message"><b>[${U.esc(actorName)}]</b> ${U.esc(sp.text || '')}</div>${controls}</article>`;
+    }).join('') || '尚無公開陳詞');
     const results = rd && rd.voteResults;
     UI.text('museVote', results ? `公開結算：${results.rank1 && results.rank1.name || '—'} / ${results.rank2 && results.rank2.name || '—'}` : room.status === 'voting' ? '投票進行中 · 票向與個人票單保密' : '尚未結算 · 票向保密');
     const markerOwner = me && me.id || Net.myId || 'local';
