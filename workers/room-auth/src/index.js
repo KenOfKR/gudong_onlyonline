@@ -1680,6 +1680,38 @@ const targetSeat = await firestoreGet(env, token, seatDocPath(code, newHostPlaye
   return { roomCode: code, hostPlayerId: newHostPlayerId, transferred: true };
 }
 
+async function rejectAuthorityTransfer(env, token, uid, code, requestId) {
+  const wantedRequestId = String(requestId || '').trim();
+  if (!wantedRequestId || wantedRequestId.length > 160) throw new HttpError(400, '接任申請識別碼格式錯誤。', false, 'INVALID_REQUEST');
+  const [roomSnap, rootSnap] = await Promise.all([
+    firestoreGet(env, token, roomDocPath(code)), firestoreGet(env, token, rootDocPath(code))
+  ]);
+  if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到房間授權。');
+  const room = decodeRoomDocument(roomSnap.data || {});
+  const root = rootSnap.data || {};
+  const ctx = { room, root, roomSnap, rootSnap, generation: rootGeneration(root) };
+  await assertTrustedHost(env, token, uid, code, ctx);
+  const request = room.hostTransferRequest;
+  if (!request || String(request.requestId || '') !== wantedRequestId) {
+    throw new HttpError(409, '接任申請已失效或已由其他操作處理。', false, 'HOST_TRANSFER_REQUEST_EXPIRED');
+  }
+  const requestedAt = Number(request.requestedAt || 0);
+  if (!requestedAt || Date.now() - requestedAt > 120000 || requestedAt > Date.now() + 30000) {
+    throw new HttpError(409, '接任申請已逾時，請對方重新申請。', false, 'HOST_TRANSFER_REQUEST_EXPIRED');
+  }
+  room.hostTransferDecision = {
+    requestId: wantedRequestId, playerId: String(request.playerId || ''),
+    authUid: String(request.authUid || ''), status: 'rejected', updatedAt: Date.now()
+  };
+  delete room.hostTransferRequest;
+  room.updatedAt = Date.now();
+  room.rev = Math.max(0, Number(room.rev || 0)) + 1;
+  await firestoreCommit(env, token, [
+    patchWrite(env, roomDocPath(code), packRoomPatch(room), roomSnap.updateTime)
+  ]);
+  return { roomCode: code, requestId: wantedRequestId, status: 'rejected' };
+}
+
 async function approveBotTakeover(env, token, uid, code, botId) {
   if (!/^bot_[A-Za-z0-9_-]{1,140}$/.test(String(botId || ''))) {
     throw new HttpError(400, '電腦座位 ID 格式錯誤。');
@@ -2522,7 +2554,7 @@ async function handleRequest(request, env) {
       '/v1/seat/deactivate', '/v1/seat/deactivate-player', '/v1/seat/approve-bot-takeover',
       '/v1/seat/release', '/v1/seat/approve-takeover', '/v1/seat/reject-takeover',
       '/v1/room/presence', '/v1/room/start-authorize',
-      '/v1/authority/heartbeat', '/v1/authority/transfer', '/v1/authority/sync-game'
+      '/v1/authority/heartbeat', '/v1/authority/transfer', '/v1/authority/reject-transfer', '/v1/authority/sync-game'
     ]);
     if (sessionProtectedRoutes.has(route) && body.sessionId) {
       await assertCurrentClientSession(env, token, uid, code, body.sessionId);
@@ -2560,6 +2592,8 @@ async function handleRequest(request, env) {
       result = await heartbeat(env, token, uid, code);
     } else if (route === '/v1/authority/transfer') {
       result = await transferAuthority(env, token, uid, code, String(body.newHostPlayerId || ''));
+    } else if (route === '/v1/authority/reject-transfer') {
+      result = await rejectAuthorityTransfer(env, token, uid, code, String(body.requestId || ''));
     } else if (route === '/v1/authority/sync-game') {
       result = await syncGame(env, token, uid, code, body.gameId);
     } else {
@@ -2639,7 +2673,8 @@ export const __test = Object.freeze({
   releaseSeatWithRetry,
   requestSeatTakeoverWithRetry,
   approveSeatTakeoverWithRetry,
-  rejectSeatTakeoverWithRetry
+  rejectSeatTakeoverWithRetry,
+  rejectAuthorityTransfer
 });
 
 export default {
