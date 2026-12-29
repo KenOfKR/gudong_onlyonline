@@ -2429,6 +2429,51 @@ async function assertCurrentClientSession(env, token, uid, code, sessionId) {
   return { playerId, sessionId: sid };
 }
 
+
+async function getClientSessionStatus(env, token, uid, code, sessionId) {
+  const sid = validateClientSessionId(sessionId);
+  const [rootSnap, roomSnap] = await Promise.all([
+    firestoreGet(env, token, rootDocPath(code)),
+    firestoreGet(env, token, roomDocPath(code))
+  ]);
+  // Legacy/rootless rooms remain usable during the staged rollout. The
+  // status endpoint must never revoke an old client merely because it has no lease.
+  if (!rootSnap || Number(rootSnap.data.schema) !== 2 || !roomSnap) {
+    return { state: 'legacy', roomCode: code, reason: 'LEGACY_ROOT_OR_ROOM' };
+  }
+  const root = rootSnap.data || {};
+  const generation = rootGeneration(root);
+  const uidSnap = await firestoreGet(env, token, uidDocPath(code, uid, generation));
+  const playerId = String(uidSnap && uidSnap.data && uidSnap.data.playerId || '');
+  const seatSnap = playerId
+    ? await firestoreGet(env, token, seatDocPath(code, playerId, generation)) : null;
+  const room = decodeRoomDocument(roomSnap.data || {});
+  const trusted = !!(uidSnap && seatSnap &&
+    generationMatches(uidSnap.data, generation) &&
+    generationMatches(seatSnap.data, generation) &&
+    uidSnap.data.active === true && seatSnap.data.active === true &&
+    String(uidSnap.data.authUid || '') === uid &&
+    String(seatSnap.data.authUid || '') === uid &&
+    String(uidSnap.data.playerId || '') === playerId &&
+    String(seatSnap.data.playerId || '') === playerId &&
+    String(uidSnap.data.roomId || '') === code &&
+    String(seatSnap.data.roomId || '') === code &&
+    Array.isArray(root.activePlayerIds) && root.activePlayerIds.map(String).includes(playerId) &&
+    root.activeBindings && String(root.activeBindings[playerId] || '') === uid &&
+    isHumanPlayer(room, playerId, uid));
+  if (!trusted) {
+    return { state: 'revoked', roomCode: code, playerId, diagnosticCode: 'SESSION_SEAT_REVOKED' };
+  }
+  const lease = root.activeSessions && root.activeSessions[playerId];
+  if (!lease || !lease.sessionId) {
+    return { state: 'legacy', roomCode: code, playerId, diagnosticCode: 'SESSION_LEASE_NOT_MIGRATED' };
+  }
+  if (String(lease.uid || '') !== uid || String(lease.sessionId || '') !== sid) {
+    return { state: 'superseded', roomCode: code, playerId, diagnosticCode: 'SESSION_SUPERSEDED' };
+  }
+  return { state: 'active', roomCode: code, playerId, sessionId: sid };
+}
+
 async function handleRequest(request, env) {
   // Support the local development origin and GitHub Pages without requiring
   // a Worker config edit/deploy every time the same project changes context.
@@ -2475,7 +2520,9 @@ async function handleRequest(request, env) {
       await assertCurrentClientSession(env, token, uid, code, body.sessionId);
     }
 
-    if (route === '/v1/seat/ensure') {
+    if (route === '/v1/seat/session-status') {
+      result = await getClientSessionStatus(env, token, uid, code, body.sessionId);
+    } else if (route === '/v1/seat/ensure') {
       result = await ensureSeatWithRetry(request, env, uid, body);
     } else if (route === '/v1/seat/activate') {
       result = await activateSeatWithRetry(env, token, uid, code);
@@ -2526,6 +2573,7 @@ export const __test = Object.freeze({
   validateClientSessionId,
   claimClientSession,
   assertCurrentClientSession,
+  getClientSessionStatus,
   documentResourceName,
   createWrite,
   patchWrite,
