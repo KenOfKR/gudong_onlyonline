@@ -242,11 +242,11 @@ assert(transactionGate.includes('playerAuth.map(item => item.uid)'),
   'the eight-human uniqueness check must count UID fields in the canonical object projection');
 assert(transactionGate.includes('開局授權檢查未通過：'),
   'a rejected start authorization must always publish a visible reason');
-assert(transactionGate.includes("code: 'START_PREFLIGHT_ROSTER_CHANGED'") &&
-  transactionGate.includes("code: 'START_PERMIT_ROSTER_MISMATCH'") &&
-  transactionGate.includes("GD.bus.emit('startfailure', failure)"),
+assert(net.includes("code: 'START_PREFLIGHT_ROSTER_CHANGED'") &&
+  net.includes("code: 'START_PERMIT_ROSTER_MISMATCH'") &&
+  net.includes("GD.bus.emit('startfailure', failure)"),
   'start authorization failures must expose structured reason codes separately from toast text');
-assert(transactionGate.includes("code: 'START_TRANSACTION_CONDITION_FAILED'"),
+assert(net.includes("code: 'START_TRANSACTION_CONDITION_FAILED'"),
   'a rejected start mutator must expose a structured non-retryable reason');
 assert(!transactionGate.includes('permit.roomRev') &&
   !transactionGate.includes('Number(base.rev || 0) === Number(permit.roomRev)'),
