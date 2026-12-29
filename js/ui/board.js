@@ -722,10 +722,28 @@
   function renderMuseTerminal(room, me, rd) {
     const root = UI.byId('museConsole');
     if (!root || root.hidden) return;
+    const phaseNames = { waiting:'等待入座', playing:'獸首查驗／暗技', discussion:'陳詞', voting:'獸首投票', person_voting:'終局鑑人', gameover:'結算覆盤' };
     const phase = ({ waiting:'WAITING / SEAT ASSIGNMENT', playing:'ACTIVE / INSPECTION', discussion:'ACTIVE / DISCUSSION', voting:'ACTIVE / VOTING', person_voting:'ACTIVE / FINAL IDENTIFICATION', gameover:'CLOSED / REVIEW' })[room.status] || String(room.status || 'UNKNOWN').toUpperCase();
+    const players = Array.isArray(room.players) ? room.players : [];
+    const turnId = room.status === 'playing' ? room.currentTurnPlayerId : room.status === 'discussion' ? room.currentSpeakerId : '';
+    const turnPlayer = players.find(p => p && String(p.id) === String(turnId));
+    const turnLabel = turnPlayer ? `#${Number(turnPlayer.seatIndex)+1} ${turnPlayer.name || '未命名'}` : room.status === 'voting' || room.status === 'person_voting' ? '全員提交中' : room.status === 'waiting' ? '等待開局' : '無指定操作人';
+    let todo = '等待下一階段';
+    if (room.status === 'waiting') todo = '閘門：8 位真人入座後才能開始';
+    else if (room.status === 'playing' && me) {
+      const log = rd && rd.turnLogs && rd.turnLogs[me.id] || { step:'a', inspect:[] };
+      todo = String(room.currentTurnPlayerId) === String(me.id)
+        ? (log.step === 'a' ? '你的閘門：完成查驗／可用暗技，再交棒' : log.step === 'b' ? '你的閘門：完成暗技或確認跳過，再交棒' : '你的閘門：選擇下一位傳遞對象')
+        : `等待 ${turnLabel} 完成操作`;
+    } else if (room.status === 'discussion') todo = String(room.currentSpeakerId) === String(me && me.id) ? '你的閘門：提交陳詞或直接過' : `等待 ${turnLabel} 陳詞`;
+    else if (room.status === 'voting') todo = '閘門：完成本輪投票；個人票單保持私密';
+    else if (room.status === 'person_voting') todo = '閘門：完成終局鑑人指認';
+    else if (room.status === 'gameover') todo = '閘門：檢視公開結果與推理紀錄';
     UI.text('musePhase', phase);
     UI.text('museStatus', `ROOM ${room.roomId || 'LOCAL'} · ${phase} · ROUND ${rd ? rd.roundNum : '—'}/3`);
-    const players = Array.isArray(room.players) ? room.players : [];
+    UI.text('museTurnWho', turnLabel);
+    UI.text('museTurnPhase', phaseNames[room.status] || phase);
+    UI.text('museTodoGate', todo);
     UI.html('museSeats', Array.from({length:8},(_,seatIndex)=>{ const p=players.find(player=>Number(player && player.seatIndex)===seatIndex); return `<div>${String(seatIndex+1).padStart(2,'0')} · ${p ? U.esc(p.name || '未命名')+' · '+(p.seatStatus === 'away' ? 'AWAY' : p.isBot ? 'BOT' : 'ONLINE') : 'EMPTY · 等待入座'}</div>`; }).join(''));
     UI.html('museBeasts', rd && Array.isArray(rd.beasts) ? rd.beasts.map((b,i)=>`<span>${i+1}. ${U.esc(b.name)}</span>`).join('　') : '尚未抽出獸首');
     const speeches = rd && Array.isArray(rd.speeches) ? rd.speeches.slice(-6) : [];
@@ -745,7 +763,6 @@
     UI.html('museEvents', events.map(item=>`<div>› ${U.esc(item)}</div>`).join(''));
     root.querySelectorAll('[data-muse-note]').forEach(node=>{ const key='gudong:muse-note:'+node.dataset.museNote; if (document.activeElement !== node) node.value=GD.store.get(key,'') || ''; });
   }
-
   function renderIntel(room, me) {
     const box = UI.byId('intel');
     if (!me || !me.role) return UI.html(box, '<div class="panel-h"><span>🕵️ 個人掌眼筆記</span></div><div class="xs mute">觀戰模式或開局前不顯示個人底牌與暗技紀錄。</div>');
