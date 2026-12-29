@@ -173,17 +173,15 @@
     }
 
     if (st === 'waiting') {
-      const isFull = room.players.length >= 8;
-      const allHumans = room.players.every(p => !p.isBot);
-      const startBtns = isFull
-        ? `<button class="btn red big block" data-act="startNow">🎮 ${allHumans ? '全真人 8 人就緒・立即開始遊戲' : '全員入座完畢・立即開始遊戲'} ➔</button>`
-        : `<div class="col" style="gap:8px;width:100%">
-             <button class="btn gold big block" disabled style="opacity:0.65;cursor:not-allowed">⏳ 等待真人掌眼人入座（目前 ${room.players.length} / 8 人，滿 8 人即可開始）</button>
-             <button class="btn red block" data-act="fill">🤖 補滿電腦玩家並立即開局 ➔</button>
-           </div>`;
-      return UI.html(box, `<div class="center col"><b class="lg">已入座 ${room.players.length} / 8 位掌眼人</b>
+      const humanSeats = room.players.filter(player => player && !player.isBot && player.seatStatus !== 'vacant').length;
+      const isFull = humanSeats === 8 && room.players.length === 8 &&
+        room.players.every(player => player && !player.isBot && String(player.seatStatus || 'active') === 'active');
+      const startControl = isFull
+        ? `<button class="btn red big block" data-act="startNow">🎮 全真人 8 人就緒・立即開始遊戲 ➔</button>`
+        : `<div class="note center sm">⏳ 等待真人掌眼人入座（目前 ${humanSeats} / 8 人，滿 8 位真人即可開始）</div>`;
+      return UI.html(box, `<div class="center col"><b class="lg">真人入座 ${humanSeats} / 8</b>
         <p class="sm" style="margin:0">開局前可點「◀ 換座 ▶」調整發言順序，並選擇印章顏色。多人連線時請其他玩家用同一個房號加入。</p>
-        ${startBtns}</div>`);
+        ${startControl}</div>`);
     }
 
     if (st === 'playing') {
