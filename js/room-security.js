@@ -47,6 +47,7 @@
   const MID_GAME_JOIN_REJECTION = '賽局已開始，新帳號不能中途加入。';
   const OWN_SEAT_REJOIN_REJECTION = '原座位目前無法恢復，改以唯讀觀戰身分重新加入。';
   const OBSERVER_SESSION_KEY = 'gudong_v10_observer_id';
+  const PAGE_SESSION_ID = (() => { try { return 'sess_' + (root.crypto && root.crypto.randomUUID ? root.crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`); } catch (_) { return `sess_${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } })();
   const PAGE_OBSERVER_NONCE = (() => { try { return root.crypto && root.crypto.randomUUID ? root.crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } catch (_) { return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } })();
   let pageObserverId = '';
   let legacyObserverId = '';
@@ -151,7 +152,7 @@
     const response = await fetch(base + path, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + idToken },
-      body: JSON.stringify(payload || {})
+      body: JSON.stringify(Object.assign({}, payload || {}, { sessionId: PAGE_SESSION_ID }))
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result || result.ok !== true) {
