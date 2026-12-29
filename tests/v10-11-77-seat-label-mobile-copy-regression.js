@@ -23,7 +23,7 @@ assert.match(consoleUi, /調整發言順序，並選擇印章顏色/,
 assert.doesNotMatch(consoleUi, /調整發言序，/,
   'old truncated wording 發言序 must not remain');
 
-assert.match(index, /v10\.11\.78/);
-assert.match(config, /VERSION: '10\.11\.78'/);
-assert.match(sw, /gudong-v10\.11\.78-shell/);
-console.log('PASS v10.11.78 borderless seat label typography and mobile copy regression.');
+assert.match(index, /v10\.11\.79/);
+assert.match(config, /VERSION: '10\.11\.79'/);
+assert.match(sw, /gudong-v10\.11\.79-shell/);
+console.log('PASS v10.11.79 borderless seat label typography and mobile copy regression.');
