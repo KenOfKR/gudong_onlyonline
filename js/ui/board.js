@@ -730,7 +730,7 @@
     const awayNames = (room.players || []).filter(player =>
       player && !player.isBot && player.seatStatus === 'away')
       .map(player => U.esc(player.name || '玩家'));
-    const awayText = awayNames.length ? `・暫離：${awayNames.join('、')}` : '';
+    const awayText = awayNames.length ? `・手動暫離：${awayNames.join('、')}` : '';
     const seatDecisionHtml = Net.mode() === 'online' ? renderSeatDecision(room.roomId) : '';
     UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${awayText}${lobbyWanderText}${specHtml}${ownSpectatorBadge}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}${seatDecisionHtml}`);
 
