@@ -1695,6 +1695,7 @@
           if (mode === 'online' && mine.seatStatus === 'away') {
             mine.seatStatus = 'active';
             delete mine.seatAwayAt;
+            delete mine.seatAwayReason;
           }
         } else if (r.status === 'waiting' && r.players.length < 8) {
           r.spectators = r.spectators.filter(s => s.id !== Net.myId && (mode === 'solo' ? s.name !== cleanName : true));
@@ -1772,7 +1773,28 @@
         throw new Error('新房間交易後未確認預約真人座位，已停止啟用授權。請重新加入。');
       }
 
-      if (mode === 'online') subscribe(key);
+      if (mode === 'online') {
+        const subscriptionReady = subscribe(key);
+        if (spectatorOnly) {
+          let synced = null;
+          try {
+            synced = await withTimeout(subscriptionReady, 10000);
+          } catch (error) {
+            throw new Error('SPECTATOR_SUBSCRIPTION_TIMEOUT：觀戰已寫入，但尚未確認伺服器即時訂閱。請重試。');
+          }
+          const ownPresence = (synced.spectators || []).some(spec =>
+            spec && String(spec.id || '') === String(Net.myId || ''));
+          const seatedIdentity = (synced.players || []).some(player =>
+            player && !player.isBot && player.seatStatus !== 'vacant' &&
+            (String(player.id || '') === String(Net.myId || '') ||
+             (auth && auth.currentUser && String(player.authUid || '') === String(auth.currentUser.uid || ''))));
+          if (!ownPresence || seatedIdentity) {
+            throw new Error('SPECTATOR_REGISTRATION_INVALID：觀戰登記未確認或身分仍占用真人座位。');
+          }
+        } else {
+          void subscriptionReady.catch(error => console.warn('[net] initial room subscription failed', error));
+        }
+      }
       startSpectatorHeartbeat();
       GD.bus.emit('joined', room);
       return room;
@@ -1882,10 +1904,12 @@
             if (!meInSeat || meInSeat.seatStatus === 'vacant') return false;
             meInSeat.seatStatus = 'away';
             meInSeat.seatAwayAt = Date.now();
+            meInSeat.seatAwayReason = 'manual';
             return true;
           }, leavingMode);
           pendingSeatTakeover = task.catch(error => {
             console.error('[net] 線上玩家暫離狀態寫入失敗', error);
+            GD.bus.emit('netwarn', '手動暫離狀態同步失敗，伺服器仍保留原座位狀態。診斷碼：AWAY_WRITE_FAILED');
             return false;
           });
         } else if (Engine.replaceWithBot) {
@@ -2565,6 +2589,11 @@
   function subscribe(key) {
     stopRoundVoteSubscription();
     const subscriptionLifecycleToken = roomLifecycleToken;
+    let resolveInitial, rejectInitial, initialSettled = false;
+    const initialSnapshot = new Promise((resolve, reject) => {
+      resolveInitial = resolve;
+      rejectInitial = reject;
+    });
     unsub = db.doc(`${C.ROOM_COLLECTION}/${key}`).onSnapshot(snap => {
       if (subscriptionLifecycleToken !== roomLifecycleToken) return;
       const active = room || bgRoom;
@@ -2572,6 +2601,10 @@
       const raw = snap.data();
       
       const remote = unpackRoom(raw);
+      if (!initialSettled && (!snap.metadata || snap.metadata.fromCache !== true)) {
+        initialSettled = true;
+        resolveInitial(remote);
+      }
       // A public room snapshot is only a trigger, never authority. If our own
       // seat disappears/becomes vacant, ask the Worker to verify the trusted
       // Seat/UID/Root binding before changing this client to spectator.
@@ -2645,8 +2678,16 @@
         applyCachedRoundVotes(active);
         syncRoundVoteSubscription(active);
       }
-    }, err => console.warn('[net] 訂閱中斷', err && err.message));
+    }, err => {
+      if (!initialSettled) {
+        initialSettled = true;
+        rejectInitial(err);
+      } else {
+        console.warn('[net] 訂閱中斷', err && err.message);
+      }
+    });
     syncRoundVoteSubscription(room || bgRoom);
+    return initialSnapshot;
   }
 
   if (typeof root.addEventListener === 'function') {
