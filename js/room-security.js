@@ -1347,19 +1347,14 @@
     }
     const request = freshHostTransferRequest(active);
     if (!request) throw new Error('接任申請已逾時或不存在，無須拒絕。');
-    const committed = await Net.act(draft => {
-      if (!Security.isCoordinator(draft) || !Security.hasAuthority(draft) ||
-          String(draft.roomId || '') !== String(active.roomId || '')) return false;
-      const latest = freshHostTransferRequest(draft);
-      if (!latest || String(latest.requestId || '') !== String(request.requestId || '')) return false;
-      draft.hostTransferDecision = {
-        requestId: String(request.requestId), playerId: String(request.playerId),
-        authUid: String(request.authUid), status: 'rejected', updatedAt: Date.now()
-      };
-      delete draft.hostTransferRequest;
-      return true;
+    // Reject through the trusted Worker, not a best-effort public room write.
+    // The Worker verifies the current host Seat/UID and atomically consumes the exact request ID.
+    const result = await workerRequest('/v1/authority/reject-transfer', {
+      roomCode: String(active.roomId), requestId: String(request.requestId)
     });
-    if (!committed) throw new Error('接任申請已改變或房間狀態已更新，拒絕操作未完成。');
+    if (!result || result.status !== 'rejected' || String(result.requestId || '') !== String(request.requestId)) {
+      throw new Error('Worker 未確認拒絕結果，接任申請仍視為待處理。');
+    }
     return true;
   }
 
