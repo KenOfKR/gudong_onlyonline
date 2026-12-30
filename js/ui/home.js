@@ -702,7 +702,7 @@
     const opening = terminal.hidden;
     terminal.hidden = !opening;
     document.body.classList.toggle('muse-console-open', opening);
-    if (opening && window.innerWidth <= 960) {
+    if (opening && window.innerWidth <= 1023) {
       board.dataset.musePreviousTab = board.dataset.tab || 'table';
       board.dataset.tab = 'speech';
     } else if (!opening) restoreMuseRoomTab();
