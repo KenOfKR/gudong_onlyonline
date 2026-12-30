@@ -3,7 +3,7 @@ name: v10.12.2 full CI
 on:
   push:
     branches:
-      - feat/v10.12.2-muse-unified-rebuild
+      - fix/v10.12.2-muse-c-join-panels
   pull_request:
     branches:
       - main
