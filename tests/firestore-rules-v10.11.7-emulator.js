@@ -473,6 +473,42 @@ async function main() {
       'personVoteReceipts', gameId, 'players', hostPlayerId
     )));
 
+    // MUSE terminal private projection: each active seat can read/write only
+    // its own game-scoped record. Cross-seat and unbound reads must fail.
+    const hostMusePrivate = doc(hostDb, 'GudongOnlineGame', roomDocId,
+      'musePrivate', gameId, 'players', hostPlayerId);
+    const guestMusePrivate = doc(guestDb, 'GudongOnlineGame', roomDocId,
+      'musePrivate', gameId, 'players', guestPlayerId);
+    await assertSucceeds(setDoc(hostMusePrivate, {
+      gameId, roomId, playerId: hostPlayerId, authUid: hostUid,
+      role: '方震', knownTeammate: null,
+      inspectionHistory: [{ beastName: '虎', result: '真' }],
+      updatedAt: 1796306033051, schema: 1
+    }));
+    await assertSucceeds(getDoc(hostMusePrivate));
+    await assertFails(getDoc(doc(guestDb, 'GudongOnlineGame', roomDocId,
+      'musePrivate', gameId, 'players', hostPlayerId)));
+    await assertSucceeds(setDoc(guestMusePrivate, {
+      gameId, roomId, playerId: guestPlayerId, authUid: guestUid,
+      role: '老朝奉', knownTeammate: hostPlayerId,
+      inspectionHistory: [], updatedAt: 1796306033052, schema: 1
+    }));
+    await assertSucceeds(getDoc(guestMusePrivate));
+    await assertFails(getDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId,
+      'musePrivate', gameId, 'players', guestPlayerId)));
+    await assertFails(setDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId,
+      'musePrivate', gameId, 'players', 'p_attacker'), {
+      gameId, roomId, playerId: 'p_attacker', authUid: attackerUid,
+      role: '許願', knownTeammate: null, inspectionHistory: [],
+      updatedAt: 1796306033053, schema: 1
+    }));
+    await assertFails(setDoc(doc(guestDb, 'GudongOnlineGame', roomDocId,
+      'musePrivate', 'stale-game', 'players', guestPlayerId), {
+      gameId: 'stale-game', roomId, playerId: guestPlayerId, authUid: guestUid,
+      role: '老朝奉', knownTeammate: hostPlayerId, inspectionHistory: [],
+      updatedAt: 1796306033054, schema: 1
+    }));
+
     // Start gate: no UI state can override a seven-human server roster.
     // Seed through the Admin bypass to model the exact server-authorized Root.
     const startRoomId = '9865';

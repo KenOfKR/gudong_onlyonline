@@ -1,0 +1,133 @@
+/* MUSE terminal contract helpers. Presentation projection only; server-side Firestore isolation is still required. */
+(function (GD) {
+  'use strict';
+  const own = (value, key) => value && Object.prototype.hasOwnProperty.call(value, key) ? value[key] : undefined;
+  const text = value => String(value == null ? '' : value);
+  const publicPlayer = player => ({
+    id: text(player && player.id),
+    seat: Number.isInteger(Number(player && player.seatIndex)) ? Number(player.seatIndex) + 1 : null,
+    name: text(player && player.name),
+    color: text(player && (player.color || player.colorName)),
+    bot: !!(player && player.isBot),
+    away: !!(player && player.seatStatus === 'away')
+  });
+  function seatView(room, viewerId) {
+    const players = Array.isArray(room && room.players) ? room.players : [];
+    const viewer = players.find(p => p && text(p.id) === text(viewerId)) || null;
+    const round = room && Array.isArray(room.rounds) ? room.rounds[room.currentRoundIdx] : null;
+    const seats = Array.from({length: 8}, (_, index) => {
+      const player = players.find(p => p && Number(p.seatIndex) === index);
+      return player ? publicPlayer(player) : { id:'', seat:index + 1, name:'', color:'', bot:false, away:false };
+    });
+    const beasts = (round && Array.isArray(round.beasts) ? round.beasts : []).map(beast => ({
+      name: text(beast && beast.name),
+      // Never project isReal or other sealed truth from the active round.
+      opened: !!(round && round.voteResults && round.voteResults.rank2 &&
+        text(round.voteResults.rank2.name) === text(beast && beast.name)),
+      openedTruth: round && round.voteResults && round.voteResults.rank2 &&
+        text(round.voteResults.rank2.name) === text(beast && beast.name)
+        ? !!round.voteResults.rank2.isReal : null
+    }));
+    const speeches = (round && Array.isArray(round.speeches) ? round.speeches : []).map(speech => ({
+      speakerId: text(speech && speech.playerId),
+      speakerName: text(speech && (speech.actorNameAtTime || speech.speakerName)),
+      text: text(speech && (speech.text || speech.content)),
+      claims: (speech && speech.p && Array.isArray(speech.p.speakerClaims) ? speech.p.speakerClaims : [])
+        .filter(c => c && typeof c.beast === 'string' && typeof c.real === 'boolean')
+        .map(c => ({beast:c.beast, claim:c.real ? '宣稱真' : '宣稱假'}))
+    }));
+    const ownLog = viewer && round && round.turnLogs && round.turnLogs[viewer.id] || null;
+    const privateIntel = [];
+    if (viewer && Array.isArray(viewer.inspectionHistory)) privateIntel.push(...viewer.inspectionHistory);
+    if (ownLog && Array.isArray(ownLog.inspect)) privateIntel.push(...ownLog.inspect);
+    const ownRole = viewer ? text(viewer.role) : '';
+    const ally = viewer && ['老朝奉','藥不然'].includes(ownRole)
+      ? players.find(p => p && p.id !== viewer.id && p.role === (ownRole === '老朝奉' ? '藥不然' : '老朝奉')) : null;
+    const results = round && round.voteResults ? {
+      first: round.voteResults.rank1 ? {name:text(round.voteResults.rank1.name), votes:Number(round.voteResults.rank1.votes || 0)} : null,
+      second: round.voteResults.rank2 ? {name:text(round.voteResults.rank2.name), votes:Number(round.voteResults.rank2.votes || 0), isReal:!!round.voteResults.rank2.isReal} : null
+    } : null;
+    return Object.freeze({
+      roomId:text(room && room.roomId), gameId:text(room && room.gameId),
+      version:text(room && room.version), status:text(room && room.status),
+      round:Number(round && round.roundNum || 0), viewer:viewer ? {
+        id:text(viewer.id), name:text(viewer.name), seat:Number(viewer.seatIndex) + 1,
+        color:text(viewer.color || viewer.colorName), role:ownRole,
+        turnLog:ownLog ? {step:text(ownLog.step), inspect:(ownLog.inspect || []).map(x => ({beastName:text(x.beastName), result:text(x.result || x.text)}))} : null,
+        privateIntel:privateIntel.map(x => ({beastName:text(x.beastName), result:text(x.result || x.text)}))
+      } : null,
+      ally:ally ? {name:text(ally.name), role:text(ally.role)} : null,
+      seats, beasts, speeches, results
+    });
+  }
+  function frameKey(room, viewerId) {
+    const round = room && Array.isArray(room.rounds) ? room.rounds[room.currentRoundIdx] : null;
+    const player = (room && room.players || []).find(p => p && text(p.id) === text(viewerId));
+    const log = round && round.turnLogs && round.turnLogs[viewerId];
+    return [text(room && room.gameId),text(room && room.status),Number(room && room.currentRoundIdx || 0),
+      text(room && room.currentTurnPlayerId),text(room && room.currentSpeakerId),
+      text(log && log.step),String(log && Array.isArray(log.inspect) ? log.inspect.length : 0),text(viewerId),text(player && player.seatIndex),text(player && player.role),text(player && player.seatStatus),String(!!(player && player.isBot))].join('|');
+  }
+  function createActionGate() {
+    let pending = null, locked = false, lastReceipt = null;
+    return {
+      prepare(frame, action, preview) {
+        if (locked) return {ok:false, reason:'locked'};
+        pending = {frame:text(frame), action:text(action), preview:text(preview), token:String(Date.now()) + ':' + text(action)};
+        return {ok:true, preview:pending.preview, token:pending.token};
+      },
+      confirm(frame, token) {
+        if (locked) return {ok:false, reason:'locked'};
+        if (!pending || pending.token !== token || pending.frame !== text(frame)) {
+          pending = null; return {ok:false, reason:'stale-or-unprepared'};
+        }
+        locked = true;
+        const action = pending; pending = null;
+        return {ok:true, action:action.action, preview:action.preview, token:action.token};
+      },
+      settle(receipt) { lastReceipt = receipt || null; locked = false; return lastReceipt; },
+      state() { return {locked, pending:!!pending, receipt:lastReceipt}; }
+    };
+  }
+  function scanSpeech(input) {
+    const value = input || {}, body = text(value.text).trim();
+    const blockers = [], warnings = [];
+    if (!value.ownTurn) blockers.push('不是你的陳詞回合');
+    if (value.frameValid === false) blockers.push('畫面號已過期');
+    if (!body) blockers.push('陳詞不可空白');
+    if (body.length > 260) blockers.push('陳詞超過 260 字');
+    const privateTerms = Array.isArray(value.privateTerms) ? value.privateTerms : [];
+    if (privateTerms.some(term => text(term) && body.includes(text(term)))) blockers.push('含有私密字句');
+    if (/[#＃]\d+\s*(查|驗|襲|封|擾|傳|投|指|確認)/.test(body) || /(?:turn=|phase=|frame=|legal=)/i.test(body)) blockers.push('含有面板指令或機讀標記');
+    if (value.resultMismatch) warnings.push('陳詞與實際查驗結果不同');
+    if (value.identityReveal) warnings.push('可能暴露自己或同伴身分');
+    if (value.contradiction) warnings.push('可能與先前說法矛盾');
+    if (value.ambiguousParse) warnings.push('解析可能與原意不同，請核對預覽');
+    return {ok:blockers.length===0, blockers, warnings, text:body};
+  }
+  function r3Gate(values, context) {
+    const v=values || {}, c=context || {}, missing=[];
+    if (!['真','贗'].includes(text(v.pan1R1)) || !['真','贗'].includes(text(v.pan1R2))) missing.push('盤1');
+    if (!(text(v.pan2)==='無' || (Number.isInteger(Number(v.pan2)) && c.seatIds && c.seatIds.map(String).includes(text(v.pan2))))) missing.push('盤2');
+    if (!text(v.pan3).trim()) missing.push('盤3');
+    if (!text(v.pan4Budget).trim() || !text(v.pan4Target).trim() || Number(v.pan4Budget)>Number(c.availableChips)) missing.push('盤4');
+    return {ok:missing.length===0, missing, message:missing.length ? '不能送：缺 ' + missing.join('、') : '盤點完成'};
+  }
+  function classifyFirebaseError(error) {
+    const code=text(error && (error.code || error.message)).toLowerCase();
+    if (/unavailable|deadline-exceeded|aborted/.test(code)) return {kind:'uncertain',message:'連線不穩，不確定有沒有送到',next:'先讀回紀錄，沒有才重送'};
+    if (/permission-denied|unauthenticated/.test(code)) return {kind:'permission',message:'這個座位沒有寫入權',next:'停止重試；重新登入，請房主檢查座位綁定'};
+    if (/resource-exhausted/.test(code)) return {kind:'quota',message:'額度用盡',next:'停止所有送出，通知房主'};
+    if (/already-exists/.test(code)) return {kind:'duplicate',message:'這張票已存在',next:'讀回並顯示已交'};
+    if (/not-found|failed-precondition/.test(code)) return {kind:'stale',message:'房間或狀態已改變',next:'重讀；房間失效就回大廳'};
+    return {kind:'invalid',message:'面板送出的資料有問題',next:'停手，附錯誤碼回報'};
+  }
+  function entryGate(room, viewerId, clientVersion) {
+    const player=(room && room.players || []).find(p=>p && text(p.id)===text(viewerId));
+    if (!player || player.isBot || player.seatStatus==='vacant') return {ok:false,kind:'seat',message:'未驗到有效真人座位'};
+    const expected=text(room && room.version), actual=text(clientVersion);
+    if (expected && expected!==actual) return {ok:false,kind:'version',message:'版本不一致：房主 '+expected+'，你 '+actual+'，請強制重新整理'};
+    return {ok:true,seat:Number(player.seatIndex)+1};
+  }
+  GD.MuseTerminalContract = {seatView,frameKey,createActionGate,scanSpeech,r3Gate,classifyFirebaseError,entryGate};
+})(window.GD);
