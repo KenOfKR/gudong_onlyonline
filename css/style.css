@@ -1404,3 +1404,11 @@ body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-right { w
 }
 
 body.muse-mode #museR3GateStatus[data-blocked="1"] { display:block; padding:5px 7px; color:#fff; background:#74191e; border:1px solid #ff5757; font-weight:900; }
+
+@media (min-width:1201px) and (max-height:700px) {
+  body.muse-mode #museTerminalTop { max-height:none; overflow:visible; }
+  body.muse-mode .muse-terminal-cell { padding:5px 6px; }
+  body.muse-mode .muse-terminal-grid { gap:6px; }
+  body.muse-mode .muse-terminal-seat-list li { min-height:18px; font-size:10px; }
+  body.muse-mode .muse-terminal-speech-cell textarea { min-height:28px; }
+}
