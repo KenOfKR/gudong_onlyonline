@@ -625,7 +625,7 @@
         player.dataset.museCollapsedByMode = '1'; player.dataset.musePrevTop = player.style.top; player.dataset.musePrevBottom = player.style.bottom; player.dataset.musePrevTransform = player.style.transform; player.dataset.musePrevLeft = player.style.left;
       }
       body.style.display = 'none'; min.textContent = '+';
-      player.style.width = '185px'; player.style.top = 'auto'; player.style.bottom = '12px'; player.style.transform = 'none'; player.style.left = '14px';
+      player.style.width = '185px'; player.style.top = 'auto'; player.style.bottom = '28px'; player.style.transform = 'none'; player.style.left = '24px';
     } else if (player.dataset.museCollapsedByMode === '1') {
       body.style.display = 'flex'; min.textContent = '−';
       player.style.width = '270px'; player.style.top = player.dataset.musePrevTop || '50%'; player.style.bottom = player.dataset.musePrevBottom || ''; player.style.transform = player.dataset.musePrevTransform || 'translateY(-50%)'; player.style.left = player.dataset.musePrevLeft || '14px'; delete player.dataset.museCollapsedByMode; delete player.dataset.musePrevTop; delete player.dataset.musePrevBottom; delete player.dataset.musePrevTransform; delete player.dataset.musePrevLeft;
