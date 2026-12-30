@@ -33,7 +33,7 @@ assert.match(parity, /@media \(max-width:1023px\)[\s\S]*?#home:not\(\[hidden\]\)
 assert.match(parity, /#board\[data-tab="table"\] #colL,[\s\S]*?#board\[data-tab="speech"\] #colC \{ display:none !important; \}/);
 
 // 3. Character gallery uses the human portrait's exact 960:1050 source ratio and contain, never cover.
-assert.match(parity, /#home #gPortrait \{[\s\S]*?aspect-ratio:960 \/ 1050 !important;[\s\S]*?background-size:contain !important;[\s\S]*?background-position:center center !important;[\s\S]*?overflow:visible !important;/);
+assert.match(parity, /#home #gPortrait \{[\s\S]*?aspect-ratio:960 \/ 1050 !important;[\s\S]*?overflow:visible !important;[\s\S]*?background-size:contain !important;[\s\S]*?background-position:center center !important;/);
 assert.doesNotMatch(parity, /#home #gPortrait \{[^}]*background-size:cover/);
 assert.match(parity, /#intel img,[\s\S]*?object-fit:contain !important;[\s\S]*?object-position:center center !important;/);
 assert.match(parity, /body\.muse-mode \.zodiac-art \{[\s\S]*?object-fit:contain !important;/);
