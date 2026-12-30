@@ -1,0 +1,45 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const source=fs.readFileSync(require('node:path').join(__dirname,'../js/ui/muse-terminal-contract.js'),'utf8');
+const window={GD:{}};
+vm.runInNewContext(source,{window,Date,Set,Array,Object,Number,String,RegExp});
+const C=window.GD.MuseTerminalContract;
+const room={roomId:'4536',gameId:'g1',version:'10.12.4',status:'playing',currentRoundIdx:0,currentTurnPlayerId:'p1',players:[
+ {id:'p1',name:'MUSE甲',seatIndex:0,color:'藍',role:'方震',inspectionHistory:[{beastName:'虎',result:'真'}]},
+ {id:'p2',name:'小華',seatIndex:1,color:'紅',role:'老朝奉',isAmbushed:true}
+],rounds:[{roundNum:1,beasts:[{name:'虎',isReal:false},{name:'馬',isReal:true}],turnLogs:{p1:{step:'a',inspect:[{beastName:'虎',result:'真'}]},p2:{step:'b',inspect:[{beastName:'馬',result:'假'}]}},speeches:[{playerId:'p2',speakerName:'小華',text:'我認為虎是真',p:{speakerClaims:[{beast:'虎',real:true}]}}]}]};
+const view=C.seatView(room,'p1');
+assert.equal(view.viewer.role,'方震');
+assert.equal(view.seats[1].name,'小華');
+assert.equal(Object.hasOwn(view.seats[1],'role'),false);
+assert.equal(JSON.stringify(view).includes('isAmbushed'),false);
+assert.equal(JSON.stringify(view).includes('"isReal":false'),false);
+assert.equal(view.beasts[0].opened,false);
+assert.equal(view.viewer.privateIntel.length,2);
+const f1=C.frameKey(room,'p1');
+room.voteProgress={pendingCount:3};
+assert.equal(C.frameKey(room,'p1'),f1,'other players vote progress must not stale the current frame');
+room.currentTurnPlayerId='p2';
+assert.notEqual(C.frameKey(room,'p1'),f1,'turn change must invalidate frame');
+const gate=C.createActionGate();
+const prepared=gate.prepare('F9','inspect:虎','查驗虎');
+assert.equal(prepared.ok,true);
+assert.equal(gate.confirm('F8',prepared.token).ok,false,'stale frame must be rejected');
+const prepared2=gate.prepare('F9','inspect:虎','查驗虎');
+const accepted=gate.confirm('F9',prepared2.token);
+assert.equal(accepted.ok,true);
+assert.equal(gate.confirm('F9',prepared2.token).ok,false,'same action cannot be confirmed twice');
+gate.settle({serverReadback:true});
+assert.equal(gate.state().locked,false);
+assert.equal(C.scanSpeech({ownTurn:true,frameValid:true,text:'虎其實是假',resultMismatch:true}).ok,true,'lying is a warning, not a blocker');
+assert.equal(C.scanSpeech({ownTurn:true,frameValid:true,text:'秘密字句',privateTerms:['秘密字句']}).ok,false);
+assert.equal(C.scanSpeech({ownTurn:true,frameValid:false,text:'正常發言'}).ok,false);
+assert.deepEqual(Array.from(C.r3Gate({pan1R1:'真',pan1R2:'贗',pan2:'2',pan3:'已檢查兩筆',pan4Budget:'2',pan4Target:'3'},{seatIds:['2','3'],availableChips:3}).missing),[]);
+assert.deepEqual(Array.from(C.r3Gate({pan1R1:'真',pan1R2:'',pan2:'',pan3:'',pan4Budget:'99',pan4Target:''},{seatIds:['2'],availableChips:2}).missing),['盤1','盤2','盤3','盤4']);
+assert.equal(C.classifyFirebaseError({code:'permission-denied'}).kind,'permission');
+assert.equal(C.classifyFirebaseError({code:'unavailable'}).kind,'uncertain');
+assert.equal(C.entryGate(room,'p1','10.12.3').kind,'version');
+assert.equal(C.entryGate(room,'p1','10.12.4').ok,true);
+console.log('MUSE terminal contract privacy/frame/action/speech/R3/Firebase/entry regression: PASS');
