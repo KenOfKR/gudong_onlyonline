@@ -1630,7 +1630,55 @@ body.muse-mode header.top { min-height:0 !important; height:clamp(42px,6.2dvh,58
 body.muse-mode header.top h1 { font-size:clamp(14px,1.35vw,19px) !important; margin:0 !important; }
 body.muse-mode header.top .sub { display:none !important; }
 body.muse-mode header.top .btn { min-height:30px !important; padding:4px 8px !important; font-size:clamp(10px,.8vw,12px) !important; }
-body.muse-mode #home { display:none !important; }
+/* MUSE lobby: the mode is a presentation layer, not a board-only gate. Keep the full lobby interactive. */
+body.muse-mode #home {
+ display:grid !important;
+ box-sizing:border-box !important;
+ width:100% !important;
+ height:calc(100dvh - clamp(42px,6.2dvh,58px)) !important;
+ min-height:0 !important;
+ max-height:calc(100dvh - clamp(42px,6.2dvh,58px)) !important;
+ grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr) !important;
+ grid-template-rows:minmax(0,1fr) !important;
+ align-items:stretch !important;
+ gap:clamp(6px,1vw,12px) !important;
+ margin:0 auto !important;
+ padding:clamp(6px,1vh,12px) clamp(18px,2vw,28px) 18px !important;
+ overflow:hidden !important;
+}
+body.muse-mode #home > .panel,
+body.muse-mode #home > .col,
+body.muse-mode #home > .col > .panel {
+ min-width:0 !important;
+ min-height:0 !important;
+ max-height:100% !important;
+ overflow:hidden !important;
+}
+body.muse-mode #home > .panel { display:flex !important; flex-direction:column !important; gap:clamp(4px,.7vh,8px) !important; padding:clamp(7px,.9vw,12px) !important; }
+body.muse-mode #home > .col { display:grid !important; grid-template-rows:auto auto minmax(0,1fr) !important; gap:clamp(5px,.8vh,9px) !important; }
+body.muse-mode #home > .col > .panel { display:flex !important; flex-direction:column !important; gap:5px !important; padding:clamp(7px,.9vw,12px) !important; }
+body.muse-mode #home #gPortrait { flex:0 0 auto !important; height:clamp(78px,19dvh,210px) !important; min-height:0 !important; overflow:hidden !important; }
+body.muse-mode #home #gDesc { max-height:5.2em !important; overflow:hidden !important; }
+body.muse-mode #home #lobbyList { min-height:0 !important; overflow:hidden !important; }
+body.muse-mode #home .lobby-item { min-width:0 !important; }
+body.muse-mode #home .input { min-width:0 !important; }
+@media (max-width:700px) {
+ body.muse-mode #home {
+  grid-template-columns:minmax(0,.72fr) minmax(0,1.28fr) !important;
+  gap:4px !important;
+  padding:5px 14px 14px !important;
+ }
+ body.muse-mode #home > .panel,
+ body.muse-mode #home > .col > .panel { padding:5px !important; gap:3px !important; }
+ body.muse-mode #home #gPortrait { height:clamp(58px,13dvh,110px) !important; }
+ body.muse-mode #home #gDesc { display:none !important; }
+ body.muse-mode #home .panel-h { gap:3px !important; font-size:11px !important; }
+ body.muse-mode #home .btn { min-height:25px !important; padding:3px 5px !important; font-size:10px !important; }
+ body.muse-mode #home .input { min-height:27px !important; padding:3px 5px !important; font-size:11px !important; }
+ body.muse-mode #home .stamp,
+ body.muse-mode #home .mute,
+ body.muse-mode #home .xs { font-size:9px !important; }
+}
 body.muse-mode #board:not([hidden]) { box-sizing:border-box !important; height:calc(100dvh - clamp(42px,6.2dvh,58px)) !important; min-height:0 !important; max-height:calc(100dvh - clamp(42px,6.2dvh,58px)) !important; padding:18px 24px 18px !important; margin:0 !important; overflow:hidden !important; display:grid !important; grid-template-rows:auto auto minmax(150px,32dvh) minmax(0,1fr) !important; gap:5px !important; }
 body.muse-mode #board > .bar, body.muse-mode #board > .mtabs { margin:0 !important; min-height:0 !important; }
 body.muse-mode #board > .bar { padding:4px 8px !important; }
