@@ -7,12 +7,21 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const firebase = require('firebase/compat/app');
-require('firebase/compat/auth');
 require('firebase/compat/firestore');
 const {
   initializeTestEnvironment
 } = require('@firebase/rules-unit-testing');
 const { doc, setDoc, Timestamp } = require('firebase/firestore');
+const {
+  initializeAuth,
+  connectAuthEmulator,
+  onAuthStateChanged,
+  signInAnonymously,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signOut,
+  inMemoryPersistence
+} = require('firebase/auth');
 
 const projectId = 'demo-gudong-vote-rules';
 const roomCode = '6842';
@@ -40,11 +49,25 @@ firebase.initializeApp = function (config, name) {
   const app = originalInitializeApp(config, name);
   const db = app.firestore();
   db.useEmulator('127.0.0.1', 8080);
-  const auth = app.auth();
-  auth.useEmulator('http://127.0.0.1:9099', { disableWarnings: true });
-  // The browser client requests SESSION persistence. The emulator test has one
-  // process-scoped SDK instance; auth state is explicitly switched between seats.
-  auth.setPersistence = async () => true;
+  // The Node compat Auth resolver expects browser popup classes. Keep the
+  // production Net API surface, but back it with the real modular Auth Emulator.
+  const modularApp = app._delegate || app;
+  const modularAuth = initializeAuth(modularApp, { persistence: inMemoryPersistence });
+  connectAuthEmulator(modularAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  const authAdapter = {
+    get currentUser() { return modularAuth.currentUser; },
+    onAuthStateChanged(callback, error) { return onAuthStateChanged(modularAuth, callback, error); },
+    signInAnonymously() { return signInAnonymously(modularAuth); },
+    createUserWithEmailAndPassword(email, password) {
+      return createUserWithEmailAndPassword(modularAuth, email, password);
+    },
+    signInWithEmailAndPassword(email, password) {
+      return signInWithEmailAndPassword(modularAuth, email, password);
+    },
+    signOut() { return signOut(modularAuth); },
+    setPersistence() { return Promise.resolve(true); }
+  };
+  app.auth = () => authAdapter;
   return app;
 };
 
