@@ -738,6 +738,7 @@
     if (UI.renderGameOver) UI.renderGameOver(room, me);
     renderMuseStatusBar(room, me, rd, isPlayer);
     renderMuseTerminal(room, me, rd);
+    if (UI.renderMuseTopTerminal) UI.renderMuseTopTerminal(room, me, rd);
   };
   GD.bus.on('room', () => UI.render());
 
