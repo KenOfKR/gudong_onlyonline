@@ -15,10 +15,14 @@ const r3GatePosition=consoleSource.indexOf('MuseContract.r3Gate(');
 const voteSubmitPosition=consoleSource.indexOf('Net.submitVote(ballot)');
 assert.ok(r3GatePosition>=0 && r3GatePosition<voteSubmitPosition,'real MUSE R3 vote path must gate before Net.submitVote');
 assert.match(consoleSource,/if \(document\.body\.classList\.contains\('muse-mode'\) && Number\(round\.roundNum\) === 3\)/,'R3 gate must only run in MUSE mode');
+const gateBlockStart=consoleSource.indexOf("if (document.body.classList.contains('muse-mode') && Number(round.roundNum) === 3)");
+const gateBlockEnd=consoleSource.indexOf('\n    S.voteSubmitting = true;',gateBlockStart);
+assert.ok(gateBlockStart>=0 && gateBlockEnd>gateBlockStart && consoleSource.slice(gateBlockStart,gateBlockEnd).includes('MuseContract.r3Gate('),'human vote path must remain outside the MUSE-only R3 gate');
 assert.match(consoleSource,/gate\.message/,'R3 rejection must display explicit missing-item message');
 assert.match(consoleSource,/if \(!gate \|\| !gate\.ok\)[\s\S]*?return;/,'failed R3 inventory must stop the actual vote submit');
 
-assert.match(speechSource,/const fields = \['museSpeechStep1','museSpeechStep2','museSpeechStep3','museSpeechStep4'\]/,'actual speech submit must read all four MUSE stages');
+assert.match(speechSource,/const ids = \['museSpeechStep1','museSpeechStep2','museSpeechStep3','museSpeechStep4'\]/,'MUSE speech module must read all four stages');
+assert.match(speechSource,/Contract\.maskPrivateText\(form\.publicText, privateTerms\(me\)\)/,'MUSE private words must be masked before public speech');
 assert.match(speechSource,/if \(form\.missing\.length\)/,'MUSE speech must hard-block missing four fields');
 assert.match(speechSource,/缺項：' \+ form\.missing\.join/,'MUSE speech must name every missing field');
 assert.match(speechSource,/slice\(0,3\)\.join\('。'\)/,'fourth field must remain internal and public speech is three natural sentences');
