@@ -2,23 +2,24 @@
 (function (GD) {
   'use strict';
   const { UI, Net, U } = GD;
+  const Contract = GD.MuseTerminalContract;
   let frame = 0;
   const esc = value => U.esc(String(value == null ? '' : value));
   const currentFrame = () => String(frame);
   const phaseLabel = status => ({waiting:'等待入座',playing:'獸首查驗／暗技',discussion:'公開陳詞',voting:'獸首投票',person_voting:'終局鑑人',gameover:'結算覆盤'})[status] || '未知階段';
   const getTurnId = room => room.status === 'playing' ? room.currentTurnPlayerId : room.status === 'discussion' ? room.currentSpeakerId : '';
-  const safePublicClaims = rd => (Array.isArray(rd && rd.speeches) ? rd.speeches : []).flatMap(speech => {
-    const claims = speech && speech.p && (Array.isArray(speech.p.speakerClaims) ? speech.p.speakerClaims : Array.isArray(speech.p.claims) ? speech.p.claims : []);
-    return claims.filter(claim => claim && typeof claim.beast === 'string' && typeof claim.real === 'boolean')
-      .map(claim => ({ speaker: speech.actorNameAtTime || speech.speakerName || '玩家', beast: claim.beast, claim: claim.real ? '宣稱真' : '宣稱假' }));
-  });
+  const safePublicClaims = view => Array.isArray(view && view.speeches) ? view.speeches.flatMap(speech =>
+    (speech.claims || []).map(claim => ({speaker:speech.speakerName || '玩家', beast:claim.beast, claim:claim.claim}))
+  ) : [];
   function render(room, me, rd) {
     const root = UI.byId('museTerminalTop');
     if (!root || !document.body.classList.contains('muse-mode')) return;
     frame += 1;
     const myId = String(me && me.id || Net.myId || '');
+    const view = Contract && Contract.seatView(room, myId);
+    if (!view) return;
     const turnId = getTurnId(room);
-    const turnPlayer = (room.players || []).find(player => player && String(player.id) === String(turnId));
+    const turnPlayer = view.seats.find(player => String(player.id) === String(turnId));
     const mine = !!(me && (String(turnId) === myId));
     const ownColor = me ? U.colorOf(me) : null;
     const ownSeat = me && Number.isInteger(Number(me.seatIndex)) ? Number(me.seatIndex) + 1 : null;
@@ -31,21 +32,19 @@
     root.dataset.frame = currentFrame();
     UI.html('museTerminalStatus', '<b>房 ' + esc(room.roomId || '本機') + '</b><b>v' + esc(GD.CONFIG.VERSION) + '</b><b class="muse-terminal-lamp">' + connection + '</b><b>' + esc(ownText) + '</b><b>' + esc(round) + '</b><b>' + esc(phaseLabel(room.status)) + '</b><b>輪到 ' + esc(turnText) + '</b><b>' + screen + '</b>');
     UI.text('museTerminalTurnAlert', mine ? '輪到你了' : '目前操作：' + turnText);
-    const seats = Array.from({length:8}, (_, index) => {
-      const player = (room.players || []).find(item => item && Number(item.seatIndex) === index);
-      if (!player) return '<li class="is-empty"><b>' + (index + 1) + '</b><span>空席</span></li>';
-      const color = U.colorOf(player);
+    const seats = view.seats.map(player => {
+      if (!player.id) return '<li class="is-empty"><b>' + player.seat + '</b><span>空席</span></li>';
       const isMe = String(player.id) === myId;
       const active = String(player.id) === String(turnId);
-      const status = player.seatStatus === 'away' ? '暫離' : player.isBot ? '電腦' : '真人';
-      return '<li class="' + (active ? 'is-active' : '') + (isMe ? ' is-me' : '') + '"><b>' + (index + 1) + '</b><i style="--seat-color:' + esc(color.hex) + '"></i><span>' + esc(player.name || '未命名') + (isMe ? '（我）' : '') + '</span><small>' + status + '</small></li>';
+      const status = player.away ? '暫離' : player.bot ? '電腦' : '真人';
+      return '<li class="' + (active ? 'is-active' : '') + (isMe ? ' is-me' : '') + '"><b>' + player.seat + '</b><i></i><span>' + esc(player.name) + (isMe ? '（我）' : '') + '</span><small>' + status + '</small></li>';
     }).join('');
     UI.html('museTerminalSeats', seats);
-    const beasts = Array.isArray(rd && rd.beasts) ? rd.beasts : [];
+    const beasts = view.beasts;
     UI.html('museTerminalBeasts', beasts.length ? beasts.map((beast,index) => '<span>' + (index+1) + '. ' + esc(beast.name || '未命名獸首') + '</span>').join('') : '<span>本輪獸首資料尚未公開</span>');
-    const claims = safePublicClaims(rd);
+    const claims = safePublicClaims(view);
     UI.html('museTerminalClaims', claims.length ? claims.map(item => '<li><b>' + esc(item.speaker) + '</b>／' + esc(item.beast) + '：' + esc(item.claim) + '</li>').join('') : '<li>尚無可顯示的公開宣稱</li>');
-    const results = rd && rd.voteResults;
+    const results = view.results;
     const margin = results && results.rank1 && results.rank2
       ? Math.max(0, Number(results.rank1.votes || 0) - Number(results.rank2.votes || 0)) : null;
     const score = room.gameOver && Number.isFinite(Number(room.gameOver.totalScore)) ? Number(room.gameOver.totalScore) : null;
@@ -65,7 +64,7 @@
     UI.html('museTerminalCommands', actions.map(item => '<li>' + esc(item) + '</li>').join(''));
     const note = UI.byId('museTerminalNote');
     if (note && document.activeElement !== note) note.value = GD.store.get('gudong:muse-terminal-note:' + String(room.roomId || 'local') + ':' + String(room.gameId || 'game'), '') || '';
-    UI.text('museTerminalMachine', 'MUSE/1 | room=' + String(room.roomId || 'local') + ' | game=' + String(room.gameId || 'none') + ' | round=' + String(rd && rd.roundNum || 0) + ' | phase=' + String(room.status || 'unknown') + ' | frame=' + screen + ' | privacy=public-whitelist');
+    UI.text('museTerminalMachine', 'MUSE/1 | room=' + String(room.roomId || 'local') + ' | game=' + String(room.gameId || 'none') + ' | round=' + String(rd && rd.roundNum || 0) + ' | phase=' + String(room.status || 'unknown') + ' | frame=' + screen + ' | privacy=seat-view-projection');
   }
   function bind() {
     const root = UI.byId('museTerminalTop');
