@@ -655,7 +655,6 @@
       galleryToggle.setAttribute('aria-pressed', UI.isGalleryAutoPlayPaused() ? 'true' : 'false');
     }
     document.body.classList.remove('muse-console-open');
-    document.body.classList.remove('muse-console-open');
     if (enabled) document.querySelectorAll('[data-muse-note]').forEach(node => { node.value = GD.store.get('gudong:muse-note:'+node.dataset.museNote, '') || ''; });
     if (UI.byId('board')?.hidden === false && typeof UI.render === 'function') UI.render();
   };
