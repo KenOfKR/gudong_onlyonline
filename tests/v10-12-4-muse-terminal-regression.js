@@ -8,6 +8,8 @@ const board = read('js/ui/board.js');
 const terminal = read('js/ui/muse-terminal.js');
 const css = read('css/style.css');
 const sw = read('sw.js');
+assert.match(html, /<title>古董局中局 v10\\.12\\.4｜MUSE 終端<\\/title>/, 'document title must identify MUSE, not Gemini');
+assert.doesNotMatch(html, /Gemini 自主玩家系統/, 'old Gemini player-system title must be removed');
 const htmlScripts = html.indexOf('js/ui/muse-terminal-contract.js') < html.indexOf('js/ui/muse-terminal.js');
 assert.ok(htmlScripts, 'seat projection contract must load before terminal renderer');
 assert.ok(sw.includes('muse-terminal-contract.js?v=10.12.4'), 'service worker shell must cache the contract module');
