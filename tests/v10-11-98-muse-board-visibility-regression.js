@@ -59,7 +59,7 @@ const document = {
 };
 const result = {};
 const GD = {
-  CONFIG: { VERSION: '10.12.3' },
+  CONFIG: { VERSION: '10.12.4' },
   store: { get() { return ''; } }
 };
 const UI = {
