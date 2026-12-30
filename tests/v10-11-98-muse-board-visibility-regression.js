@@ -11,10 +11,11 @@ const names=new Set(),body={classList:{toggle(n,v){v?names.add(n):names.delete(n
 const terminal={hidden:true},modeButton={textContent:'',setAttribute(){}},drawerButton={hidden:true};let galleryToggle=null;
 const homeNode={hidden:false},portraitNode={appendChild(node){galleryToggle=node;}};
 const document={title:'古董局中局',documentElement:{dataset:{}},body,querySelectorAll(){return []},createElement(){return {dataset:{},setAttribute(){},remove(){this.removed=true;}}}};
-vm.runInNewContext(home.slice(start,end)+'\napplyMuseMode(true);',{document,GD:{CONFIG:{VERSION:'10.12.1'},store:{get(){return ''}}},syncMusePlayerMode(){},UI:{on(){},setGalleryAutoPlayPaused(){return false},isGalleryAutoPlayPaused(){return false},byId(id){return id==='museConsole'?terminal:id==='btnMuseMode'?modeButton:id==='museConsoleToggle'?drawerButton:id==='museGalleryToggle'?galleryToggle:id==='home'?homeNode:id==='gPortrait'?portraitNode:null}}});
-assert.equal(names.has('muse-mode'),true);assert.equal(terminal.hidden,true,'MUSE drawer starts closed and cannot insert a room row');
-assert.ok(galleryToggle,'MUSE lobby pause control is created only when MUSE mode is enabled');assert.equal(galleryToggle.textContent,'暫停輪播');
-applyMuseMode(false);assert.equal(galleryToggle.removed,true,'MUSE-only gallery control is removed in human mode');
+const result={};
+vm.runInNewContext(home.slice(start,end)+'\\napplyMuseMode(true); result.enabled=names.has(\'muse-mode\'); result.galleryText=galleryToggle && galleryToggle.textContent; applyMuseMode(false); result.removed=galleryToggle && galleryToggle.removed;',{document,GD:{CONFIG:{VERSION:'10.12.1'},store:{get(){return ''}}},syncMusePlayerMode(){},names,result,UI:{on(){},setGalleryAutoPlayPaused(){return false},isGalleryAutoPlayPaused(){return false},byId(id){return id==='museConsole'?terminal:id==='btnMuseMode'?modeButton:id==='museConsoleToggle'?drawerButton:id==='museGalleryToggle'?galleryToggle:id==='home'?homeNode:id==='gPortrait'?portraitNode:null}}});
+assert.equal(result.enabled,true);assert.equal(terminal.hidden,true,'MUSE drawer starts closed and cannot insert a room row');
+assert.ok(galleryToggle,'MUSE lobby pause control is created only when MUSE mode is enabled');assert.equal(result.galleryText,'暫停輪播');
+assert.equal(result.removed,true,'MUSE-only gallery control is removed in human mode');
 assert.match(css,/body\.muse-mode #museConsole:not\(\[hidden\]\)\s*\{[\s\S]*?position:fixed/);
 assert.match(home,/UI\.on\('museConsoleToggle'/);
 assert.match(home,/GD\.bus\.on\('room', syncMuseDrawerButton\)/);
