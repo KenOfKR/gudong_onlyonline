@@ -18,6 +18,9 @@ assert.match(home,/重新登入 Google 帳號/);
 assert.match(home,/const restoreMuseRoomTab/,'MUSE drawer must restore the room tab after closing');
 assert.match(home,/board\.dataset\.musePreviousTab = board\.dataset\.tab \|\| 'table'/,'MUSE drawer must remember the current tab before opening');
 assert.match(home,/board\.dataset\.tab = 'speech'/,'MUSE drawer must open the existing speech panel on tablet and mobile');
+assert.match(home,/window\.innerWidth <= 1023/,'MUSE drawer must use the human tablet breakpoint');
+assert.match(css,/@media \\(max-width:1023px\\)[\\s\\S]*?body\\.muse-mode #speechLogPanel > #museConsole:not\\(\\[hidden\\]\\)[\\s\\S]*?position:fixed !important;[\\s\\S]*?max-height:54dvh !important;/,'MUSE drawer must match the human mobile speech-panel geometry');
+
 assert.match(css,/body\.muse-mode #speechLogPanel > #museConsole:not\(\[hidden\]\)[\s\S]*?position:absolute !important;/,'MUSE terminal must be docked inside an existing room panel, not fixed to the viewport');
 
 assert.match(home,/檢查 Firebase 用量與帳單額度/);
