@@ -1211,15 +1211,10 @@ body.muse-mode .muse-frame-top::before { content:"MUSE!@#$"; left:0; }
 body.muse-mode .muse-frame-top::after { content:"MUSE%^&*"; right:0; }
 body.muse-mode .muse-frame-bottom::before { content:"MUSE%^&*"; left:0; }
 body.muse-mode .muse-frame-bottom::after { content:"MUSE!@#$"; right:0; }
-body.muse-mode .muse-frame-top { top:0; left:34px; right:34px; height:16px; }
-body.muse-mode .muse-frame-bottom { bottom:0; left:34px; right:34px; height:16px; }
-body.muse-mode .muse-frame-left { left:0; top:34px; bottom:34px; width:16px; writing-mode:vertical-rl; transform:rotate(180deg); }
-body.muse-mode .muse-frame-right { right:0; top:34px; bottom:34px; width:16px; writing-mode:vertical-rl; }
-body.muse-mode .muse-frame::after {
-  content:"MUSE!@#$MUSE%^&*"; position:absolute; top:0; left:0;
-  color:#79f7e5; font:900 9px/1 monospace; letter-spacing:1px;
-  text-shadow:0 0 7px rgba(64,235,213,.75);
-}
+body.muse-mode .muse-frame-top { top:0; left:34px; right:34px; height:16px; padding-inline:48px; }
+body.muse-mode .muse-frame-bottom { bottom:0; left:34px; right:34px; height:16px; padding-inline:48px; }
+body.muse-mode .muse-frame-left { left:0; top:34px; bottom:34px; width:16px; padding-block:48px; writing-mode:vertical-rl; transform:rotate(180deg); }
+body.muse-mode .muse-frame-right { right:0; top:34px; bottom:34px; width:16px; padding-block:48px; writing-mode:vertical-rl; }
 body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame::before,
 body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge {
   color:#ff3434 !important; border-color:#ff3434 !important;
