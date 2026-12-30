@@ -724,23 +724,59 @@
     const players = Array.isArray(room.players) ? room.players : [];
     const turnId = room.status === 'playing' ? room.currentTurnPlayerId : room.status === 'discussion' ? room.currentSpeakerId : '';
     const turnPlayer = players.find(p => p && String(p.id) === String(turnId));
-    const turnLabel = turnPlayer ? `#${Number(turnPlayer.seatIndex)+1} ${turnPlayer.name || '未命名'}` : room.status === 'voting' || room.status === 'person_voting' ? '全員提交中' : room.status === 'waiting' ? '等待開局' : '無指定操作人';
-    let todo = '等待下一階段';
-    if (room.status === 'waiting') todo = '閘門：8 位真人入座後才能開始';
-    else if (room.status === 'playing' && me) {
+    const turnLabel = turnPlayer ? `#${Number(turnPlayer.seatIndex)+1} ${turnPlayer.name || '未命名'}` : room.status === 'voting' || room.status === 'person_voting' ? '全員提交中' : room.status === 'waiting' ? '等待開局' : '尚未指定操作人';
+    const playerAtSeat = seatIndex => players.find(player => player && Number(player.seatIndex) === seatIndex);
+    const activeHumanCount = players.filter(player => player && !player.isBot && player.seatStatus !== 'away' && player.seatStatus !== 'vacant').length;
+    const missingSeatLabels = Array.from({length:8}, (_, seatIndex) => {
+      const player = playerAtSeat(seatIndex);
+      if (!player) return `${seatIndex+1}號空席`;
+      if (player.isBot) return `${seatIndex+1}號目前是電腦玩家，缺真人`;
+      if (player.seatStatus === 'away' || player.seatStatus === 'vacant') return `${seatIndex+1}號玩家暫離／空缺`;
+      return '';
+    }).filter(Boolean);
+    let todo = '目前沒有待處理條件';
+    let gateBlocked = false;
+    if (room.status === 'waiting') {
+      gateBlocked = missingSeatLabels.length > 0 || activeHumanCount < 8;
+      todo = gateBlocked
+        ? `不能開始：缺 ${missingSeatLabels.length ? missingSeatLabels.join('、') : '真人玩家'}；目前 ${activeHumanCount}/8 位真人`
+        : '入座條件已滿：8 位真人就位，待房主啟動開局';
+    } else if (room.status === 'playing' && me) {
       const log = rd && rd.turnLogs && rd.turnLogs[me.id] || { step:'a', inspect:[] };
-      todo = String(room.currentTurnPlayerId) === String(me.id)
-        ? (log.step === 'a' ? '你的待辦：完成查驗' : log.step === 'b' ? '你的待辦：執行暗技或確認跳過' : '你的待辦：選擇下一位並交棒')
-        : `等待 ${turnLabel} 完成操作`;
-    } else if (room.status === 'discussion') todo = String(room.currentSpeakerId) === String(me && me.id) ? '你的待辦：提交陳詞或直接過' : `等待 ${turnLabel} 發言`;
-    else if (room.status === 'voting') todo = '你的待辦：完成本輪投票；個人票單仍保密';
-    else if (room.status === 'person_voting') todo = '你的待辦：完成終局人物指認';
-    else if (room.status === 'gameover') todo = '檢視已公開的結算與推理紀錄';
+      if (String(room.currentTurnPlayerId) === String(me.id)) {
+        todo = log.step === 'a' ? '你的待辦：完成查驗' : log.step === 'b' ? '你的待辦：執行暗技或確認跳過' : '你的待辦：選擇下一位並交棒';
+      } else if (turnPlayer) {
+        gateBlocked = true;
+        todo = `等待 #${Number(turnPlayer.seatIndex)+1} ${turnPlayer.name || '未命名'} 完成操作`;
+      } else {
+        gateBlocked = true;
+        todo = '缺操作人：本回合尚未指定玩家，請房主檢查回合狀態';
+      }
+    } else if (room.status === 'discussion') {
+      if (String(room.currentSpeakerId) === String(me && me.id)) todo = '你的待辦：提交陳詞或直接過';
+      else if (turnPlayer) { gateBlocked = true; todo = `等待 #${Number(turnPlayer.seatIndex)+1} ${turnPlayer.name || '未命名'} 發言`; }
+      else { gateBlocked = true; todo = '缺發言者：本輪尚未指定玩家，請房主檢查陳詞順序'; }
+    } else if (room.status === 'voting' || room.status === 'person_voting') {
+      const progress = room.voteProgress || {};
+      const expectedPhase = room.status === 'voting' ? 'beast' : 'person';
+      const progressMatches = String(progress.gameId || '') === String(room.gameId || '') && progress.phase === expectedPhase;
+      if (progressMatches && Number(progress.pendingCount) > 0) {
+        gateBlocked = true;
+        todo = `尚缺 ${Number(progress.pendingCount)} 位玩家提交${room.status === 'voting' ? '本輪獸首票' : '終局指認票'}（個別票單不公開）`;
+      } else if (progressMatches && Number(progress.pendingCount) === 0 && Number(progress.submittedCount) === Number(progress.totalCount)) {
+        todo = '全員提交完成：等待可信主持端結算（個別票單仍保密）';
+      } else {
+        gateBlocked = true;
+        todo = `缺提交進度：尚未取得本階段有效的全員提交狀態；個別票單仍保密`;
+      }
+    } else if (room.status === 'gameover') todo = '檢視已公開的結算與推理紀錄';
     UI.text('musePhase', phase);
     UI.text('museStatus', `ROOM ${room.roomId || 'LOCAL'} · R${rd ? rd.roundNum : '—'}/3 · ${phaseNames[room.status] || phase}`);
     UI.text('museTurnWho', turnLabel);
     UI.text('museTurnPhase', phaseNames[room.status] || phase);
     UI.text('museTodoGate', todo);
+    const gateNode = UI.byId('museTodoGate');
+    if (gateNode && gateNode.classList) gateNode.classList.toggle('is-blocked', gateBlocked);
 
     const museRoomKey = String(room.roomId || room.id || 'local');
     const museGameKey = String(room.gameId || 'game');
@@ -769,9 +805,10 @@
       const color = U.colorOf(player);
       const suspect = !!suspicionData[String(player.id)];
       const current = String(player.id) === String(turnId);
-      return `<div class="muse-seat-card ${current ? 'is-current' : ''}">
+      const isMe = String(player.id) === viewerId;
+      return `<div class="muse-seat-card ${current ? 'is-current' : ''} ${isMe ? 'is-me' : ''}">
         <span class="muse-seat-color" style="background:${color.hex};color:${color.text}">${U.esc(color.short || color.name || '色')}</span>
-        <span class="muse-seat-name"><b>${String(seatIndex+1).padStart(2,'0')} · ${U.esc(player.name || '未命名')}</b><small>${player.seatStatus === 'away' ? '暫離' : player.isBot ? 'BOT' : '真人'} · ${U.esc(color.name || '')}</small></span>
+        <span class="muse-seat-name"><b>${String(seatIndex+1).padStart(2,'0')} · ${U.esc(player.name || '未命名')}${isMe ? ' <em class="muse-me-badge">我</em>' : ''}</b><small>${player.seatStatus === 'away' ? '暫離' : player.isBot ? 'BOT' : '真人'} · ${U.esc(color.name || '')}</small></span>
         <button type="button" class="muse-suspect-toggle ${suspect ? 'is-suspect' : ''}" data-muse-suspect="${U.esc(String(player.id))}" data-muse-suspect-scope="${U.esc(suspicionKey)}" aria-pressed="${suspect ? 'true' : 'false'}">${suspect ? '★ 嫌疑' : '＋ 嫌疑'}</button>
       </div>`;
     }).join(''));
