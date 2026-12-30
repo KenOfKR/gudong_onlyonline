@@ -655,6 +655,8 @@
       galleryToggle.setAttribute('aria-pressed', UI.isGalleryAutoPlayPaused() ? 'true' : 'false');
     }
     document.body.classList.remove('muse-console-open');
+    const board = UI.byId('board');
+    if (board && board.dataset.musePreviousTab) { board.dataset.tab = board.dataset.musePreviousTab; delete board.dataset.musePreviousTab; }
     if (enabled) document.querySelectorAll('[data-muse-note]').forEach(node => { node.value = GD.store.get('gudong:muse-note:'+node.dataset.museNote, '') || ''; });
     if (UI.byId('board')?.hidden === false && typeof UI.render === 'function') UI.render();
   };
@@ -677,16 +679,34 @@
       button.id = 'museConsoleToggle'; button.dataset.act = 'museConsoleToggle';
       button.textContent = 'MUSE 資訊'; bar.appendChild(button);
       if (typeof UI.render === 'function') UI.render();
-    } else if (!active && button) button.remove();
+    } else if (!active) {
+      if (button) button.remove();
+      const terminal = UI.byId('museConsole');
+      if (terminal) terminal.hidden = true;
+      document.body.classList.remove('muse-console-open');
+      if (board && board.dataset.musePreviousTab) { board.dataset.tab = board.dataset.musePreviousTab; delete board.dataset.musePreviousTab; }
+    }
   };
   if (GD.bus && typeof GD.bus.on === 'function') { GD.bus.on('room', syncMuseDrawerButton); GD.bus.on('left', syncMuseDrawerButton); }
+  const restoreMuseRoomTab = () => {
+    const board = UI.byId('board');
+    if (!board || !board.dataset.musePreviousTab) return;
+    board.dataset.tab = board.dataset.musePreviousTab;
+    delete board.dataset.musePreviousTab;
+  };
   UI.on('museConsoleToggle', () => {
     if (!document.body.classList.contains('muse-mode')) return;
     const terminal = UI.byId('museConsole');
-    if (!terminal) return;
-    terminal.hidden = !terminal.hidden;
-    document.body.classList.toggle('muse-console-open', !terminal.hidden);
-    if (!terminal.hidden && typeof UI.render === 'function') UI.render();
+    const board = UI.byId('board');
+    if (!terminal || !board) return;
+    const opening = terminal.hidden;
+    terminal.hidden = !opening;
+    document.body.classList.toggle('muse-console-open', opening);
+    if (opening && window.innerWidth <= 960) {
+      board.dataset.musePreviousTab = board.dataset.tab || 'table';
+      board.dataset.tab = 'speech';
+    } else if (!opening) restoreMuseRoomTab();
+    if (opening && typeof UI.render === 'function') UI.render();
   });
   UI.on('musePrivate', () => { document.body.classList.toggle('muse-private-open'); const button = document.querySelector('[data-act="musePrivate"]'); if (button) button.textContent = document.body.classList.contains('muse-private-open') ? '▾ 收起私密資料' : '▸ 私密資料（僅本機顯示）'; });
   document.querySelectorAll('[data-muse-note]').forEach(node => {
