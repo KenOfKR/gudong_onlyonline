@@ -156,7 +156,29 @@
   <div class="muse-terminal-head"><strong>⌘ MUSE TERMINAL</strong><span id="museTerminalTurnAlert" class="muse-terminal-turn">終端機待命</span></div>
   <div id="museTerminalStatus" class="muse-terminal-status"></div>
   <div class="muse-terminal-grid">
-    <section class="muse-terminal-cell muse-terminal-seats-cell">
+    <div class="muse-terminal-left">
+      <section class="muse-terminal-cell muse-terminal-speech-cell muse-speech-composer" id="museSpeechComposer">
+      <h3>SPEECH COMPOSER／四步陳詞</h3>
+      <label for="museSpeechStep1">1／立場</label><textarea id="museSpeechStep1" rows="1" maxlength="100" placeholder="我對本輪的主要判斷…"></textarea>
+      <label for="museSpeechStep2">2／證據</label><textarea id="museSpeechStep2" rows="1" maxlength="100" placeholder="支持判斷的公開證據…"></textarea>
+      <label for="museSpeechStep3">3／推論</label><textarea id="museSpeechStep3" rows="1" maxlength="100" placeholder="證據如何支持你的判斷…"></textarea>
+      <label for="museSpeechStep4">4／保留（僅內部檢查）</label><textarea id="museSpeechStep4" rows="1" maxlength="100" placeholder="不確定之處／待核對事項…"></textarea>
+      <div class="row wrap"><button type="button" class="btn" id="museSpeechPreview" disabled>解析預覽</button><button type="button" class="btn red" id="museSpeechSend" disabled>送出 MUSE 陳詞</button></div>
+      <pre id="museSpeechParsePreview" class="muse-speech-preview" aria-live="polite">MUSE 陳詞模組載入後才可解析與送出；第四格只作內部檢查。</pre>
+    </section>
+      <section class="muse-terminal-cell muse-terminal-r3-cell muse-r3-checklist" id="museR3Checklist">
+      <h3>R3 INVENTORY／四盤送出檢核</h3><p class="xs">僅 MUSE 第三回合投票前啟用；缺項會在真正送出前硬性阻擋。</p>
+      <label for="museR3Pan1R1">盤1-R1 真偽</label><select id="museR3Pan1R1"><option value="">請選擇</option><option value="真">真</option><option value="贗">贗</option></select>
+      <label for="museR3Pan1R2">盤1-R2 真偽</label><select id="museR3Pan1R2"><option value="">請選擇</option><option value="真">真</option><option value="贗">贗</option></select>
+      <label for="museR3Pan2">盤2 對象</label><select id="museR3Pan2"><option value="">請選擇</option><option value="無">無</option></select>
+      <label for="museR3Pan3">盤3 查驗記錄</label><textarea id="museR3Pan3" rows="2" maxlength="400" placeholder="記錄本人可核對的查驗資料"></textarea>
+      <label for="museR3Pan4Budget">盤4 籌碼預算</label><input id="museR3Pan4Budget" type="number" min="0" step="1" placeholder="可用籌碼內的整數預算">
+      <label for="museR3Pan4Target">盤4 投放目標</label><select id="museR3Pan4Target"><option value="">請選擇</option></select>
+      <p id="museR3GateStatus" class="xs" aria-live="polite">等待第三回合投票。</p>
+    </section>
+    </div>
+    <div class="muse-terminal-center">
+      <section class="muse-terminal-cell muse-terminal-seats-cell">
       <h3>PUBLIC SEATS／八座</h3>
       <ol id="museTerminalSeats" class="muse-terminal-seat-list"></ol>
       <div class="muse-terminal-marker-tools">
@@ -176,34 +198,17 @@
       </div>
       <div class="muse-terminal-handoff"><b>交棒／獨立操作</b><div id="museTerminalHandoff">只有本人回合步驟 3 可交棒</div></div>
     </section>
-    <section class="muse-terminal-cell muse-terminal-flow-cell">
+    </div>
+    <div class="muse-terminal-right">
+      <section class="muse-terminal-cell muse-terminal-flow-cell">
       <h3>BEAST FLOW／獸首流水</h3>
       <div id="museTerminalBeasts" class="muse-terminal-beasts"></div>
     </section>
-    <section class="muse-terminal-cell muse-terminal-claims-cell">
+      <section class="muse-terminal-cell muse-terminal-claims-cell">
       <h3>PUBLIC CLAIMS／言行對照</h3>
       <ul id="museTerminalClaims" class="muse-terminal-list"></ul>
     </section>
-    <section class="muse-terminal-cell muse-terminal-speech-cell muse-speech-composer" id="museSpeechComposer">
-      <h3>SPEECH COMPOSER／四步陳詞</h3>
-      <label for="museSpeechStep1">1／立場</label><textarea id="museSpeechStep1" rows="1" maxlength="100" placeholder="我對本輪的主要判斷…"></textarea>
-      <label for="museSpeechStep2">2／證據</label><textarea id="museSpeechStep2" rows="1" maxlength="100" placeholder="支持判斷的公開證據…"></textarea>
-      <label for="museSpeechStep3">3／推論</label><textarea id="museSpeechStep3" rows="1" maxlength="100" placeholder="證據如何支持你的判斷…"></textarea>
-      <label for="museSpeechStep4">4／保留（僅內部檢查）</label><textarea id="museSpeechStep4" rows="1" maxlength="100" placeholder="不確定之處／待核對事項…"></textarea>
-      <div class="row wrap"><button type="button" class="btn" id="museSpeechPreview" disabled>解析預覽</button><button type="button" class="btn red" id="museSpeechSend" disabled>送出 MUSE 陳詞</button></div>
-      <pre id="museSpeechParsePreview" class="muse-speech-preview" aria-live="polite">MUSE 陳詞模組載入後才可解析與送出；第四格只作內部檢查。</pre>
-    </section>
-    <section class="muse-terminal-cell muse-terminal-r3-cell muse-r3-checklist" id="museR3Checklist">
-      <h3>R3 INVENTORY／四盤送出檢核</h3><p class="xs">僅 MUSE 第三回合投票前啟用；缺項會在真正送出前硬性阻擋。</p>
-      <label for="museR3Pan1R1">盤1-R1 真偽</label><select id="museR3Pan1R1"><option value="">請選擇</option><option value="真">真</option><option value="贗">贗</option></select>
-      <label for="museR3Pan1R2">盤1-R2 真偽</label><select id="museR3Pan1R2"><option value="">請選擇</option><option value="真">真</option><option value="贗">贗</option></select>
-      <label for="museR3Pan2">盤2 對象</label><select id="museR3Pan2"><option value="">請選擇</option><option value="無">無</option></select>
-      <label for="museR3Pan3">盤3 查驗記錄</label><textarea id="museR3Pan3" rows="2" maxlength="400" placeholder="記錄本人可核對的查驗資料"></textarea>
-      <label for="museR3Pan4Budget">盤4 籌碼預算</label><input id="museR3Pan4Budget" type="number" min="0" step="1" placeholder="可用籌碼內的整數預算">
-      <label for="museR3Pan4Target">盤4 投放目標</label><select id="museR3Pan4Target"><option value="">請選擇</option></select>
-      <p id="museR3GateStatus" class="xs" aria-live="polite">等待第三回合投票。</p>
-    </section>
-    <section class="muse-terminal-cell muse-terminal-ops-cell">
+      <section class="muse-terminal-cell muse-terminal-ops-cell">
       <h3>LEGAL COMMANDS／操作</h3>
       <ul id="museTerminalCommands" class="muse-terminal-list"></ul>
       <h3>FINAL IDENTIFICATIONS／終局指認</h3>
@@ -214,6 +219,7 @@
       <div class="muse-terminal-private"><button type="button" class="btn" data-muse-terminal-private aria-expanded="false">顯示本機私密筆記</button><span class="xs">內容預設遮蔽</span></div>
       <div id="museTerminalPrivateContent" class="muse-terminal-private-content" hidden><p id="museTerminalPrivateFacts">本人私密資料尚未讀取</p><textarea id="museTerminalNote" aria-label="本機私人筆記" placeholder="只存在本機，不會同步到房間。"></textarea></div>
     </section>
+    </div>
   </div>
   <div id="museTerminalMachine" class="muse-terminal-machine">MUSE/1 | waiting</div>
 </section>
