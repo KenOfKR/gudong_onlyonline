@@ -8,6 +8,7 @@ const { chromium } = require('playwright');
 const root = path.resolve(__dirname, '..');
 const outDir = path.join(__dirname, 'artifacts', 'v10-12-2-muse-rendered-evidence');
 const viewports = [
+  { name:'desktop-1366x650', width:1366, height:650 },
   { name:'desktop-1440x900', width:1440, height:900 },
   { name:'desktop-1280x800', width:1280, height:800 },
   { name:'desktop-1024x768', width:1024, height:768 }
@@ -208,6 +209,56 @@ function compare(a,b,label){
       if(!terminalLayout.terminalVisible||!terminalLayout.detailVisible)failures.push(vp.name+' MUSE terminal and retained panels must both be visible in-room');
       if(!(terminalLayout.terminal.bottom<=terminalLayout.detail.top&&terminalLayout.detail.bottom<=terminalLayout.columns.top))failures.push(vp.name+' terminal must be above the first retained detail panel, and all retained MUSE panels must end above the original room columns');
       if(terminalLayout.position==='fixed'||terminalLayout.position==='absolute')failures.push(vp.name+' retained panels must stay in normal document flow');
+      if(vp.name==='desktop-1366x650'){
+        await page.evaluate(()=>{
+          const board=document.getElementById('board'),terminal=document.getElementById('museTerminalTop');
+          board.dataset.myTurn='1';terminal.hidden=false;terminal.classList.add('is-my-turn');
+          document.getElementById('museTerminalTurnAlert').textContent='輪到你了！請完成陳詞';
+          document.getElementById('museTerminalStatus').innerHTML='<b>房 4536</b><b>v10.12.4</b><b>ONLINE</b><b>藍／MUSE甲／1座</b><b>R3/3</b><b>公開陳詞</b><b>輪到 #1 MUSE甲</b>';
+          document.getElementById('museTerminalSeats').innerHTML=Array.from({length:8},(_,i)=>'<li class="'+(i===0?'is-active is-me':'')+'"><b>'+(i+1)+'</b><i></i><span>'+(i===0?'MUSE甲':'玩家'+(i+1))+'</span><small>真人</small></li>').join('');
+          const send=document.getElementById('museSpeechSend');send.disabled=false;send.hidden=false;send.textContent='送出 MUSE 陳詞';
+        });
+        const turnShot=await page.evaluate(()=>{
+          const frame=document.querySelector('.muse-frame'),send=document.getElementById('museSpeechSend');
+          return {frameVisible:getComputedStyle(frame).display!=='none',sendVisible:getComputedStyle(send).display!=='none'&&!send.hidden,sendEnabled:!send.disabled};
+        });
+        assert.ok(turnShot.frameVisible&&turnShot.sendVisible&&turnShot.sendEnabled,'acceptance screenshot 1 must show the full MUSE perimeter and an enabled send button');
+        await page.screenshot({path:path.join(outDir,'muse-acceptance-1-my-turn-1366x650.png'),fullPage:true});
+
+        await page.evaluate(()=>{
+          const panel=document.getElementById('museR3Checklist'),status=document.getElementById('museR3GateStatus');
+          panel.hidden=false;panel.style.display='block';
+          ['museR3Pan1R1','museR3Pan1R2','museR3Pan2','museR3Pan3','museR3Pan4Budget','museR3Pan4Target'].forEach(id=>{const field=document.getElementById(id);if(field)field.value='';});
+          status.dataset.blocked='1';
+          status.textContent='送出已阻擋：缺項：盤1-R1 真偽、盤1-R2 真偽、盤2 對象、盤3 查驗記錄、盤4 籌碼預算、盤4 投放目標';
+        });
+        const r3Shot=await page.evaluate(()=>{
+          const panel=document.getElementById('museR3Checklist'),status=document.getElementById('museR3GateStatus');
+          return {visible:!panel.hidden&&getComputedStyle(panel).display!=='none',blocked:status.dataset.blocked==='1',text:status.textContent};
+        });
+        assert.ok(r3Shot.visible&&r3Shot.blocked&&r3Shot.text.includes('盤4 投放目標'),'acceptance screenshot 2 must show the persistent missing-field block');
+        await page.screenshot({path:path.join(outDir,'muse-acceptance-2-r3-blocked-1366x650.png'),fullPage:true});
+
+        await page.evaluate(()=>{
+          document.getElementById('museTerminalTop').classList.remove('is-my-turn');
+          document.getElementById('board').dataset.myTurn='0';
+          document.getElementById('museTerminalTurnAlert').textContent='終局結算／公開覆盤';
+          document.getElementById('museR3Checklist').hidden=true;
+          document.getElementById('museSpeechComposer').hidden=true;
+          document.getElementById('museTerminalBeasts').innerHTML='<span>1. 虎／封存</span><span>2. 馬／公開</span><span>3. 龍／公開</span><span>4. 雞／公開</span>';
+          document.getElementById('museTerminalClaims').innerHTML='<li><b>玩家1</b>／虎：宣稱真</li><li><b>玩家2</b>／馬：宣稱假</li>';
+          document.getElementById('museTerminalIdentifications').innerHTML='<li><b>玩家1</b> 指認 <b>老朝奉</b>（老朝奉）</li><li><b>玩家2</b> 指認 <b>方震</b>（方震）</li>';
+          document.getElementById('museTerminalCommands').innerHTML='<li>三回合查驗與票型已結算</li><li>終局指認公開</li>';
+          document.getElementById('museTerminalMargin').textContent='公開第一／第二差 2 票';
+          document.getElementById('museTerminalScore').textContent='總分 7 分｜6 分門檻：已達成';
+        });
+        const finalShot=await page.evaluate(()=>{
+          const text=['museTerminalBeasts','museTerminalIdentifications','museTerminalScore'].map(id=>document.getElementById(id).textContent).join(' ');
+          return {hasFlow:text.includes('虎')&&text.includes('馬'),hasIdentification:text.includes('老朝奉')&&text.includes('方震'),hasScore:text.includes('總分 7 分'),hasThreshold:text.includes('6 分門檻：已達成')};
+        });
+        assert.ok(finalShot.hasFlow&&finalShot.hasIdentification&&finalShot.hasScore&&finalShot.hasThreshold,'acceptance screenshot 3 must contain beast flow, final identification, total score and threshold');
+        await page.screenshot({path:path.join(outDir,'muse-acceptance-3-gameover-summary-1366x650.png'),fullPage:true});
+      }
       await page.screenshot({path:path.join(outDir,vp.name+'-muse-room-terminal.png'),fullPage:true});
       evidence.viewports.push({viewport:vp,states,galleryToggle,frame,terminalLayout,media,failures});
       evidence.frame[vp.name]=frame;
