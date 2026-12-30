@@ -21,7 +21,10 @@ const selectors = {
   colL: '#colL', colC: '#colC', colR: '#colR', intel: '#intel',
   markers: '#chainMarkerCard', votes: '#voteCard',
   centerPanel: '#colC > .panel:first-child', oval: '#oval',
-  console: '#console', speech: '#speechPanel', speechLog: '#speechLogPanel'
+  console: '#console', speech: '#speechPanel', speechLog: '#speechLogPanel',
+  museConsole: '#museConsole', museSeatsCell: '#museConsole .muse-seats-cell',
+  museSeats: '#museSeats', museNotesCell: '#museConsole .muse-notes-cell',
+  museNotebook: '#museNotebook', museVoteType: '#museVoteType', museVote: '#museVote'
 };
 
 function startServer() {
@@ -96,6 +99,11 @@ async function measure(page) {
       };
     }
     const cols = document.querySelector('#board > .cols');
+    const colsRect = cols.getBoundingClientRect();
+    const museConsole = document.getElementById('museConsole').getBoundingClientRect();
+    result.museConsoleAfterRoom = museConsole.top >= colsRect.bottom - 1;
+    result.museSeatCount = document.querySelectorAll('#museSeats .muse-seat-card').length;
+    result.museNotebookInNotesCell = document.getElementById('museNotebook').parentElement.classList.contains('muse-notes-cell');
     result.gridColumns = getComputedStyle(cols).gridTemplateColumns.split(' ').map(Number).filter(Number.isFinite).map(round);
     result.gridRows = getComputedStyle(cols).gridTemplateRows.split(' ').map(Number).filter(Number.isFinite).map(round);
     return result;
@@ -106,6 +114,7 @@ function round(value) { return Math.round(value * 100) / 100; }
 function compare(human, muse) {
   const failures = [];
   for (const key of Object.keys(selectors)) {
+    if (key.startsWith('muse')) continue;
     const a = human[key], b = muse[key];
     if (!a || !b) { failures.push(key + ': missing in one mode'); continue; }
     if (a.visible !== b.visible) { failures.push(key + ': visibility differs (' + a.visible + ' vs ' + b.visible + ')'); continue; }
@@ -148,6 +157,13 @@ function compare(human, muse) {
       await prepare(page, true);
       const muse = await measure(page);
       const failures = compare(human, muse);
+      if (!muse.museConsole.visible) failures.push('MUSE console is not visible in MUSE mode');
+      if (!muse.museConsoleAfterRoom) failures.push('MUSE console overlaps or precedes the human room panels');
+      if (Math.abs(muse.museConsole.width - muse.cols.width) > 2) failures.push('MUSE console width does not match the human room content width');
+      if (muse.museSeatCount !== 8) failures.push('MUSE seat region must render exactly eight seats');
+      if (!muse.museSeats.visible || !muse.museSeatsCell.visible) failures.push('MUSE eight-seat panel is not visible');
+      if (!muse.museNotebook.visible || !muse.museNotesCell.visible || !muse.museVoteType.visible) failures.push('MUSE notes/vote-type region is not visible');
+      if (!muse.museNotebookInNotesCell) failures.push('MUSE notebook must remain inside the dashboard notes cell');
       measurements.viewports.push({ ...viewport, human, muse, failures });
       fs.mkdirSync(outDir, { recursive:true });
       fs.writeFileSync(outFile, JSON.stringify(measurements, null, 2));
