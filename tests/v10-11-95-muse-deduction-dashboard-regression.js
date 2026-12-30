@@ -1,0 +1,81 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+const board = read('js/ui/board.js');
+const html = read('index.html');
+const css = read('css/style.css');
+const home = read('js/ui/home.js');
+const speech = read('js/ui/speech.js');
+const config = read('js/config.js');
+const sw = read('sw.js');
+const version = read('VERSION.txt').trim();
+
+assert.equal(version, '10.11.95');
+assert.match(config, /VERSION:\s*'10\.11\.95'/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.11\.95/);
+assert.match(sw, /gudong-v10\.11\.95-shell/);
+
+// All new dashboard selectors are MUSE-scoped; human selectors and layout remain untouched.
+const v95Css = css.slice(css.indexOf('/* v10.11.95 — MUSE-only deduction dashboard.'));
+assert(v95Css.length > 0, 'MUSE v95 CSS block must exist');
+assert(!/(^|\n)\s*(?!body\.muse-mode)(?:#muse|\.muse-seat|\.muse-beast|\.muse-claim|\.muse-vote|\.muse-effect)/.test(v95Css),
+  'new dashboard CSS must be scoped to MUSE mode');
+assert.match(board, /!document\.body\.classList\.contains\('muse-mode'\)/,
+  'dashboard rendering must stop outside MUSE mode');
+assert.match(board, /data-muse-suspect-scope/);
+assert.match(board, /gudong:muse-seat-suspicion:v1:/);
+assert.match(board, /GD\.store\.set\(key, marks\)/,
+  'seat suspicion marks must be local and must not write to room state');
+assert.match(board, /U\.colorOf\(player\)/);
+assert.match(board, /muse-seat-name/);
+
+// Claims are read from attributed speaker claims and placed on the matching beast, not inferred from truth.
+assert.match(board, /speech\.p\.speakerClaims/);
+assert.match(board, /claimByBeast\[claim\.beast\]\.push/);
+assert.match(board, /muse-beast-claim/);
+assert.match(board, /未提出獸首真假宣稱/);
+assert.match(board, /gudong:muse-speech-note:v1:/);
+assert.match(board, /<details class="muse-private-annotation">/);
+assert.match(home, /gudong:muse-speech-note:v1:/);
+assert.match(home, /GD\.store\.set\(key, \{ \.\.\.current, \.\.\.patch, updatedAt: Date\.now\(\) \}\)/);
+
+// Counts are displayed only from finalized public voteResults; live ballots remain private.
+assert.match(board, /const results = rd && rd\.voteResults/);
+assert.match(board, /results\.rank1\.votes/);
+assert.match(board, /results\.rank2\.votes/);
+assert.match(board, /const margin = Math\.max\(0, firstVotes - secondVotes\)/);
+assert.match(board, /個人票單與即時票數保密/);
+const museRenderer = board.slice(board.indexOf('function renderMuseTerminal'), board.indexOf('function renderIntel'));
+assert.doesNotMatch(museRenderer, /rd\.votes\[/, 'MUSE dashboard must not inspect individual ballots');
+
+// Ability effects have separate labels and respect delayed ambush privacy.
+assert.match(museRenderer, /rd\.blockedBeast/);
+assert.match(museRenderer, /Rules\.isBlind\(me\)/);
+assert.match(museRenderer, /rd\.laoActive/);
+assert.match(museRenderer, /其他玩家狀態不公開/);
+assert.doesNotMatch(museRenderer, /pendingImmediateAmbush|pendingAmbushTiming/,
+  'delayed ambush queue must not be exposed to other seats');
+
+// Existing round-order shortcut logic is preserved.
+assert.match(speech, /\.map\(beast => String\(beast && beast\.name \|\| ''\)\.trim\(\)/);
+assert.match(speech, /gameHasStarted && curRd && Array\.isArray\(curRd\.beasts\)/);
+
+// MUSE panel structure includes every requested information region.
+for (const id of ['museSeats','museBeasts','museClaims','museVote','museEffects','museMarkers']) {
+  assert(html.includes('id="' + id + '"'), 'missing MUSE region: ' + id);
+}
+assert.match(html, /id="museNotebook"/);
+assert.match(html, /id="museVoteType"/);
+assert.match(html, /id="museVoteMemo"/);
+assert.match(css, /body\.muse-mode #museConsole \.muse-grid/);
+assert.match(css, /body\.muse-mode #museSeats/);
+assert.match(css, /body\.muse-mode \.muse-effect-row/);
+
+// The existing MUSE annotation listener is rooted in the MUSE console and writes browser-local state only.
+const annotationHandler = home.slice(home.indexOf('const museAnnotationRoot'), home.indexOf('// Private MUSE notes'));
+assert.match(annotationHandler, /UI\.byId\('museConsole'\)/);
+assert.match(annotationHandler, /GD\.store\.set/);
+assert.doesNotMatch(annotationHandler, /Net\.act|Engine\./);
+console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
