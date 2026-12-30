@@ -137,7 +137,7 @@ assert(/已知贗品：零票；沒把握：一票；R3：留意跳邊/.test(idx
 assert(/museTurnWho/.test(board) && /museTodoGate/.test(board) && /currentSpeakerId/.test(board), 'MUSE operator strip must resolve live turn owner and action gate');
 
 assert(/class="muse-frame"/.test(idx) && /muse-frame-top/.test(idx) && /muse-frame-right/.test(idx) && /muse-frame-bottom/.test(idx) && /muse-frame-left/.test(idx), 'MUSE frame must repeat the identity text along all four edges');
-assert(/:has\\(#board\\[data-my-turn="1"\\]\\) \\.muse-frame/.test(css) && /color:#ff3434/.test(css) && /museTurnRedAlert/.test(css), 'MUSE active turn must flash red text around the full frame');
+assert(css.includes('body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame') && css.includes('color:#ff3434') && css.includes('museTurnRedAlert'), 'MUSE active turn must flash red text around the full frame');
 
 assert(/flatMap\(speechRound/.test(board) && /muse-speech-note:v1/.test(board) && /actorIsBot/.test(board) && /data-muse-speech-stance/.test(board), 'MUSE must render annotations for human speech entries and exclude bots');
 assert(/data-muse-speech-tag/.test(board) && /data-muse-speech-note/.test(board) && /宣稱/.test(board) && /嫌疑/.test(board) && /待核/.test(board), 'human speech annotations must support stance, claim, suspicion, pending-check tags and notes');
@@ -145,9 +145,9 @@ assert(/saveSpeechAnnotation/.test(home) && /gudong:muse-speech-note:v1:/.test(h
 assert(/muse-speech-annotation/.test(css) && /muse-claim-entry/.test(css), 'MUSE speech annotation controls must be styled and legible');
 
 
-assert(/v10\\.11\\.93 MUSE complete high-contrast skin/.test(css), 'MUSE theme must include the complete high-contrast pass');
+assert(css.includes('v10.11.93 MUSE complete high-contrast skin'), 'MUSE theme must include the complete high-contrast pass');
 assert(/#home :is\(\.mute,\.xs,\.sm,\.sub,\.hint,\.help,\.desc,\[class\*="hint"\],\[class\*="help"\]\)/.test(css), 'MUSE home hints and helper text must stay readable');
-assert(/:has\\(#board\\[data-my-turn="1"\\]\\) \\.muse-frame-edge/.test(css), 'MUSE perimeter lettering must flash red during the active turn');
+assert(css.includes('body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge'), 'MUSE perimeter lettering must flash red during the active turn');
 assert(/focus-visible/.test(css) && /outline:3px solid #fff1a8/.test(css), 'MUSE controls must retain visible high-contrast keyboard focus');
 
 
