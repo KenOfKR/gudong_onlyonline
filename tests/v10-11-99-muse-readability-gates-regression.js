@@ -8,7 +8,7 @@ const board = read('js/ui/board.js');
 const html = read('index.html');
 const config = read('js/config.js');
 const sw = read('sw.js');
-assert.equal(read('VERSION.txt').trim(), '10.11.100');
+assert.equal(read('VERSION.txt').trim(), '10.11.101');
 assert.match(config, /VERSION:\s*'10\.11\.100'/);
 assert.match(html, /css\/style\.css\?v=10\.11\.100/);
 assert.match(sw, /gudong-v10\.11\.100-shell/);
