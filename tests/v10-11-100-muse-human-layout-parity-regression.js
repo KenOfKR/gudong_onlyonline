@@ -17,7 +17,7 @@ assert.match(sw, /gudong-v10\.11\.100-shell/);
 // The reference geometry is the human UI's original 3:5:4 board and 5:7 lobby.
 const humanCss = css.slice(0, css.indexOf('/* MUSE terminal skin'));
 assert.match(humanCss, /\.cols \{[^}]*grid-template-columns:\s*3fr\s+5fr\s+4fr/s);
-assert.match(humanCss, /#home \{ grid-template-columns:minmax\(0,5fr\) minmax\(0,7fr\) \}/);
+assert.match(humanCss, /#home \\{ grid-template-columns:minmax\\(0,5fr\\) minmax\\(0,7fr\\); \\}/);
 
 // 1. MUSE desktop panels must use the same 3:5:4 columns, not the old custom ratio.
 const parityStart = css.indexOf('/* v10.11.100 — match human-panel geometry');
