@@ -210,6 +210,12 @@ function compare(a,b,label){
       if(!(terminalLayout.terminal.bottom<=terminalLayout.detail.top&&terminalLayout.detail.bottom<=terminalLayout.columns.top))failures.push(vp.name+' terminal must be above the first retained detail panel, and all retained MUSE panels must end above the original room columns');
       if(terminalLayout.position==='fixed'||terminalLayout.position==='absolute')failures.push(vp.name+' retained panels must stay in normal document flow');
       if(vp.name==='desktop-1366x650'){
+        const compactFit=await page.evaluate(()=>{
+          const terminal=document.getElementById('museTerminalTop'),style=getComputedStyle(terminal);
+          return {maxHeight:style.maxHeight,overflowY:style.overflowY,scrollHeight:terminal.scrollHeight,clientHeight:terminal.clientHeight};
+        });
+        assert.equal(compactFit.maxHeight,'none','1366x650 MUSE terminal must fit without a fixed inner-height cap');
+        assert.ok(compactFit.scrollHeight<=compactFit.clientHeight+1,'1366x650 MUSE terminal must not require inner scrolling');
         await page.evaluate(()=>{
           const board=document.getElementById('board'),terminal=document.getElementById('museTerminalTop');
           board.dataset.myTurn='1';terminal.hidden=false;terminal.classList.add('is-my-turn');
