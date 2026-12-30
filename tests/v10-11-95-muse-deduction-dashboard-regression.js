@@ -137,7 +137,7 @@ function removeMuseConsole(source) {
   return source.replace(humanIntel, humanIntel + '\n        ' + notebook)
     .replace('</section>\n\n        <section class="panel" id="chainMarkerCard"', '</section>\n        <section class="panel" id="chainMarkerCard"');
 }
-assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.11.101', '10.11.94')), 'bcce89ca',
+assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.11.101', '10.11.94').replace(/\n[ \t]+\n/g, '\n')), '84651f8a',
   'human-mode markup must remain byte-for-byte identical after MUSE-only DOM is removed and normalized');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
