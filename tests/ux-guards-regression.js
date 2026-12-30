@@ -145,7 +145,7 @@ assert(/roundSpeeches = rd && Array\.isArray\(rd\.speeches\)/.test(board) && /mu
 assert(/data-muse-speech-tag/.test(board) && /data-muse-speech-note/.test(board) && /宣稱/.test(board) && /嫌疑/.test(board) && /待核/.test(board), 'human speech annotations must support stance, claim, suspicion, pending-check tags and notes');
 assert(/saveSpeechAnnotation/.test(homeMuse) && /gudong:muse-speech-note:v1:/.test(homeMuse) && /updatedAt: Date\.now\(\)/.test(homeMuse), 'speech annotations must persist locally by stable speech key');
 assert(/body\.muse-mode \.muse-speech-annotation/.test(css), 'MUSE speech annotations must share the electric-circuit theme');
-assert(!css.includes('body.muse-mode #board > .cols') && !css.includes('body.muse-mode #home #gPortrait'), 'MUSE must not define independent room or portrait geometry');
+assert(!css.includes('body.muse-mode #board > .cols') && !css.includes('body.muse-mode #home:not([hidden])'), 'MUSE must not define independent room or portrait geometry');
 assert(idx.includes('class="muse-frame-edge muse-frame-top"') && idx.includes('class="muse-frame-edge muse-frame-right"') && idx.includes('class="muse-frame-edge muse-frame-bottom"') && idx.includes('class="muse-frame-edge muse-frame-left"'), 'all four perimeter labels must use the positioned edge class');
 assert(/markerData = GD\.store\.get\(chainMarkKey\(room, markerOwner\)/.test(board), 'MUSE marker ledger must read current user local marker data');
 
