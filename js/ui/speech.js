@@ -388,7 +388,7 @@
     if (publishingSubtitle) return;
 
     let text = String(input && input.value || '').trim();
-    if (document.body.classList.contains('muse-mode')) {
+    if (typeof document !== 'undefined' && document.body && document.body.classList.contains('muse-mode')) {
       const safeText = maskMusePrivateSubtitle(text, me);
       if (safeText !== text) UI.toast('公開前已自動遮蔽可辨識的本人私密字詞。', 'warn');
       text = safeText;
