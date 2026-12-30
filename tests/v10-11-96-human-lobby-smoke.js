@@ -12,7 +12,7 @@ assert(showHome.includes("GD.store.set('gudong:muse-mode:v1', false)"));
 assert(showHome.indexOf('classList.remove')<showHome.indexOf("UI.show('home', true)"));
 const theme=css.slice(css.indexOf('/* v10.12.1 MUSE rebuild'));
 assert(!theme.includes('body.muse-mode #home:not([hidden])'));
-assert(!theme.includes('body.muse-mode #home #gPortrait'));
+assert(theme.includes('body.muse-mode #home #gPortrait') && !theme.includes('\n#home #gPortrait'), 'MUSE portrait fit must be scoped to MUSE and leave the human portrait rules untouched');
 assert(!theme.includes('body.muse-mode #board > .cols'));
 assert.match(home,/applyMuseMode\(GD\.store\.get\(MUSE_MODE_KEY, false\) === true\)/);
 console.log('v10-11-96 human lobby unchanged smoke: PASS');
