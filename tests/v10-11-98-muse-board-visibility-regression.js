@@ -4,7 +4,7 @@ const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 const css=read('css/style.css'),html=read('index.html'),home=read('js/ui/home.js'),board=read('js/ui/board.js');
 assert.match(html,/<main id="home">/);assert.match(html,/<section id="board" hidden/);
 assert.match(html,/id="museConsole"[^>]*hidden/);
-assert.match(html,/id="museConsoleToggle"[^>]*hidden/);
+assert(!html.includes('id="museConsoleToggle"'),'MUSE drawer control must not exist in the human DOM');
 const start=home.indexOf('const applyMuseMode = enabled => {'),end=home.indexOf("\n  const syncMuseDrawerButton",start);
 assert(start>=0&&end>start,'mode applier must exist');
 const names=new Set(),body={classList:{toggle(n,v){v?names.add(n):names.delete(n)},remove(n){names.delete(n)},contains(n){return names.has(n)}}};
