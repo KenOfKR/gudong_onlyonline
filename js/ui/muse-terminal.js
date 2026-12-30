@@ -54,8 +54,8 @@
         titleFlash = !titleFlash;
         document.title = titleFlash ? '🔴 輪到你了！' : museTitle();
       }, 650);
-    } else if (!mine && titleTimer) {
-      clearInterval(titleTimer);
+    } else if (!mine) {
+      if (titleTimer) clearInterval(titleTimer);
       titleTimer = null;
       titleFlash = false;
       document.title = museTitle();
