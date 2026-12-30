@@ -26,6 +26,7 @@ const rules = fs.readFileSync(
 
 global.window = global;
 global.self = global;
+global.firebase = firebase;
 global.BroadcastChannel = undefined;
 const session = new Map();
 global.sessionStorage = {
