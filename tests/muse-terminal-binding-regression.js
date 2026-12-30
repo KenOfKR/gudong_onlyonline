@@ -1,0 +1,110 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+
+function element(id) {
+  return {
+    id, dataset:{}, disabled:false, value:'', textContent:'', innerHTML:'',
+    listeners:{}, classList:{toggle(){}},
+    addEventListener(type, handler) {
+      (this.listeners[type] ||= []).push(handler);
+    },
+    dispatch(type) {
+      for (const handler of this.listeners[type] || []) handler({target:this, preventDefault(){}, stopPropagation(){}});
+    }
+  };
+}
+
+// Runtime regression: repeated renders must not multiply preview/send handlers.
+// If the MUSE module is absent, the send control remains disabled and cannot fall
+// back to the shared human draft/send path.
+const terminalSource = read('js/ui/muse-terminal.js');
+const root = element('museTerminalTop');
+const preview = element('museSpeechPreview');
+const send = element('museSpeechSend');
+const previewText = element('museSpeechParsePreview');
+const elements = {museTerminalTop:root,museSpeechPreview:preview,museSpeechSend:send,museSpeechParsePreview:previewText};
+const room = {roomId:'4536',gameId:'g1',status:'discussion',currentSpeakerId:'p2',players:[]};
+const me = {id:'p1',name:'甲',seatIndex:0};
+const view = {
+  seats:[{id:'p1',seat:1,name:'甲',away:false,bot:false},{id:'p2',seat:2,name:'乙',away:false,bot:false}],
+  beasts:[],speeches:[],results:null
+};
+const GD = {
+  CONFIG:{VERSION:'10.12.4'},
+  Net:{myId:'p1',room:()=>room,mode:()=> 'online'},
+  UI:{
+    byId:id=>elements[id] || null,
+    html(){},text(){},me:()=>me
+  },
+  U:{esc:value=>String(value),colorOf:()=>({short:'藍',name:'藍色'})},
+  MuseTerminalContract:{seatView:()=>view,frameKey:()=> 'frame-1'},
+  store:{get:()=>'',set(){}}
+};
+const document = {body:{classList:{contains:name=>name==='muse-mode'}},title:'test',activeElement:null};
+const window = {GD};
+vm.runInNewContext(terminalSource,{window,document,setInterval:()=>1,clearInterval(){}});
+for (let i=0;i<5;i++) window.GD.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{}});
+assert.equal((preview.listeners.click || []).length,1,'preview handler must be bound exactly once across repeated renders');
+assert.equal((send.listeners.click || []).length,1,'send handler must be bound exactly once across repeated renders');
+assert.equal(send.disabled,true,'send must be disabled until the dedicated MUSE speech module is available');
+let submits=0, previews=0;
+send.dispatch('click');
+assert.equal(submits,0,'missing MUSE module must not send or fall back to human speech');
+assert.equal(send.disabled,true,'missing MUSE module must remain fail-closed');
+window.GD.MuseSpeech={
+  previewSpeech(){previews++;return {ok:true,publicText:'立場。證據。推論。',blockers:[],warnings:[]};},
+  submitSpeech(button){assert.equal(button,send);submits++;}
+};
+window.GD.MuseTerminalSpeechReady();
+assert.equal(send.disabled,false,'MUSE module readiness should enable the dedicated send control');
+preview.dispatch('click');
+send.dispatch('click');
+assert.equal(previews,1,'one preview click must produce exactly one parse');
+assert.equal(submits,1,'one send click must invoke exactly one dedicated MUSE submit');
+
+// Execute the actual MUSE speech module with four fields. XYZ is the fourth,
+// internal-only field: it must not enter the public output or shared human draft.
+const speechSource = read('js/ui/muse-speech.js');
+const fields = {
+  museSpeechStep1:{value:'立場'},museSpeechStep2:{value:'證據'},
+  museSpeechStep3:{value:'推論'},museSpeechStep4:{value:'XYZ'},
+  draft:{value:'human draft'}
+};
+const publicRoom = {roomId:'4536',gameId:'g1',status:'discussion',currentSpeakerId:'p1'};
+const publicMe = {id:'p1',name:'甲',role:'角色A'};
+let sentPayload = null;
+const speechGD = {
+  MuseTerminalContract:{
+    maskPrivateText:text=>text,
+    scanSpeech:()=>({ok:true,blockers:[],warnings:[]}),
+    frameKey:()=> 'frame-2'
+  },
+  UI:{me:()=>publicMe,toast(){},on(){}},
+  Net:{
+    myId:'p1',room:()=>publicRoom,
+    async act(callback){callback(publicRoom);return true;}
+  },
+  Engine:{speak(_room,_id,payload){sentPayload=payload;return true;}}
+};
+const speechDocument = {
+  body:{classList:{contains:name=>name==='muse-mode'}},
+  getElementById:id=>fields[id] || null,
+  addEventListener(){},
+  activeElement:null
+};
+const speechWindow = {GD:speechGD,confirm:()=>true};
+vm.runInNewContext(speechSource,{window:speechWindow,document:speechDocument});
+const previewResult = speechWindow.GD.MuseSpeech.previewSpeech();
+assert.equal(previewResult.publicText,'立場。證據。推論。','public preview must merge only the first three fields');
+assert.equal(previewResult.publicText.includes('XYZ'),false,'fourth field must never enter public preview');
+(async()=>{
+  await speechWindow.GD.MuseSpeech.submitSpeech(element('send'));
+  assert.ok(sentPayload && sentPayload.text === '立場。證據。推論。','actual MUSE submit must send only the first three fields');
+  assert.equal(JSON.stringify(sentPayload).includes('XYZ'),false,'fourth field must never enter public payload');
+  assert.equal(fields.draft.value,'human draft','MUSE private field must never overwrite the human draft');
+  console.log('MUSE speech binding / fail-closed / fourth-field privacy regression: PASS');
+})().catch(error=>{console.error(error);process.exitCode=1;});
