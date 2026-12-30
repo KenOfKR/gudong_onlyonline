@@ -595,6 +595,7 @@
     });
   }
 
+  // Private MUSE notes and speech annotations use only GD.store (browser-local); never Net/Engine room payloads.
   const MUSE_MODE_KEY = 'gudong:muse-mode:v1';
   const applyMuseMode = enabled => {
     document.body.classList.toggle('muse-mode', !!enabled);
@@ -606,7 +607,13 @@
   };
   UI.on('museMode', () => { const enabled = !document.body.classList.contains('muse-mode'); GD.store.set(MUSE_MODE_KEY, enabled); applyMuseMode(enabled); });
   UI.on('musePrivate', () => { document.body.classList.toggle('muse-private-open'); const button = document.querySelector('[data-act="musePrivate"]'); if (button) button.textContent = document.body.classList.contains('muse-private-open') ? '▾ 收起私密資料' : '▸ 私密資料（僅本機顯示）'; });
-  document.querySelectorAll('[data-muse-note]').forEach(node => node.addEventListener('input', () => GD.store.set('gudong:muse-note:'+node.dataset.museNote, node.value)));
+  document.querySelectorAll('[data-muse-note]').forEach(node => {
+    const key = 'gudong:muse-note:' + node.dataset.museNote;
+    node.addEventListener('input', () => {
+      if (!document.body.classList.contains('muse-mode')) return;
+      GD.store.set(key, node.value);
+    });
+  });
   UI.on('auth', () => {
     if (Net.user) {
       UI.modal(`<div class="panel-h"><span class="lg">Google 帳號</span><button class="btn red" data-act="close">✕</button></div>

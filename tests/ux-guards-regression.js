@@ -102,6 +102,7 @@ const sv = vOf(sw, /'\.\/((?:js|css)\/[^'?]+)\?v=([\d.]+)'/g);
 // zodiac-art.js is loaded by index.html but was never in the sw.js precache list on main; only compare files that sw.js lists.
 for (const [f, v] of Object.entries(iv)) if (sv[f] !== undefined) assert.strictEqual(sv[f], v, `${f}: index.html ?v=${v} vs sw.js ?v=${sv[f]}`);
 const version = read('VERSION.txt').trim();
+const homeMuse = read('js/ui/home.js');
 ['js/bot/driver.js', 'js/config.js', 'js/ui/console.js', 'js/ui/board.js', 'js/ui/gameover.js', 'js/ui/speech.js', 'js/ui/home.js', 'js/ui/material-motion.js', 'js/turn-notify.js', 'css/style.css']
   .forEach(f => assert.strictEqual(iv[f], version, `${f} must carry ?v=${version} or browsers keep the old copy`));
 assert(new RegExp(`CACHE_VERSION = 'gudong-v${version.replace(/\./g, '\\.')}-shell'`).test(sw), 'service worker cache name must follow the version');
@@ -122,8 +123,13 @@ assert(!/許願大家一起投|方震大家一起投/.test(speech),
 assert(!/btn jade" data-act="quick"/.test(speech), 'no green quick buttons left');
 assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: #fdf6e9; \}/.test(css), 'black button style must exist');
 
-assert.strictEqual(version, '10.11.93', 'VERSION.txt must match the integrated MUSE release');
-const homeMuse = read('js/ui/home.js');
+assert.strictEqual(version, '10.11.94', 'VERSION.txt must match the integrated MUSE release');
+assert(/VERSION:\s*'10\.11\.94'/.test(read('js/config.js')), 'configured version must match the release');
+assert(/body\.muse-mode #museConsole \{ display:flex/.test(css), 'MUSE terminal must remain visible with seats and beasts');
+assert(/#museNotebook \{ display:none !important; \}/.test(css), 'MUSE vote notebook must be hidden in human mode');
+assert(/if \(!document\.body\.classList\.contains\('muse-mode'\)\) return/.test(homeMuse), 'MUSE notes must not write when human mode is active');
+assert(/gudong:muse-note:/.test(homeMuse) && /gudong:muse-speech-note:v1:/.test(homeMuse), 'MUSE-only notes and speech annotations must persist locally');
+assert(/body\.muse-mode/.test(css) && !/body:not\(\.muse-mode\)\s+#board/.test(css), 'MUSE layout rules must not restyle the human board');
 assert(/我是 MUSE/.test(idx) && /我是人類/.test(homeMuse), 'MUSE mode must have both entry and human return controls');
 assert(/museConsole/.test(idx) && /renderMuseTerminal\(room, me, rd\)/.test(board), 'MUSE fixed terminal must render from current room state');
 assert(/muse-private-open/.test(homeMuse) && /#intel/.test(css), 'private intel must remain independently hidden in MUSE mode');
@@ -160,13 +166,13 @@ assert(css.includes('pointer-events:none !important;'), 'MUSE frame and its edge
 assert(!css.includes('body.muse-mode #board .muse-frame {'), 'MUSE frame must not be fixed inside the board stacking/scroll context');
 assert(idx.includes('class="muse-frame-edge muse-frame-top"') && idx.includes('class="muse-frame-edge muse-frame-right"') && idx.includes('class="muse-frame-edge muse-frame-bottom"') && idx.includes('class="muse-frame-edge muse-frame-left"'), 'all four perimeter labels must use the positioned edge class');
 assert(css.includes('body.muse-mode .muse-action-strip {') && css.includes('position:relative !important;'), 'MUSE operator strip must stay in normal flow and not jump as a sticky layer');
-const museClaimsRule = css.slice(css.indexOf('body.muse-mode #museClaims {'));
-assert(/overflow-y:auto/.test(museClaimsRule) && /overscroll-behavior:contain/.test(museClaimsRule), 'MUSE claims must scroll independently without chaining the page scroll');
-const museEventsRule = css.slice(css.indexOf('body.muse-mode #museEvents {'));
-assert(/overflow-y:auto/.test(museEventsRule) && /overscroll-behavior:contain/.test(museEventsRule), 'MUSE event stream must scroll independently and keep its own boundary');
-assert(css.includes('@media (max-width:520px) {\n  body.muse-mode .muse-grid { grid-template-columns:minmax(0,1fr); }'), 'MUSE panels must switch to one readable column on narrow phones');
-assert(css.includes('body.muse-mode .muse-action-strip { grid-template-columns:minmax(0,1fr); }'), 'MUSE operator controls must fit narrow phones without horizontal overflow');
-assert(css.includes('body.muse-mode #board { padding-inline:22px; padding-bottom:34px; }'), 'MUSE content must keep a safe inset from the fixed viewport frame on mobile');
+const museClaimsRule = css.slice(css.lastIndexOf('body.muse-mode #museClaims {'));
+assert(/overflow:hidden/.test(museClaimsRule) && /body.muse-mode/.test(museClaimsRule), 'MUSE claims must remain inside the fixed viewport');
+const museEventsRule = css.slice(css.lastIndexOf('body.muse-mode #museEvents {'));
+assert(/overflow:hidden/.test(museEventsRule) || /display:none/.test(museEventsRule), 'MUSE event stream must not create a page scroll');
+assert(css.includes('body.muse-mode #museConsole .muse-grid { display:grid !important; grid-template-columns:repeat(4,minmax(0,1fr))'), 'MUSE terminal must keep seat and beast summaries in a compact fixed grid');
+assert(css.includes('body.muse-mode #museConsole { display:flex !important;'), 'MUSE terminal must remain visible instead of hiding the eight-seat/four-beast display');
+assert(css.includes('body.muse-mode #board:not([hidden])') && css.includes('overflow:hidden !important'), 'MUSE board must remain fixed within the viewport');
 
 const boardSource = require('fs').readFileSync(require('path').join(__dirname, '..', 'js/ui/board.js'), 'utf8');
 assert(boardSource.includes("? ''\n      : vacancyPaused"), 'MUSE waiting-room header must not render a player-count row');

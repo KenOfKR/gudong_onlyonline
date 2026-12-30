@@ -1621,3 +1621,87 @@ body.muse-mode .muse-console { position:relative !important; top:auto !important
 body.muse-mode .muse-cell { position:relative !important; top:auto !important; transform:none !important; overflow-anchor:none; }
 body.muse-mode #museClaims,
 body.muse-mode #museEvents { overscroll-behavior-y:contain; scrollbar-gutter:stable both-edges; overflow-x:hidden; }
+
+/* v10.11.94 MUSE-only viewport workspace and local-only vote notebook. */
+#museNotebook { display:none !important; }
+body.muse-mode #museNotebook { display:flex !important; }
+body.muse-mode { height:100vh !important; height:100dvh !important; min-height:0 !important; overflow:hidden !important; overscroll-behavior:none !important; }
+body.muse-mode header.top { min-height:0 !important; height:clamp(42px,6.2dvh,58px) !important; padding:3px 14px !important; gap:8px !important; overflow:hidden !important; }
+body.muse-mode header.top h1 { font-size:clamp(14px,1.35vw,19px) !important; margin:0 !important; }
+body.muse-mode header.top .sub { display:none !important; }
+body.muse-mode header.top .btn { min-height:30px !important; padding:4px 8px !important; font-size:clamp(10px,.8vw,12px) !important; }
+body.muse-mode #home { display:none !important; }
+body.muse-mode #board:not([hidden]) { box-sizing:border-box !important; height:calc(100dvh - clamp(42px,6.2dvh,58px)) !important; min-height:0 !important; max-height:calc(100dvh - clamp(42px,6.2dvh,58px)) !important; padding:18px 24px 18px !important; margin:0 !important; overflow:hidden !important; display:grid !important; grid-template-rows:auto auto minmax(150px,32dvh) minmax(0,1fr) !important; gap:5px !important; }
+body.muse-mode #board > .bar, body.muse-mode #board > .mtabs { margin:0 !important; min-height:0 !important; }
+body.muse-mode #board > .bar { padding:4px 8px !important; }
+body.muse-mode #board > .mtabs { padding:2px !important; }
+body.muse-mode #board > .mtabs .btn { min-height:28px !important; padding:3px 8px !important; }
+body.muse-mode #museConsole { display:flex !important; flex-direction:column !important; min-height:0 !important; height:32dvh !important; max-height:32dvh !important; overflow:hidden !important; padding:5px !important; gap:4px !important; }
+body.muse-mode #museConsole .muse-console-head { flex:0 0 auto !important; padding:2px 6px !important; font-size:11px !important; }
+body.muse-mode #museConsole .muse-action-strip { flex:0 0 auto !important; padding:3px !important; gap:4px !important; }
+body.muse-mode #museConsole .muse-action-strip > div { padding:2px 4px !important; min-width:0 !important; }
+body.muse-mode #museConsole .muse-action-strip strong { font-size:11px !important; }
+body.muse-mode #museConsole .muse-grid { display:grid !important; grid-template-columns:repeat(4,minmax(0,1fr)) !important; grid-template-rows:repeat(2,minmax(0,1fr)) !important; flex:1 1 auto !important; min-height:0 !important; gap:4px !important; overflow:hidden !important; }
+body.muse-mode #museConsole .muse-cell { min-height:0 !important; overflow:hidden !important; padding:4px !important; font-size:11px !important; }
+body.muse-mode #museConsole .muse-cell h3 { font-size:9px !important; margin:0 0 2px !important; }
+body.muse-mode #museConsole .muse-cell:nth-child(7), body.muse-mode #museConsole .muse-cell:nth-child(8), body.muse-mode #museConsole .muse-cell:nth-child(9) { display:none !important; }
+body.muse-mode #museConsole .muse-private-bar { display:none !important; }
+body.muse-mode #board > .cols { display:grid !important; grid-template-columns:minmax(180px,.82fr) minmax(300px,1.18fr) minmax(220px,.92fr) !important; grid-template-rows:minmax(0,1fr) !important; gap:7px !important; min-height:0 !important; height:100% !important; overflow:hidden !important; align-items:stretch !important; }
+body.muse-mode #colL, body.muse-mode #colC, body.muse-mode #colR { display:flex !important; flex-direction:column !important; min-width:0 !important; min-height:0 !important; max-height:100% !important; overflow:hidden !important; gap:5px !important; }
+body.muse-mode #colL > #intel { display:none !important; }
+body.muse-mode #museNotebook { display:flex !important; flex:0 0 auto !important; min-height:0 !important; padding:7px !important; gap:4px !important; }
+body.muse-mode #museNotebook .panel-h { margin:0 0 2px !important; }
+body.muse-mode #museNotebook .input { min-height:28px !important; padding:4px 6px !important; font-size:12px !important; }
+body.muse-mode #chainMarkerCard, body.muse-mode #voteCard { min-height:0 !important; overflow:hidden !important; flex:1 1 0 !important; padding:7px !important; }
+body.muse-mode #chainMarkerPanel, body.muse-mode #chains, body.muse-mode #voteBody { min-height:0 !important; overflow:hidden !important; }
+body.muse-mode #colC > .panel:first-child { min-height:0 !important; flex:1 1 auto !important; display:flex !important; flex-direction:column !important; padding:7px !important; }
+body.muse-mode #oval { min-height:0 !important; flex:1 1 auto !important; width:100% !important; }
+body.muse-mode #colorBar { margin-top:3px !important; padding-top:3px !important; }
+body.muse-mode #console { min-height:0 !important; flex:0 0 auto !important; max-height:34% !important; overflow:hidden !important; padding:6px !important; }
+body.muse-mode #speechPanel { min-height:0 !important; height:100% !important; max-height:100% !important; overflow:hidden !important; padding:7px !important; gap:4px !important; }
+body.muse-mode #speechPanel .panel-h { margin:0 !important; }
+body.muse-mode #speechPanel #mic { min-height:30px !important; }
+body.muse-mode #speechPanel #publicSubtitleInput { min-height:32px !important; max-height:42px !important; }
+body.muse-mode #speechPanel #voiceTranscriptLog { min-height:0 !important; max-height:14% !important; overflow:hidden !important; }
+body.muse-mode #speechPanel #typeBox { min-height:0 !important; margin-top:2px !important; padding-top:4px !important; gap:3px !important; }
+body.muse-mode #speechPanel #draft { min-height:34px !important; max-height:48px !important; }
+body.muse-mode #speechPanel #quick { display:grid !important; grid-template-columns:repeat(4,minmax(0,1fr)) !important; gap:3px !important; }
+body.muse-mode #speechPanel #quick .btn { min-width:0 !important; min-height:27px !important; padding:2px 3px !important; font-size:10px !important; white-space:normal !important; }
+body.muse-mode #speechPanel #typeBox > .row .btn { min-height:30px !important; }
+body.muse-mode #speechLogPanel, body.muse-mode #gameover { display:none !important; }
+body.muse-mode :is(#chainMarkerCard,#voteCard,#console,#speechPanel,#museNotebook) { position:relative !important; inset:auto !important; transform:none !important; }
+body.muse-mode :is(#chainMarkerCard,#voteCard,#console,#speechPanel,#museNotebook) * { overflow-anchor:none !important; }
+body.muse-mode .muse-frame { z-index:10000 !important; pointer-events:none !important; }
+body.muse-mode .muse-note { resize:none !important; }
+@media (max-width:900px) {
+ body.muse-mode header.top { height:40px !important; padding:2px 8px !important; }
+ body.muse-mode header.top .logo { display:none !important; }
+ body.muse-mode #board:not([hidden]) { height:calc(100dvh - 40px) !important; max-height:calc(100dvh - 40px) !important; padding:16px 18px 14px !important; }
+ body.muse-mode #board > .cols { grid-template-columns:minmax(0,.88fr) minmax(0,1.12fr) !important; grid-template-rows:minmax(0,1fr) minmax(0,1fr) !important; }
+ body.muse-mode #colL { grid-column:1; grid-row:1 / span 2; }
+ body.muse-mode #colC { grid-column:2; grid-row:1; }
+ body.muse-mode #colR { display:flex !important; grid-column:2; grid-row:2; min-height:0 !important; }
+ body.muse-mode #speechPanel { height:100% !important; }
+ body.muse-mode #speechPanel #voiceTranscriptLog { display:none !important; }
+
+ body.muse-mode #colL > #museNotebook { flex:0 0 auto !important; }
+ body.muse-mode #colL > #chainMarkerCard, body.muse-mode #colL > #voteCard { flex:1 1 0 !important; }
+ body.muse-mode #colC > #console { display:none !important; }
+ body.muse-mode #colC > .panel:first-child { height:100% !important; }
+}
+@media (max-width:520px) {
+ body.muse-mode header.top .font-btn, body.muse-mode header.top [data-act="settings"], body.muse-mode header.top [data-act="tts"] { display:none !important; }
+ body.muse-mode #board:not([hidden]) { padding:14px 12px 12px !important; }
+ body.muse-mode #board > .bar .row { gap:3px !important; }
+ body.muse-mode #board > .bar #bPhase { display:none !important; }
+ body.muse-mode #board > .mtabs .btn { font-size:10px !important; padding:2px 4px !important; }
+ body.muse-mode #board > .cols { grid-template-columns:minmax(0,1fr) minmax(0,1fr) !important; gap:4px !important; }
+ body.muse-mode #museNotebook, body.muse-mode #chainMarkerCard, body.muse-mode #voteCard { padding:5px !important; }
+}
+
+/* MUSE-only guards: the notebook never changes human mode and notes never leave local storage. */
+body:not(.muse-mode) #museNotebook { display:none !important; }
+body.muse-mode #museNotebook { display:flex !important; }
+
+body.muse-mode #museClaims { max-height:none !important; overflow:hidden !important; }
+body.muse-mode #museEvents { max-height:none !important; overflow:hidden !important; }
