@@ -203,6 +203,8 @@
     if (document.documentElement.dataset.humanTitle) document.title = document.documentElement.dataset.humanTitle;
     const museDrawerButton = UI.byId('museConsoleToggle'); if (museDrawerButton) museDrawerButton.hidden = true;
     const museDrawer = UI.byId('museConsole'); if (museDrawer) museDrawer.hidden = true;
+    const musePlayer = UI.byId('gdFloatPlayer'), musePlayerBody = UI.byId('gdFloatBody'), musePlayerMin = UI.byId('bgmMinBtn');
+    if (musePlayer && musePlayer.dataset.museCollapsedByMode === '1' && musePlayerBody && musePlayerMin) { musePlayerBody.style.display = 'flex'; musePlayerMin.textContent = '−'; musePlayer.style.width = '270px'; delete musePlayer.dataset.museCollapsedByMode; }
     GD.store.set('gudong:muse-mode:v1', false);
     const museButton = UI.byId('btnMuseMode');
     if (museButton) {
