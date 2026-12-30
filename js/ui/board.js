@@ -200,6 +200,8 @@
     // Returning to the lobby always restores the human interface. MUSE is a board-only
     // presentation mode; its persisted preference must never hide the human lobby.
     document.body.classList.remove('muse-mode', 'muse-private-open');
+    const museDrawerButton = UI.byId('museConsoleToggle'); if (museDrawerButton) museDrawerButton.hidden = true;
+    const museDrawer = UI.byId('museConsole'); if (museDrawer) museDrawer.hidden = true;
     GD.store.set('gudong:muse-mode:v1', false);
     const museButton = UI.byId('btnMuseMode');
     if (museButton) {
