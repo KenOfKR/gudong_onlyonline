@@ -55,8 +55,13 @@ assert.ok(terminal.includes('root.dataset.frameKey = nextFrameKey'), 'terminal m
 assert.ok(css.includes('.muse-terminal-seat-list'), 'terminal seat rows must have dedicated compact styling');
 assert.ok(html.includes('id="museSpeechComposer"') && ['museSpeechStep1','museSpeechStep2','museSpeechStep3','museSpeechStep4'].every(id => html.includes('id="'+id+'"')), 'MUSE terminal must provide four distinct speech-composition steps');
 assert.ok(html.includes('id="museSpeechParsePreview"') && html.includes('id="museSpeechPreview"'), 'MUSE speech must expose a parsed preview control and result region');
-assert.ok(terminal.includes('inspectMuseSpeech') && terminal.includes('Contract.scanSpeech') && terminal.includes('draft.value = buildMuseSpeech()'), 'MUSE composer must scan then feed the actual existing speech submit path');
-assert.ok(terminal.includes("actualSend.click()") && terminal.includes("document.body.classList.contains('muse-mode')"), 'MUSE composer submit must be mode-guarded and use the real send button');
+assert.ok(terminal.includes('GD.MuseSpeech.previewSpeech()') && terminal.includes('GD.MuseSpeech.submitSpeech(sendButton)'), 'MUSE composer must call its dedicated module directly');
+assert.ok(!/draft\\.value\\s*=|UI\\.byId\\(['\"]draft['\"]\\)|actualSend\\.click\\(\\)/.test(terminal), 'MUSE fourth field and public text must never pass through the shared human draft or send button');
+assert.ok(terminal.includes('sendButton.disabled = !ready') && terminal.includes('if (!speechModuleReady())'), 'missing MUSE speech module must fail closed with submit disabled');
+const renderBlock = terminal.slice(terminal.indexOf('function render('), terminal.indexOf('function bind('));
+assert.ok(!renderBlock.includes("addEventListener('click'"), 'preview/send listeners must not be rebound during render');
+const bindBlock = terminal.slice(terminal.indexOf('function bind('));
+assert.ok(bindBlock.includes("previewButton.addEventListener('click'") && bindBlock.includes("sendButton.addEventListener('click'"), 'preview/send listeners must be installed by the one-time bind function');
 assert.ok(css.includes('body.muse-mode .muse-speech-composer'), 'four-step composer styling must be MUSE-mode scoped');
 assert.ok(speech.includes('Contract.maskPrivateText(String(input.value || \'\'),privateTerms(me))') && speech.includes('input.value=masked'), 'MUSE public subtitle must mask known private words before publication');
 assert.ok(speech.includes("document.addEventListener('click',capture,true)") && speech.includes("if (target.id === 'publicSubtitleBtn')") && speech.includes('input.value=masked'), 'MUSE subtitle masking must run in capture phase before the existing submit handler');
