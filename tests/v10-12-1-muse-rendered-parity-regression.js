@@ -216,6 +216,23 @@ function compare(a,b,label){
         });
         assert.equal(compactFit.maxHeight,'none','1366x650 MUSE terminal must fit without a fixed inner-height cap');
         assert.ok(compactFit.scrollHeight<=compactFit.clientHeight+1,'1366x650 MUSE terminal must not require inner scrolling');
+        const geometry=await page.evaluate(()=>{
+          const grid=document.querySelector('#museTerminalTop .muse-terminal-grid');
+          const tracks=getComputedStyle(grid).gridTemplateColumns.split(' ').map(value=>parseFloat(value));
+          const status=document.getElementById('museTerminalStatus').getBoundingClientRect();
+          const terminal=document.getElementById('museTerminalTop');
+          const top=document.querySelector('.muse-frame-top');
+          terminal.dataset.phase='waiting';
+          const pregameHeight=Math.round(top.getBoundingClientRect().height);
+          terminal.dataset.phase='playing';
+          const inGameHeight=Math.round(top.getBoundingClientRect().height);
+          return {tracks,statusHeight:Math.round(status.height),pregameHeight,inGameHeight};
+        });
+        const totalTrack=geometry.tracks.reduce((sum,value)=>sum+value,0);
+        assert.ok(Math.abs(geometry.tracks[0]/totalTrack-0.45)<0.025&&Math.abs(geometry.tracks[1]/totalTrack-0.30)<0.025&&Math.abs(geometry.tracks[2]/totalTrack-0.25)<0.025,'1366x650 terminal columns must render at 45/30/25');
+        assert.ok(geometry.statusHeight>=48,'MUSE status row must render at least 48px');
+        assert.equal(geometry.pregameHeight,8,'perimeter edge must shrink by one row before game start');
+        assert.equal(geometry.inGameHeight,16,'perimeter edge must return to full size after game start');
         await page.evaluate(()=>{
           const board=document.getElementById('board'),terminal=document.getElementById('museTerminalTop');
           board.dataset.myTurn='1';terminal.hidden=false;terminal.classList.add('is-my-turn');
