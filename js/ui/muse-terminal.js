@@ -4,6 +4,7 @@
   const { UI, Net, U } = GD;
   const Contract = GD.MuseTerminalContract;
   let frame = 0;
+  let lastFrameKey = '';
   const esc = value => U.esc(String(value == null ? '' : value));
   const currentFrame = () => String(frame);
   const phaseLabel = status => ({waiting:'等待入座',playing:'獸首查驗／暗技',discussion:'公開陳詞',voting:'獸首投票',person_voting:'終局鑑人',gameover:'結算覆盤'})[status] || '未知階段';
@@ -14,10 +15,11 @@
   function render(room, me, rd) {
     const root = UI.byId('museTerminalTop');
     if (!root || !document.body.classList.contains('muse-mode')) return;
-    frame += 1;
     const myId = String(me && me.id || Net.myId || '');
     const view = Contract && Contract.seatView(room, myId);
     if (!view) return;
+    const nextFrameKey = Contract.frameKey(room, myId);
+    if (nextFrameKey !== lastFrameKey) { frame += 1; lastFrameKey = nextFrameKey; }
     const turnId = getTurnId(room);
     const turnPlayer = view.seats.find(player => String(player.id) === String(turnId));
     const mine = !!(me && (String(turnId) === myId));
