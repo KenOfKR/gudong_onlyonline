@@ -50,4 +50,7 @@ assert.equal(C.classifyFirebaseError({code:'permission-denied'}).kind,'permissio
 assert.equal(C.classifyFirebaseError({code:'unavailable'}).kind,'uncertain');
 assert.equal(C.entryGate(room,'p1','10.12.3').kind,'version');
 assert.equal(C.entryGate(room,'p1','10.12.4').ok,true);
+assert.equal(C.maskPrivateText('我知道方震和小明的底牌',['方震','小明']),'我知道〔私密資訊已遮蔽〕和〔私密資訊已遮蔽〕的底牌','private terms must be masked before MUSE public publishing');
+assert.equal(C.maskPrivateText('我知道FANG和小明',['fang','小明']),'我知道〔私密資訊已遮蔽〕和〔私密資訊已遮蔽〕','private masking must be case-insensitive');
+
 console.log('MUSE terminal contract privacy/frame/action/speech/R3/Firebase/entry regression: PASS');
