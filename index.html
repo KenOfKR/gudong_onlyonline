@@ -184,7 +184,15 @@
 <label for="museSpeechStep4">4／保留</label><textarea id="museSpeechStep4" rows="1" maxlength="100" placeholder="不確定之處／待核對事項…"></textarea>
 <div class="row wrap"><button type="button" class="btn" id="museSpeechPreview">解析預覽</button><button type="button" class="btn red" id="museSpeechSend">送入正式陳詞送出流程</button></div>
 <pre id="museSpeechParsePreview" class="muse-speech-preview" aria-live="polite">填寫四步後按「解析預覽」；正式送出仍會再次執行硬性掃描。</pre>
-</section><section class="muse-terminal-cell"><h3>VOTE MARGIN／公開邊際</h3><b id="museTerminalMargin">尚未開票</b><p id="museTerminalScore" class="xs" style="margin:4px 0">尚無公開終局分數</p><div class="muse-terminal-private"><button type="button" class="btn" data-muse-terminal-private aria-expanded="false">顯示本機私密筆記</button><span class="xs">內容預設遮蔽</span></div><div id="museTerminalPrivateContent" class="muse-terminal-private-content" hidden><p id="museTerminalPrivateFacts">本人私密資料尚未讀取</p><textarea id="museTerminalNote" aria-label="本機私人筆記" placeholder="只存在本機，不會同步到房間。"></textarea></div></section></div><div id="museTerminalMachine" class="muse-terminal-machine">MUSE/1 | waiting</div></section>
+</section><section class="muse-terminal-cell muse-r3-checklist" id="museR3Checklist"><h3>R3 INVENTORY／四盤送出檢核</h3><p class="xs">僅 MUSE 第三回合投票前啟用；缺項會在真正送出前硬性阻擋。</p>
+<label for="museR3Pan1R1">盤1-R1 真偽</label><select id="museR3Pan1R1"><option value="">請選擇</option><option value="真">真</option><option value="贗">贗</option></select>
+<label for="museR3Pan1R2">盤1-R2 真偽</label><select id="museR3Pan1R2"><option value="">請選擇</option><option value="真">真</option><option value="贗">贗</option></select>
+<label for="museR3Pan2">盤2 對象</label><select id="museR3Pan2"><option value="">請選擇</option><option value="無">無</option></select>
+<label for="museR3Pan3">盤3 查驗記錄</label><textarea id="museR3Pan3" rows="2" maxlength="400" placeholder="記錄本人可核對的查驗資料"></textarea>
+<label for="museR3Pan4Budget">盤4 籌碼預算</label><input id="museR3Pan4Budget" type="number" min="0" step="1" placeholder="可用籌碼內的整數預算">
+<label for="museR3Pan4Target">盤4 投放目標</label><select id="museR3Pan4Target"><option value="">請選擇</option></select>
+<p id="museR3GateStatus" class="xs" aria-live="polite">等待第三回合投票。</p></section>
+<section class="muse-terminal-cell"><h3>VOTE MARGIN／公開邊際</h3><b id="museTerminalMargin">尚未開票</b><p id="museTerminalScore" class="xs" style="margin:4px 0">尚無公開終局分數</p><div class="muse-terminal-private"><button type="button" class="btn" data-muse-terminal-private aria-expanded="false">顯示本機私密筆記</button><span class="xs">內容預設遮蔽</span></div><div id="museTerminalPrivateContent" class="muse-terminal-private-content" hidden><p id="museTerminalPrivateFacts">本人私密資料尚未讀取</p><textarea id="museTerminalNote" aria-label="本機私人筆記" placeholder="只存在本機，不會同步到房間。"></textarea></div></section></div><div id="museTerminalMachine" class="muse-terminal-machine">MUSE/1 | waiting</div></section>
 
     <div class="mtabs">
       <button class="btn red" data-act="tab" data-arg="table"><svg class="icon"><use href="#icon-table"/></svg>牌桌</button>
