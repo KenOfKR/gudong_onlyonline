@@ -38,7 +38,7 @@ async function setup(page,mode,place){
     const drawer=document.getElementById('museConsole'); if(drawer)drawer.hidden=true;
     const drawerButton=document.getElementById('museConsoleToggle'); if(drawerButton)drawerButton.hidden=mode!=='muse'||place!=='room';
     if(mode==='muse'&&place==='lobby'){const gallery=document.createElement('button');gallery.id='museGalleryToggle';gallery.className='btn muse-gallery-toggle';gallery.textContent='暫停輪播';gallery.setAttribute('aria-pressed','false');gallery.dataset.act='museGalleryToggle';document.getElementById('gPortrait').appendChild(gallery);}
-    if(mode==='muse'&&place==='room')drawerButton.textContent='MUSE｜v10.12.1｜紅色【測試玩家】第1座・我・真人｜獸首查驗／暗技｜輪到：測試玩家｜待辦：完成查驗';
+    if(mode==='muse'&&place==='room')drawerButton.innerHTML='MUSE｜v10.12.1｜紅色【測試玩家】第1座・我・真人｜獸首查驗／暗技｜輪到：測試玩家｜<span class="muse-status-todo">待辦：完成查驗</span>';
     const galleryToggle=document.getElementById('museGalleryToggle'); if(galleryToggle)galleryToggle.hidden=!(mode==='muse'&&place==='lobby');
     document.getElementById('intel').innerHTML='<div class="panel-h">玩家情報</div><img src="/assets/roles/老朝奉.jpg" alt="老朝奉角色照片" style="width:52px;height:56px;object-fit:cover"><div>紅色座位　真人在線</div><div>藍色座位　等待查驗</div>';
     const portrait=document.getElementById('gPortrait');portrait.style.backgroundImage='url("/assets/roles/老朝奉.jpg")';
@@ -77,7 +77,7 @@ async function measure(page,selectors){
     out.__panels=Array.from(document.querySelectorAll('#board .cols .panel')).map(el=>{const r=el.getBoundingClientRect();return {x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)}});
     const photo=document.querySelector('#intel img');out.__photo=photo?{complete:photo.complete,naturalWidth:photo.naturalWidth,naturalHeight:photo.naturalHeight,objectFit:getComputedStyle(photo).objectFit}:null;
     out.__homePanelColors=Array.from(document.querySelectorAll('#home .panel')).map(el=>getComputedStyle(el).backgroundColor);
-    const status=document.getElementById('museConsoleToggle');out.__statusLine=status?{visible:!status.hidden,text:status.textContent,rect:(()=>{const r=status.getBoundingClientRect();return {x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)}})()}:null;
+    const status=document.getElementById('museConsoleToggle');out.__statusLine=status?{visible:!status.hidden,text:status.textContent,todoColor:status.querySelector('.muse-status-todo')?getComputedStyle(status.querySelector('.muse-status-todo')).color:null,rect:(()=>{const r=status.getBoundingClientRect();return {x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)}})()}:null;
     const player=document.getElementById('gdFloatPlayer');if(player){const r=player.getBoundingClientRect();out.__player={x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height),bodyDisplay:getComputedStyle(document.getElementById('gdFloatBody')).display};}
     return out;
   },selectors);
@@ -155,7 +155,7 @@ function compare(a,b,label){
         const corners=cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(root.querySelector('.muse-frame-'+n),'::'+p).content));
         const cornerAnimations=cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(root.querySelector('.muse-frame-'+n),'::'+p).animationName));
         const rootRect=root.getBoundingClientRect(),headerBottom=document.querySelector('header.top').getBoundingClientRect().bottom;
-        return {visible:getComputedStyle(root).display!=='none',top:Math.round(rootRect.top),headerBottom:Math.round(headerBottom),turnAnimation:getComputedStyle(root.querySelector('.muse-frame-top')).animationName,turnColor:getComputedStyle(root.querySelector('.muse-frame-top')).color,cornerColors:cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(root.querySelector('.muse-frame-'+n),'::'+p).color)),cornerAnimations,corners,edges:Object.fromEntries(names.map(n=>{
+        return {visible:getComputedStyle(root).display!=='none',top:Math.round(rootRect.top),headerBottom:Math.round(headerBottom),turnAnimation:getComputedStyle(root.querySelector('.muse-frame-top')).animationName,statusTodoAnimation:document.querySelector('#museConsoleToggle .muse-status-todo')?getComputedStyle(document.querySelector('#museConsoleToggle .muse-status-todo')).animationName:'none',turnColor:getComputedStyle(root.querySelector('.muse-frame-top')).color,cornerColors:cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(root.querySelector('.muse-frame-'+n),'::'+p).color)),cornerAnimations,corners,edges:Object.fromEntries(names.map(n=>{
           const el=root.querySelector('.muse-frame-'+n),r=el.getBoundingClientRect(),cs=getComputedStyle(el);
           return [n,{visible:cs.display!=='none'&&r.width>0&&r.height>0,width:Math.round(r.width),height:Math.round(r.height),text:el.textContent.trim().startsWith('MUSE!@#$MUSE%^&*'),length:el.textContent.trim().length,animation:getComputedStyle(el).animationName}];
         })),border:getComputedStyle(root,'::before').borderTopWidth,borderRadius:getComputedStyle(root,'::before').borderRadius};
@@ -168,6 +168,7 @@ function compare(a,b,label){
       }
       if(frame.border!=='2px'||frame.borderRadius==='0px')failures.push(vp.name+' frame border/corner connection missing');
       if(frame.turnAnimation!=='musePerimeterAlert')failures.push(vp.name+' turn state does not trigger red perimeter animation');
+      if(frame.statusTodoAnimation!=='musePerimeterAlert')failures.push(vp.name+' MUSE status todo does not flash red on the active turn');
       if(frame.corners.length!==8||frame.corners.some(value=>!value||value==='none'))failures.push(vp.name+' one or more of the eight corner glyphs are missing');
       if(frame.cornerAnimations.some(value=>value!=='musePerimeterAlert'))failures.push(vp.name+' one or more corner glyphs do not flash red on active turn');
       if(frame.edges.top.width<vp.width-80||frame.edges.bottom.width<vp.width-80)failures.push(vp.name+' top/bottom text rails are too short to meet the corner glyphs');
