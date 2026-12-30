@@ -1565,7 +1565,6 @@ body.muse-mode #museEvents { overscroll-behavior-y:contain; scrollbar-gutter:sta
 /* v10.11.94 MUSE-only viewport workspace and local-only vote notebook. */
 #museNotebook { display:none !important; }
 body.muse-mode #museNotebook { display:block !important; }
-body.muse-mode header.top h1 { font-size:18px !important; margin:0 !important; }
 /* MUSE lobby: the mode is a presentation layer, not a board-only gate. Keep the full lobby interactive. */
 body.muse-mode #home:not([hidden]) {
  display:grid !important;
@@ -1617,6 +1616,34 @@ body.muse-mode #home .input { min-width:0 !important; }
 }
 /* v10.11.101 removes the v94 fixed-height MUSE room workspace.
    Shared room panels now use the unmodified human layout rules at every breakpoint. */
+
+
+/* Keep the previously designed MUSE lobby viewport behavior, but never apply it to an active room. */
+body.muse-mode:has(#home:not([hidden])) {
+  height:100vh !important;
+  height:100dvh !important;
+  min-height:0 !important;
+  overflow:hidden !important;
+  overscroll-behavior:none !important;
+}
+body.muse-mode:has(#home:not([hidden])) header.top {
+  min-height:0 !important;
+  height:clamp(42px,6.2dvh,58px) !important;
+  padding:3px 14px !important;
+  gap:8px !important;
+  overflow:hidden !important;
+  border-bottom:2px solid var(--muse-line-bright) !important;
+}
+body.muse-mode:has(#home:not([hidden])) header.top h1 {
+  font-size:clamp(14px,1.35vw,19px) !important;
+  margin:0 !important;
+}
+body.muse-mode:has(#home:not([hidden])) header.top .sub { display:none !important; }
+body.muse-mode:has(#home:not([hidden])) header.top .btn {
+  min-height:30px !important;
+  padding:4px 8px !important;
+  font-size:clamp(10px,.8vw,12px) !important;
+}
 
 /* MUSE-only guards: the notebook never changes human mode and notes never leave local storage. */
 body:not(.muse-mode) #museNotebook { display:none !important; }
