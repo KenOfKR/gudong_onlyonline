@@ -1402,3 +1402,5 @@ body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-right { w
 @media (max-width:1200px) and (min-width:961px) {
   body.muse-mode .muse-terminal-grid { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-areas:"seats flow" "speech ops" "claims r3"; }
 }
+
+body.muse-mode #museR3GateStatus[data-blocked="1"] { display:block; padding:5px 7px; color:#fff; background:#74191e; border:1px solid #ff5757; font-weight:900; }
