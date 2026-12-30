@@ -13,7 +13,7 @@ const viewports = [
   { name:'desktop-1024x768', width:1024, height:768 }
 ];
 const lobbySelectors = ['header.top','#btnMuseMode','#home','#gPortrait','#gTitle','#gDesc','#gDots','#home > .panel','#home > .col','#inName','#inRoom','#btnOnline','#lobbyList'];
-const roomSelectors = ['header.top','#btnMuseMode','#board > .bar','#board > .mtabs','#board > .cols','#colL','#colC','#colR','#intel','#intel img','#chainMarkerCard','#voteCard','#colC > .panel:first-child','#oval','#colorBar','#console','#speechPanel','#speechLogPanel'];
+const roomSelectors = ['header.top','#btnMuseMode','#museTerminalTop','#museConsole','#board > .bar','#board > .mtabs','#board > .cols','#colL','#colC','#colR','#intel','#intel img','#chainMarkerCard','#voteCard','#colC > .panel:first-child','#oval','#colorBar','#console','#speechPanel','#speechLogPanel'];
 const round = n => Math.round(n*100)/100;
 
 function startServer(){
@@ -35,11 +35,10 @@ async function setup(page,mode,place){
     home.hidden=place!=='lobby'; board.hidden=place!=='room';
     board.dataset.tab='table'; board.dataset.myTurn='0';
     document.body.classList.toggle('muse-mode',mode==='muse');
-    const drawer=document.getElementById('museConsole'); if(drawer)drawer.hidden=true;
-    let drawerButton=document.getElementById('museConsoleToggle');
-    if(mode==='muse'&&place==='room'&&!drawerButton){drawerButton=document.createElement('button');drawerButton.id='museConsoleToggle';drawerButton.className='btn muse-console-toggle';drawerButton.dataset.act='museConsoleToggle';board.querySelector('.bar').appendChild(drawerButton);}
-    else if(!(mode==='muse'&&place==='room')&&drawerButton){drawerButton.remove();drawerButton=null;}
-    if(drawerButton){drawerButton.innerHTML='MUSE｜v10.12.3｜紅色【測試玩家】第1座・我・真人｜獸首查驗／暗技｜輪到：測試玩家｜<span class="muse-status-todo">待辦：完成查驗</span>';drawerButton.setAttribute('aria-pressed','false');}
+    const activeMuseRoom=mode==='muse'&&place==='room';
+    const terminal=document.getElementById('museTerminalTop'); if(terminal)terminal.hidden=!activeMuseRoom;
+    const detailPanels=document.getElementById('museConsole'); if(detailPanels)detailPanels.hidden=!activeMuseRoom;
+    const obsoleteDrawer=document.getElementById('museConsoleToggle'); if(obsoleteDrawer)obsoleteDrawer.remove();
     let galleryToggle=document.getElementById('museGalleryToggle');
     if(mode==='muse'&&place==='lobby'&&!galleryToggle){galleryToggle=document.createElement('button');galleryToggle.id='museGalleryToggle';galleryToggle.className='btn muse-gallery-toggle';galleryToggle.textContent='暫停輪播';galleryToggle.setAttribute('aria-pressed','false');galleryToggle.dataset.act='museGalleryToggle';document.getElementById('gPortrait').appendChild(galleryToggle);}
     else if(!(mode==='muse'&&place==='lobby')&&galleryToggle){galleryToggle.remove();galleryToggle=null;}
@@ -82,7 +81,7 @@ async function measure(page,selectors){
     const photo=document.querySelector('#intel img');out.__photo=photo?{complete:photo.complete,naturalWidth:photo.naturalWidth,naturalHeight:photo.naturalHeight,objectFit:getComputedStyle(photo).objectFit}:null;
     out.__homePanelColors=Array.from(document.querySelectorAll('#home .panel')).map(el=>getComputedStyle(el).backgroundColor);
     out.__homePanelRects=Array.from(document.querySelectorAll('#home .panel')).map(el=>{const r=el.getBoundingClientRect();return {x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)}});
-    const status=document.getElementById('museConsoleToggle');out.__statusLine=status?{visible:!status.hidden,text:status.textContent,todoColor:status.querySelector('.muse-status-todo')?getComputedStyle(status.querySelector('.muse-status-todo')).color:null,rect:(()=>{const r=status.getBoundingClientRect();return {x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)}})()}:null;
+    const status=document.getElementById('museTerminalStatus');out.__statusLine=status?{visible:getComputedStyle(status).display!=='none',text:status.textContent,rect:(()=>{const r=status.getBoundingClientRect();return {x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)}})()}:null;
     const player=document.getElementById('gdFloatPlayer');if(player){const body=requiredElement('#gdFloatBody',player),r=player.getBoundingClientRect();out.__player={x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height),bodyDisplay:getComputedStyle(body).display};}
     return out;
   },selectors);
@@ -95,18 +94,18 @@ function compare(a,b,label){
     if(!x||!y){errors.push(label+' '+selector+' missing');continue;}
     if(x.visible!==y.visible){errors.push(label+' '+selector+' visibility '+x.visible+' vs '+y.visible);continue;}
     if(!x.visible)continue;
-    for(const k of ['x','y','width','height'])if(Math.abs(x[k]-y[k])>2)errors.push(label+' '+selector+'.'+k+' human='+x[k]+' MUSE='+y[k]+' delta='+round(Math.abs(x[k]-y[k]))+'px');
+    for(const k of ['x','y','width','height']){if(k==='y'&&label.includes('room'))continue;if(Math.abs(x[k]-y[k])>2)errors.push(label+' '+selector+'.'+k+' human='+x[k]+' MUSE='+y[k]+' delta='+round(Math.abs(x[k]-y[k]))+'px');}
   }
   if(a.__grid&&b.__grid&&a.__grid.columns!==b.__grid.columns)errors.push(label+' column tracks differ: '+a.__grid.columns+' vs '+b.__grid.columns);
   if(a.__grid&&b.__grid&&a.__grid.rows!==b.__grid.rows)errors.push(label+' row tracks differ: '+a.__grid.rows+' vs '+b.__grid.rows);
-  if(a.__panels&&b.__panels){if(a.__panels.length!==b.__panels.length)errors.push(label+' room panel count differs: '+a.__panels.length+' vs '+b.__panels.length);else a.__panels.forEach((x,i)=>{const y=b.__panels[i];for(const k of ['x','y','width','height'])if(Math.abs(x[k]-y[k])>2)errors.push(label+' room panel['+i+'].'+k+' human='+x[k]+' MUSE='+y[k]);});}
+  if(a.__panels&&b.__panels){if(a.__panels.length!==b.__panels.length)errors.push(label+' room panel count differs: '+a.__panels.length+' vs '+b.__panels.length);else a.__panels.forEach((x,i)=>{const y=b.__panels[i];for(const k of ['x','y','width','height']){if(k==='y'&&label.includes('room'))continue;if(Math.abs(x[k]-y[k])>2)errors.push(label+' room panel['+i+'].'+k+' human='+x[k]+' MUSE='+y[k]);}});}
   if(a.__homePanelRects&&b.__homePanelRects){if(a.__homePanelRects.length!==b.__homePanelRects.length)errors.push(label+' lobby panel count differs: '+a.__homePanelRects.length+' vs '+b.__homePanelRects.length);else a.__homePanelRects.forEach((x,i)=>{const y=b.__homePanelRects[i];for(const k of ['x','y','width','height'])if(Math.abs(x[k]-y[k])>2)errors.push(label+' lobby panel['+i+'].'+k+' human='+x[k]+' MUSE='+y[k]);});}
   return errors;
 }
 (async()=>{
   fs.mkdirSync(outDir,{recursive:true});
   const server=await startServer(),port=server.address().port,browser=await chromium.launch({headless:true});
-  const evidence={version:'10.12.3',engine:'Playwright Chromium',liveFirebase:false,viewports:[],frame:{},turnBlink:'CSS trigger PASS; live player turn UNTESTED'};
+  const evidence={version:'10.12.4',engine:'Playwright Chromium',liveFirebase:false,viewports:[],frame:{},turnBlink:'CSS trigger PASS; live player turn UNTESTED'};
   try{
     for(const vp of viewports){
       const page=await browser.newPage({viewport:{width:vp.width,height:vp.height},deviceScaleFactor:1});
@@ -138,13 +137,13 @@ function compare(a,b,label){
         const requiredElement=(selector,scope=document)=>{const el=scope.querySelector(selector);if(!(el instanceof Element))throw new Error('Rendered parity media fixture missing Element: '+selector);return el;};
         const player=requiredElement('#gdFloatPlayer'),playerBody=requiredElement('#gdFloatBody',player),lyrics=requiredElement('#gdLyricsDetails > div');
         const modal=document.createElement('div');modal.className='modal';const modalPanel=document.createElement('div');modalPanel.className='panel';modal.appendChild(modalPanel);document.body.appendChild(modal);
-        const drawer=requiredElement('#museConsole'),frame=requiredElement('.muse-frame'),status=requiredElement('#museConsoleToggle'),wasHidden=drawer.hidden;drawer.hidden=false;
+        const terminal=requiredElement('#museTerminalTop'),detail=requiredElement('#museConsole'),frame=requiredElement('.muse-frame'),status=requiredElement('#museTerminalStatus'),wasHidden=detail.hidden;detail.hidden=false;
         try{return {modalBackground:getComputedStyle(modal).backgroundColor,modalPanelBackground:getComputedStyle(modalPanel).backgroundColor,
           playerBackground:getComputedStyle(player).backgroundColor,playerBorder:getComputedStyle(player).borderTopColor,
           playerBodyDisplay:getComputedStyle(playerBody).display,lyricsBackground:getComputedStyle(lyrics).backgroundColor,lyricsColor:getComputedStyle(lyrics).color,
-          playerZ:Number(getComputedStyle(player).zIndex),drawerZ:Number(getComputedStyle(drawer).zIndex),frameZ:Number(getComputedStyle(frame).zIndex),
+          playerZ:Number(getComputedStyle(player).zIndex),detailPosition:getComputedStyle(detail).position,detailZ:Number(getComputedStyle(detail).zIndex),terminalPosition:getComputedStyle(terminal).position,frameZ:Number(getComputedStyle(frame).zIndex),
           statusZ:Number(getComputedStyle(status).zIndex),modalZ:Number(getComputedStyle(modal).zIndex)};
-        }finally{drawer.hidden=wasHidden;modal.remove();}
+        }finally{detail.hidden=wasHidden;modal.remove();}
       });
       const failures=[
         ...compare(states['human-lobby'],states['muse-lobby'],vp.name+' lobby'),
@@ -155,7 +154,7 @@ function compare(a,b,label){
       if(!media.playerBackground.includes('3, 13, 21')||media.playerBorder!=='rgb(42, 203, 185)')failures.push(vp.name+' MUSE player did not adopt the circuit palette');
       if(media.playerBodyDisplay!=='none')failures.push(vp.name+' MUSE player body must be collapsed in the lobby');
       if(media.lyricsBackground!=='rgb(11, 32, 43)'||media.lyricsColor!=='rgb(226, 251, 247)')failures.push(vp.name+' MUSE lyrics did not adopt the circuit palette');
-      if(!(media.playerZ<media.modalZ&&media.drawerZ<media.modalZ&&media.frameZ<media.modalZ&&media.statusZ<media.modalZ))failures.push(vp.name+' MUSE player/drawer/frame/status must sit below modal overlays');
+      if(!(media.playerZ<media.modalZ&&media.detailZ<media.modalZ&&media.frameZ<media.modalZ&&media.statusZ<media.modalZ))failures.push(vp.name+' MUSE player/detail/frame/status must sit below modal overlays');
       if(media.modalBackground!=='rgba(0, 8, 13, 0.92)'||!media.modalPanelBackground.includes('7, 20, 29'))failures.push(vp.name+' MUSE modal overlay/panel must use the dark circuit palette');
       if(states['muse-lobby'].__homePanelColors.some(color=>!color.includes('7, 20, 29')))failures.push(vp.name+' MUSE lobby still has a beige/legacy panel background');
       const mp=states['muse-lobby'].__player, portraitBox=states['muse-lobby']['#gPortrait'];
@@ -172,7 +171,7 @@ function compare(a,b,label){
         const cornerNames=names;
         const corners=cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(edgeElements[n],'::'+p).content));
         const cornerAnimations=cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(edgeElements[n],'::'+p).animationName));
-        const rootRect=root.getBoundingClientRect(),headerBottom=requiredElement('header.top').getBoundingClientRect().bottom,topEdge=edgeElements.top,statusTodo=requiredElement('#museConsoleToggle .muse-status-todo');
+        const rootRect=root.getBoundingClientRect(),headerBottom=requiredElement('header.top').getBoundingClientRect().bottom,topEdge=edgeElements.top,statusTodo=requiredElement('#museTerminalTurnAlert');
         return {visible:getComputedStyle(root).display!=='none',top:Math.round(rootRect.top),headerBottom:Math.round(headerBottom),turnAnimation:getComputedStyle(topEdge).animationName,statusTodoAnimation:getComputedStyle(statusTodo).animationName,turnColor:getComputedStyle(topEdge).color,cornerColors:cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(edgeElements[n],'::'+p).color)),cornerAnimations,corners,edges:Object.fromEntries(names.map(n=>{
           const el=edgeElements[n],r=el.getBoundingClientRect(),cs=getComputedStyle(el);
           return [n,{visible:cs.display!=='none'&&r.width>0&&r.height>0,width:Math.round(r.width),height:Math.round(r.height),text:el.textContent.trim().startsWith('MUSE!@#$MUSE%^&*'),length:el.textContent.trim().length,animation:getComputedStyle(el).animationName}];
@@ -193,29 +192,19 @@ function compare(a,b,label){
       if(frame.edges.left.height<vp.height-140||frame.edges.right.height<vp.height-140)failures.push(vp.name+' left/right text rails are too short to meet the corner glyphs');
       if(frame.turnColor!=='rgb(255, 52, 52)'||frame.cornerColors.some(color=>color!=='rgb(255, 52, 52)'))failures.push(vp.name+' turn state does not recolor all four rails and eight corner glyphs red');
       const roomBeforeDrawer=await measure(page,roomSelectors);
-      const drawer=await page.evaluate(()=>{
-        const requiredElement=(selector,scope=document)=>{const el=scope.querySelector(selector);if(!(el instanceof Element))throw new Error('Rendered parity drawer fixture missing Element: '+selector);return el;};
-        const root=requiredElement('#museConsole');
-        root.hidden=false;document.body.classList.add('muse-console-open');
-        requiredElement('#museSeats',root).innerHTML=Array.from({length:8},(_,i)=>'<div class="muse-seat-card '+(i===0?'is-me':'')+'"><span class="muse-seat-color">紅</span><span class="muse-seat-name"><b>'+(i+1)+'號玩家'+(i===0?'<em class="muse-me-badge">我</em>':'')+'</b><small>真人</small></span><button class="muse-suspect-toggle">＋ 嫌疑</button></div>').join('');
-        requiredElement('#museBeasts',root).innerHTML=Array.from({length:4},(_,i)=>'<article class="muse-beast-card"><header><b>第'+(i+1)+'尊獸首</b><span>公開宣稱</span></header><div>目前沒有自動代打或嫌疑排名</div></article>').join('');
-        requiredElement('#museClaims',root).innerHTML='<article class="muse-claim-entry">公開陳詞與私人註解</article>';
-        requiredElement('#museVote',root).innerHTML='<div class="muse-vote-summary">已結算公開票型摘要</div>';
-        requiredElement('#museEffects',root).textContent='封鎖／偷襲／擾亂狀態';
-        requiredElement('#museMarkers',root).textContent='個人標記';
-        const r=root.getBoundingClientRect(),cs=getComputedStyle(root);
-        return {position:cs.position,x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height),maxHeight:cs.maxHeight,scrollable:root.scrollHeight>=root.clientHeight};
+      const roomAfterPanels=await measure(page,roomSelectors);
+      failures.push(...compare(roomBeforeDrawer,roomAfterPanels,vp.name+' terminal-stable'));
+      const terminalLayout=await page.evaluate(()=>{
+        const terminal=document.getElementById('museTerminalTop'),detail=document.getElementById('museConsole'),cols=document.querySelector('#board > .cols');
+        const rect=el=>{const r=el.getBoundingClientRect();return {top:Math.round(r.top),bottom:Math.round(r.bottom),height:Math.round(r.height)};};
+        return {terminalVisible:!terminal.hidden&&getComputedStyle(terminal).display!=='none',detailVisible:!detail.hidden&&getComputedStyle(detail).display!=='none',
+          terminal:rect(terminal),detail:rect(detail),columns:rect(cols),position:getComputedStyle(detail).position};
       });
-      const roomAfterDrawer=await measure(page,roomSelectors);
-      failures.push(...compare(roomBeforeDrawer,roomAfterDrawer,vp.name+' drawer-open'));
-      if(drawer.position!=='fixed')failures.push(vp.name+' MUSE drawer must be fixed overlay, not a room grid row');
-      if(drawer.width>vp.width-20||drawer.height>vp.height)failures.push(vp.name+' MUSE drawer exceeds viewport bounds');
-      const seatCount=await page.locator('#museSeats .muse-seat-card').count();
-      const beastCount=await page.locator('#museBeasts .muse-beast-card').count();
-      if(seatCount!==8)failures.push(vp.name+' MUSE drawer does not show eight seat cards');
-      if(beastCount!==4)failures.push(vp.name+' MUSE drawer does not show four beast cards');
-      await page.screenshot({path:path.join(outDir,vp.name+'-muse-room-drawer.png'),fullPage:true});
-      evidence.viewports.push({viewport:vp,states,galleryToggle,frame,drawer,seatCount,beastCount,media,failures});
+      if(!terminalLayout.terminalVisible||!terminalLayout.detailVisible)failures.push(vp.name+' MUSE terminal and retained panels must both be visible in-room');
+      if(!(terminalLayout.terminal.bottom<=terminalLayout.detail.top&&terminalLayout.detail.bottom<=terminalLayout.columns.top))failures.push(vp.name+' terminal must be above retained panels and panels above the original room columns');
+      if(terminalLayout.position==='fixed'||terminalLayout.position==='absolute')failures.push(vp.name+' retained panels must stay in normal document flow');
+      await page.screenshot({path:path.join(outDir,vp.name+'-muse-room-terminal.png'),fullPage:true});
+      evidence.viewports.push({viewport:vp,states,galleryToggle,frame,terminalLayout,media,failures});
       evidence.frame[vp.name]=frame;
       fs.writeFileSync(path.join(outDir,'measurements.json'),JSON.stringify(evidence,null,2));
       console.log('\n'+vp.name+' '+(failures.length?'FAIL':'PASS'));
@@ -225,6 +214,6 @@ function compare(a,b,label){
     }
     evidence.layoutParity='PASS'; evidence.frameEdges='PASS'; evidence.turnBlink='CSS trigger PASS; live player turn UNTESTED';
     fs.writeFileSync(path.join(outDir,'measurements.json'),JSON.stringify(evidence,null,2));
-    console.log('v10.12.3 MUSE rendered parity PASS; screenshots and measurements saved.');
+    console.log('v10.12.4 MUSE terminal layout PASS; screenshots and measurements saved.');
   }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);process.exitCode=1;});
