@@ -37,7 +37,7 @@ async function setup(page,mode,place){
     document.body.classList.toggle('muse-mode',mode==='muse');
     const drawer=document.getElementById('museConsole'); if(drawer)drawer.hidden=true;
     const drawerButton=document.getElementById('museConsoleToggle'); if(drawerButton)drawerButton.hidden=mode!=='muse'||place!=='room';
-    if(mode==='muse'&&place==='room')drawerButton.textContent='MUSE｜v10.12.1｜紅色・第1座・我・真人｜獸首查驗／暗技｜輪到：測試玩家｜待辦：完成查驗';
+    if(mode==='muse'&&place==='room')drawerButton.textContent='MUSE｜v10.12.1｜紅色【測試玩家】第1座・我・真人｜獸首查驗／暗技｜輪到：測試玩家｜待辦：完成查驗';
     const galleryToggle=document.getElementById('museGalleryToggle'); if(galleryToggle)galleryToggle.hidden=!(mode==='muse'&&place==='lobby');
     document.getElementById('intel').innerHTML='<div class="panel-h">玩家情報</div><img src="/assets/roles/老朝奉.jpg" alt="老朝奉角色照片" style="width:52px;height:56px;object-fit:cover"><div>紅色座位　真人在線</div><div>藍色座位　等待查驗</div>';
     const portrait=document.getElementById('gPortrait');portrait.style.backgroundImage='url("/assets/roles/老朝奉.jpg")';
