@@ -14,7 +14,7 @@ assert.match(home,/Firebase 連線/);
 assert.match(home,/重新登入 Google 帳號/);
 assert.match(home,/檢查 Firebase 用量與帳單額度/);
 assert.match(home,/檢查網路、Firebase SDK/);
-assert.match(home,/確認進房？[\\s\\S]*暱稱：\\$\\{n\\}[\\s\\S]*房號：\\$\\{roomCode\\}[\\s\\S]*版本：\\$\\{C\\.VERSION\\}/);
+assert(home.includes('確認進房？\\n暱稱：${n}\\n房號：${roomCode}\\n版本：${C.VERSION}'),'MUSE join confirmation must show nickname, room and version');
 assert.match(read('js/ui/board.js'),/const delta = museMode \? \(Number\(d\) >= 0 \? 2 : -2\) : \+d/);
 assert.match(read('js/ui/board.js'),/無法移至非相鄰座位/);
 const gate=speech.slice(speech.indexOf('function speechGateReason'),speech.indexOf('async function executeSendSpeech'));
