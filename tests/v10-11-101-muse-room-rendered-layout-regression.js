@@ -24,7 +24,8 @@ const selectors = {
   console: '#console', speech: '#speechPanel', speechLog: '#speechLogPanel',
   museConsole: '#museConsole', museSeatsCell: '#museConsole .muse-seats-cell',
   museSeats: '#museSeats', museNotesCell: '#museConsole .muse-notes-cell',
-  museNotebook: '#museNotebook', museVoteType: '#museVoteType', museVote: '#museVote'
+  museNotebook: '#museNotebook', museVoteType: '#museVoteType', museVote: '#museVote',
+  museGrid: '#museConsole .muse-grid'
 };
 
 function startServer() {
@@ -128,6 +129,7 @@ async function measure(page) {
     result.bodyOverflow = {x:getComputedStyle(document.body).overflowX,y:getComputedStyle(document.body).overflowY,height:getComputedStyle(document.body).height};
     result.gridColumnsText = getComputedStyle(cols).gridTemplateColumns;
     result.gridRowsText = getComputedStyle(cols).gridTemplateRows;
+    result.museGridColumnsText = getComputedStyle(document.querySelector('#museConsole .muse-grid')).gridTemplateColumns;
     result.museConsoleAfterRoom = museConsole.top >= colsRect.bottom - 1;
     result.museSeatCount = document.querySelectorAll('#museSeats .muse-seat-card').length;
     result.museNotebookInNotesCell = document.getElementById('museNotebook').parentElement.classList.contains('muse-notes-cell');
@@ -188,6 +190,7 @@ function compare(human, muse) {
       if (!muse.museSeats.visible || !muse.museSeatsCell.visible) failures.push('MUSE eight-seat panel is not visible');
       if (!muse.museNotebook.visible || !muse.museNotesCell.visible || !muse.museVoteType.visible) failures.push('MUSE notes/vote-type region is not visible');
       if (!muse.museNotebookInNotesCell) failures.push('MUSE notebook must remain inside the dashboard notes cell');
+      if (!muse.museGrid.visible) failures.push('MUSE dashboard grid is not visible');
       measurements.viewports.push({ ...viewport, human, muse, failures });
       fs.mkdirSync(outDir, { recursive:true });
       fs.writeFileSync(outFile, JSON.stringify(measurements, null, 2));
