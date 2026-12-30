@@ -86,9 +86,7 @@ const museContext = {
   museFixture,
   portraitNode: museFixture.portraitNode,
   syncMusePlayerMode() {},
-  setMuseLegacySpeechControlsBlocked() {},
-  loadMuseSpeechModule() { result.museSpeechLoadRequested = true; },
-  setMuseLegacySpeechControlsBlocked(blocked) { result.speechControlsRestoreCalled = !blocked; }
+  loadMuseSpeechModule() { result.museSpeechLoadRequested = true; }
 };
 const museProbe = [
   'applyMuseMode(true);',
@@ -98,7 +96,7 @@ const museProbe = [
   'applyMuseMode(false);',
   'result.removed = portraitNode.child && portraitNode.child.removed;'
 ].join('\n');
-vm.runInNewContext(home.slice(start, end) + '\n' + museProbe, museContext);
+vm.runInNewContext('const setMuseLegacySpeechControlsBlocked = blocked => { result.speechControlsRestoreCalled = !blocked; };' + '\n' + home.slice(start, end) + '\n' + museProbe, museContext);
 
 assert.equal(result.enabled, true);
 assert.equal(result.museSpeechLoadRequested, true, 'MUSE mode must request the MUSE-only speech module');
