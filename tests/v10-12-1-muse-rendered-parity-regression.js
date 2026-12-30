@@ -36,7 +36,7 @@ async function setup(page,mode,place){
     board.dataset.tab='table'; board.dataset.myTurn='0';
     document.body.classList.toggle('muse-mode',mode==='muse');
     const drawer=document.getElementById('museConsole'); if(drawer)drawer.hidden=true;
-    const drawerButton=document.getElementById('museConsoleToggle'); if(drawerButton)drawerButton.hidden=mode!=='muse';
+    const drawerButton=document.getElementById('museConsoleToggle'); if(drawerButton)drawerButton.hidden=mode!=='muse'||place!=='room';
     document.getElementById('intel').innerHTML='<div class="panel-h">玩家情報</div><div>紅色座位　真人在線</div><div>藍色座位　等待查驗</div>';
     document.getElementById('chains').innerHTML='<div>R1 → R2 → R3</div><div>順序標記資訊</div>';
     document.getElementById('voteBody').innerHTML='<div>獸首票型</div><div>公開統計摘要</div>';
