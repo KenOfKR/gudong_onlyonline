@@ -44,6 +44,7 @@ const APP_FILES = [
   './js/ui/console.js?v=10.12.4',
   './js/ui/gameover.js?v=10.12.4',
   './js/ui/speech.js?v=10.12.4',
+  './js/ui/muse-speech.js?v=10.12.4',
   './js/main.js?v=10.12.4'
 ];
 const RUNTIME_HOSTS = new Set(['esm.sh', 'cdn.jsdelivr.net']);
