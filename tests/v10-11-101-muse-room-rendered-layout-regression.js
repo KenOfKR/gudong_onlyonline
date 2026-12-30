@@ -101,6 +101,30 @@ async function measure(page) {
     const cols = document.querySelector('#board > .cols');
     const colsRect = cols.getBoundingClientRect();
     const museConsole = document.getElementById('museConsole').getBoundingClientRect();
+    const snapshot = selector => {
+      const el = document.querySelector(selector);
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      return {
+        display:cs.display, fontSize:cs.fontSize, lineHeight:cs.lineHeight,
+        padding:cs.padding, margin:cs.margin, gap:cs.gap,
+        borderWidth:cs.borderWidth, minHeight:cs.minHeight, height:cs.height,
+        maxWidth:cs.maxWidth, maxHeight:cs.maxHeight, aspectRatio:cs.aspectRatio,
+        gridTemplateColumns:cs.gridTemplateColumns, gridTemplateRows:cs.gridTemplateRows,
+        transform:cs.transform
+      };
+    };
+    result.computed = {
+      bar:snapshot('#board > .bar'), colC:snapshot('#colC'),
+      centerPanel:snapshot('#colC > .panel:first-child'), oval:snapshot('#oval'),
+      cols:snapshot('#board > .cols'),
+      barChildren:[...document.querySelector('#board > .bar').children].map(el => {
+        const r=el.getBoundingClientRect(), cs=getComputedStyle(el);
+        return {id:el.id, className:el.className, x:round(r.x-boardRect.x), y:round(r.y-boardRect.y), width:round(r.width), height:round(r.height), fontSize:cs.fontSize, lineHeight:cs.lineHeight, padding:cs.padding, margin:cs.margin};
+      })
+    };
+    result.gridColumnsText = getComputedStyle(cols).gridTemplateColumns;
+    result.gridRowsText = getComputedStyle(cols).gridTemplateRows;
     result.museConsoleAfterRoom = museConsole.top >= colsRect.bottom - 1;
     result.museSeatCount = document.querySelectorAll('#museSeats .muse-seat-card').length;
     result.museNotebookInNotesCell = document.getElementById('museNotebook').parentElement.classList.contains('muse-notes-cell');
