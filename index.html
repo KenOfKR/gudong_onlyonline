@@ -151,6 +151,7 @@
       </div>
     </div>
 
+    <section id="museConsole" class="muse-console" aria-label="MUSE 詳細面板">
     <section id="museTerminalTop" class="muse-terminal" aria-label="MUSE 終端機"><div class="muse-terminal-head"><strong>⌘ MUSE TERMINAL</strong><span id="museTerminalTurnAlert" class="muse-terminal-turn">終端機待命</span></div><div id="museTerminalStatus" class="muse-terminal-status"></div><div class="muse-terminal-grid"><section class="muse-terminal-cell"><h3>PUBLIC SEATS／八座</h3><ol id="museTerminalSeats" class="muse-terminal-seat-list"></ol></section>
 
     <!-- MUSE 原有詳細面板保留，改為終端機下方的正常文件流 -->
@@ -172,8 +173,6 @@
 <label for="museR3Pan4Target">盤4 投放目標</label><select id="museR3Pan4Target"><option value="">請選擇</option></select>
 <p id="museR3GateStatus" class="xs" aria-live="polite">等待第三回合投票。</p></section>
 <section class="muse-terminal-cell"><h3>VOTE MARGIN／公開邊際</h3><b id="museTerminalMargin">尚未開票</b><p id="museTerminalScore" class="xs" style="margin:4px 0">尚無公開終局分數</p><div class="muse-terminal-private"><button type="button" class="btn" data-muse-terminal-private aria-expanded="false">顯示本機私密筆記</button><span class="xs">內容預設遮蔽</span></div><div id="museTerminalPrivateContent" class="muse-terminal-private-content" hidden><p id="museTerminalPrivateFacts">本人私密資料尚未讀取</p><textarea id="museTerminalNote" aria-label="本機私人筆記" placeholder="只存在本機，不會同步到房間。"></textarea></div></section></div><div id="museTerminalMachine" class="muse-terminal-machine">MUSE/1 | waiting</div></section>
-
-    <section id="museConsole" class="muse-console" aria-label="MUSE 詳細面板">
       <div class="muse-console-head"><strong>MUSE｜版本 10.12.4</strong><span id="musePhase">待命</span><span id="museStatus">等待房間資料</span></div>
       <section class="muse-action-strip" aria-live="polite" aria-label="MUSE 操作提示"><div><b>本人座位</b><strong id="museSeatStatus">觀戰中／未入座</strong></div><div><b>輪到誰</b><strong id="museTurnWho">—</strong></div><div><b>階段</b><strong id="museTurnPhase">—</strong></div><div class="muse-gate"><b>待辦閘門</b><strong id="museTodoGate">等待房間資料</strong></div><div class="muse-rules"><b>策略邊界</b><strong>宣稱／票型／標記分開記錄；已知贗品：零票；沒把握：一票；R3：留意跳邊。</strong></div></section><div class="muse-grid">
         <section class="muse-cell muse-seats-cell"><h3>02／八座與本機嫌疑標記</h3><div id="museSeats">—</div></section>
@@ -313,6 +312,7 @@
   <script src="js/ui/font-scale.js?v=10.12.4"></script>
   <script src="js/ui/console.js?v=10.12.4"></script>
   <script src="js/ui/speech.js?v=10.12.4"></script>
+  <script src="js/ui/muse-speech.js?v=10.12.4"></script>
   <script src="js/ui/gameover.js?v=10.12.4"></script>
   <script src="js/main.js?v=10.12.4"></script>
   <script>
