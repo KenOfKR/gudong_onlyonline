@@ -5,6 +5,9 @@
   const Contract = GD.MuseTerminalContract;
   let frame = 0;
   let lastFrameKey = '';
+  let titleTimer = null;
+  let titleFlash = false;
+  const originalTitle = document.title;
   const esc = value => U.esc(String(value == null ? '' : value));
   const currentFrame = () => String(frame);
   const phaseLabel = status => ({waiting:'等待入座',playing:'獸首查驗／暗技',discussion:'公開陳詞',voting:'獸首投票',person_voting:'終局鑑人',gameover:'結算覆盤'})[status] || '未知階段';
@@ -31,7 +34,19 @@
     const screen = 'F' + currentFrame();
     const turnText = turnPlayer ? '#' + Number(turnPlayer.seat) + ' ' + (turnPlayer.name || '未命名') : room.status === 'voting' || room.status === 'person_voting' ? '全員提交中' : room.status === 'waiting' ? '等待開局' : '尚未指定';
     root.classList.toggle('is-my-turn', mine);
+    if (mine && !titleTimer) {
+      titleTimer = setInterval(() => {
+        titleFlash = !titleFlash;
+        document.title = titleFlash ? '🔴 輪到你了！' : originalTitle;
+      }, 650);
+    } else if (!mine && titleTimer) {
+      clearInterval(titleTimer);
+      titleTimer = null;
+      titleFlash = false;
+      document.title = originalTitle;
+    }
     root.dataset.frame = currentFrame();
+    root.dataset.frameKey = nextFrameKey;
     UI.html('museTerminalStatus', '<b>房 ' + esc(room.roomId || '本機') + '</b><b>v' + esc(GD.CONFIG.VERSION) + '</b><b class="muse-terminal-lamp">' + connection + '</b><b>' + esc(ownText) + '</b><b>' + esc(round) + '</b><b>' + esc(phaseLabel(room.status)) + '</b><b>輪到 ' + esc(turnText) + '</b><b>' + screen + '</b>');
     UI.text('museTerminalTurnAlert', mine ? '輪到你了' : '目前操作：' + turnText);
     const seats = view.seats.map(player => {
