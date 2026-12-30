@@ -30,9 +30,11 @@ const send = element('museSpeechSend');
 const previewText = element('museSpeechParsePreview');
 const markerStatus = element('museTerminalMarkerStatus');
 const handoff = element('museTerminalHandoff');
+const r3Panel = element('museR3Checklist');
+const gateStatus = element('museR3GateStatus');
 const markerPick = element('markerPick'); markerPick.dataset.museMarkerPick='⭕';
 const seatTarget = element('seatTarget'); seatTarget.dataset.museSeat='p2';
-const elements = {museTerminalTop:root,museSpeechPreview:preview,museSpeechSend:send,museSpeechParsePreview:previewText,museTerminalMarkerStatus:markerStatus,museTerminalHandoff:handoff};
+const elements = {museTerminalTop:root,museSpeechPreview:preview,museSpeechSend:send,museSpeechParsePreview:previewText,museTerminalMarkerStatus:markerStatus,museTerminalHandoff:handoff,museR3Checklist:r3Panel,museR3GateStatus:gateStatus};
 const room = {roomId:'4536',gameId:'g1',status:'discussion',currentSpeakerId:'p2',players:[]};
 const me = {id:'p1',name:'甲',seatIndex:0};
 const view = {
@@ -82,6 +84,14 @@ assert.equal(store.get(markerKey).p2,'⭕','clicking a seat after selecting a ma
 room.status='playing'; room.currentTurnPlayerId='p1';
 window.GD.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{p1:{step:'c'}}});
 assert.match(handoff.innerHTML,/data-act="pass"/,'handoff must be a separate action button, not part of marker selection');
+room.status='voting';
+window.GD.renderMuseTopTerminal(room,me,{roundNum:3,turnLogs:{}});
+gateStatus.textContent='缺項：盤1-R1 真偽、盤1-R2 真偽';
+gateStatus.dataset.blocked='1';
+window.GD.renderMuseTopTerminal(room,me,{roundNum:3,turnLogs:{}});
+assert.equal(gateStatus.textContent,'缺項：盤1-R1 真偽、盤1-R2 真偽','R3 missing-field rejection must persist across subsequent terminal renders');
+assert.equal(r3Panel.hidden,false,'R3 checklist must remain visible throughout round-three voting');
+
 assert.match(previewText.textContent,/阻擋：無/,'empty blocker list must render 無, not an empty concatenation');
 assert.match(previewText.textContent,/提醒：無/,'empty warning list must render 無, not an empty concatenation');
 window.GD.MuseSpeech.previewSpeech=()=>({ok:false,publicText:'',blockers:['缺項：立場、證據、推論、保留'],warnings:[],missing:['立場','證據','推論','保留']});
