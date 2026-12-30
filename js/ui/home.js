@@ -639,7 +639,7 @@
     document.body.classList.remove('muse-private-open');
     const button = UI.byId('btnMuseMode');
     if (button) { button.textContent = enabled ? '我是人類  ' : '我是 MUSE'; button.setAttribute('aria-pressed', enabled ? 'true' : 'false'); }
-    const terminal = UI.byId('museConsole'); if (terminal) terminal.hidden = true;
+    const terminal = UI.byId('museConsole'); if (terminal) { terminal.hidden = true; terminal.style.removeProperty('height'); terminal.style.removeProperty('max-height'); }
     let galleryToggle = UI.byId('museGalleryToggle');
     const lobby = UI.byId('home'), portrait = UI.byId('gPortrait');
     if (enabled && !galleryToggle && lobby && lobby.hidden === false && portrait) {
@@ -690,6 +690,8 @@
   if (GD.bus && typeof GD.bus.on === 'function') { GD.bus.on('room', syncMuseDrawerButton); GD.bus.on('left', syncMuseDrawerButton); }
   const restoreMuseRoomTab = () => {
     const board = UI.byId('board');
+    const terminal = UI.byId('museConsole');
+    if (terminal) { terminal.style.removeProperty('height'); terminal.style.removeProperty('max-height'); }
     if (!board || !board.dataset.musePreviousTab) return;
     board.dataset.tab = board.dataset.musePreviousTab;
     delete board.dataset.musePreviousTab;
@@ -707,6 +709,14 @@
       board.dataset.tab = 'speech';
     } else if (!opening) restoreMuseRoomTab();
     if (opening && typeof UI.render === 'function') UI.render();
+    if (opening && window.innerWidth <= 1023) {
+      const speechPanel = UI.byId('speechPanel');
+      const panelHeight = speechPanel ? speechPanel.getBoundingClientRect().height : 0;
+      if (panelHeight > 0) {
+        terminal.style.setProperty('height', Math.round(panelHeight) + 'px', 'important');
+        terminal.style.setProperty('max-height', 'none', 'important');
+      }
+    }
   });
   UI.on('musePrivate', () => { document.body.classList.toggle('muse-private-open'); const button = document.querySelector('[data-act="musePrivate"]'); if (button) button.textContent = document.body.classList.contains('muse-private-open') ? '▾ 收起私密資料' : '▸ 私密資料（僅本機顯示）'; });
   document.querySelectorAll('[data-muse-note]').forEach(node => {
