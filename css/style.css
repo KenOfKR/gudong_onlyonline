@@ -1666,10 +1666,15 @@ body.muse-mode .muse-note { resize:none !important; }
  body.muse-mode header.top { height:40px !important; padding:2px 8px !important; }
  body.muse-mode header.top .logo { display:none !important; }
  body.muse-mode #board:not([hidden]) { height:calc(100dvh - 40px) !important; max-height:calc(100dvh - 40px) !important; padding:16px 18px 14px !important; }
- body.muse-mode #board > .cols { grid-template-columns:minmax(0,1fr) minmax(0,1fr) !important; grid-template-rows:minmax(0,1fr) !important; }
- body.muse-mode #colL { grid-column:1; grid-row:1; }
+ body.muse-mode #board > .cols { grid-template-columns:minmax(0,.88fr) minmax(0,1.12fr) !important; grid-template-rows:minmax(0,1fr) minmax(0,1fr) !important; }
+ body.muse-mode #colL { grid-column:1; grid-row:1 / span 2; }
  body.muse-mode #colC { grid-column:2; grid-row:1; }
- body.muse-mode #colR { display:none !important; }
+ body.muse-mode #colR { display:flex !important; grid-column:2; grid-row:2; min-height:0 !important; }
+ body.muse-mode #speechPanel { height:100% !important; }
+ body.muse-mode #speechPanel #voiceTranscriptLog { display:none !important; }
+ body.muse-mode #speechPanel #mic { display:none !important; }
+ body.muse-mode #speechPanel #publicSubtitleInput { display:none !important; }
+ body.muse-mode #speechPanel #publicSubtitleBtn { display:none !important; }
  body.muse-mode #colL > #museNotebook { flex:0 0 auto !important; }
  body.muse-mode #colL > #chainMarkerCard, body.muse-mode #colL > #voteCard { flex:1 1 0 !important; }
  body.muse-mode #colC > #console { display:none !important; }
