@@ -534,7 +534,23 @@
         }
       }
     } catch (e) {
-      UI.toast('加入失敗：' + String(e && e.message || e || '未知錯誤'), 'warn');
+      const raw = String(e && (e.message || e.code) || e || '未知錯誤');
+      if (document.body.classList.contains('muse-mode')) {
+        const code = String(e && e.code || raw).toLowerCase();
+        let category = '其他驗證錯誤', next = '確認房號與房間狀態後重新加入';
+        if (/version|版本不一致|未標示/.test(code + ' ' + raw.toLowerCase())) {
+          category = '版本不一致'; next = '確認房間版本與本機版本皆為 10.12.1，請房主更新並重建舊版房間';
+        } else if (/permission-denied|missing or insufficient permissions|unauthenticated/.test(code)) {
+          category = 'Firebase 權限'; next = '重新登入 Google 帳號，並確認 Firebase Rules 與座位授權';
+        } else if (/resource-exhausted|quota|billing/.test(code)) {
+          category = 'Firebase 額度'; next = '檢查 Firebase 用量與帳單額度，額度恢復後再試';
+        } else if (/unavailable|deadline-exceeded|network|timeout|failed to fetch|連線|網路/.test(code + ' ' + raw.toLowerCase())) {
+          category = 'Firebase 連線'; next = '檢查網路、Firebase SDK 與服務狀態後重新加入';
+        }
+        UI.toast(`MUSE 加入失敗（${category}）：${raw}。下一步：${next}。`, 'warn');
+      } else {
+        UI.toast('加入失敗：' + raw, 'warn');
+      }
     } finally {
       enterInFlight = false;
     }
