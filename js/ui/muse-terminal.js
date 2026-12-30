@@ -113,6 +113,43 @@
         render(room, me, rd);
       });
     }
+    const speechFields = ['museSpeechStep1','museSpeechStep2','museSpeechStep3','museSpeechStep4'].map(id => UI.byId(id));
+    const speechPreview = UI.byId('museSpeechParsePreview');
+    const buildMuseSpeech = () => speechFields.map(field => String(field && field.value || '').trim()).filter(Boolean).join('。');
+    const inspectMuseSpeech = () => {
+      const room = Net.room(), me = UI.me(), body = buildMuseSpeech();
+      if (!document.body.classList.contains('muse-mode')) return {ok:false,blockers:['非 MUSE 模式']};
+      const scan = Contract.scanSpeech({
+        ownTurn:!!(room && me && room.status === 'discussion' && String(room.currentSpeakerId || '') === String(me.id)),
+        frameValid:true,text:body,
+        privateTerms:[me && me.role,me && me.secretTeammateName,me && me.knownTeammateName].filter(Boolean)
+      });
+      return scan;
+    };
+    const previewButton = UI.byId('museSpeechPreview');
+    if (previewButton) previewButton.addEventListener('click', () => {
+      const scan = inspectMuseSpeech();
+      if (speechPreview) speechPreview.textContent = [
+        '解析結果：' + (scan.ok ? '可進入正式送出檢查' : '硬性阻擋'),
+        '合併陳詞：' + buildMuseSpeech(),
+        '阻擋：' + (scan.blockers || []).join('、') || '無',
+        '提醒：' + (scan.warnings || []).join('、') || '無'
+      ].join('\n');
+    });
+    const sendButton = UI.byId('museSpeechSend');
+    if (sendButton) sendButton.addEventListener('click', () => {
+      const scan = inspectMuseSpeech();
+      if (!scan.ok) {
+        if (speechPreview) speechPreview.textContent = '禁止送出：' + scan.blockers.join('、');
+        return;
+      }
+      const draft = UI.byId('draft');
+      const actualSend = UI.byId('btnSpeakType');
+      if (!draft || !actualSend) return;
+      draft.value = buildMuseSpeech();
+      draft.dispatchEvent(new Event('input',{bubbles:true}));
+      actualSend.click();
+    });
     const note = UI.byId('museTerminalNote');
     if (note && document.activeElement !== note) note.value = GD.store.get('gudong:muse-terminal-note:' + String(room.roomId || 'local') + ':' + String(room.gameId || 'game'), '') || '';
     UI.text('museTerminalMachine', 'MUSE/1 | room=' + String(room.roomId || 'local') + ' | game=' + String(room.gameId || 'none') + ' | round=' + String(rd && rd.roundNum || 0) + ' | phase=' + String(room.status || 'unknown') + ' | frame=' + screen + ' | privacy=seat-view-projection');
