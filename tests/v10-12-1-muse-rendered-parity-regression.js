@@ -37,6 +37,7 @@ async function setup(page,mode,place){
     document.body.classList.toggle('muse-mode',mode==='muse');
     const drawer=document.getElementById('museConsole'); if(drawer)drawer.hidden=true;
     const drawerButton=document.getElementById('museConsoleToggle'); if(drawerButton)drawerButton.hidden=mode!=='muse'||place!=='room';
+    const galleryToggle=document.getElementById('museGalleryToggle'); if(galleryToggle)galleryToggle.hidden=!(mode==='muse'&&place==='lobby');
     document.getElementById('intel').innerHTML='<div class="panel-h">玩家情報</div><img src="/assets/roles/老朝奉.jpg" alt="老朝奉角色照片" style="width:52px;height:56px;object-fit:cover"><div>紅色座位　真人在線</div><div>藍色座位　等待查驗</div>';
     const portrait=document.getElementById('gPortrait');portrait.style.backgroundImage='url("/assets/roles/老朝奉.jpg")';
     const portraitProbe=new Image();portraitProbe.src='/assets/roles/老朝奉.jpg';await portraitProbe.decode();await document.querySelector('#intel img').decode();
@@ -102,11 +103,18 @@ function compare(a,b,label){
       await page.goto('http://127.0.0.1:'+port+'/index.html',{waitUntil:'domcontentloaded'});
       await page.evaluate(()=>document.fonts.ready);
       const states={};
+      let galleryToggle=null;
       for(const place of ['lobby','room']){
         await setup(page,'human',place);
         states['human-'+place]=await measure(page,place==='lobby'?lobbySelectors:roomSelectors);
         await page.screenshot({path:path.join(outDir,vp.name+'-human-'+place+'.png'),fullPage:true});
         await setup(page,'muse',place);
+        if(place==='lobby') galleryToggle=await page.evaluate(()=>{
+          const el=document.getElementById('museGalleryToggle'),portrait=document.getElementById('gPortrait');
+          if(!el||!portrait)return {visible:false,insidePortrait:false};
+          const a=el.getBoundingClientRect(),b=portrait.getBoundingClientRect();
+          return {visible:!el.hidden&&getComputedStyle(el).display!=='none',insidePortrait:a.left>=b.left&&a.right<=b.right&&a.top>=b.top&&a.bottom<=b.bottom,pressed:el.getAttribute('aria-pressed')};
+        });
         if(place==='lobby'){
           const lobbyFrame=await page.locator('.muse-frame').evaluate(el=>getComputedStyle(el).display);
           assert.equal(lobbyFrame,'none','MUSE perimeter must not appear in the lobby');
@@ -124,6 +132,7 @@ function compare(a,b,label){
         ...compare(states['human-room'],states['muse-room'],vp.name+' room')
       ];
       if(states['muse-lobby']['#gPortrait']?.backgroundSize!=='contain')failures.push(vp.name+' MUSE lobby portrait must fully contain the original image');
+      if(!galleryToggle?.visible||!galleryToggle.insidePortrait||galleryToggle.pressed!=='false')failures.push(vp.name+' MUSE-only pause/resume control must be visible inside the lobby portrait and start unpaused');
       if(!media.playerBackground.includes('3, 13, 21')||media.playerBorder!=='rgb(42, 203, 185)')failures.push(vp.name+' MUSE player did not adopt the circuit palette');
       if(media.playerBodyDisplay!=='none')failures.push(vp.name+' MUSE player body must be collapsed in the lobby');
       if(media.lyricsBackground!=='rgb(11, 32, 43)'||media.lyricsColor!=='rgb(226, 251, 247)')failures.push(vp.name+' MUSE lyrics did not adopt the circuit palette');
@@ -141,8 +150,10 @@ function compare(a,b,label){
       });
       if(!frame.visible)failures.push(vp.name+' MUSE room frame not visible');
       if(frame.top<frame.headerBottom-2)failures.push(vp.name+' MUSE top rail overlaps or is hidden by the page header');
-      for(const edge of ['top','bottom','left','right'])if(!frame.edges[edge].visible||!frame.edges[edge].text||frame.edges[edge].length<200)failures.push(vp.name+' frame '+edge+' edge missing/too short to wrap the perimeter');
+      for(const edge of ['top','bottom','left','right']) {
+        if(!frame.edges[edge].visible||!frame.edges[edge].text||frame.edges[edge].length<200)failures.push(vp.name+' frame '+edge+' edge missing/too short to wrap the perimeter');
         if(frame.edges[edge].animation!=='musePerimeterAlert')failures.push(vp.name+' frame '+edge+' edge does not flash red on the active turn');
+      }
       if(frame.border!=='2px'||frame.borderRadius==='0px')failures.push(vp.name+' frame border/corner connection missing');
       if(frame.turnAnimation!=='musePerimeterAlert')failures.push(vp.name+' turn state does not trigger red perimeter animation');
       if(frame.corners.length!==8||frame.corners.some(value=>!value||value==='none'))failures.push(vp.name+' one or more of the eight corner glyphs are missing');
@@ -171,11 +182,11 @@ function compare(a,b,label){
       if(seatCount!==8)failures.push(vp.name+' MUSE drawer does not show eight seat cards');
       if(beastCount!==4)failures.push(vp.name+' MUSE drawer does not show four beast cards');
       await page.screenshot({path:path.join(outDir,vp.name+'-muse-room-drawer.png'),fullPage:true});
-      evidence.viewports.push({viewport:vp,states,frame,drawer,seatCount,beastCount,media,failures});
+      evidence.viewports.push({viewport:vp,states,galleryToggle,frame,drawer,seatCount,beastCount,media,failures});
       evidence.frame[vp.name]=frame;
       fs.writeFileSync(path.join(outDir,'measurements.json'),JSON.stringify(evidence,null,2));
       console.log('\n'+vp.name+' '+(failures.length?'FAIL':'PASS'));
-      console.log(JSON.stringify({lobbyHuman:states['human-lobby'],lobbyMuse:states['muse-lobby'],roomHuman:states['human-room'],roomMuse:states['muse-room'],frame,failures},null,2));
+      console.log(JSON.stringify({lobbyHuman:states['human-lobby'],lobbyMuse:states['muse-lobby'],galleryToggle,roomHuman:states['human-room'],roomMuse:states['muse-room'],frame,failures},null,2));
       assert.equal(failures.length,0,failures.join('\n'));
       await page.close();
     }
