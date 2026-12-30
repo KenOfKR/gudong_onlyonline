@@ -58,7 +58,7 @@ assert.ok(html.includes('id="museSpeechParsePreview"') && html.includes('id="mus
 assert.ok(terminal.includes('inspectMuseSpeech') && terminal.includes('Contract.scanSpeech') && terminal.includes('draft.value = buildMuseSpeech()'), 'MUSE composer must scan then feed the actual existing speech submit path');
 assert.ok(terminal.includes("actualSend.click()") && terminal.includes("document.body.classList.contains('muse-mode')"), 'MUSE composer submit must be mode-guarded and use the real send button');
 assert.ok(css.includes('body.muse-mode .muse-speech-composer'), 'four-step composer styling must be MUSE-mode scoped');
-assert.ok(speech.includes('function maskMusePrivateSubtitle') && speech.includes("output.split(term).join('〔私密資訊已遮蔽〕')"), 'MUSE public subtitle must mask known private words before publication');
-assert.ok(speech.includes("if (document.body.classList.contains('muse-mode'))") && speech.indexOf('maskMusePrivateSubtitle(text, me)') < speech.indexOf('Net.publishVoiceTranscript(text)'), 'private subtitle masking must run before network publish and only in MUSE mode');
-assert.ok(speech.includes('function museSpeechResultMismatch') && speech.includes('resultMismatch: museSpeechResultMismatch(raw, room, me)'), 'MUSE speech must compare public claims against the speaker own displayed inspection and warn on mismatch');
+assert.ok(speech.includes('Contract.maskPrivateText(String(input.value || \'\'),privateTerms(me))') && speech.includes('input.value=masked'), 'MUSE public subtitle must mask known private words before publication');
+assert.ok(speech.includes("document.addEventListener('click',capture,true)") && speech.includes("if (target.id === 'publicSubtitleBtn')") && speech.includes('input.value=masked'), 'MUSE subtitle masking must run in capture phase before the existing submit handler');
+assert.ok(speech.includes('function resultMismatch') && speech.includes('resultMismatch:resultMismatch(text,room,me)'), 'MUSE speech must compare public claims against the speaker own displayed inspection and warn on mismatch');
 console.log('v10.12.4 MUSE top terminal structure/privacy/turn-alert regression: PASS');
