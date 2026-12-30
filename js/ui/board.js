@@ -231,7 +231,12 @@
   });
   let mobileActionFocusKey = '';
   UI.on('peek', () => { S.peek = !S.peek; UI.render(); });
-  UI.on('shift', d => Net.act(r => Engine.shiftSeat(r, Net.myId, +d)));
+  UI.on('shift', async d => {
+    const museMode = document.body.classList.contains('muse-mode');
+    const delta = museMode ? (Number(d) >= 0 ? 2 : -2) : +d;
+    const moved = await Net.act(r => Engine.shiftSeat(r, Net.myId, delta));
+    if (museMode && !moved) UI.toast('目前無法移至非相鄰座位，請確認空位與房間狀態。', 'warn');
+  });
   UI.on('color', id => Net.act(r => Engine.setColor(r, Net.myId, id)));
 
   // 獸首前的籌碼堆：一票一枚，票越多疊越高（高度被壓縮在固定範圍內，票數太多時每枚變薄）。
