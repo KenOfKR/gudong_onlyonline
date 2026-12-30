@@ -2077,3 +2077,21 @@ body.muse-mode .zodiac-art {
   body.muse-mode #board[data-tab="speech"] #colL,
   body.muse-mode #board[data-tab="speech"] #colC { display:none !important; }
 }
+
+@media (max-width:1023px) {
+  body.muse-mode #home:not([hidden]) {
+    grid-template-columns:minmax(0,1fr) !important;
+    grid-template-rows:auto auto !important;
+    align-content:start !important;
+    overflow-x:hidden !important;
+    overflow-y:auto !important;
+  }
+  body.muse-mode #home > .panel,
+  body.muse-mode #home > .col,
+  body.muse-mode #home > .col > .panel {
+    max-height:none !important;
+    overflow:visible !important;
+  }
+  body.muse-mode #home > .col { grid-template-rows:auto auto auto !important; }
+  body.muse-mode #home #gPortrait { width:min(100%,calc(28dvh * 960 / 1050)) !important; }
+}
