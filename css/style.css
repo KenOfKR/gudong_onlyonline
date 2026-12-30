@@ -1708,8 +1708,8 @@ body.muse-mode #museEvents { max-height:none !important; overflow:hidden !import
 
 /* v10.11.95 — MUSE-only deduction dashboard. Human mode has no matching selectors. */
 body.muse-mode #museConsole .muse-grid { grid-template-columns:repeat(4,minmax(0,1fr)) !important; grid-template-rows:repeat(2,minmax(0,1fr)) !important; }
-body.muse-mode #museConsole .muse-cell:nth-child(7), body.muse-mode #museConsole .muse-cell:nth-child(8) { display:flex !important; }
-body.muse-mode #museConsole .muse-cell:nth-child(9) { display:none !important; }
+body.muse-mode #museConsole .muse-cell:nth-child(7) { display:flex !important; }
+body.muse-mode #museConsole .muse-cell:nth-child(8) { display:none !important; }
 body.muse-mode #museSeats { display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:3px !important; }
 body.muse-mode .muse-seat-card { display:grid; grid-template-columns:19px minmax(0,1fr) auto; align-items:center; gap:4px; min-width:0; padding:3px; border:1px solid #398f8e; border-radius:4px; background:rgba(5,27,37,.88); }
 body.muse-mode .muse-seat-card.is-current { border:2px solid #ff5858; box-shadow:0 0 7px rgba(255,52,52,.55); }
@@ -1757,14 +1757,17 @@ body.muse-mode #museMarkers { min-height:0; overflow:hidden; font-size:9px; line
 body.muse-mode #museMarkers > div { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 body.muse-mode .muse-notes-cell textarea { width:100%; min-height:0; max-height:100%; font-size:10px; }
 @media (max-width:900px) {
- body.muse-mode #museConsole { height:36dvh !important; max-height:36dvh !important; }
+ body.muse-mode #board:not([hidden]) { grid-template-rows:auto auto minmax(150px,48dvh) minmax(0,1fr) !important; }
+ body.muse-mode #museConsole { height:48dvh !important; max-height:48dvh !important; }
  body.muse-mode #museConsole .muse-grid { grid-template-columns:repeat(2,minmax(0,1fr)) !important; grid-template-rows:repeat(4,minmax(0,1fr)) !important; }
+ body.muse-mode #museConsole .muse-seats-cell { grid-row:span 2 !important; }
  body.muse-mode #museSeats { grid-template-columns:repeat(2,minmax(0,1fr)) !important; }
  body.muse-mode .muse-seat-name b { font-size:9px; }
  body.muse-mode .muse-suspect-toggle { font-size:7px !important; }
 }
 @media (max-width:520px) {
- body.muse-mode #museConsole { height:40dvh !important; max-height:40dvh !important; }
+ body.muse-mode #board:not([hidden]) { grid-template-rows:auto auto minmax(150px,50dvh) minmax(0,1fr) !important; }
+ body.muse-mode #museConsole { height:50dvh !important; max-height:50dvh !important; }
  body.muse-mode #museConsole .muse-grid { grid-template-columns:repeat(2,minmax(0,1fr)) !important; grid-template-rows:repeat(4,minmax(0,1fr)) !important; }
  body.muse-mode .muse-seat-card { grid-template-columns:16px minmax(0,1fr) auto; gap:2px; padding:2px; }
  body.muse-mode .muse-seat-color { width:15px; height:15px; font-size:7px; }
