@@ -15,6 +15,11 @@ assert.match(home,/Firebase 權限/);
 assert.match(home,/Firebase 額度/);
 assert.match(home,/Firebase 連線/);
 assert.match(home,/重新登入 Google 帳號/);
+assert.match(home,/const restoreMuseRoomTab/,'MUSE drawer must restore the room tab after closing');
+assert.match(home,/board\.dataset\.musePreviousTab = board\.dataset\.tab \|\| 'table'/,'MUSE drawer must remember the current tab before opening');
+assert.match(home,/board\.dataset\.tab = 'speech'/,'MUSE drawer must open the existing speech panel on tablet and mobile');
+assert.match(home,/position:absolute !important/,'MUSE terminal must be docked inside an existing room panel, not fixed to the viewport');
+
 assert.match(home,/檢查 Firebase 用量與帳單額度/);
 assert.match(home,/檢查網路、Firebase SDK/);
 assert(home.includes('確認進房？\\n暱稱：${n}\\n房號：${roomCode}\\n版本：${C.VERSION}'),'MUSE join confirmation must show nickname, room and version');
