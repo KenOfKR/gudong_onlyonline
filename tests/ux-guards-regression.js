@@ -138,7 +138,7 @@ assert(/(?:function syncMusePlayerMode|const syncMusePlayerMode\s*=\s*enabled\s*
 assert(/musePlayer\.dataset\.museCollapsedByMode === '1'/.test(board), 'returning to human lobby must restore the prior player size');
 assert(css.includes('body.muse-mode #gdFloatPlayer') && css.includes('body.muse-mode #gdLyricsDetails > div'), 'MUSE player and lyrics must use the circuit palette');
 assert(/gudong:muse-note:/.test(homeMuse), 'MUSE suspicion and boundary notes must persist locally');
-assert(/musePerimeterAlert/.test(css) && /data-my-turn/.test(css) && /MUSE!@#\\$MUSE%\\^&\\*/.test(idx), 'MUSE room frame must be connected to active-turn red flashing');
+assert(/musePerimeterAlert/.test(css) && /data-my-turn/.test(css) && idx.includes('MUSE!@#$MUSE%^&*'), 'MUSE room frame must be connected to active-turn red flashing');
 assert(/id="museTurnWho"/.test(idx) && /id="museTurnPhase"/.test(idx) && /id="museTodoGate"/.test(idx), 'MUSE operator drawer must expose actor, phase and pending gate');
 assert(/已知贗品：零票；沒把握：一票；R3：留意跳邊/.test(idx), 'MUSE strategy boundary reminders must remain visible');
 assert(/museTurnWho/.test(board) && /museTodoGate/.test(board) && /currentSpeakerId/.test(board), 'MUSE operator drawer must resolve live turn owner and action gate');
