@@ -1253,6 +1253,14 @@ body.muse-mode .muse-grid { display:grid; grid-template-columns:repeat(2,minmax(
 body.muse-mode .muse-cell { min-width:0; padding:8px; border:1px solid #287f80; background:#0b202c; }
 body.muse-mode .muse-cell :is(div,span,b,strong,small) { overflow-wrap:anywhere; }
 body.muse-mode .muse-note { box-sizing:border-box; width:100%; color:#effffb; background:#061923; border:1px solid #429b94; }
+body.muse-mode .muse-seat-card {
+  display:flex; align-items:center; gap:8px; min-width:0;
+  padding:7px 8px; color:#e2fbf7; background:#102a35; border:1px solid #287f80; border-radius:6px;
+}
+body.muse-mode .muse-seat-color { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; min-width:30px; padding:3px; border-radius:4px; font-weight:900; }
+body.muse-mode .muse-seat-name { display:flex; flex:1 1 auto; flex-direction:column; min-width:0; overflow-wrap:anywhere; }
+body.muse-mode .muse-seat-name small { color:#b8d8d2; }
+body.muse-mode .muse-suspect-toggle { flex:0 0 auto; color:#dffcf7; background:#123743; border:1px solid #429b94; }
 body.muse-mode .muse-seat-card.is-me { outline:2px solid #ffe36e; outline-offset:1px; }
 body.muse-mode .muse-me-badge { display:inline-flex; margin-inline:5px; padding:1px 6px; color:#07131a !important; background:#ffe36e !important; font-weight:1000; }
 body.muse-mode .muse-seat-card.is-current { border:2px solid #ff3434 !important; animation:musePerimeterAlert .48s steps(2,end) infinite; }
