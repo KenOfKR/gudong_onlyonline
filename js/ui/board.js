@@ -741,9 +741,9 @@
       todo = gateBlocked
         ? `不能開始：缺 ${missingSeatLabels.length ? missingSeatLabels.join('、') : '真人玩家'}；目前 ${activeHumanCount}/8 位真人`
         : '入座條件已滿：8 位真人就位，待房主啟動開局';
-    } else if (room.status === 'playing' && me) {
-      const log = rd && rd.turnLogs && rd.turnLogs[me.id] || { step:'a', inspect:[] };
-      if (String(room.currentTurnPlayerId) === String(me.id)) {
+    } else if (room.status === 'playing') {
+      if (me && String(room.currentTurnPlayerId) === String(me.id)) {
+        const log = rd && rd.turnLogs && rd.turnLogs[me.id] || { step:'a', inspect:[] };
         todo = log.step === 'a' ? '你的待辦：完成查驗' : log.step === 'b' ? '你的待辦：執行暗技或確認跳過' : '你的待辦：選擇下一位並交棒';
       } else if (turnPlayer) {
         gateBlocked = true;
