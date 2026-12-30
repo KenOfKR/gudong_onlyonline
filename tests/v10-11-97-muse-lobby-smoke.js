@@ -12,7 +12,7 @@ const boardSource = read('js/ui/board.js');
 const version = read('VERSION.txt').trim();
 
 assert.strictEqual(version, '10.11.98', 'release version must be v10.11.98');
-assert(/VERSION:\s*'10\.11\.97'/.test(read('js/config.js')), 'runtime version must match release');
+assert(/VERSION:\s*'10\.11\.98'/.test(read('js/config.js')), 'runtime version must match release');
 assert(html.includes('v10.11.98') && html.includes('css/style.css?v=10.11.98'), 'HTML and stylesheet cache key must match release');
 
 // Both modes use the same lobby markup; the MUSE class must style it, never remove it.
@@ -25,13 +25,13 @@ assert(!/補滿電腦|需要五位真人|代房主/.test(lobbyMarkup), 'MUSE lob
 for (const action of ['roll','online','lobby','gal']) {
   assert(new RegExp('data-act="' + action + '"').test(html), 'lobby action ' + action + ' must remain operable');
 }
-assert(/body\.muse-mode #home\s*\{[^}]*display:grid !important;/s.test(css),
+assert(/body\.muse-mode #home:not\(\[hidden\]\)\s*\{[^}]*display:grid !important;/s.test(css),
   'MUSE mode must explicitly display the lobby as a grid');
-assert(!/body\.muse-mode #home\s*\{[^}]*display:none\s*!important/s.test(css),
+assert(!/body\.muse-mode #home:not\(\[hidden\]\)\s*\{[^}]*display:none\s*!important/s.test(css),
   'MUSE mode must not hide the lobby');
-assert(/body\.muse-mode #home\s*\{[^}]*height:calc\(100dvh/s.test(css),
+assert(/body\.muse-mode #home:not\(\[hidden\]\)\s*\{[^}]*height:calc\(100dvh/s.test(css),
   'MUSE lobby must fit a fixed viewport');
-assert(/body\.muse-mode #home\s*\{[^}]*overflow:hidden/s.test(css),
+assert(/body\.muse-mode #home:not\(\[hidden\]\)\s*\{[^}]*overflow:hidden/s.test(css),
   'MUSE lobby must not create a page-level scroll area');
 assert(/body\.muse-mode #home > \.col\s*\{[^}]*grid-template-rows:auto auto minmax\(0,1fr\)/s.test(css),
   'MUSE lobby must allocate a bounded room-list panel');
@@ -43,9 +43,9 @@ assert(!/body:not\(\.muse-mode\)[^{}]*#home[^{}]*display\s*:\s*none/i.test(css),
   'human lobby must not be hidden by a non-MUSE selector');
 
 // MUSE-specific lobby declarations must be scoped to MUSE mode; human styles are unchanged.
-const museLobbyBlock = css.match(/body\.muse-mode #home\s*\{[^}]*\}/s);
+const museLobbyBlock = css.match(/body\.muse-mode #home:not\(\[hidden\]\)\s*\{[^}]*\}/s);
 assert(museLobbyBlock, 'MUSE lobby layout block must exist');
-assert(!/body\.muse-mode #home\s*\{[^}]*display:none/s.test(css), 'no MUSE lobby hide rule may remain');
+assert(!/body\.muse-mode #home:not\(\[hidden\]\)\s*\{[^}]*display:none/s.test(css), 'no MUSE lobby hide rule may remain');
 
 // Execute the actual mode applier with a tiny DOM harness and verify both transitions.
 const start = homeSource.indexOf('const applyMuseMode = enabled => {');
