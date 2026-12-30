@@ -21,7 +21,7 @@ assert.ok(css.includes('#museConsole { display:none; }'), 'MUSE panel must remai
 const museConsoleCss = css.slice(css.indexOf('body.muse-mode #museConsole:not([hidden])'), css.indexOf('body.muse-mode .muse-console-head'));
 assert.ok(museConsoleCss.includes('position:relative') && !museConsoleCss.includes('position:fixed'), 'MUSE panels must flow below terminal, never float');
 assert.ok(html.includes('id="museTerminalSeats"') && html.includes('id="museTerminalBeasts"'), 'terminal must expose eight-seat and beast-flow regions');
-assert.ok(html.includes('id="museTerminalPrivateContent" hidden'), 'private note content must start masked');
+assert.ok(/<div id="museTerminalPrivateContent"[^>]*\shidden(?:\s|>)/.test(html), 'private note content must start masked regardless of HTML attribute order');
 assert.ok(board.includes('UI.renderMuseTopTerminal(room, me, rd)'), 'board render must refresh terminal from current room state');
 assert.ok(!board.includes(String.fromCharCode(92) + 'n    if (UI.renderMuseTopTerminal)'), 'board integration must contain a real line break, not an escaped newline token');
 assert.ok(terminal.includes('safePublicClaims') && terminal.includes('privacy=local-private-only'), 'terminal must use an explicit public-claims whitelist');
