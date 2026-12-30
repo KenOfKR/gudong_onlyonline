@@ -1,7 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
-const net=read('js/net.js'),engine=read('js/core/engine.js'),home=read('js/ui/home.js'),speech=read('js/ui/speech.js'),rules=read('FIRESTORE-RULES-v10.11.17-COMPLETE.rules');
+const net=read('js/net.js'),engine=read('js/core/engine.js'),home=read('js/ui/home.js'),speech=read('js/ui/speech.js'),rules=read('FIRESTORE-RULES-v10.11.17-COMPLETE.rules'),css=read('css/style.css');
 assert.match(engine,/appVersion:\s*GD\.CONFIG\s*&&\s*GD\.CONFIG\.VERSION/,'new rooms must carry their app version');
 assert.match(net,/appVersion: String\(r\.appVersion \|\| C\.VERSION \|\| ''\)/,'Firestore room root must persist the authoritative app version');
 assert.match(net,/\x27roomId\x27, \x27gameId\x27, \x27status\x27, \x27mode\x27, \x27appVersion\x27/,'appVersion must be treated as a public room field, not sealed private payload');
@@ -18,7 +18,7 @@ assert.match(home,/重新登入 Google 帳號/);
 assert.match(home,/const restoreMuseRoomTab/,'MUSE drawer must restore the room tab after closing');
 assert.match(home,/board\.dataset\.musePreviousTab = board\.dataset\.tab \|\| 'table'/,'MUSE drawer must remember the current tab before opening');
 assert.match(home,/board\.dataset\.tab = 'speech'/,'MUSE drawer must open the existing speech panel on tablet and mobile');
-assert.match(home,/position:absolute !important/,'MUSE terminal must be docked inside an existing room panel, not fixed to the viewport');
+assert.match(css,/body\.muse-mode #speechLogPanel > #museConsole:not\(\[hidden\]\)[\s\S]*?position:absolute !important;/,'MUSE terminal must be docked inside an existing room panel, not fixed to the viewport');
 
 assert.match(home,/檢查 Firebase 用量與帳單額度/);
 assert.match(home,/檢查網路、Firebase SDK/);
