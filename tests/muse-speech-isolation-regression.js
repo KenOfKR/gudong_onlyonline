@@ -9,7 +9,16 @@ const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
 const consoleSource=fs.readFileSync(path.join(root,'js/ui/console.js'),'utf8');
 const net=fs.readFileSync(path.join(root,'js/net.js'),'utf8');
 const terminal=fs.readFileSync(path.join(root,'js/ui/muse-terminal.js'),'utf8');
-assert.doesNotMatch(shared,/muse-mode|museSpeech|MuseTerminalContract/);
+function fnv1a(source){
+  let hash=2166136261;
+  for(let index=0;index<source.length;index++){
+    hash^=source.charCodeAt(index);
+    hash=Math.imul(hash,16777619);
+  }
+  return (hash>>>0).toString(16).padStart(8,'0');
+}
+assert.equal(fnv1a(shared),'104598e8',
+  'shared speech.js must remain byte-for-byte identical to main; MUSE speech stays in its lazy module');
 assert.doesNotMatch(html,/js\/ui\/muse-speech\.js/,'MUSE speech must not be loaded on the human page shell');
 const home=fs.readFileSync(path.join(root,'js/ui/home.js'),'utf8');
 assert.match(home,/if \(enabled\) loadMuseSpeechModule\(\)/);
