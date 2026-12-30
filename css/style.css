@@ -1394,7 +1394,6 @@ body.muse-mode .muse-terminal-marker-buttons { display:flex; flex-wrap:wrap; gap
 body.muse-mode .muse-terminal-marker-buttons button[aria-pressed="true"] { color:#061923 !important; background:#ffe36e !important; border-color:#ffe36e !important; }
 body.muse-mode .muse-terminal-handoff { margin-top:7px; padding-top:6px; border-top:1px solid rgba(142,244,228,.24); }
 body.muse-mode #museTerminalHandoff { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
-body.muse-mode #chainMarkerCard { display:none !important; }
 body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-top,
 body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-bottom { height:8px; }
 body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-left,
