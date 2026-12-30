@@ -515,12 +515,12 @@
       if (!gate || !gate.ok) {
         const message = gate && gate.message || 'MUSE R3 檢核器不可用，已停止投票。';
         const status = UI.byId('museR3GateStatus');
-        if (status) status.textContent = message;
+        if (status) { status.textContent = message; status.dataset.blocked = '1'; }
         UI.toast(message, 'warn');
         return;
       }
       const status = UI.byId('museR3GateStatus');
-      if (status) status.textContent = '六項盤點完成；籌碼配置符合預算，正在提交密封票單。';
+      if (status) { status.textContent = '六項盤點完成；籌碼配置符合預算，正在提交密封票單。'; status.dataset.blocked = '0'; }
     }
     S.voteSubmitting = true;
     S.voteSubmitRound = round.roundNum;
