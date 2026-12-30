@@ -780,7 +780,7 @@
 
   function renderMuseTerminal(room, me, rd) {
     const root = UI.byId('museConsole');
-    if (!root || root.hidden || !document.body.classList.contains('muse-mode')) return;
+    if (!root || !document.body.classList.contains('muse-mode')) return;
     const phaseNames = { waiting:'等待入座', playing:'獸首查驗／暗技', discussion:'公開陳詞', voting:'獸首投票', person_voting:'終局鑑人', gameover:'結算覆盤' };
     const phase = ({ waiting:'等待入座', playing:'獸首查驗／暗技', discussion:'公開陳詞', voting:'獸首投票', person_voting:'終局鑑人', gameover:'結算覆盤' })[room.status] || '未知階段';
     const players = Array.isArray(room.players) ? room.players : [];
@@ -832,9 +832,15 @@
         todo = `缺提交進度：尚未取得本階段有效的全員提交狀態；個別票單仍保密`;
       }
     } else if (room.status === 'gameover') todo = '檢視已公開的結算與推理紀錄';
+    const ownColor = me ? U.colorOf(me) : null;
+    const ownStatus = me ? `${ownColor && (ownColor.short || ownColor.name) || '顏色未同步'}色・第${Number(me.seatIndex)+1}座・我・真人` : '觀戰／未入座';
+    const compactTodo = todo.length > 22 ? todo.slice(0,22) + '…' : todo;
+    const statusLine = `MUSE｜v${GD.CONFIG.VERSION}｜${ownStatus}｜${phase}｜輪到：${turnLabel}｜待辦：${compactTodo}`;
+    const statusButton = UI.byId('museConsoleToggle');
+    if (statusButton) { statusButton.textContent = statusLine; statusButton.title = statusLine + '（點擊開啟 MUSE 資訊）'; statusButton.setAttribute('aria-label', statusLine); }
+    if (root.hidden) return;
     UI.text('musePhase', phase);
     UI.text('museStatus', `房間 ${room.roomId || '本機'} · 第 ${rd ? rd.roundNum : '—'}／3 輪 · ${phaseNames[room.status] || phase}`);
-    const ownColor = me ? U.colorOf(me) : null;
     UI.text('museSeatStatus', me ? `第 ${Number(me.seatIndex)+1} 座 · ${ownColor && ownColor.name || '顏色未同步'} · 真人` : '觀戰中／未入座');
     UI.text('museTurnWho', turnLabel);
     UI.text('museTurnPhase', phaseNames[room.status] || phase);
