@@ -12,7 +12,9 @@
     const ids = ['museSpeechStep1','museSpeechStep2','museSpeechStep3','museSpeechStep4'];
     const values = ids.map(id => String(byId(id) && byId(id).value || '').trim());
     const missing = values.map((value,index) => value ? '' : ['立場','證據','推論','保留'][index]).filter(Boolean);
-    return { values, missing, publicText: values.slice(0,3).join('。') + '。' };
+    const publicParts = values.slice(0,3);
+    const publicText = publicParts.some(Boolean) ? publicParts.join('。') + '。' : '';
+    return { values, missing, publicText };
   }
   function resultMismatch(text, room, me) {
     const round = room && GD.U && GD.U.curRound(room);
