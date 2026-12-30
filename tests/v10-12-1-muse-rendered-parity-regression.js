@@ -37,11 +37,12 @@ async function setup(page,mode,place){
     document.body.classList.toggle('muse-mode',mode==='muse');
     const drawer=document.getElementById('museConsole'); if(drawer)drawer.hidden=true;
     let drawerButton=document.getElementById('museConsoleToggle');
-    if(mode==='muse'&&place==='room'&&!drawerButton){drawerButton=document.createElement('button');drawerButton.id='museConsoleToggle';drawerButton.className='btn muse-console-toggle';board.querySelector('.bar').appendChild(drawerButton);}
-    if(drawerButton)drawerButton.hidden=mode!=='muse'||place!=='room';
-    if(mode==='muse'&&place==='lobby'){const gallery=document.createElement('button');gallery.id='museGalleryToggle';gallery.className='btn muse-gallery-toggle';gallery.textContent='暫停輪播';gallery.setAttribute('aria-pressed','false');gallery.dataset.act='museGalleryToggle';document.getElementById('gPortrait').appendChild(gallery);}
-    if(drawerButton&&mode==='muse'&&place==='room'){drawerButton.innerHTML='MUSE｜v10.12.1｜紅色【測試玩家】第1座・我・真人｜獸首查驗／暗技｜輪到：測試玩家｜<span class="muse-status-todo">待辦：完成查驗</span>';drawerButton.setAttribute('aria-pressed','false');}
-    const galleryToggle=document.getElementById('museGalleryToggle'); if(galleryToggle)galleryToggle.hidden=!(mode==='muse'&&place==='lobby');
+    if(mode==='muse'&&place==='room'&&!drawerButton){drawerButton=document.createElement('button');drawerButton.id='museConsoleToggle';drawerButton.className='btn muse-console-toggle';drawerButton.dataset.act='museConsoleToggle';board.querySelector('.bar').appendChild(drawerButton);}
+    else if(!(mode==='muse'&&place==='room')&&drawerButton){drawerButton.remove();drawerButton=null;}
+    if(drawerButton){drawerButton.innerHTML='MUSE｜v10.12.1｜紅色【測試玩家】第1座・我・真人｜獸首查驗／暗技｜輪到：測試玩家｜<span class="muse-status-todo">待辦：完成查驗</span>';drawerButton.setAttribute('aria-pressed','false');}
+    let galleryToggle=document.getElementById('museGalleryToggle');
+    if(mode==='muse'&&place==='lobby'&&!galleryToggle){galleryToggle=document.createElement('button');galleryToggle.id='museGalleryToggle';galleryToggle.className='btn muse-gallery-toggle';galleryToggle.textContent='暫停輪播';galleryToggle.setAttribute('aria-pressed','false');galleryToggle.dataset.act='museGalleryToggle';document.getElementById('gPortrait').appendChild(galleryToggle);}
+    else if(!(mode==='muse'&&place==='lobby')&&galleryToggle){galleryToggle.remove();galleryToggle=null;}
     document.getElementById('intel').innerHTML='<div class="panel-h">玩家情報</div><img src="/assets/roles/老朝奉.jpg" alt="老朝奉角色照片" style="width:52px;height:56px;object-fit:cover"><div>紅色座位　真人在線</div><div>藍色座位　等待查驗</div>';
     const portrait=document.getElementById('gPortrait');portrait.style.backgroundImage='url("/assets/roles/老朝奉.jpg")';
     const portraitProbe=new Image();portraitProbe.src='/assets/roles/老朝奉.jpg';await portraitProbe.decode();await document.querySelector('#intel img').decode();
