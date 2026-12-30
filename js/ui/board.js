@@ -722,7 +722,7 @@
     const root = UI.byId('museConsole');
     if (!root || root.hidden || !document.body.classList.contains('muse-mode')) return;
     const phaseNames = { waiting:'等待入座', playing:'獸首查驗／暗技', discussion:'公開陳詞', voting:'獸首投票', person_voting:'終局鑑人', gameover:'結算覆盤' };
-    const phase = ({ waiting:'WAITING / SEAT ASSIGNMENT', playing:'ACTIVE / INSPECTION', discussion:'ACTIVE / DISCUSSION', voting:'ACTIVE / VOTING', person_voting:'ACTIVE / FINAL IDENTIFICATION', gameover:'CLOSED / REVIEW' })[room.status] || String(room.status || 'UNKNOWN').toUpperCase();
+    const phase = ({ waiting:'等待入座', playing:'獸首查驗／暗技', discussion:'公開陳詞', voting:'獸首投票', person_voting:'終局鑑人', gameover:'結算覆盤' })[room.status] || '未知階段';
     const players = Array.isArray(room.players) ? room.players : [];
     const turnId = room.status === 'playing' ? room.currentTurnPlayerId : room.status === 'discussion' ? room.currentSpeakerId : '';
     const turnPlayer = players.find(p => p && String(p.id) === String(turnId));
@@ -773,7 +773,7 @@
       }
     } else if (room.status === 'gameover') todo = '檢視已公開的結算與推理紀錄';
     UI.text('musePhase', phase);
-    UI.text('museStatus', `ROOM ${room.roomId || 'LOCAL'} · R${rd ? rd.roundNum : '—'}/3 · ${phaseNames[room.status] || phase}`);
+    UI.text('museStatus', `房間 ${room.roomId || '本機'} · 第 ${rd ? rd.roundNum : '—'}／3 輪 · ${phaseNames[room.status] || phase}`);
     UI.text('museTurnWho', turnLabel);
     UI.text('museTurnPhase', phaseNames[room.status] || phase);
     UI.text('museTodoGate', todo);
