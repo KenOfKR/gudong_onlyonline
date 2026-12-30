@@ -14,8 +14,8 @@ assert(muse.length>0);
 for(const forbidden of ['body.muse-mode #board > .cols','body.muse-mode #colL','body.muse-mode #colC','body.muse-mode #colR','body.muse-mode #home:not([hidden])','body.muse-mode #home:not([hidden])'])
  assert(!muse.includes(forbidden),'MUSE theme must not customize room/lobby geometry: '+forbidden);
 assert.match(muse,/background-image:[\s\S]*repeating-linear-gradient/);
-assert.match(muse,/body\\.muse-mode #home #gPortrait \\{ background-size:contain/);
-assert.match(muse,/body\\.muse-mode #intel img \\{ object-fit:contain/);
+assert(muse.includes('body.muse-mode #home #gPortrait { background-size:contain'));
+assert(muse.includes('body.muse-mode #intel img { object-fit:contain'));
 
 assert.match(html,/class="muse-frame-edge muse-frame-top"/);
 assert.match(html,/class="muse-frame-edge muse-frame-bottom"/);
