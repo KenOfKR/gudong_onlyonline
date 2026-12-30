@@ -58,7 +58,8 @@ async function setup(page,mode,place){
     if(mode==='muse'){playerBody.style.display='none';minButton.textContent='+';player.style.width='185px';}
     else{playerBody.style.display='flex';minButton.textContent='−';player.style.width='270px';}
   },{mode,place});
-  await page.evaluate(()=>{ window.scrollTo(0,0); return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{ window.scrollTo(0,0); resolve(); }))); });
+  await page.waitForTimeout(220); // let the existing 180ms panel-enter animation settle before parity measurements
+  await page.evaluate(()=>window.scrollTo(0,0));
 }
 async function measure(page,selectors){
   return page.evaluate(list=>{
