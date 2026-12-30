@@ -97,7 +97,8 @@ function compare(a,b,label){
   }
   if(a.__grid&&b.__grid&&a.__grid.columns!==b.__grid.columns)errors.push(label+' column tracks differ: '+a.__grid.columns+' vs '+b.__grid.columns);
   if(a.__grid&&b.__grid&&a.__grid.rows!==b.__grid.rows)errors.push(label+' row tracks differ: '+a.__grid.rows+' vs '+b.__grid.rows);
-  if(a.__panels&&b.__panels){if(a.__panels.length!==b.__panels.length)errors.push(label+' panel count differs: '+a.__panels.length+' vs '+b.__panels.length);else a.__panels.forEach((x,i)=>{const y=b.__panels[i];for(const k of ['x','y','width','height'])if(Math.abs(x[k]-y[k])>2)errors.push(label+' panel['+i+'].'+k+' human='+x[k]+' MUSE='+y[k]);});}
+  if(a.__panels&&b.__panels){if(a.__panels.length!==b.__panels.length)errors.push(label+' room panel count differs: '+a.__panels.length+' vs '+b.__panels.length);else a.__panels.forEach((x,i)=>{const y=b.__panels[i];for(const k of ['x','y','width','height'])if(Math.abs(x[k]-y[k])>2)errors.push(label+' room panel['+i+'].'+k+' human='+x[k]+' MUSE='+y[k]);});}
+  if(a.__homePanelRects&&b.__homePanelRects){if(a.__homePanelRects.length!==b.__homePanelRects.length)errors.push(label+' lobby panel count differs: '+a.__homePanelRects.length+' vs '+b.__homePanelRects.length);else a.__homePanelRects.forEach((x,i)=>{const y=b.__homePanelRects[i];for(const k of ['x','y','width','height'])if(Math.abs(x[k]-y[k])>2)errors.push(label+' lobby panel['+i+'].'+k+' human='+x[k]+' MUSE='+y[k]);});}
   return errors;
 }
 (async()=>{
