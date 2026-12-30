@@ -625,19 +625,12 @@
       player && !player.isBot && String(player.id || '') === String(transferRequest.playerId) &&
       String(player.authUid || '') === String(transferRequest.authUid)
     ) : null;
-    const ownTransferRequest = !!(transferTarget && me &&
-      String(transferTarget.id) === String(me.id));
     const claimHostHtml = canClaimHost && !transferRequestFresh
       ? ' <button type="button" class="btn gold" data-act="claim-host" style="margin-left:8px;padding:3px 9px;font-size:11px">申請接任房主</button>'
       : '';
     const acceptHostTransferHtml = isTrustedCoordinator && transferTarget
       ? ' <button type="button" class="btn gold" data-act="accept-host-transfer" style="margin-left:8px;padding:3px 9px;font-size:11px">同意 ' + U.esc(transferTarget.name || '玩家') + ' 接任</button><button type="button" class="btn red" data-act="reject-host-transfer" style="margin-left:5px;padding:3px 9px;font-size:11px">拒絕</button>'
       : '';
-    const hostDecision = room.hostTransferDecision && me &&
-      String(room.hostTransferDecision.playerId || '') === String(me.id || '') &&
-      Date.now() - Number(room.hostTransferDecision.updatedAt || 0) <= 120000
-      ? room.hostTransferDecision : null;
-    const ownRequestHtml = '';
     const currentHost = (room.players || []).find(player =>
       player && !player.isBot && String(player.id || '') === String(room.hostId || ''));
     const lobbyWanderText = lobbyWanderers
@@ -653,28 +646,10 @@
       legacyAwayNames.length ? `・暫離／狀態待確認：${legacyAwayNames.join('、')}` : ''
     ].filter(Boolean).join('');
     const seatDecisionHtml = Net.mode() === 'online' ? renderSeatDecision(room.roomId) : '';
-    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${awayText}${lobbyWanderText}${specHtml}${ownSpectatorBadge}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}${seatDecisionHtml}`);
+    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${awayText}${lobbyWanderText}${specHtml}${ownSpectatorBadge}${claimHostHtml}${acceptHostTransferHtml}${seatDecisionHtml}`);
 
     const onlineLobby = Net.mode() === 'online' || String(room.mode || '').toLowerCase() === 'online';
     UI.byId('board').dataset.onlineLobby = onlineLobby ? '1' : '0';
-    const onlineOccupiedPlayers = (room.players || []).filter(player =>
-      player && !player.isBot && player.seatStatus !== 'vacant');
-    const onlineSeatIndexes = new Set(onlineOccupiedPlayers.map(player => Number(player.seatIndex))
-      .filter(index => Number.isInteger(index) && index >= 0 && index < 8));
-    const readySeatIndexes = new Set(onlineOccupiedPlayers
-      .filter(player => String(player.seatStatus || 'active') === 'active')
-      .map(player => Number(player.seatIndex))
-      .filter(index => Number.isInteger(index) && index >= 0 && index < 8));
-    const lobbyVacancies = onlineLobby
-      ? Math.max(0, 8 - onlineSeatIndexes.size)
-      : (room.players || []).filter(player => player && player.seatStatus === 'vacant').length;
-    const lobbyHumans = onlineLobby ? readySeatIndexes.size :
-      (room.players || []).filter(player => player && !player.isBot).length;
-    const lobbyAway = onlineLobby
-      ? new Set(onlineOccupiedPlayers.filter(player => player.seatStatus === 'away')
-        .map(player => Number(player.seatIndex))).size
-      : 0;
-    const lobbyBots = (room.players || []).filter(player => player && player.isBot).length;
     const vacancyPaused = !!(Engine.hasVacantOnlineSeats && Engine.hasVacantOnlineSeats(room));
     UI.text('bRound', onlineLobby && room.status === 'waiting'
       ? '等待真人入座'
