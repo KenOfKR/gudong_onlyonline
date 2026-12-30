@@ -621,7 +621,7 @@
     const player = UI.byId('gdFloatPlayer'), body = UI.byId('gdFloatBody'), min = UI.byId('bgmMinBtn');
     if (!player || !body || !min) return;
     if (enabled) {
-      if (!player.dataset.museCollapsedByMode && body.style.display !== 'none') {
+      if (!player.dataset.museCollapsedByMode) {
         player.dataset.museCollapsedByMode = '1'; player.dataset.musePrevTop = player.style.top; player.dataset.musePrevBottom = player.style.bottom; player.dataset.musePrevTransform = player.style.transform; player.dataset.musePrevLeft = player.style.left;
       }
       body.style.display = 'none'; min.textContent = '+';
