@@ -787,8 +787,8 @@
     });
     UI.html('museBeasts', rd && Array.isArray(rd.beasts) ? rd.beasts.map((beast, index) => {
       const claims = claimByBeast[beast.name] || [];
-      const claimHtml = claims.length ? claims.map(claim => `<span class="muse-beast-claim ${claim.real ? 'claim-real' : 'claim-fake'}"><b>${U.esc(claim.speakerName)}</b> 報${claim.real ? '真' : '假'}</span>`).join('') : '<span class="muse-no-claim">尚無公開宣稱</span>';
-      return `<article class="muse-beast-card"><header><b>${index+1}. ${U.esc(beast.name)}</b><span>本輪獸首</span></header><div class="muse-beast-claims">${claimHtml}</div></article>`;
+      const claimHtml = claims.length ? claims.map(claim => `<span class="muse-beast-claim ${claim.real ? 'claim-real' : 'claim-fake'}"><b>${U.esc(claim.speakerName)}</b> 宣稱${claim.real ? '真' : '假'}</span>`).join('') : '<span class="muse-no-claim">尚無公開宣稱</span>';
+      return `<article class="muse-beast-card"><header><b>${index+1}. ${U.esc(beast.name)}</b><span>公開宣稱</span></header><div class="muse-beast-claims">${claimHtml}</div></article>`;
     }).join('') : '<span>尚未抽出獸首</span>');
     UI.html('museClaims', claimSummaries.length ? claimSummaries.join('') : '<div class="muse-claim-empty">尚無本輪宣稱</div>');
 
