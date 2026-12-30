@@ -35,6 +35,8 @@ assert.match(board, /muse-seat-name/);
 assert.match(board, /speech\.p\.speakerClaims/);
 assert.match(board, /claimByBeast\[claim\.beast\]\.push/);
 assert.match(board, /muse-beast-claim/);
+assert.match(board, /宣稱\\$\\{claim\.real \? '真' : '假'\\}/);
+assert.match(html, /玩家宣稱不等於系統驗證/);
 assert.match(board, /未提出獸首真假宣稱/);
 assert.match(board, /gudong:muse-speech-note:v1:/);
 assert.match(board, /<details class="muse-private-annotation">/);
