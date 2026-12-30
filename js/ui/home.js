@@ -640,8 +640,15 @@
     const button = UI.byId('btnMuseMode');
     if (button) { button.textContent = enabled ? '我是人類  ' : '我是 MUSE'; button.setAttribute('aria-pressed', enabled ? 'true' : 'false'); }
     const terminal = UI.byId('museConsole'); if (terminal) terminal.hidden = true;
-    const galleryToggle = UI.byId('museGalleryToggle');
-    if (galleryToggle) galleryToggle.hidden = !enabled;
+    let galleryToggle = UI.byId('museGalleryToggle');
+    const lobby = UI.byId('home'), portrait = UI.byId('gPortrait');
+    if (enabled && !galleryToggle && lobby && lobby.hidden === false && portrait) {
+      galleryToggle = document.createElement('button');
+      galleryToggle.type = 'button'; galleryToggle.className = 'btn muse-gallery-toggle';
+      galleryToggle.id = 'museGalleryToggle'; galleryToggle.dataset.act = 'museGalleryToggle';
+      portrait.appendChild(galleryToggle);
+    }
+    if (!enabled && galleryToggle) { galleryToggle.remove(); galleryToggle = null; }
     if (!enabled && typeof UI.setGalleryAutoPlayPaused === 'function') UI.setGalleryAutoPlayPaused(false);
     else if (enabled && typeof UI.isGalleryAutoPlayPaused === 'function' && galleryToggle) {
       galleryToggle.textContent = UI.isGalleryAutoPlayPaused() ? '繼續輪播' : '暫停輪播';
