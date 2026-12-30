@@ -155,9 +155,7 @@ assert(!boardSource.includes('lobbyHumans}/8'), 'player count row must be remove
 assert(!boardSource.includes('待房主修復'), 'deputy/host repair notice must be removed without leaving a placeholder');
 assert(!boardSource.includes('hostNameText'), 'host identity notice must not occupy the board header');
 assert(!boardSource.includes('接任申請已送出，等待房主確認') && !boardSource.includes('已有接任申請等待房主處理'), 'deputy-host pending notices must not render in the board header');
-assert(css.includes('body.muse-mode .muse-console {') && css.includes('position:relative !important;') && css.includes('overflow:visible;'), 'MUSE console must remain in stable normal flow instead of floating while scrolling');
-assert(css.includes('overflow-anchor:none;'), 'MUSE panels must disable browser scroll anchoring to prevent jump/shift');
-assert(css.includes('scrollbar-gutter:stable both-edges;'), 'MUSE inner scroll panels must reserve stable scrollbar space');
-assert(css.includes('overscroll-behavior-y:contain;'), 'MUSE inner panels must contain scroll gestures');
+assert(css.includes('body.muse-mode #museConsole:not([hidden])') && css.includes('position:fixed !important;'), 'MUSE console must be a non-layout drawer overlay');
+assert(/function speechGateReason/.test(speech) && (speech.match(/speechGateReason\(room, me\)/g)||[]).length >= 2, 'speech submission must revalidate the live discussion phase and current speaker');
 
 console.log('ux-guards-regression: all checks passed');
