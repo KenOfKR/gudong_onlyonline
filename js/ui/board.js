@@ -722,9 +722,51 @@
     if (UI.renderConsole) UI.renderConsole(room, me, rd);
     if (UI.renderSpeechPanel) UI.renderSpeechPanel(room, me, rd);
     if (UI.renderGameOver) UI.renderGameOver(room, me);
+    renderMuseStatusBar(room, me, rd, isPlayer);
     renderMuseTerminal(room, me, rd);
   };
   GD.bus.on('room', () => UI.render());
+
+  function renderMuseStatusBar(room, me, rd, isPlayer) {
+    if (!document.body.classList.contains('muse-mode')) return;
+    const phaseNames = { waiting:'等待入座', playing:'獸首查驗／暗技', discussion:'公開陳詞', voting:'獸首投票', person_voting:'終局鑑人', gameover:'結算覆盤' };
+    const phase = phaseNames[room.status] || '未知階段';
+    const players = Array.isArray(room.players) ? room.players : [];
+    const turnId = room.status === 'playing' ? room.currentTurnPlayerId : room.status === 'discussion' ? room.currentSpeakerId : '';
+    const turnPlayer = players.find(player => player && String(player.id) === String(turnId));
+    const turnLabel = turnPlayer
+      ? `#${Number(turnPlayer.seatIndex)+1} ${turnPlayer.name || '未命名'}`
+      : room.status === 'voting' || room.status === 'person_voting' ? '全員提交中'
+      : room.status === 'waiting' ? '等待開局' : room.status === 'gameover' ? '結算完成' : '尚未指定';
+    const ownColor = isPlayer && me ? U.colorOf(me) : null;
+    const ownLabel = isPlayer && me
+      ? `${ownColor && ownColor.name || '顏色未同步'}【${me.name || '未命名'}】我｜真人座位`
+      : '觀戰中｜非玩家座位';
+    const roundLabel = rd && rd.roundNum ? `第 ${rd.roundNum} 回合` : '等待首回合';
+    UI.text('bRound', `v${C.VERSION}｜${roundLabel}｜${ownLabel}`);
+    UI.text('bPhase', `${phase}｜輪到：${turnLabel}`);
+
+    let todo = '目前沒有待辦';
+    if (room.status === 'waiting') {
+      const occupied = new Set(players.filter(player => player && !player.isBot && player.seatStatus !== 'away' && player.seatStatus !== 'vacant').map(player => Number(player.seatIndex))).size;
+      todo = `開局待辦：缺 ${Math.max(0,8-occupied)} 位真人入座`;
+    } else if (room.status === 'playing') {
+      if (isPlayer && String(room.currentTurnPlayerId || '') === String(me && me.id || '')) {
+        const log = rd && rd.turnLogs && rd.turnLogs[me.id] || { step:'a' };
+        todo = log.step === 'a' ? '你的待辦：完成查驗' : log.step === 'b' ? '你的待辦：暗技或跳過' : '你的待辦：選下一位並交棒';
+      } else todo = turnPlayer ? `等待 #${Number(turnPlayer.seatIndex)+1} 操作` : '待辦：確認目前操作人';
+    } else if (room.status === 'discussion') {
+      todo = isPlayer && String(room.currentSpeakerId || '') === String(me && me.id || '')
+        ? '你的待辦：提交陳詞或直接過' : '待辦：等待目前發言者';
+    } else if (room.status === 'voting' || room.status === 'person_voting') {
+      const progress = room.voteProgress || {};
+      todo = Number(progress.pendingCount) > 0
+        ? `待辦：尚缺 ${Number(progress.pendingCount)} 人提交`
+        : progress.phase ? '待辦：等待可信主持端結算' : '待辦：確認提交進度';
+    } else if (room.status === 'gameover') todo = '待辦：檢視公開結算';
+    const chips = UI.byId('bChips');
+    if (chips) { chips.hidden = false; chips.textContent = todo; }
+  }
 
   function renderMuseTerminal(room, me, rd) {
     const root = UI.byId('museConsole');
