@@ -12,8 +12,8 @@ const viewports = [
   { name:'desktop-1280x800', width:1280, height:800 },
   { name:'desktop-1024x768', width:1024, height:768 }
 ];
-const lobbySelectors = ['#home','#gPortrait','#gTitle','#gDesc','#gDots','#home > .panel','#home > .col','#inName','#inRoom','#btnOnline','#lobbyList'];
-const roomSelectors = ['#board > .bar','#board > .mtabs','#board > .cols','#colL','#colC','#colR','#intel','#intel img','#chainMarkerCard','#voteCard','#colC > .panel:first-child','#oval','#colorBar','#console','#speechPanel','#speechLogPanel'];
+const lobbySelectors = ['header.top','#btnMuseMode','#home','#gPortrait','#gTitle','#gDesc','#gDots','#home > .panel','#home > .col','#inName','#inRoom','#btnOnline','#lobbyList'];
+const roomSelectors = ['header.top','#btnMuseMode','#board > .bar','#board > .mtabs','#board > .cols','#colL','#colC','#colR','#intel','#intel img','#chainMarkerCard','#voteCard','#colC > .panel:first-child','#oval','#colorBar','#console','#speechPanel','#speechLogPanel'];
 const round = n => Math.round(n*100)/100;
 
 function startServer(){
@@ -67,6 +67,7 @@ async function measure(page,selectors){
     }
     const cols=document.querySelector('#board > .cols');
     if(cols){const s=getComputedStyle(cols);out.__grid={columns:s.gridTemplateColumns,rows:s.gridTemplateRows,gap:s.gap};}
+    out.__panels=Array.from(document.querySelectorAll('#board .cols .panel')).map(el=>{const r=el.getBoundingClientRect();return {x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)}});
     return out;
   },selectors);
 }
@@ -82,6 +83,7 @@ function compare(a,b,label){
   }
   if(a.__grid&&b.__grid&&a.__grid.columns!==b.__grid.columns)errors.push(label+' column tracks differ: '+a.__grid.columns+' vs '+b.__grid.columns);
   if(a.__grid&&b.__grid&&a.__grid.rows!==b.__grid.rows)errors.push(label+' row tracks differ: '+a.__grid.rows+' vs '+b.__grid.rows);
+  if(a.__panels&&b.__panels){if(a.__panels.length!==b.__panels.length)errors.push(label+' panel count differs: '+a.__panels.length+' vs '+b.__panels.length);else a.__panels.forEach((x,i)=>{const y=b.__panels[i];for(const k of ['x','y','width','height'])if(Math.abs(x[k]-y[k])>2)errors.push(label+' panel['+i+'].'+k+' human='+x[k]+' MUSE='+y[k]);});}
   return errors;
 }
 (async()=>{
