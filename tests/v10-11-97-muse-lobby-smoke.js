@@ -9,7 +9,7 @@ for(const id of ['home','gPortrait','gTitle','inName','inRoom','btnOnline','lobb
 const lobby=html.slice(html.indexOf('<main id="home">'),html.indexOf('</main>',html.indexOf('<main id="home">'))+7);
 assert(!/補滿電腦|需要五位真人|代房主/.test(lobby));
 assert(!css.includes('body.muse-mode #home:not([hidden])'),'MUSE must not create a separate lobby grid');
-assert(!css.includes('body.muse-mode #home #gPortrait'),'MUSE must not resize or crop the lobby portrait');
+assert(css.includes('body.muse-mode #home #gPortrait { background-size:contain') && !/body\.muse-mode #home #gPortrait[^}]*\b(?:width|height|aspect-ratio)\s*:/.test(css),'MUSE must preserve the human portrait frame geometry while showing the full photo without crop');
 assert.match(home,/const applyMuseMode = enabled =>/);
 assert.match(css,/body\.muse-mode:has\(#board:not\(\[hidden\]\)\) \.muse-frame/);
 console.log('v10-11-97 MUSE lobby shared skeleton smoke: PASS');
