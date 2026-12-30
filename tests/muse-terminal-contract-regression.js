@@ -7,6 +7,14 @@ const window={GD:{}};
 vm.runInNewContext(source,{window,Date,Set,Array,Object,Number,String,RegExp});
 const C=window.GD.MuseTerminalContract;
 const speechSource=fs.readFileSync(require('node:path').join(__dirname,'../js/ui/speech.js'),'utf8');
+const consoleSource=fs.readFileSync(require('node:path').join(__dirname,'../js/ui/console.js'),'utf8');
+const htmlSource=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
+for (const id of ['museR3Pan1R1','museR3Pan1R2','museR3Pan2','museR3Pan3','museR3Pan4Budget','museR3Pan4Target']) assert.match(htmlSource,new RegExp('id="' + id + '"'),'R3 form must render every required field');
+const r3GatePosition=consoleSource.indexOf('MuseContract.r3Gate(');
+const voteSubmitPosition=consoleSource.indexOf('Net.submitVote(ballot)');
+assert.ok(r3GatePosition>=0 && r3GatePosition<voteSubmitPosition,'real MUSE R3 vote path must gate before Net.submitVote');
+assert.match(consoleSource,/if \(!gate \|\| !gate\.ok\)[\s\S]*?return;/,'failed R3 inventory must stop the actual vote submit');
+
 assert.match(speechSource,/const fields = \['museSpeechStep1','museSpeechStep2','museSpeechStep3','museSpeechStep4'\]/,'actual speech submit must read all four MUSE stages');
 assert.match(speechSource,/if \(missing\.length\) return UI\.toast\('MUSE 陳詞不能送出，缺少：'/,'actual speech submit must hard-block missing stages and name them');
 assert.match(speechSource,/scanSpeech\(\{/,'actual speech submit must run the MUSE private/instruction scan');
@@ -57,6 +65,8 @@ assert.equal(C.scanSpeech({ownTurn:true,frameValid:true,text:'秘密字句',priv
 assert.equal(C.scanSpeech({ownTurn:true,frameValid:false,text:'正常發言'}).ok,false);
 assert.deepEqual(Array.from(C.r3Gate({pan1R1:'真',pan1R2:'贗',pan2:'2',pan3:'已檢查兩筆',pan4Budget:'2',pan4Target:'3'},{seatIds:['2','3'],availableChips:3}).missing),[]);
 assert.deepEqual(Array.from(C.r3Gate({pan1R1:'真',pan1R2:'',pan2:'',pan3:'',pan4Budget:'99',pan4Target:''},{seatIds:['2'],availableChips:2}).missing),['盤1-R2 真偽','盤2 對象','盤3 查驗記錄','盤4 籌碼預算','盤4 投放目標']);
+assert.equal(C.r3Gate({pan1R1:'真',pan1R2:'贗',pan2:'2',pan3:'查驗',pan4Budget:'1',pan4Target:'虎'},{seatIds:['2'],viewerId:'1',beastNames:['虎'],availableChips:2,ballotUsed:2}).ok,false,'R3 budget must cover the actual configured ballot');
+assert.ok(C.r3Gate({pan1R1:'真',pan1R2:'贗',pan2:'2',pan3:'查驗',pan4Budget:'2',pan4Target:'不存在'},{seatIds:['2'],viewerId:'1',beastNames:['虎'],availableChips:2}).missing.includes('盤4 投放目標'),'R3 target must match a real beast');
 assert.equal(C.classifyFirebaseError({code:'permission-denied'}).kind,'permission');
 assert.equal(C.classifyFirebaseError({code:'unavailable'}).kind,'uncertain');
 assert.equal(C.entryGate(room,'p1','10.12.3').kind,'version');
