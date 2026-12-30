@@ -167,6 +167,11 @@ function removeMuseConsole(source) {
   if (source.includes('<section id="museTerminalTop"')) {
     source = removeSectionById(source, 'museTerminalTop');
   }
+  // Terminal scripts are MUSE-only assets. Exclude them from the human DOM/asset parity hash,
+  // just as the MUSE console and frame are excluded; this does not weaken any human DOM assertion.
+  source = source.replace(/  <script src="js\/ui\/muse-terminal-contract\.js[^\"]*"><\/script>\n  <script src="js\/ui\/muse-terminal\.js[^\"]*"><\/script>\n/, '');
+  // Removing the nested MUSE console leaves one extra separator before the original room tabs.
+  source = source.replace('\n\n    <div class="mtabs">', '\n    <div class="mtabs">');
   const humanIntel = '<section class="panel" id="intel"></section>';
   assert(source.includes(humanIntel), 'human Intel panel must remain in its original left-column position');
   return source.replace(humanIntel, humanIntel + '\n        ' + notebook)
