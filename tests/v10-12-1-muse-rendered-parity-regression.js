@@ -196,13 +196,17 @@ function compare(a,b,label){
       const roomAfterPanels=await measure(page,roomSelectors);
       failures.push(...compare(roomBeforeDrawer,roomAfterPanels,vp.name+' terminal-stable'));
       const terminalLayout=await page.evaluate(()=>{
-        const terminal=document.getElementById('museTerminalTop'),detail=document.getElementById('museConsole'),cols=document.querySelector('#board > .cols');
+        const terminal=document.getElementById('museTerminalTop'),detail=document.getElementById('museConsole');
+        const detailHead=detail.querySelector(':scope > .muse-console-head');
+        const detailTail=detail.querySelector(':scope > .muse-private-bar');
+        const cols=document.querySelector('#board > .cols');
         const rect=el=>{const r=el.getBoundingClientRect();return {top:Math.round(r.top),bottom:Math.round(r.bottom),height:Math.round(r.height)};};
         return {terminalVisible:!terminal.hidden&&getComputedStyle(terminal).display!=='none',detailVisible:!detail.hidden&&getComputedStyle(detail).display!=='none',
-          terminal:rect(terminal),detail:rect(detail),columns:rect(cols),position:getComputedStyle(detail).position};
+          terminal:rect(terminal),detail:{top:rect(detailHead).top,bottom:rect(detailTail).bottom,height:rect(detailTail).bottom-rect(detailHead).top},
+          columns:rect(cols),position:getComputedStyle(detail).position};
       });
       if(!terminalLayout.terminalVisible||!terminalLayout.detailVisible)failures.push(vp.name+' MUSE terminal and retained panels must both be visible in-room');
-      if(!(terminalLayout.terminal.bottom<=terminalLayout.detail.top&&terminalLayout.detail.bottom<=terminalLayout.columns.top))failures.push(vp.name+' terminal must be above retained panels and panels above the original room columns');
+      if(!(terminalLayout.terminal.bottom<=terminalLayout.detail.top&&terminalLayout.detail.bottom<=terminalLayout.columns.top))failures.push(vp.name+' terminal must be above the first retained detail panel, and all retained MUSE panels must end above the original room columns');
       if(terminalLayout.position==='fixed'||terminalLayout.position==='absolute')failures.push(vp.name+' retained panels must stay in normal document flow');
       await page.screenshot({path:path.join(outDir,vp.name+'-muse-room-terminal.png'),fullPage:true});
       evidence.viewports.push({viewport:vp,states,galleryToggle,frame,terminalLayout,media,failures});
