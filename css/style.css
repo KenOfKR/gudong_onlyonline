@@ -1304,7 +1304,7 @@ body.muse-mode .muse-vote-counts strong { color:#fff4c9; }
 body.muse-mode .muse-gate strong.is-blocked { color:#fff; background:#74191e; animation:musePerimeterAlert .8s steps(2,end) infinite; }
 body.muse-mode #board:not([hidden]) > .bar { position:relative !important; }
 body.muse-mode #museConsoleToggle:not([hidden]) { display:inline-flex; position:absolute !important; z-index:1250 !important; left:50% !important; top:50% !important; right:auto !important; transform:translate(-50%,-50%) !important;
-  width:min(680px,58%) !important; max-width:680px !important; white-space:nowrap !important; overflow:hidden !important; text-overflow:ellipsis !important; font-size:13px !important; line-height:1.35 !important; }
+  width:min(620px,50%) !important; max-width:620px !important; white-space:nowrap !important; overflow:hidden !important; text-overflow:ellipsis !important; font-size:12px !important; line-height:1.35 !important; padding:4px 8px !important; }
 body.muse-mode #museConsoleToggle[hidden], body.muse-mode.muse-console-open #museConsoleToggle { display:none !important; }
 @media (max-width:900px) {
   body.muse-mode #museConsole:not([hidden]) { display:none !important; }
