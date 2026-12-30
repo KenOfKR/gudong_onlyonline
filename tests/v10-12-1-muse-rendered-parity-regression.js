@@ -132,12 +132,13 @@ function compare(a,b,label){
         const rootRect=root.getBoundingClientRect(),headerBottom=document.querySelector('header.top').getBoundingClientRect().bottom;
         return {visible:getComputedStyle(root).display!=='none',top:Math.round(rootRect.top),headerBottom:Math.round(headerBottom),turnAnimation:getComputedStyle(root.querySelector('.muse-frame-top')).animationName,turnColor:getComputedStyle(root.querySelector('.muse-frame-top')).color,cornerColors:names.flatMap(n=>['before','after'].map(p=>getComputedStyle(root.querySelector('.muse-frame-'+n),'::'+p).color)),corners,edges:Object.fromEntries(names.map(n=>{
           const el=root.querySelector('.muse-frame-'+n),r=el.getBoundingClientRect(),cs=getComputedStyle(el);
-          return [n,{visible:cs.display!=='none'&&r.width>0&&r.height>0,width:Math.round(r.width),height:Math.round(r.height),text:el.textContent.trim().startsWith('MUSE!@#$MUSE%^&*'),length:el.textContent.trim().length}];
+          return [n,{visible:cs.display!=='none'&&r.width>0&&r.height>0,width:Math.round(r.width),height:Math.round(r.height),text:el.textContent.trim().startsWith('MUSE!@#$MUSE%^&*'),length:el.textContent.trim().length,animation:getComputedStyle(el).animationName}];
         })),border:getComputedStyle(root,'::before').borderTopWidth,borderRadius:getComputedStyle(root,'::before').borderRadius};
       });
       if(!frame.visible)failures.push(vp.name+' MUSE room frame not visible');
       if(frame.top<frame.headerBottom-2)failures.push(vp.name+' MUSE top rail overlaps or is hidden by the page header');
       for(const edge of ['top','bottom','left','right'])if(!frame.edges[edge].visible||!frame.edges[edge].text||frame.edges[edge].length<200)failures.push(vp.name+' frame '+edge+' edge missing/too short to wrap the perimeter');
+        if(frame.edges[edge].animation!=='musePerimeterAlert')failures.push(vp.name+' frame '+edge+' edge does not flash red on the active turn');
       if(frame.border!=='2px'||frame.borderRadius==='0px')failures.push(vp.name+' frame border/corner connection missing');
       if(frame.turnAnimation!=='musePerimeterAlert')failures.push(vp.name+' turn state does not trigger red perimeter animation');
       if(frame.corners.length!==8||frame.corners.some(value=>!value||value==='none'))failures.push(vp.name+' one or more of the eight corner glyphs are missing');
