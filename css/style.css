@@ -1220,8 +1220,8 @@ body.muse-mode .muse-frame::after {
   color:#79f7e5; font:900 9px/1 monospace; letter-spacing:1px;
   text-shadow:0 0 7px rgba(64,235,213,.75);
 }
-body.muse-mode #board[data-my-turn="1"] .muse-frame::before,
-body.muse-mode #board[data-my-turn="1"] .muse-frame-edge {
+body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame::before,
+body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge {
   color:#ff3434 !important; border-color:#ff3434 !important;
   animation:musePerimeterAlert .48s steps(2,end) infinite !important;
   text-shadow:0 0 7px #ff1717,0 0 14px rgba(255,0,0,.95) !important;
