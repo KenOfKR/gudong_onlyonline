@@ -14,11 +14,22 @@
     const missing = values.map((value,index) => value ? '' : ['立場','證據','推論','保留'][index]).filter(Boolean);
     return { values, missing, publicText: values.slice(0,3).join('。') + '。' };
   }
+  function resultMismatch(text, room, me) {
+    const round = room && GD.U && GD.U.curRound(room);
+    const log = round && round.turnLogs && round.turnLogs[me && me.id];
+    const body = String(text || '');
+    return !!(log && Array.isArray(log.inspect) && log.inspect.some(item => {
+      if (!item || item.displayedReal == null || !item.beastName || !body.includes(String(item.beastName))) return false;
+      const saysReal = /真品|是真的|為真|是真/.test(body);
+      const saysFake = /贗品|假的|為假|是假/.test(body);
+      return item.displayedReal ? saysFake : saysReal;
+    }));
+  }
   function scan(text, room, me, frameValid) {
     return Contract.scanSpeech({
       ownTurn:!!(room && me && room.status === 'discussion' && String(room.currentSpeakerId || '') === String(me.id)),
       frameValid, text, privateTerms:privateTerms(me),
-      resultMismatch:false, identityReveal:false, contradiction:false
+      resultMismatch:resultMismatch(text,room,me), identityReveal:false, contradiction:false
     });
   }
   async function submitSpeech(button) {
