@@ -77,6 +77,18 @@
       if (button) button.disabled = false;
     }
   }
+  function previewSpeech() {
+    const room = Net.room(), me = UI.me();
+    if (!isMuse()) return { ok:false, blockers:['非 MUSE 模式'], warnings:[], missing:[], publicText:'' };
+    const form = compose();
+    if (form.missing.length) {
+      return { ok:false, blockers:['缺項：' + form.missing.join('、')], warnings:[], missing:form.missing, publicText:form.publicText };
+    }
+    const safePublicText = Contract.maskPrivateText(form.publicText, privateTerms(me));
+    return Object.assign({}, scan(safePublicText, room, me, !!(room && me)), {
+      missing:[], publicText:safePublicText
+    });
+  }
   function capture(event) {
     if (!isMuse()) return;
     const target = event.target && event.target.closest ? event.target.closest('#btnSpeakType,#btnSpeakPass,#publicSubtitleBtn') : null;
@@ -119,5 +131,7 @@
     }
   }
   document.addEventListener('click',capture,true);
+  GD.MuseSpeech = { previewSpeech, submitSpeech };
   UI.on('render', () => { pendingFrame = ''; });
+  if (typeof GD.MuseTerminalSpeechReady === 'function') GD.MuseTerminalSpeechReady();
 })(window.GD);
