@@ -42,6 +42,17 @@ async function setup(page,mode,place){
     document.getElementById('voteBody').innerHTML='<div>獸首票型</div><div>公開統計摘要</div>';
     document.getElementById('console').innerHTML='<div class="panel-h">操作資訊</div><div>目前階段與玩家狀態</div>';
     document.getElementById('speechBody').innerHTML='<div>玩家公開陳詞內容</div><div>第二則公開陳詞</div>';
+    if(!document.getElementById('gdFloatPlayer')){
+      const player=document.createElement('div');player.id='gdFloatPlayer';
+      player.style.cssText='position:fixed;left:14px;top:50%;width:270px;background:rgba(28,20,14,.82);color:#f5d08a;border:1.5px solid rgba(245,208,138,.45);padding:9px 11px;z-index:9000';
+      player.innerHTML='<div id="gdFloatHeader"><span>大廳配樂</span><button id="bgmMinBtn">−</button></div><div id="gdFloatBody"><button id="bgmPlayBtn">播放</button></div>';
+      document.body.appendChild(player);
+      const lyrics=document.createElement('details');lyrics.id='gdLyricsDetails';lyrics.innerHTML='<summary>《破局》</summary><div>歌詞內容測試</div>';
+      home.appendChild(lyrics);
+    }
+    const playerBody=document.getElementById('gdFloatBody'),minButton=document.getElementById('bgmMinBtn'),player=document.getElementById('gdFloatPlayer');
+    if(mode==='muse'){playerBody.style.display='none';minButton.textContent='+';player.style.width='185px';}
+    else{playerBody.style.display='flex';minButton.textContent='−';player.style.width='270px';}
   },{mode,place});
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
 }
@@ -97,11 +108,19 @@ function compare(a,b,label){
         states['muse-'+place]=await measure(page,place==='lobby'?lobbySelectors:roomSelectors);
         await page.screenshot({path:path.join(outDir,vp.name+'-muse-'+place+'.png'),fullPage:true});
       }
+      const media=await page.evaluate(()=>{
+        const player=document.getElementById('gdFloatPlayer'),lyrics=document.querySelector('#gdLyricsDetails > div');
+        const ps=getComputedStyle(player),ls=getComputedStyle(lyrics);
+        return {playerBackground:ps.backgroundColor,playerBorder:ps.borderTopColor,playerBodyDisplay:getComputedStyle(document.getElementById('gdFloatBody')).display,lyricsBackground:ls.backgroundColor,lyricsColor:ls.color};
+      });
       const failures=[
         ...compare(states['human-lobby'],states['muse-lobby'],vp.name+' lobby'),
         ...compare(states['human-room'],states['muse-room'],vp.name+' room')
       ];
       if(states['muse-lobby']['#gPortrait']?.backgroundSize!=='contain')failures.push(vp.name+' MUSE lobby portrait must fully contain the original image');
+      if(media.playerBackground!=='rgb(3, 13, 21)'||media.playerBorder!=='rgb(42, 203, 185)')failures.push(vp.name+' MUSE player did not adopt the circuit palette');
+      if(media.playerBodyDisplay!=='none')failures.push(vp.name+' MUSE player body must be collapsed in the lobby');
+      if(media.lyricsBackground!=='rgb(11, 32, 43)'||media.lyricsColor!=='rgb(226, 251, 247)')failures.push(vp.name+' MUSE lyrics did not adopt the circuit palette');
       if(states['muse-room']['#intel img']?.objectFit!=='contain')failures.push(vp.name+' MUSE role portrait must use object-fit:contain');
       const frame=await page.evaluate(()=>{
         document.getElementById('board').dataset.myTurn='1';
@@ -138,7 +157,7 @@ function compare(a,b,label){
       if(seatCount!==8)failures.push(vp.name+' MUSE drawer does not show eight seat cards');
       if(beastCount!==4)failures.push(vp.name+' MUSE drawer does not show four beast cards');
       await page.screenshot({path:path.join(outDir,vp.name+'-muse-room-drawer.png'),fullPage:true});
-      evidence.viewports.push({viewport:vp,states,frame,drawer,seatCount,beastCount,failures});
+      evidence.viewports.push({viewport:vp,states,frame,drawer,seatCount,beastCount,media,failures});
       evidence.frame[vp.name]=frame;
       fs.writeFileSync(path.join(outDir,'measurements.json'),JSON.stringify(evidence,null,2));
       console.log('\n'+vp.name+' '+(failures.length?'FAIL':'PASS'));
