@@ -361,14 +361,10 @@
   }
 
   function maskMusePrivateSubtitle(value, me) {
-    let output = String(value || '');
-    const privateTerms = [me && me.role, me && me.secretTeammateName, me && me.knownTeammateName]
-      .filter(term => typeof term === 'string' && term.trim().length >= 2)
-      .sort((a,b) => b.length-a.length);
-    privateTerms.forEach(term => {
-      output = output.split(term).join('〔私密資訊已遮蔽〕');
-    });
-    return output;
+    const terms = [me && me.role, me && me.secretTeammateName, me && me.knownTeammateName];
+    return GD.MuseTerminalContract
+      ? GD.MuseTerminalContract.maskPrivateText(value, terms)
+      : String(value || '');
   }
 
   async function publishPublicSubtitle() {
