@@ -11,6 +11,7 @@ const sw = read('sw.js');
 const htmlScripts = html.indexOf('js/ui/muse-terminal-contract.js') < html.indexOf('js/ui/muse-terminal.js');
 assert.ok(htmlScripts, 'seat projection contract must load before terminal renderer');
 assert.ok(sw.includes('muse-terminal-contract.js?v=10.12.4'), 'service worker shell must cache the contract module');
+assert.ok(sw.includes('muse-speech.js?v=10.12.4'), 'service worker shell must cache the MUSE-only speech module');
 assert.ok(html.indexOf('id="museConsole"') < html.indexOf('id="museTerminalTop"'), 'terminal must be nested at the top of the retained MUSE-only container');
 assert.ok(html.indexOf('id="museTerminalTop"') < html.indexOf('class="muse-action-strip"'), 'terminal must precede the retained MUSE detail panels');
 assert.ok(html.indexOf('id="museConsole"') < html.indexOf('<div class="mtabs">'), 'retained MUSE panels must be directly below terminal, before tabs');
