@@ -37,8 +37,10 @@ assert(/body\.muse-mode #home > \.col\s*\{[^}]*grid-template-rows:auto auto minm
   'MUSE lobby must allocate a bounded room-list panel');
 assert(/body\.muse-mode \.muse-frame\s*\{[^}]*pointer-events:none/s.test(css),
   'decorative frame must not intercept controls');
-assert(/body\.muse-mode\s*\{[^}]*overflow:hidden/s.test(css),
-  'MUSE mode must keep the viewport fixed');
+assert(/body\.muse-mode:has\(#home:not\(\[hidden\]\)\)\s*\{[^}]*overflow:hidden/s.test(css),
+  'MUSE lobby alone must keep its fixed viewport');
+assert(!/body\.muse-mode:has\(#board:not\(\[hidden\]\)\)\s*\{[^}]*overflow:hidden/s.test(css),
+  'MUSE active rooms must keep the same natural page flow as human rooms');
 assert(!/body:not\(\.muse-mode\)[^{}]*#home[^{}]*display\s*:\s*none/i.test(css),
   'human lobby must not be hidden by a non-MUSE selector');
 
