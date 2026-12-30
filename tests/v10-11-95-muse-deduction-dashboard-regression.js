@@ -80,4 +80,52 @@ const annotationHandler = home.slice(home.indexOf('const museAnnotationRoot'), h
 assert.match(annotationHandler, /UI\.byId\('museConsole'\)/);
 assert.match(annotationHandler, /GD\.store\.set/);
 assert.doesNotMatch(annotationHandler, /Net\.act|Engine\./);
+
+function fnv1a(source) {
+  let hash = 2166136261;
+  for (let index = 0; index < source.length; index++) {
+    hash ^= source.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+function between(source, start, end) {
+  const first = source.indexOf(start);
+  const last = source.indexOf(end, first + start.length);
+  assert(first >= 0 && last > first, 'missing unchanged human renderer block: ' + start);
+  return source.slice(first, last);
+}
+const humanRendererHashes = {
+  'renderIntel': ['  function renderIntel(room, me) {', '  function settlementControlHtml', '80e98572'],
+  'renderOval': ['  function renderOval(room, me, rd) {', '  function renderColors', '1c34dc7b'],
+  'renderColors': ['  function renderColors(room, me) {', '  function renderChains', '9771c602'],
+  'renderChains': ['  function renderChains(room, me) {', '  function renderVotes', 'f2e9a61a'],
+  'renderVotes': ['  function renderVotes(room) {', "  UI.on('chips'", '9ba24ba7'],
+  'renderSpeeches': ['  function renderSpeeches(room) {', '  GD.ChainMarkers', '413ed5aa']
+};
+for (const [name, [start, end, expected]] of Object.entries(humanRendererHashes)) {
+  assert.equal(fnv1a(between(board, start, end)), expected, name + ' human renderer must remain byte-for-byte identical to v10.11.94');
+}
+function removeMuseConsole(source) {
+  const start = source.indexOf('<section id="museConsole"');
+  assert(start >= 0, 'MUSE console must exist');
+  let cursor = start, depth = 0;
+  while (cursor < source.length) {
+    const open = source.indexOf('<section', cursor);
+    const close = source.indexOf('</section>', cursor);
+    assert(close >= 0, 'MUSE console closing tag must exist');
+    if (open >= 0 && open < close) {
+      depth++;
+      cursor = open + '<section'.length;
+    } else {
+      depth--;
+      cursor = close + '</section>'.length;
+      if (depth === 0) return source.slice(0, start) + source.slice(cursor);
+    }
+  }
+  throw new Error('unterminated MUSE console section');
+}
+assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.11.95', '10.11.94')), 'bcce89ca',
+  'index markup outside the MUSE console must remain byte-for-byte identical to v10.11.94 after version normalization');
+
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
