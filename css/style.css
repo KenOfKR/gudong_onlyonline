@@ -1544,9 +1544,6 @@ body.muse-mode .muse-action-strip > div { min-width:0; overflow-wrap:anywhere; }
 body.muse-mode #museClaims {
   box-sizing:border-box;
   width:100%;
-  max-height:clamp(220px,56vh,560px);
-  overflow-x:hidden;
-  overflow-y:auto;
   overscroll-behavior:contain;
   scrollbar-gutter:stable;
   -webkit-overflow-scrolling:touch;
@@ -1554,30 +1551,9 @@ body.muse-mode #museClaims {
 body.muse-mode #museClaims .muse-claim-entry { min-width:0; overflow-wrap:anywhere; }
 body.muse-mode #museClaims textarea { min-width:0; max-width:100%; }
 body.muse-mode #museEvents {
-  max-height:min(32vh,260px);
-  overflow-y:auto;
   overscroll-behavior:contain;
   scrollbar-gutter:stable;
 }
-body.muse-mode #board .cols,
-body.muse-mode #board .col,
-body.muse-mode #board .panel { min-width:0; }
-body.muse-mode #board button,
-body.muse-mode #board input,
-body.muse-mode #board select,
-body.muse-mode #board textarea { max-width:100%; }
-@media (max-width:900px) {
-  body.muse-mode .muse-action-strip { grid-template-columns:repeat(2,minmax(0,1fr)); }
-}
-@media (max-width:700px) {
-  body.muse-mode .muse-action-strip { grid-template-columns:repeat(2,minmax(0,1fr)); }
-}
-@media (max-width:520px) {
-  body.muse-mode .muse-grid { grid-template-columns:minmax(0,1fr); }
-  body.muse-mode .muse-action-strip { grid-template-columns:minmax(0,1fr); }
-  body.muse-mode .muse-action-strip .muse-rules { grid-column:auto; }
-  body.muse-mode .muse-action-strip > div { border-right:0; border-bottom:1px solid rgba(153,255,237,.25); }
-  body.muse-mode .muse-action-strip > div:last-child { border-bottom:0; }
   body.muse-mode .muse-frame-top,
   body.muse-mode .muse-frame-bottom { left:17px; right:17px; letter-spacing:1px; }
   body.muse-mode .muse-frame-left,
@@ -1904,6 +1880,5 @@ body.muse-mode #museNotebook { min-width:0 !important; overflow-wrap:anywhere !i
 
 /* The MUSE overlay occupies the human speech-log panel's exact box; no extra room row is added. */
 body.muse-mode #speechLogPanel > #museConsole { contain:layout paint; }
-body.muse-mode #intel { display:block !important; }
 body.muse-mode:not(.muse-private-open) #intel { visibility:hidden !important; }
 body.muse-mode.muse-private-open #intel { visibility:visible !important; }
