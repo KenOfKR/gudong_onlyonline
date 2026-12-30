@@ -27,6 +27,7 @@ assert.ok(html.includes('id="museTerminalIdentifications"'), 'terminal must expo
 assert.ok(terminal.includes('view.identifications') && terminal.includes('總分 '), 'terminal must render final identifications and total score');
 assert.ok(html.indexOf('id="museTerminalSeats"') < html.indexOf('data-muse-marker-pick') && html.indexOf('data-muse-marker-pick') < html.indexOf('id="museTerminalHandoff"'), 'personal markers must sit directly below the eight-seat list, with handoff in a separate control');
 assert.ok(css.includes('grid-template-columns:minmax(0,45fr) minmax(0,30fr) minmax(0,25fr)'), 'MUSE terminal desktop layout must retain the 45/30/25 column allocation');
+assert.ok(html.indexOf('class="muse-terminal-left"') < html.indexOf('class="muse-terminal-center"') && html.indexOf('class="muse-terminal-center"') < html.indexOf('class="muse-terminal-right"') && html.indexOf('id="museTerminalSeats"') > html.indexOf('class="muse-terminal-center"') && html.indexOf('id="museTerminalSeats"') < html.indexOf('class="muse-terminal-right"'), 'the eight-seat table must occupy the center 30 percent column');
 assert.ok(css.includes('min-height:48px'), 'MUSE status row must reserve 48px');
 assert.ok(css.includes('max-height:none; overflow:visible'), '1366x650 terminal must fit without an inner scroll area');
 assert.ok(css.includes('data-phase="waiting"') && css.includes('height:8px'), 'decorative frame edge may shrink by one row only before game start');
