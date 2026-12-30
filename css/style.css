@@ -2038,3 +2038,7 @@ body.muse-mode .panel { border-width:3px !important; }
 @media (max-width:520px) {
   body.muse-mode #board:not([hidden]) { padding:6px 8px 132px !important; }
 }
+
+body.muse-mode:not(.muse-private-open) #intel { visibility:hidden !important; }
+body.muse-mode #museConsole .muse-grid { font-size:14px !important; }
+body.muse-mode #museSeats { font-size:14px !important; }
