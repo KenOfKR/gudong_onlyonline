@@ -24,9 +24,6 @@
       // Never project isReal or other sealed truth from the active round.
       opened: !!(round && round.voteResults && round.voteResults.rank2 &&
         text(round.voteResults.rank2.name) === text(beast && beast.name)),
-      openedTruth: round && round.voteResults && round.voteResults.rank2 &&
-        text(round.voteResults.rank2.name) === text(beast && beast.name)
-        ? !!round.voteResults.rank2.isReal : null
     }));
     const speeches = (round && Array.isArray(round.speeches) ? round.speeches : []).map(speech => ({
       speakerId: text(speech && speech.playerId),
@@ -38,7 +35,7 @@
     }));
     const results = round && round.voteResults ? {
       first: round.voteResults.rank1 ? {name:text(round.voteResults.rank1.name), votes:Number(round.voteResults.rank1.votes || 0)} : null,
-      second: round.voteResults.rank2 ? {name:text(round.voteResults.rank2.name), votes:Number(round.voteResults.rank2.votes || 0), isReal:!!round.voteResults.rank2.isReal} : null
+      second: round.voteResults.rank2 ? {name:text(round.voteResults.rank2.name), votes:Number(round.voteResults.rank2.votes || 0)} : null
     } : null;
     return Object.freeze({
       roomId:text(room && room.roomId), gameId:text(room && room.gameId),
