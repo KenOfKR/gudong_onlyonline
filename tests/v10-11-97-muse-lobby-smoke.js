@@ -11,9 +11,9 @@ const homeSource = read('js/ui/home.js');
 const boardSource = read('js/ui/board.js');
 const version = read('VERSION.txt').trim();
 
-assert.strictEqual(version, '10.11.97', 'release version must be v10.11.97');
+assert.strictEqual(version, '10.11.98', 'release version must be v10.11.98');
 assert(/VERSION:\s*'10\.11\.97'/.test(read('js/config.js')), 'runtime version must match release');
-assert(html.includes('v10.11.97') && html.includes('css/style.css?v=10.11.97'), 'HTML and stylesheet cache key must match release');
+assert(html.includes('v10.11.98') && html.includes('css/style.css?v=10.11.98'), 'HTML and stylesheet cache key must match release');
 
 // Both modes use the same lobby markup; the MUSE class must style it, never remove it.
 const requiredIds = ['home','gPortrait','gTitle','inName','inRoom','btnOnline','lobbyList'];
