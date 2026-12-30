@@ -508,8 +508,8 @@
         pan2:read('museR3Pan2'), pan3:read('museR3Pan3'),
         pan4Budget:read('museR3Pan4Budget'), pan4Target:read('museR3Pan4Target')
       }, {
-        seatIds:(room.players || []).filter(player => player && !player.isBot && player.seatStatus !== 'vacant').map(player => String(player.id)),
-        viewerId:String(me.id), beastNames:(round.beasts || []).map(beast => String(beast.name || '')),
+        seatIds:(room.players || []).filter(player => player && !player.isBot && player.seatStatus !== 'vacant').map(player => String(Number(player.seatIndex) + 1)),
+        viewerId:String(Number(me.seatIndex) + 1), beastNames:(round.beasts || []).map(beast => String(beast.name || '')),
         availableChips, ballotUsed:U.sum(Object.values(ballot))
       });
       if (!gate || !gate.ok) {
