@@ -144,7 +144,7 @@ assert(css.includes('body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-ed
 assert(/roundSpeeches = rd && Array\.isArray\(rd\.speeches\)/.test(board) && /muse-speech-note:v1/.test(board) && /actorIsBot/.test(board) && /const controls = !actorIsBot \?/.test(board) && /data-muse-speech-stance/.test(board), 'MUSE must render annotations for human speech entries and exclude bots');
 assert(/data-muse-speech-tag/.test(board) && /data-muse-speech-note/.test(board) && /宣稱/.test(board) && /嫌疑/.test(board) && /待核/.test(board), 'human speech annotations must support stance, claim, suspicion, pending-check tags and notes');
 assert(/saveSpeechAnnotation/.test(homeMuse) && /gudong:muse-speech-note:v1:/.test(homeMuse) && /updatedAt: Date\.now\(\)/.test(homeMuse), 'speech annotations must persist locally by stable speech key');
-assert(/body\\.muse-mode \\.muse-speech-annotation/.test(css), 'MUSE speech annotations must share the electric-circuit theme');
+assert(/body\.muse-mode \.muse-speech-annotation/.test(css), 'MUSE speech annotations must share the electric-circuit theme');
 assert(!css.includes('body.muse-mode #board > .cols') && !css.includes('body.muse-mode #home #gPortrait'), 'MUSE must not define independent room or portrait geometry');
 assert(idx.includes('class="muse-frame-edge muse-frame-top"') && idx.includes('class="muse-frame-edge muse-frame-right"') && idx.includes('class="muse-frame-edge muse-frame-bottom"') && idx.includes('class="muse-frame-edge muse-frame-left"'), 'all four perimeter labels must use the positioned edge class');
 assert(/markerData = GD\.store\.get\(chainMarkKey\(room, markerOwner\)/.test(board), 'MUSE marker ledger must read current user local marker data');
