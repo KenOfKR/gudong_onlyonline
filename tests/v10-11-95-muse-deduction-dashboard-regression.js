@@ -13,9 +13,9 @@ const sw = read('sw.js');
 const version = read('VERSION.txt').trim();
 
 assert.equal(version, '10.11.99');
-assert.match(config, /VERSION:\s*'10\.11\.98'/);
-assert.match(html, /js\/ui\/board\.js\?v=10\.11\.98/);
-assert.match(sw, /gudong-v10\.11\.98-shell/);
+assert.match(config, /VERSION:\s*'10\.11\.99'/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.11\.99/);
+assert.match(sw, /gudong-v10\.11\.99-shell/);
 
 // All new dashboard selectors are MUSE-scoped; human selectors and layout remain untouched.
 const v95Css = css.slice(css.indexOf('/* v10.11.95 — MUSE-only deduction dashboard.'));
@@ -68,9 +68,9 @@ assert.match(speech, /gameHasStarted && curRd && Array\.isArray\(curRd\.beasts\)
 for (const id of ['museSeats','museBeasts','museClaims','museVote','museEffects','museMarkers']) {
   assert(html.includes('id="' + id + '"'), 'missing MUSE region: ' + id);
 }
-assert.match(html, /js\/ui\/board\.js\?v=10\.11\.98/);
-assert.match(html, /js\/ui\/board\.js\?v=10\.11\.98/);
-assert.match(html, /js\/ui\/board\.js\?v=10\.11\.98/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.11\.99/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.11\.99/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.11\.99/);
 assert.match(css, /body\.muse-mode #museConsole \.muse-grid/);
 assert.match(css, /body\.muse-mode #museSeats/);
 assert.match(css, /body\.muse-mode \.muse-effect-row/);
