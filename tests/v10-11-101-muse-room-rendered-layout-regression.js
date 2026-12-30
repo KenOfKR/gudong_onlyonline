@@ -149,6 +149,8 @@ function compare(human, muse) {
       const muse = await measure(page);
       const failures = compare(human, muse);
       measurements.viewports.push({ ...viewport, human, muse, failures });
+      fs.mkdirSync(outDir, { recursive:true });
+      fs.writeFileSync(outFile, JSON.stringify(measurements, null, 2));
       console.log('\n[' + viewport.name + ' ' + viewport.width + 'x' + viewport.height + ']');
       console.log('HUMAN', JSON.stringify(human));
       console.log('MUSE ', JSON.stringify(muse));
