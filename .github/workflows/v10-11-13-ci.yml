@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - feat/v10.11.13-manual-seat-management
-      - feat/v10.12.1-muse-unified-rebuild
   pull_request:
     branches:
       - main
