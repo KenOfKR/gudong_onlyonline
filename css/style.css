@@ -2016,7 +2016,7 @@ body.muse-mode #museConsole .muse-cell {
 @media (max-width:960px) {
   body.muse-mode #board > .cols {
     grid-template-columns:minmax(0,1fr) !important;
-    grid-template-rows:auto !important;
+    grid-template-rows:none !important;
     gap:12px !important;
     height:auto !important;
     overflow:visible !important;
@@ -2029,7 +2029,7 @@ body.muse-mode #museConsole .muse-cell {
   }
   body.muse-mode #board > .cols {
     grid-template-columns:minmax(0,1fr) !important;
-    grid-template-rows:auto !important;
+    grid-template-rows:none !important;
     gap:6px !important;
   }
 }
