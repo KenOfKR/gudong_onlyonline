@@ -1135,7 +1135,7 @@ body.muse-mode::before {
   background-size:48px 48px,48px 48px,48px 48px;
 }
 body.muse-mode header.top,
-body.muse-mode #home > .panel,
+body.muse-mode #home .panel,
 body.muse-mode #board .panel {
   color:#e2fbf7 !important;
   background-color:rgba(7,20,29,.96) !important;
@@ -1181,7 +1181,7 @@ body.muse-mode .sendbar {
   color:#eafffa !important; background-color:#0b202b !important; border-color:#246c6b !important;
 }
 body.muse-mode .modal { background:rgba(0,8,13,.92) !important; }
-body.muse-mode #home #gPortrait { background-size:contain !important; background-position:center center !important; background-repeat:no-repeat !important; }
+body.muse-mode #home #gPortrait { background-size:contain !important; background-position:center center !important; background-repeat:no-repeat !important; background-color:#0b202c !important; border-color:#2acbb9 !important; box-shadow:0 0 14px rgba(42,203,185,.18) !important; }
 body.muse-mode #gPortrait #museGalleryToggle:not([hidden]) {
   position:absolute !important; top:8px !important; right:8px !important; z-index:6 !important;
   padding:5px 8px !important; font-size:11px !important;
