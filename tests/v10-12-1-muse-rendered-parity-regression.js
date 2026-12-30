@@ -68,6 +68,7 @@ async function setup(page,mode,place){
 }
 async function measure(page,selectors){
   return page.evaluate(list=>{
+    const requiredElement=(selector,scope=document)=>{const el=scope.querySelector(selector);if(!(el instanceof Element))throw new Error('Rendered parity fixture missing Element: '+selector);return el;};
     const round=n=>Math.round(n*100)/100,out={};
     for(const selector of list){
       const el=document.querySelector(selector);
@@ -82,7 +83,7 @@ async function measure(page,selectors){
     out.__homePanelColors=Array.from(document.querySelectorAll('#home .panel')).map(el=>getComputedStyle(el).backgroundColor);
     out.__homePanelRects=Array.from(document.querySelectorAll('#home .panel')).map(el=>{const r=el.getBoundingClientRect();return {x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)}});
     const status=document.getElementById('museConsoleToggle');out.__statusLine=status?{visible:!status.hidden,text:status.textContent,todoColor:status.querySelector('.muse-status-todo')?getComputedStyle(status.querySelector('.muse-status-todo')).color:null,rect:(()=>{const r=status.getBoundingClientRect();return {x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)}})()}:null;
-    const player=document.getElementById('gdFloatPlayer');if(player){const r=player.getBoundingClientRect();out.__player={x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height),bodyDisplay:getComputedStyle(document.getElementById('gdFloatBody')).display};}
+    const player=document.getElementById('gdFloatPlayer');if(player){const body=requiredElement('#gdFloatBody',player),r=player.getBoundingClientRect();out.__player={x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height),bodyDisplay:getComputedStyle(body).display};}
     return out;
   },selectors);
 }
@@ -134,15 +135,16 @@ function compare(a,b,label){
         await page.screenshot({path:path.join(outDir,vp.name+'-muse-'+place+'.png'),fullPage:true});
       }
       const media=await page.evaluate(()=>{
-        const player=document.getElementById('gdFloatPlayer'),lyrics=document.querySelector('#gdLyricsDetails > div');
+        const requiredElement=(selector,scope=document)=>{const el=scope.querySelector(selector);if(!(el instanceof Element))throw new Error('Rendered parity media fixture missing Element: '+selector);return el;};
+        const player=requiredElement('#gdFloatPlayer'),playerBody=requiredElement('#gdFloatBody',player),lyrics=requiredElement('#gdLyricsDetails > div');
         const modal=document.createElement('div');modal.className='modal';const modalPanel=document.createElement('div');modalPanel.className='panel';modal.appendChild(modalPanel);document.body.appendChild(modal);
-        const drawer=document.getElementById('museConsole'),wasHidden=drawer.hidden;drawer.hidden=false;
-        const result={modalBackground:getComputedStyle(modal).backgroundColor,modalPanelBackground:getComputedStyle(modalPanel).backgroundColor,
+        const drawer=requiredElement('#museConsole'),frame=requiredElement('.muse-frame'),status=requiredElement('#museConsoleToggle'),wasHidden=drawer.hidden;drawer.hidden=false;
+        try{return {modalBackground:getComputedStyle(modal).backgroundColor,modalPanelBackground:getComputedStyle(modalPanel).backgroundColor,
           playerBackground:getComputedStyle(player).backgroundColor,playerBorder:getComputedStyle(player).borderTopColor,
-          playerBodyDisplay:getComputedStyle(document.getElementById('gdFloatBody')).display,lyricsBackground:getComputedStyle(lyrics).backgroundColor,lyricsColor:getComputedStyle(lyrics).color,
-          playerZ:Number(getComputedStyle(player).zIndex),drawerZ:Number(getComputedStyle(drawer).zIndex),frameZ:Number(getComputedStyle(document.getElementById('museFrame')).zIndex),
-          statusZ:Number(getComputedStyle(document.getElementById('museConsoleToggle')).zIndex),modalZ:Number(getComputedStyle(modal).zIndex)};
-        drawer.hidden=wasHidden;modal.remove();return result;
+          playerBodyDisplay:getComputedStyle(playerBody).display,lyricsBackground:getComputedStyle(lyrics).backgroundColor,lyricsColor:getComputedStyle(lyrics).color,
+          playerZ:Number(getComputedStyle(player).zIndex),drawerZ:Number(getComputedStyle(drawer).zIndex),frameZ:Number(getComputedStyle(frame).zIndex),
+          statusZ:Number(getComputedStyle(status).zIndex),modalZ:Number(getComputedStyle(modal).zIndex)};
+        }finally{drawer.hidden=wasHidden;modal.remove();}
       });
       const failures=[
         ...compare(states['human-lobby'],states['muse-lobby'],vp.name+' lobby'),
@@ -162,14 +164,16 @@ function compare(a,b,label){
       if(states['muse-room']['#intel img']?.objectFit!=='contain')failures.push(vp.name+' MUSE role portrait must use object-fit:contain');
       if(!states['muse-room'].__photo?.complete||states['muse-room'].__photo.naturalWidth<1||states['muse-room'].__photo.naturalHeight<1)failures.push(vp.name+' real role photo asset failed to load');
       const frame=await page.evaluate(()=>{
-        document.getElementById('board').dataset.myTurn='1';
-        const root=document.querySelector('.muse-frame'),names=['top','bottom','left','right'];
+        const requiredElement=(selector,scope=document)=>{const el=scope.querySelector(selector);if(!(el instanceof Element))throw new Error('Rendered parity frame fixture missing Element: '+selector);return el;};
+        requiredElement('#board').dataset.myTurn='1';
+        const root=requiredElement('.muse-frame'),names=['top','bottom','left','right'];
+        const edgeElements=Object.fromEntries(names.map(n=>[n,requiredElement('.muse-frame-'+n,root)]));
         const cornerNames=names;
-        const corners=cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(root.querySelector('.muse-frame-'+n),'::'+p).content));
+        const corners=cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(edgeElements[n],'::'+p).content));
         const cornerAnimations=cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(root.querySelector('.muse-frame-'+n),'::'+p).animationName));
-        const rootRect=root.getBoundingClientRect(),headerBottom=document.querySelector('header.top').getBoundingClientRect().bottom;
-        return {visible:getComputedStyle(root).display!=='none',top:Math.round(rootRect.top),headerBottom:Math.round(headerBottom),turnAnimation:getComputedStyle(root.querySelector('.muse-frame-top')).animationName,statusTodoAnimation:document.querySelector('#museConsoleToggle .muse-status-todo')?getComputedStyle(document.querySelector('#museConsoleToggle .muse-status-todo')).animationName:'none',turnColor:getComputedStyle(root.querySelector('.muse-frame-top')).color,cornerColors:cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(root.querySelector('.muse-frame-'+n),'::'+p).color)),cornerAnimations,corners,edges:Object.fromEntries(names.map(n=>{
-          const el=root.querySelector('.muse-frame-'+n),r=el.getBoundingClientRect(),cs=getComputedStyle(el);
+        const rootRect=root.getBoundingClientRect(),headerBottom=requiredElement('header.top').getBoundingClientRect().bottom,topEdge=edgeElements.top,statusTodo=requiredElement('#museConsoleToggle .muse-status-todo');
+        return {visible:getComputedStyle(root).display!=='none',top:Math.round(rootRect.top),headerBottom:Math.round(headerBottom),turnAnimation:getComputedStyle(topEdge).animationName,statusTodoAnimation:getComputedStyle(statusTodo).animationName,turnColor:getComputedStyle(topEdge).color,cornerColors:cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(edgeElements[n],'::'+p).color)),cornerAnimations,corners,edges:Object.fromEntries(names.map(n=>{
+          const el=edgeElements[n],r=el.getBoundingClientRect(),cs=getComputedStyle(el);
           return [n,{visible:cs.display!=='none'&&r.width>0&&r.height>0,width:Math.round(r.width),height:Math.round(r.height),text:el.textContent.trim().startsWith('MUSE!@#$MUSE%^&*'),length:el.textContent.trim().length,animation:getComputedStyle(el).animationName}];
         })),border:getComputedStyle(root,'::before').borderTopWidth,borderRadius:getComputedStyle(root,'::before').borderRadius};
       });
@@ -189,14 +193,15 @@ function compare(a,b,label){
       if(frame.turnColor!=='rgb(255, 52, 52)'||frame.cornerColors.some(color=>color!=='rgb(255, 52, 52)'))failures.push(vp.name+' turn state does not recolor all four rails and eight corner glyphs red');
       const roomBeforeDrawer=await measure(page,roomSelectors);
       const drawer=await page.evaluate(()=>{
-        const root=document.getElementById('museConsole');
+        const requiredElement=(selector,scope=document)=>{const el=scope.querySelector(selector);if(!(el instanceof Element))throw new Error('Rendered parity drawer fixture missing Element: '+selector);return el;};
+        const root=requiredElement('#museConsole');
         root.hidden=false;document.body.classList.add('muse-console-open');
-        document.getElementById('museSeats').innerHTML=Array.from({length:8},(_,i)=>'<div class="muse-seat-card '+(i===0?'is-me':'')+'"><span class="muse-seat-color">紅</span><span class="muse-seat-name"><b>'+(i+1)+'號玩家'+(i===0?'<em class="muse-me-badge">我</em>':'')+'</b><small>真人</small></span><button class="muse-suspect-toggle">＋ 嫌疑</button></div>').join('');
-        document.getElementById('museBeasts').innerHTML=Array.from({length:4},(_,i)=>'<article class="muse-beast-card"><header><b>第'+(i+1)+'尊獸首</b><span>公開宣稱</span></header><div>目前沒有自動代打或嫌疑排名</div></article>').join('');
-        document.getElementById('museClaims').innerHTML='<article class="muse-claim-entry">公開陳詞與私人註解</article>';
-        document.getElementById('museVote').innerHTML='<div class="muse-vote-summary">已結算公開票型摘要</div>';
-        document.getElementById('museEffects').textContent='封鎖／偷襲／擾亂狀態';
-        document.getElementById('museMarkers').textContent='個人標記';
+        requiredElement('#museSeats',root).innerHTML=Array.from({length:8},(_,i)=>'<div class="muse-seat-card '+(i===0?'is-me':'')+'"><span class="muse-seat-color">紅</span><span class="muse-seat-name"><b>'+(i+1)+'號玩家'+(i===0?'<em class="muse-me-badge">我</em>':'')+'</b><small>真人</small></span><button class="muse-suspect-toggle">＋ 嫌疑</button></div>').join('');
+        requiredElement('#museBeasts',root).innerHTML=Array.from({length:4},(_,i)=>'<article class="muse-beast-card"><header><b>第'+(i+1)+'尊獸首</b><span>公開宣稱</span></header><div>目前沒有自動代打或嫌疑排名</div></article>').join('');
+        requiredElement('#museClaims',root).innerHTML='<article class="muse-claim-entry">公開陳詞與私人註解</article>';
+        requiredElement('#museVote',root).innerHTML='<div class="muse-vote-summary">已結算公開票型摘要</div>';
+        requiredElement('#museEffects',root).textContent='封鎖／偷襲／擾亂狀態';
+        requiredElement('#museMarkers',root).textContent='個人標記';
         const r=root.getBoundingClientRect(),cs=getComputedStyle(root);
         return {position:cs.position,x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height),maxHeight:cs.maxHeight,scrollable:root.scrollHeight>=root.clientHeight};
       });
