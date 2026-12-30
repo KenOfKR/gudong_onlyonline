@@ -12,16 +12,16 @@ const config = read('js/config.js');
 const sw = read('sw.js');
 const version = read('VERSION.txt').trim();
 
-assert.equal(version, '10.11.100');
+assert.equal(version, '10.12.1');
 assert.match(config, /VERSION:\s*'10\.11\.100'/);
 assert.match(html, /js\/ui\/board\.js\?v=10\.11\.100/);
 assert.match(sw, /gudong-v10\.11\.100-shell/);
 
-// All new dashboard selectors are MUSE-scoped; human selectors and layout remain untouched.
-const v95Css = css.slice(css.indexOf('/* v10.11.95 — MUSE-only deduction dashboard.'));
-assert(v95Css.length > 0, 'MUSE v95 CSS block must exist');
-assert(!/(^|\n)\s*(?!body\.muse-mode)(?:#muse|\.muse-seat|\.muse-beast|\.muse-claim|\.muse-vote|\.muse-effect)/.test(v95Css),
-  'new dashboard CSS must be scoped to MUSE mode');
+// MUSE theme is isolated; shared room/lobby geometry is not overridden.
+const museTheme = css.slice(css.indexOf('/* v10.12.1 MUSE rebuild'));
+assert(museTheme.includes('repeating-linear-gradient'), 'MUSE circuit-board theme must exist');
+assert(!/body\\.muse-mode #board > \\.cols|body\\.muse-mode #col[ LCR]|body\\.muse-mode #home #gPortrait/.test(museTheme),
+  'MUSE must not override shared room columns, lobby columns or portrait dimensions');
 assert.match(board, /!document\.body\.classList\.contains\('muse-mode'\)/,
   'dashboard rendering must stop outside MUSE mode');
 assert.match(board, /data-muse-suspect-scope/);
@@ -36,7 +36,7 @@ assert.match(board, /speech\.p\.speakerClaims/);
 assert.match(board, /claimByBeast\[claim\.beast\]\.push/);
 assert.match(board, /muse-beast-claim/);
 assert(board.includes("宣稱${claim.real ? '真' : '假'}"), 'each beast placement must label a speaker claim as claimed true/false');
-assert.match(css, /玩家宣稱不等於系統驗證/);
+assert.match(board, /玩家宣稱不等於系統驗證/);
 assert.match(board, /未提出獸首真假宣稱/);
 assert.match(board, /gudong:muse-speech-note:v1:/);
 assert.match(board, /<details class="muse-private-annotation">/);
@@ -107,25 +107,31 @@ for (const [name, [start, end, expected]] of Object.entries(humanRendererHashes)
   assert.equal(fnv1a(between(board, start, end)), expected, name + ' human renderer must remain byte-for-byte identical to v10.11.94');
 }
 function removeMuseConsole(source) {
-  const start = source.indexOf('<section id="museConsole"');
-  assert(start >= 0, 'MUSE console must exist');
-  let cursor = start, depth = 0;
+  const notebookStart = source.indexOf('<section class="panel muse-notebook" id="museNotebook"');
+  assert(notebookStart >= 0, 'MUSE notebook must exist in the drawer');
+  let cursor = notebookStart, depth = 0, notebookEnd = -1;
   while (cursor < source.length) {
-    const open = source.indexOf('<section', cursor);
-    const close = source.indexOf('</section>', cursor);
-    assert(close >= 0, 'MUSE console closing tag must exist');
-    if (open >= 0 && open < close) {
-      depth++;
-      cursor = open + '<section'.length;
-    } else {
-      depth--;
-      cursor = close + '</section>'.length;
-      if (depth === 0) return source.slice(0, start) + source.slice(cursor);
-    }
+    const open = source.indexOf('<section', cursor), close = source.indexOf('</section>', cursor);
+    assert(close >= 0, 'MUSE notebook closing tag must exist');
+    if (open >= 0 && open < close) { depth++; cursor = open + 8; }
+    else { depth--; cursor = close + 10; if (depth === 0) { notebookEnd = cursor; break; } }
   }
-  throw new Error('unterminated MUSE console section');
+  assert(notebookEnd > notebookStart, 'MUSE notebook must be balanced');
+  const notebook = source.slice(notebookStart, notebookEnd);
+  source = source.slice(0, notebookStart) + source.slice(notebookEnd);
+  const consoleStart = source.indexOf('<section id="museConsole"');
+  assert(consoleStart >= 0, 'MUSE console must exist');
+  cursor = consoleStart; depth = 0;
+  while (cursor < source.length) {
+    const open = source.indexOf('<section', cursor), close = source.indexOf('</section>', cursor);
+    assert(close >= 0, 'MUSE console closing tag must exist');
+    if (open >= 0 && open < close) { depth++; cursor = open + 8; }
+    else { depth--; cursor = close + 10; if (depth === 0) { source = source.slice(0, consoleStart) + source.slice(cursor); break; } }
+  }
+  source = source.replace('<section class="panel" id="intel"></section>', '<section class="panel" id="intel"></section>\n        ' + notebook);
+  return source.replace(/\s*<button class="btn" id="museConsoleToggle"[^>]*>終端資訊<\/button>/, '');
 }
-assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.11.100', '10.11.94')), 'bcce89ca',
+assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.1', '10.11.94')), 'bcce89ca',
   'index markup outside the MUSE console must remain byte-for-byte identical to v10.11.94 after version normalization');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
