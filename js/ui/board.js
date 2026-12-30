@@ -833,8 +833,8 @@
       }
     } else if (room.status === 'gameover') todo = '檢視已公開的結算與推理紀錄';
     const ownColor = me ? U.colorOf(me) : null;
-    const ownStatus = me ? `${ownColor && (ownColor.short || ownColor.name) || '顏色未同步'}色・第${Number(me.seatIndex)+1}座・我・真人` : '觀戰／未入座';
-    const compactTodo = todo.length > 22 ? todo.slice(0,22) + '…' : todo;
+    const ownStatus = me ? `${ownColor && (ownColor.short || ownColor.name) || '色未同步'}第${Number(me.seatIndex)+1}座・我・真人` : '觀戰／未入座';
+    const compactTodo = todo.length > 14 ? todo.slice(0,14) + '…' : todo;
     const statusLine = `MUSE｜v${GD.CONFIG.VERSION}｜${ownStatus}｜${phase}｜輪到：${turnLabel}｜待辦：${compactTodo}`;
     const statusButton = UI.byId('museConsoleToggle');
     if (statusButton) { statusButton.textContent = statusLine; statusButton.title = statusLine + '（點擊開啟 MUSE 資訊）'; statusButton.setAttribute('aria-label', statusLine); }
