@@ -1189,7 +1189,7 @@ body.muse-mode :is(.red,.danger,.error) { color:#ff9a9a !important; }
 body.muse-mode :is(.gold,.warning,.warn) { color:#ffe6a3 !important; }
 body.muse-mode :is(.jade,.success,.good) { color:#a5ffcf !important; }
 
-/* The MUSE frame exists only in a room. Its four rails and corner glyphs form one perimeter. */
+/* The MUSE frame exists only in a room. Four full-length text rails meet at all corners. */
 .muse-frame { display:none !important; }
 body.muse-mode:has(#board:not([hidden])) .muse-frame {
   display:block !important; position:fixed !important; inset:2px !important;
@@ -1201,24 +1201,31 @@ body.muse-mode:has(#board:not([hidden])) .muse-frame::before {
   content:""; position:absolute; inset:0; border:2px solid #38bcae; border-radius:8px;
   box-shadow:0 0 10px rgba(64,235,213,.32),inset 0 0 10px rgba(64,235,213,.12);
 }
-body.muse-mode .muse-frame-edge { position:absolute; display:flex; align-items:center; justify-content:center; overflow:hidden; white-space:nowrap; }
-body.muse-mode .muse-frame-top::before,
-body.muse-mode .muse-frame-top::after,
-body.muse-mode .muse-frame-bottom::before,
-body.muse-mode .muse-frame-bottom::after {
-  position:absolute; display:block; color:#79f7e5; font:900 8px/1 monospace; letter-spacing:1px;
-  text-shadow:0 0 7px rgba(64,235,213,.75);
+body.muse-mode .muse-frame-edge {
+  position:absolute; display:flex; align-items:center; justify-content:center;
+  overflow:hidden; white-space:nowrap; text-align:center;
 }
-body.muse-mode .muse-frame-top::before { content:"MUSE!@#$"; left:0; }
-body.muse-mode .muse-frame-top::after { content:"MUSE%^&*"; right:0; }
-body.muse-mode .muse-frame-bottom::before { content:"MUSE%^&*"; left:0; }
-body.muse-mode .muse-frame-bottom::after { content:"MUSE!@#$"; right:0; }
-body.muse-mode .muse-frame-top { top:0; left:34px; right:34px; height:16px; padding-inline:48px; }
-body.muse-mode .muse-frame-bottom { bottom:0; left:34px; right:34px; height:16px; padding-inline:48px; }
-body.muse-mode .muse-frame-left { left:0; top:34px; bottom:34px; width:16px; padding-block:48px; writing-mode:vertical-rl; transform:rotate(180deg); }
-body.muse-mode .muse-frame-right { right:0; top:34px; bottom:34px; width:16px; padding-block:48px; writing-mode:vertical-rl; }
+body.muse-mode .muse-frame-edge::before,
+body.muse-mode .muse-frame-edge::after {
+  position:absolute; display:block; color:#79f7e5; font:900 8px/1 monospace;
+  letter-spacing:1px; text-shadow:0 0 7px rgba(64,235,213,.75);
+}
+body.muse-mode .muse-frame-top::before { content:"MUSE!@#$"; left:0; top:0; }
+body.muse-mode .muse-frame-top::after { content:"MUSE%^&*"; right:0; top:0; }
+body.muse-mode .muse-frame-bottom::before { content:"MUSE%^&*"; left:0; bottom:0; }
+body.muse-mode .muse-frame-bottom::after { content:"MUSE!@#$"; right:0; bottom:0; }
+body.muse-mode .muse-frame-left::before { content:"MUSE!@#$"; left:0; top:0; writing-mode:vertical-rl; }
+body.muse-mode .muse-frame-left::after { content:"MUSE%^&*"; left:0; bottom:0; writing-mode:vertical-rl; }
+body.muse-mode .muse-frame-right::before { content:"MUSE%^&*"; right:0; top:0; writing-mode:vertical-rl; }
+body.muse-mode .muse-frame-right::after { content:"MUSE!@#$"; right:0; bottom:0; writing-mode:vertical-rl; }
+body.muse-mode .muse-frame-top { top:0; left:0; right:0; height:16px; padding-inline:48px; }
+body.muse-mode .muse-frame-bottom { bottom:0; left:0; right:0; height:16px; padding-inline:48px; }
+body.muse-mode .muse-frame-left { left:0; top:0; bottom:0; width:16px; padding-block:48px; writing-mode:vertical-rl; transform:rotate(180deg); }
+body.muse-mode .muse-frame-right { right:0; top:0; bottom:0; width:16px; padding-block:48px; writing-mode:vertical-rl; }
 body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame::before,
-body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge {
+body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge,
+body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge::before,
+body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge::after {
   color:#ff3434 !important; border-color:#ff3434 !important;
   animation:musePerimeterAlert .48s steps(2,end) infinite !important;
   text-shadow:0 0 7px #ff1717,0 0 14px rgba(255,0,0,.95) !important;
