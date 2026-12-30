@@ -644,7 +644,7 @@
     document.body.classList.remove('muse-private-open');
     const button = UI.byId('btnMuseMode');
     if (button) { button.textContent = enabled ? '我是人類  ' : '我是 MUSE'; button.setAttribute('aria-pressed', enabled ? 'true' : 'false'); }
-    const terminal = UI.byId('museConsole'); if (terminal) terminal.hidden = true;
+    const terminal = UI.byId('museConsole'); if (terminal) terminal.hidden = !enabled;
     const featureGuide = UI.byId('museFeatureGuide'); if (featureGuide) featureGuide.hidden = !enabled;
     let galleryToggle = UI.byId('museGalleryToggle');
     const lobby = UI.byId('home'), portrait = UI.byId('gPortrait');
@@ -674,31 +674,14 @@
   const syncMuseDrawerButton = () => {
     const board = UI.byId('board');
     const active = document.body.classList.contains('muse-mode') && board && board.hidden === false;
-    let button = UI.byId('museConsoleToggle');
-    if (active && !button) {
-      const bar = board.querySelector('.bar');
-      if (!bar) return;
-      button = document.createElement('button');
-      button.type = 'button'; button.className = 'btn muse-console-toggle';
-      button.id = 'museConsoleToggle'; button.dataset.act = 'museConsoleToggle';
-      button.textContent = 'MUSE 資訊'; bar.appendChild(button);
-      // Open the MUSE dashboard on first room entry; pre-game panels are part of the default view.
-      const terminal = UI.byId('museConsole');
-      if (terminal) terminal.hidden = false;
-      document.body.classList.add('muse-console-open');
-      if (typeof UI.render === 'function') UI.render();
-    } else if (!active && button) button.remove();
+    const terminal = UI.byId('museConsole');
+    if (terminal) terminal.hidden = !active;
+    const legacyDrawerButton = UI.byId('museConsoleToggle');
+    if (legacyDrawerButton) legacyDrawerButton.remove();
+    document.body.classList.remove('muse-console-open');
   };
   if (GD.bus && typeof GD.bus.on === 'function') { GD.bus.on('room', syncMuseDrawerButton); GD.bus.on('left', syncMuseDrawerButton); }
   UI.syncMuseDrawerButton = syncMuseDrawerButton;
-  UI.on('museConsoleToggle', () => {
-    if (!document.body.classList.contains('muse-mode')) return;
-    const terminal = UI.byId('museConsole');
-    if (!terminal) return;
-    terminal.hidden = !terminal.hidden;
-    document.body.classList.toggle('muse-console-open', !terminal.hidden);
-    if (!terminal.hidden && typeof UI.render === 'function') UI.render();
-  });
   UI.on('musePrivate', () => { document.body.classList.toggle('muse-private-open'); const button = document.querySelector('[data-act="musePrivate"]'); if (button) button.textContent = document.body.classList.contains('muse-private-open') ? '▾ 收起私密資料' : '▸ 私密資料（僅本機顯示）'; });
   document.querySelectorAll('[data-muse-note]').forEach(node => {
     const key = 'gudong:muse-note:' + node.dataset.museNote;
