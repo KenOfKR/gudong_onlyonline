@@ -12,7 +12,7 @@ const boardSource = read('js/ui/board.js');
 const version = read('VERSION.txt').trim();
 
 assert.strictEqual(version, '10.11.101', 'release version must be v10.11.101');
-assert(/VERSION:\s*'10\.11\.100'/.test(read('js/config.js')), 'runtime version must match release');
+assert(/VERSION:\s*'10\.11\.101'/.test(read('js/config.js')), 'runtime version must match release');
 assert(html.includes('v10.11.101') && html.includes('css/style.css?v=10.11.101'), 'HTML and stylesheet cache key must match release');
 
 // Both modes use the same lobby markup; the MUSE class must style it, never remove it.
