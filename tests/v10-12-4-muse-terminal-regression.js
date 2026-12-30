@@ -16,7 +16,14 @@ assert.ok(html.includes('id="museTerminalSeats"') && html.includes('id="museTerm
 assert.ok(html.includes('id="museTerminalPrivateContent" hidden'), 'private note content must start masked');
 assert.ok(board.includes('UI.renderMuseTopTerminal(room, me, rd)'), 'board render must refresh terminal from current room state');
 assert.ok(!board.includes(String.fromCharCode(92) + 'n    if (UI.renderMuseTopTerminal)'), 'board integration must contain a real line break, not an escaped newline token');
-assert.ok(terminal.includes('safePublicClaims') && terminal.includes('privacy=public-whitelist'), 'terminal must use an explicit public-claims whitelist');
+assert.ok(terminal.includes('safePublicClaims') && terminal.includes('privacy=seat-view-projection'), 'terminal must use an explicit public-claims whitelist');
+const net = read('js/net.js');
+const rules = read('FIRESTORE-RULES-v10.11.17-COMPLETE.rules');
+const emulator = read('tests/firestore-rules-v10.11.7-emulator.js');
+assert.ok(net.includes('saveMusePrivateProjection') && net.includes('loadMusePrivateProjection'), 'Net must expose private projection save/load APIs');
+assert.ok(net.includes("get({source:'server'})"), 'private projection must be server-read back before confirmed');
+assert.ok(rules.includes('match /musePrivate/{gameId}/players/{playerId}') && rules.includes('allow list: if false'), 'Firestore Rules must deny collection listing and scope private projection by seat');
+assert.ok(emulator.includes('musePrivate') && emulator.includes('Cross-seat'), 'emulator must test cross-seat private read rejection');
 assert.ok(terminal.includes("results.rank1") && terminal.includes("results.rank2"), 'vote margin must be sourced only from published results');
 assert.ok(terminal.includes("data-muse-terminal-private"), 'private note reveal must be explicit');
 assert.ok(css.includes('.muse-terminal.is-my-turn'), 'active turn must have a distinct red alert state');
