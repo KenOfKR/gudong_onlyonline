@@ -36,9 +36,11 @@ async function setup(page,mode,place){
     board.dataset.tab='table'; board.dataset.myTurn='0';
     document.body.classList.toggle('muse-mode',mode==='muse');
     const drawer=document.getElementById('museConsole'); if(drawer)drawer.hidden=true;
-    const drawerButton=document.getElementById('museConsoleToggle'); if(drawerButton)drawerButton.hidden=mode!=='muse'||place!=='room';
+    let drawerButton=document.getElementById('museConsoleToggle');
+    if(mode==='muse'&&place==='room'&&!drawerButton){drawerButton=document.createElement('button');drawerButton.id='museConsoleToggle';drawerButton.className='btn muse-console-toggle';board.querySelector('.bar').appendChild(drawerButton);}
+    if(drawerButton)drawerButton.hidden=mode!=='muse'||place!=='room';
     if(mode==='muse'&&place==='lobby'){const gallery=document.createElement('button');gallery.id='museGalleryToggle';gallery.className='btn muse-gallery-toggle';gallery.textContent='暫停輪播';gallery.setAttribute('aria-pressed','false');gallery.dataset.act='museGalleryToggle';document.getElementById('gPortrait').appendChild(gallery);}
-    if(mode==='muse'&&place==='room')drawerButton.innerHTML='MUSE｜v10.12.1｜紅色【測試玩家】第1座・我・真人｜獸首查驗／暗技｜輪到：測試玩家｜<span class="muse-status-todo">待辦：完成查驗</span>';
+    if(drawerButton&&mode==='muse'&&place==='room'){drawerButton.innerHTML='MUSE｜v10.12.1｜紅色【測試玩家】第1座・我・真人｜獸首查驗／暗技｜輪到：測試玩家｜<span class="muse-status-todo">待辦：完成查驗</span>';drawerButton.setAttribute('aria-pressed','false');}
     const galleryToggle=document.getElementById('museGalleryToggle'); if(galleryToggle)galleryToggle.hidden=!(mode==='muse'&&place==='lobby');
     document.getElementById('intel').innerHTML='<div class="panel-h">玩家情報</div><img src="/assets/roles/老朝奉.jpg" alt="老朝奉角色照片" style="width:52px;height:56px;object-fit:cover"><div>紅色座位　真人在線</div><div>藍色座位　等待查驗</div>';
     const portrait=document.getElementById('gPortrait');portrait.style.backgroundImage='url("/assets/roles/老朝奉.jpg")';
@@ -131,8 +133,14 @@ function compare(a,b,label){
       }
       const media=await page.evaluate(()=>{
         const player=document.getElementById('gdFloatPlayer'),lyrics=document.querySelector('#gdLyricsDetails > div');
-        const ps=getComputedStyle(player),ls=getComputedStyle(lyrics);
-        return {playerBackground:ps.backgroundColor,playerBorder:ps.borderTopColor,playerBodyDisplay:getComputedStyle(document.getElementById('gdFloatBody')).display,lyricsBackground:ls.backgroundColor,lyricsColor:ls.color};
+        const modal=document.createElement('div');modal.className='modal';const modalPanel=document.createElement('div');modalPanel.className='panel';modal.appendChild(modalPanel);document.body.appendChild(modal);
+        const drawer=document.getElementById('museConsole'),wasHidden=drawer.hidden;drawer.hidden=false;
+        const result={modalBackground:getComputedStyle(modal).backgroundColor,modalPanelBackground:getComputedStyle(modalPanel).backgroundColor,
+          playerBackground:getComputedStyle(player).backgroundColor,playerBorder:getComputedStyle(player).borderTopColor,
+          playerBodyDisplay:getComputedStyle(document.getElementById('gdFloatBody')).display,lyricsBackground:getComputedStyle(lyrics).backgroundColor,lyricsColor:getComputedStyle(lyrics).color,
+          playerZ:Number(getComputedStyle(player).zIndex),drawerZ:Number(getComputedStyle(drawer).zIndex),frameZ:Number(getComputedStyle(document.getElementById('museFrame')).zIndex),
+          statusZ:Number(getComputedStyle(document.getElementById('museConsoleToggle')).zIndex),modalZ:Number(getComputedStyle(modal).zIndex)};
+        drawer.hidden=wasHidden;modal.remove();return result;
       });
       const failures=[
         ...compare(states['human-lobby'],states['muse-lobby'],vp.name+' lobby'),
@@ -143,6 +151,8 @@ function compare(a,b,label){
       if(!media.playerBackground.includes('3, 13, 21')||media.playerBorder!=='rgb(42, 203, 185)')failures.push(vp.name+' MUSE player did not adopt the circuit palette');
       if(media.playerBodyDisplay!=='none')failures.push(vp.name+' MUSE player body must be collapsed in the lobby');
       if(media.lyricsBackground!=='rgb(11, 32, 43)'||media.lyricsColor!=='rgb(226, 251, 247)')failures.push(vp.name+' MUSE lyrics did not adopt the circuit palette');
+      if(!(media.playerZ<media.modalZ&&media.drawerZ<media.modalZ&&media.frameZ<media.modalZ&&media.statusZ<media.modalZ))failures.push(vp.name+' MUSE player/drawer/frame/status must sit below modal overlays');
+      if(media.modalBackground!=='rgba(0, 8, 13, 0.92)'||!media.modalPanelBackground.includes('7, 20, 29'))failures.push(vp.name+' MUSE modal overlay/panel must use the dark circuit palette');
       if(states['muse-lobby'].__homePanelColors.some(color=>!color.includes('7, 20, 29')))failures.push(vp.name+' MUSE lobby still has a beige/legacy panel background');
       const mp=states['muse-lobby'].__player, portraitBox=states['muse-lobby']['#gPortrait'];
       if(mp?.bodyDisplay!=='none')failures.push(vp.name+' MUSE lobby player must be collapsed');
