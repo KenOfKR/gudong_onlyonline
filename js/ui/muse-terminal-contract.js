@@ -96,7 +96,7 @@
     const v=values || {}, c=context || {}, missing=[];
     if (!['真','贗'].includes(text(v.pan1R1))) missing.push('盤1-R1 真偽');
     if (!['真','贗'].includes(text(v.pan1R2))) missing.push('盤1-R2 真偽');
-    if (!(text(v.pan2)==='無' || (Number.isInteger(Number(v.pan2)) && c.seatIds && c.seatIds.map(String).includes(text(v.pan2)) && text(v.pan2)!==text(c.viewerId)))) missing.push('盤2 對象');
+    if (!(text(v.pan2)==='無' || (Number.isInteger(Number(v.pan2)) && c.seatIds && c.seatIds.map(String).includes(text(v.pan2)) && Number(text(v.pan2))!==Number(c.viewerId)))) missing.push('盤2 對象');
     if (!text(v.pan3).trim()) missing.push('盤3 查驗記錄');
     const budget=Number(v.pan4Budget);
     if (!text(v.pan4Budget).trim() || !Number.isInteger(budget) || budget<0 || budget>Number(c.availableChips)) missing.push('盤4 籌碼預算');
