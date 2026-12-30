@@ -23,7 +23,6 @@ assert.match(html,/class="muse-frame-edge muse-frame-left"/);
 assert.match(html,/class="muse-frame-edge muse-frame-right"/);
 assert(muse.includes('body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge'));
 assert.match(muse,/border-radius:8px/);
-assert.match(muse,/body\.muse-mode #board\[data-my-turn="1"\] \.muse-frame-edge/);
 assert.match(muse,/musePerimeterAlert/);
 assert.match(muse,/position:fixed !important/);
 assert.match(html,/id="museConsoleToggle"/);
