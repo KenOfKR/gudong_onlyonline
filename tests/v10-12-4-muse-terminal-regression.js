@@ -41,4 +41,9 @@ assert.ok(css.includes('.muse-terminal.is-my-turn'), 'active turn must have a di
 assert.ok(terminal.includes('setInterval') && terminal.includes('document.title'), 'active turn must flash the browser title');
 assert.ok(terminal.includes('root.dataset.frameKey = nextFrameKey'), 'terminal must expose the authoritative frame key for stale-submit checks');
 assert.ok(css.includes('.muse-terminal-seat-list'), 'terminal seat rows must have dedicated compact styling');
+assert.ok(html.includes('id="museSpeechComposer"') && ['museSpeechStep1','museSpeechStep2','museSpeechStep3','museSpeechStep4'].every(id => html.includes('id="'+id+'"')), 'MUSE terminal must provide four distinct speech-composition steps');
+assert.ok(html.includes('id="museSpeechParsePreview"') && html.includes('id="museSpeechPreview"'), 'MUSE speech must expose a parsed preview control and result region');
+assert.ok(terminal.includes('inspectMuseSpeech') && terminal.includes('Contract.scanSpeech') && terminal.includes('draft.value = buildMuseSpeech()'), 'MUSE composer must scan then feed the actual existing speech submit path');
+assert.ok(terminal.includes("actualSend.click()") && terminal.includes("document.body.classList.contains('muse-mode')"), 'MUSE composer submit must be mode-guarded and use the real send button');
+assert.ok(css.includes('body.muse-mode .muse-speech-composer'), 'four-step composer styling must be MUSE-mode scoped');
 console.log('v10.12.4 MUSE top terminal structure/privacy/turn-alert regression: PASS');
