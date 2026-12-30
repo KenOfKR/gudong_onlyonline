@@ -605,36 +605,6 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // MUSE terminal seat-private projection. Additive MUSE-only path.
-      match /musePrivate/{gameId}/players/{playerId} {
-        function validOwnProjection() {
-          return request.auth != null
-            && playerId.matches('^p_[A-Za-z0-9_-]{1,100}$')
-            && isBoundRoomPlayer(roomId, playerId)
-            && roomData(roomId).get('gameId', '') == gameId
-            && request.resource.data.gameId == gameId
-            && request.resource.data.roomId == roomData(roomId).get('roomId', '')
-            && request.resource.data.playerId == playerId
-            && request.resource.data.authUid == request.auth.uid
-            && request.resource.data.schema == 1
-            && request.resource.data.updatedAt is int
-            && request.resource.data.keys().hasOnly([
-              'gameId', 'roomId', 'playerId', 'authUid', 'role',
-              'knownTeammate', 'inspectionHistory', 'updatedAt', 'schema'
-            ]);
-        }
-        allow get: if isBoundRoomPlayer(roomId, playerId)
-          && resource.data.gameId == gameId
-          && resource.data.authUid == request.auth.uid;
-        allow list: if false;
-        allow create: if validOwnProjection();
-        allow update: if validOwnProjection()
-          && resource.data.gameId == gameId
-          && resource.data.playerId == playerId
-          && resource.data.authUid == request.auth.uid;
-        allow delete: if false;
-      }
-
       // Phase A: ballot-free commitments. Coordinator can count submissions,
       // but the marker itself contains no ballot direction or chip amount.
       match /roundVoteCommitments/{roundKey}/players/{playerDocId} {
