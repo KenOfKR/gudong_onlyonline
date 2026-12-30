@@ -31,7 +31,10 @@ assert.match(speechSource,/Contract\.frameKey/,'MUSE speech action must reject s
 assert.match(speechSource,/Net\.act\(r => Engine\.speak/,'MUSE speech must use server-confirmed existing action path');
 assert.match(sharedSpeechSource,/UI\.renderSpeechPanel/,'shared human speech module must remain intact');
 assert.doesNotMatch(sharedSpeechSource,/muse-mode|museSpeech|MuseTerminalContract/,'shared human speech module must contain zero MUSE-specific branches');
-assert.match(htmlSource,/js\/ui\/speech\.js[\s\S]*js\/ui\/muse-speech\.js/,'MUSE speech module must load after the restored shared speech module');
+assert.doesNotMatch(htmlSource,/js\/ui\/muse-speech\.js/,'MUSE speech module must not load in the human shell');
+const homeSource=fs.readFileSync(require('node:path').join(__dirname,'../js/ui/home.js'),'utf8');
+assert.match(homeSource,/if \(enabled\) loadMuseSpeechModule\(\)/,'MUSE speech module must lazy-load only when MUSE mode is enabled');
+assert.match(homeSource,/script\.src = 'js\/ui\/muse-speech\.js/);
 assert.match(speechSource,/scanSpeech\(\{/,'actual speech submit must run the MUSE private/instruction scan');
 
 const room={roomId:'4536',gameId:'g1',version:'10.12.4',status:'playing',currentRoundIdx:0,currentTurnPlayerId:'p1',players:[
