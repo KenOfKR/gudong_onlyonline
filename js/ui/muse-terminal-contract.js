@@ -36,13 +36,6 @@
         .filter(c => c && typeof c.beast === 'string' && typeof c.real === 'boolean')
         .map(c => ({beast:c.beast, claim:c.real ? '宣稱真' : '宣稱假'}))
     }));
-    const ownLog = viewer && round && round.turnLogs && round.turnLogs[viewer.id] || null;
-    const privateIntel = [];
-    if (viewer && Array.isArray(viewer.inspectionHistory)) privateIntel.push(...viewer.inspectionHistory);
-    if (ownLog && Array.isArray(ownLog.inspect)) privateIntel.push(...ownLog.inspect);
-    const ownRole = viewer ? text(viewer.role) : '';
-    const ally = viewer && ['老朝奉','藥不然'].includes(ownRole)
-      ? players.find(p => p && p.id !== viewer.id && p.role === (ownRole === '老朝奉' ? '藥不然' : '老朝奉')) : null;
     const results = round && round.voteResults ? {
       first: round.voteResults.rank1 ? {name:text(round.voteResults.rank1.name), votes:Number(round.voteResults.rank1.votes || 0)} : null,
       second: round.voteResults.rank2 ? {name:text(round.voteResults.rank2.name), votes:Number(round.voteResults.rank2.votes || 0), isReal:!!round.voteResults.rank2.isReal} : null
@@ -52,11 +45,8 @@
       version:text(room && room.version), status:text(room && room.status),
       round:Number(round && round.roundNum || 0), viewer:viewer ? {
         id:text(viewer.id), name:text(viewer.name), seat:Number(viewer.seatIndex) + 1,
-        color:text(viewer.color || viewer.colorName), role:ownRole,
-        turnLog:ownLog ? {step:text(ownLog.step), inspect:(ownLog.inspect || []).map(x => ({beastName:text(x.beastName), result:text(x.result || x.text)}))} : null,
-        privateIntel:privateIntel.map(x => ({beastName:text(x.beastName), result:text(x.result || x.text)}))
+        color:text(viewer.color || viewer.colorName)
       } : null,
-      ally:ally ? {name:text(ally.name), role:text(ally.role)} : null,
       seats, beasts, speeches, results
     });
   }
