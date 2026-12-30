@@ -52,7 +52,7 @@ test('MUSE server projection is a strict public whitelist and never exposes seal
   assert.equal(view.voteAudit, undefined);
   assert.equal(JSON.stringify(view).includes('private-ballot'), false);
   assert.equal(JSON.stringify(view).includes('secret-teammate'), false);
-  assert.throws(() => __test.musePublicProjection(room, 'p_b', { isBot: true }), /真人座位/);
+  assert.throws(() => __test.musePublicProjection({ ...room, players: [{ ...room.players[0], isBot: true }, room.players[1]] }, 'p_a'), /真人座位/);
 });
 
 test('MUSE server-side R3 gate names every missing field and rejects invalid chip budgets and targets', () => {
