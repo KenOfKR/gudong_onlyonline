@@ -833,7 +833,7 @@
       }
     } else if (room.status === 'gameover') todo = '檢視已公開的結算與推理紀錄';
     const ownColor = me ? U.colorOf(me) : null;
-    const ownStatus = me ? `${ownColor && (ownColor.short || ownColor.name) || '色未同步'}第${Number(me.seatIndex)+1}座・我・真人` : '觀戰／未入座';
+    const ownStatus = me ? `${ownColor && (ownColor.short || ownColor.name) || '色未同步'}【${me.name || '未命名'}】第${Number(me.seatIndex)+1}座・我・真人` : '觀戰／未入座';
     const compactTodo = todo.length > 14 ? todo.slice(0,14) + '…' : todo;
     const statusLine = `MUSE｜v${GD.CONFIG.VERSION}｜${ownStatus}｜${phase}｜輪到：${turnLabel}｜待辦：${compactTodo}`;
     const statusButton = UI.byId('museConsoleToggle');
