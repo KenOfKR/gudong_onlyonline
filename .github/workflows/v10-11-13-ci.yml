@@ -8,6 +8,10 @@ on:
     branches:
       - main
 
+concurrency:
+  group: v10-12-1-full-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     # 防止單一測試或 Emulator 子程序卡住時，Runner 無限占用。
