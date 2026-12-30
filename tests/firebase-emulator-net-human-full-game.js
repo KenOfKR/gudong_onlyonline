@@ -12,7 +12,7 @@ require('firebase/compat/firestore');
 const {
   initializeTestEnvironment
 } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, Timestamp } = require('firebase/firestore');
+const { doc, setDoc, Timestamp } = require('firebase/firestore');
 
 const projectId = 'demo-gudong-vote-rules';
 const roomCode = '6842';
@@ -81,7 +81,9 @@ async function main() {
   let app = null;
   let auth = null;
   try {
+    const appsBefore = new Set(firebase.apps.map(item => item.name));
     assert.equal(await GD.Net.init(), true, 'production Net.init must connect to Firebase Emulator');
+    app = firebase.apps.find(item => !appsBefore.has(item.name)) || null;
     auth = GD.Net.authService();
     await waitForAuthUser(auth);
 
@@ -124,9 +126,9 @@ async function main() {
     assert.ok(room.players.every(player => !player.isBot), 'room must contain eight human seats and zero bots');
     assert.equal(new Set(room.players.map(player => player.authUid)).size, 8);
 
-    const roomRef = doc(env.unauthenticatedContext().firestore(), 'GudongOnlineGame', roomDocId);
-    const roomSnap = await getDoc(roomRef);
-    assert.ok(roomSnap.exists(), 'Net.join must have persisted the room in Firestore Emulator');
+    const roomRef = GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId);
+    const roomSnap = await roomRef.get();
+    assert.ok(roomSnap.exists, 'Net.join must have persisted the room in Firestore Emulator');
     const publicRoom = roomSnap.data();
     const playerIds = identities.map(item => item.playerId);
     assert.deepEqual(publicRoom.playerIds, playerIds);
@@ -252,7 +254,7 @@ async function main() {
     assert.equal(GD.Net.room().status, 'gameover');
     assert.ok(GD.Net.room().gameOver, 'final score must be calculated');
 
-    const finalSnap = await getDoc(roomRef);
+    const finalSnap = await roomRef.get();
     assert.equal(finalSnap.data().status, 'gameover',
       'Firestore Emulator must persist the completed human game');
     assert.ok(Number(finalSnap.data().rev) > Number(publicRoom.rev || 0));
@@ -260,8 +262,10 @@ async function main() {
     console.log('Firebase Emulator Net/Firestore human full-game lifecycle (8 distinct Auth UIDs; join → start → inspect → speech → vote → settlement): PASS');
   } finally {
     try { await GD.Net.leave(true, true); } catch (_) {}
-    try { if (auth) await auth.signOut(); } catch (_) {}
-    try { if (app) await app.delete(); } catch (_) {}
+    try {
+      const activeApp = app || firebase.apps.find(item => item.name !== '[DEFAULT]');
+      if (activeApp) await activeApp.delete();
+    } catch (_) {}
     await env.cleanup();
   }
 }
