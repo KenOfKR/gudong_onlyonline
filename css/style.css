@@ -1340,6 +1340,16 @@ body.muse-mode .muse-notebook { flex:1 1 220px; min-width:0; }
 body.muse-mode .muse-vote-summary strong,
 body.muse-mode .muse-vote-counts strong { color:#fff4c9; }
 body.muse-mode .muse-gate strong.is-blocked { color:#fff; background:#74191e; animation:musePerimeterAlert .8s steps(2,end) infinite; }
+body.muse-mode .muse-cell h3 { font-size:14px !important; line-height:1.35 !important; letter-spacing:0 !important; }
+body.muse-mode .muse-action-strip b { font-size:13px !important; }
+body.muse-mode .muse-action-strip strong { font-size:15px !important; line-height:1.4 !important; overflow-wrap:anywhere; }
+body.muse-mode .muse-seat-name b { font-size:15px !important; line-height:1.35 !important; overflow-wrap:anywhere; }
+body.muse-mode .muse-seat-name small { font-size:12px !important; }
+body.muse-mode #museVoteType { font-size:16px !important; font-weight:900 !important; }
+body.muse-mode #museVoteMemo { font-size:15px !important; line-height:1.5 !important; }
+body.muse-mode .muse-claim-entry { font-size:14px !important; line-height:1.45 !important; overflow-wrap:anywhere; }
+body.muse-mode .muse-vote-summary strong,
+body.muse-mode .muse-vote-counts strong { font-size:16px !important; }
 body.muse-mode #board:not([hidden]) > .bar { position:relative !important; }
 body.muse-mode #museConsoleToggle .muse-status-todo { display:inline-block; max-width:180px; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; color:#ff5757 !important; font-weight:900 !important; text-shadow:0 0 8px rgba(255,87,87,.42) !important; }
 body.muse-mode:has(#board[data-my-turn="1"]) #museConsoleToggle .muse-status-todo { animation:musePerimeterAlert 1s ease-in-out infinite; }
