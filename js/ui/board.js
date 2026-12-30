@@ -705,8 +705,8 @@
 
   function renderMuseTerminal(room, me, rd) {
     const root = UI.byId('museConsole');
-    if (!root || root.hidden) return;
-    const phaseNames = { waiting:'等待入座', playing:'獸首查驗／暗技', discussion:'陳詞', voting:'獸首投票', person_voting:'終局鑑人', gameover:'結算覆盤' };
+    if (!root || root.hidden || !document.body.classList.contains('muse-mode')) return;
+    const phaseNames = { waiting:'等待入座', playing:'獸首查驗／暗技', discussion:'公開陳詞', voting:'獸首投票', person_voting:'終局鑑人', gameover:'結算覆盤' };
     const phase = ({ waiting:'WAITING / SEAT ASSIGNMENT', playing:'ACTIVE / INSPECTION', discussion:'ACTIVE / DISCUSSION', voting:'ACTIVE / VOTING', person_voting:'ACTIVE / FINAL IDENTIFICATION', gameover:'CLOSED / REVIEW' })[room.status] || String(room.status || 'UNKNOWN').toUpperCase();
     const players = Array.isArray(room.players) ? room.players : [];
     const turnId = room.status === 'playing' ? room.currentTurnPlayerId : room.status === 'discussion' ? room.currentSpeakerId : '';
@@ -717,56 +717,114 @@
     else if (room.status === 'playing' && me) {
       const log = rd && rd.turnLogs && rd.turnLogs[me.id] || { step:'a', inspect:[] };
       todo = String(room.currentTurnPlayerId) === String(me.id)
-        ? (log.step === 'a' ? '你的閘門：完成查驗／可用暗技，再交棒' : log.step === 'b' ? '你的閘門：完成暗技或確認跳過，再交棒' : '你的閘門：選擇下一位傳遞對象')
+        ? (log.step === 'a' ? '你的待辦：完成查驗' : log.step === 'b' ? '你的待辦：執行暗技或確認跳過' : '你的待辦：選擇下一位並交棒')
         : `等待 ${turnLabel} 完成操作`;
-    } else if (room.status === 'discussion') todo = String(room.currentSpeakerId) === String(me && me.id) ? '你的閘門：提交陳詞或直接過' : `等待 ${turnLabel} 陳詞`;
-    else if (room.status === 'voting') todo = '閘門：完成本輪投票；個人票單保持私密';
-    else if (room.status === 'person_voting') todo = '閘門：完成終局鑑人指認';
-    else if (room.status === 'gameover') todo = '閘門：檢視公開結果與推理紀錄';
+    } else if (room.status === 'discussion') todo = String(room.currentSpeakerId) === String(me && me.id) ? '你的待辦：提交陳詞或直接過' : `等待 ${turnLabel} 發言`;
+    else if (room.status === 'voting') todo = '你的待辦：完成本輪投票；個人票單仍保密';
+    else if (room.status === 'person_voting') todo = '你的待辦：完成終局人物指認';
+    else if (room.status === 'gameover') todo = '檢視已公開的結算與推理紀錄';
     UI.text('musePhase', phase);
-    UI.text('museStatus', `ROOM ${room.roomId || 'LOCAL'} · ${phase} · ROUND ${rd ? rd.roundNum : '—'}/3`);
+    UI.text('museStatus', `ROOM ${room.roomId || 'LOCAL'} · R${rd ? rd.roundNum : '—'}/3 · ${phaseNames[room.status] || phase}`);
     UI.text('museTurnWho', turnLabel);
     UI.text('museTurnPhase', phaseNames[room.status] || phase);
     UI.text('museTodoGate', todo);
-    UI.html('museSeats', Array.from({length:8},(_,seatIndex)=>{ const p=players.find(player=>Number(player && player.seatIndex)===seatIndex); return `<div>${String(seatIndex+1).padStart(2,'0')} · ${p ? U.esc(p.name || '未命名')+' · '+(p.seatStatus === 'away' ? 'AWAY' : p.isBot ? 'BOT' : 'ONLINE') : 'EMPTY · 等待入座'}</div>`; }).join(''));
-    UI.html('museBeasts', rd && Array.isArray(rd.beasts) ? rd.beasts.map((b,i)=>`<span>${i+1}. ${U.esc(b.name)}</span>`).join('　') : '尚未抽出獸首');
-    const speeches = (Array.isArray(room.rounds) ? room.rounds : []).flatMap(speechRound =>
-      (Array.isArray(speechRound.speeches) ? speechRound.speeches : []).map((sp, index) => ({ sp, speechRound, index }))
-    );
+
     const museRoomKey = String(room.roomId || room.id || 'local');
     const museGameKey = String(room.gameId || 'game');
-    UI.html('museClaims', speeches.map(({ sp, speechRound, index }) => {
-      const actorIsBot = typeof sp.actorIsBotAtTime === 'boolean' ? sp.actorIsBotAtTime : sp.source !== 'human';
-      const actorName = sp.actorNameAtTime || sp.speakerName || '玩家';
-      const speechId = String(sp.id || `${sp.playerId || actorName}-${speechRound.roundNum}-${index}`);
-      // Per-speaker annotations are browser-local only and are not attached to room documents.
-      const annotationKey = `gudong:muse-speech-note:v1:${encodeURIComponent(museRoomKey)}:${encodeURIComponent(museGameKey)}:${Number(speechRound.roundNum)||0}:${encodeURIComponent(speechId)}`;
+    const viewerId = String(me && me.id || Net.myId || 'local');
+    const suspicionKey = `gudong:muse-seat-suspicion:v1:${encodeURIComponent(museRoomKey)}:${encodeURIComponent(museGameKey)}:${encodeURIComponent(viewerId)}`;
+    const suspicionData = GD.store.get(suspicionKey, {}) || {};
+    if (!root.dataset.museSuspectBound) {
+      root.dataset.museSuspectBound = '1';
+      root.addEventListener('click', event => {
+        const button = event.target && event.target.closest ? event.target.closest('[data-muse-suspect]') : null;
+        if (!button || !document.body.classList.contains('muse-mode')) return;
+        const playerId = button.dataset.museSuspect;
+        const key = button.dataset.museSuspectScope;
+        if (!playerId || !key) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const marks = GD.store.get(key, {}) || {};
+        if (marks[playerId]) delete marks[playerId]; else marks[playerId] = true;
+        GD.store.set(key, marks);
+        UI.render();
+      }, true);
+    }
+    UI.html('museSeats', Array.from({length:8}, (_, seatIndex) => {
+      const player = players.find(item => item && Number(item.seatIndex) === seatIndex);
+      if (!player) return `<div class="muse-seat-card is-empty"><b>${String(seatIndex+1).padStart(2,'0')}</b><span>空席</span></div>`;
+      const color = U.colorOf(player);
+      const suspect = !!suspicionData[String(player.id)];
+      const current = String(player.id) === String(turnId);
+      return `<div class="muse-seat-card ${current ? 'is-current' : ''}">
+        <span class="muse-seat-color" style="background:${color.hex};color:${color.text}">${U.esc(color.short || color.name || '色')}</span>
+        <span class="muse-seat-name"><b>${String(seatIndex+1).padStart(2,'0')} · ${U.esc(player.name || '未命名')}</b><small>${player.seatStatus === 'away' ? '暫離' : player.isBot ? 'BOT' : '真人'} · ${U.esc(color.name || '')}</small></span>
+        <button type="button" class="muse-suspect-toggle ${suspect ? 'is-suspect' : ''}" data-muse-suspect="${U.esc(String(player.id))}" data-muse-suspect-scope="${U.esc(suspicionKey)}" aria-pressed="${suspect ? 'true' : 'false'}">${suspect ? '★ 嫌疑' : '＋ 嫌疑'}</button>
+      </div>`;
+    }).join(''));
+
+    const roundSpeeches = rd && Array.isArray(rd.speeches) ? rd.speeches : [];
+    const claimByBeast = {};
+    (rd && Array.isArray(rd.beasts) ? rd.beasts : []).forEach(beast => { claimByBeast[beast.name] = []; });
+    const claimSummaries = roundSpeeches.map((speech, index) => {
+      const speakerName = speech.actorNameAtTime || speech.speakerName || (U.byId(room, speech.playerId) || {}).name || '玩家';
+      const claims = speech.p && Array.isArray(speech.p.speakerClaims) ? speech.p.speakerClaims
+        : speech.p && Array.isArray(speech.p.claims) ? speech.p.claims : [];
+      const validClaims = claims.filter(claim => claim && Object.prototype.hasOwnProperty.call(claimByBeast, claim.beast) && typeof claim.real === 'boolean');
+      validClaims.forEach(claim => claimByBeast[claim.beast].push({ speakerName, real: claim.real }));
+      const summary = validClaims.map(claim => `${claim.beast}${claim.real ? '真' : '假'}`).join('、');
+      const actorIsBot = typeof speech.actorIsBotAtTime === 'boolean' ? speech.actorIsBotAtTime : speech.source !== 'human';
+      const speechId = String(speech.id || `${speech.playerId || speakerName}-${rd.roundNum}-${index}`);
+      const annotationKey = `gudong:muse-speech-note:v1:${encodeURIComponent(museRoomKey)}:${encodeURIComponent(museGameKey)}:${Number(rd.roundNum)||0}:${encodeURIComponent(speechId)}`;
       const annotation = !actorIsBot ? (GD.store.get(annotationKey, {}) || {}) : {};
       const tags = Array.isArray(annotation.tags) ? annotation.tags : [];
       const stance = ['信','不信'].includes(annotation.stance) ? annotation.stance : '';
-      const tagOptions = ['宣稱','嫌疑','待核'];
-      const controls = !actorIsBot ? `<div class="muse-speech-annotation" data-muse-speech-annotation>
+      const controls = !actorIsBot ? `<details class="muse-private-annotation"><summary>私人註解（僅本機）</summary>
         <div class="muse-speech-tools"><label>判斷 <select data-muse-speech-stance data-muse-speech-key="${U.esc(annotationKey)}"><option value="">未判斷</option><option value="信" ${stance==='信'?'selected':''}>信</option><option value="不信" ${stance==='不信'?'selected':''}>不信</option></select></label>
-        ${tagOptions.map(tag=>`<label class="muse-speech-tag"><input type="checkbox" data-muse-speech-tag="${U.esc(tag)}" data-muse-speech-key="${U.esc(annotationKey)}" ${tags.includes(tag)?'checked':''}> ${tag}</label>`).join('')}
-        </div><textarea rows="2" maxlength="1200" placeholder="記錄這則留言的理由、宣稱內容、疑點或待查事項…" data-muse-speech-note data-muse-speech-key="${U.esc(annotationKey)}">${U.esc(annotation.note || '')}</textarea>
-        <small>僅本機保存 · 房號／局次／回合／留言獨立歸檔</small></div>` : '<div class="muse-speech-bot">電腦玩家留言（不建立真人註解）</div>';
-      return `<article class="muse-claim-entry ${actorIsBot?'is-bot':'is-human'}"><div class="muse-claim-message"><b>[${U.esc(actorName)}]</b> ${U.esc(sp.text || '')}</div>${controls}</article>`;
-    }).join('') || '尚無公開陳詞');
+        ${['宣稱','嫌疑','待核'].map(tag=>`<label class="muse-speech-tag"><input type="checkbox" data-muse-speech-tag="${U.esc(tag)}" data-muse-speech-key="${U.esc(annotationKey)}" ${tags.includes(tag)?'checked':''}> ${tag}</label>`).join('')}
+        </div><textarea rows="2" maxlength="1200" placeholder="只記錄在自己的瀏覽器，不會公開給其他玩家…" data-muse-speech-note data-muse-speech-key="${U.esc(annotationKey)}">${U.esc(annotation.note || '')}</textarea></details>` : '';
+      return `<article class="muse-claim-entry ${actorIsBot?'is-bot':'is-human'}"><span class="muse-claim-speaker">${U.esc(speakerName)}</span><span class="muse-claim-summary">${U.esc(summary || '未提出獸首真假宣稱')}</span>${controls}</article>`;
+    });
+    UI.html('museBeasts', rd && Array.isArray(rd.beasts) ? rd.beasts.map((beast, index) => {
+      const claims = claimByBeast[beast.name] || [];
+      const claimHtml = claims.length ? claims.map(claim => `<span class="muse-beast-claim ${claim.real ? 'claim-real' : 'claim-fake'}"><b>${U.esc(claim.speakerName)}</b> 宣稱${claim.real ? '真' : '假'}</span>`).join('') : '<span class="muse-no-claim">尚無公開宣稱</span>';
+      return `<article class="muse-beast-card"><header><b>${index+1}. ${U.esc(beast.name)}</b><span>公開宣稱</span></header><div class="muse-beast-claims">${claimHtml}</div></article>`;
+    }).join('') : '<span>尚未抽出獸首</span>');
+    UI.html('museClaims', claimSummaries.length ? claimSummaries.join('') : '<div class="muse-claim-empty">尚無本輪宣稱</div>');
+
     const results = rd && rd.voteResults;
-    UI.text('museVote', results ? `公開結算：${results.rank1 && results.rank1.name || '—'} / ${results.rank2 && results.rank2.name || '—'}` : room.status === 'voting' ? '投票進行中 · 票向與個人票單保密' : '尚未結算 · 票向保密');
+    if (results && results.rank1 && results.rank2) {
+      const firstVotes = Number(results.rank1.votes ?? (results.totals && results.totals[results.rank1.name]) ?? 0);
+      const secondVotes = Number(results.rank2.votes ?? (results.totals && results.totals[results.rank2.name]) ?? 0);
+      const margin = Math.max(0, firstVotes - secondVotes);
+      UI.html('museVote', `<div class="muse-vote-summary"><b>第一名（封存）</b><strong>${U.esc(results.rank1.name)} · ${firstVotes} 票</strong><b>第二名</b><strong>${U.esc(results.rank2.name)} · ${secondVotes} 票</strong><b>第一與第二差距</b><strong class="muse-vote-margin">${margin} 票</strong></div><div class="muse-vote-counts">${(rd.beasts || []).map(beast => `<div><b>${U.esc(beast.name)}</b><strong>${Number(results.totals && results.totals[beast.name] || 0)} 票</strong></div>`).join('')}</div>`);
+    } else {
+      UI.html('museVote', `<div class="muse-vote-locked">${room.status === 'voting' ? '投票進行中' : '尚未開票'} · 個人票單與即時票數保密</div>`);
+    }
+
+    const myLog = me && rd && rd.turnLogs && rd.turnLogs[me.id] || null;
+    const ownAmbushActive = !!(me && Rules && Rules.isBlind(me));
+    const blocked = rd && rd.blockedBeast ? `已封鎖【${U.esc(rd.blockedBeast)}】` : '本輪未顯示封鎖目標';
+    const ambush = ownAmbushActive
+      ? `本人已受偷襲影響${me.isPermanentlyAmbushed ? '（永久）' : ''}`
+      : '本人目前未揭露偷襲效果（其他玩家狀態不公開）';
+    const disruption = rd && rd.laoActive
+      ? '擾亂已發動：好人查驗結果反轉；姬雲浮免疫'
+      : '本輪尚未顯示擾亂效果';
+    UI.html('museEffects', `<div class="muse-effect-row effect-block"><b>⛓ 封鎖</b><span>${blocked}</span></div><div class="muse-effect-row effect-ambush"><b>🗡 偷襲</b><span>${ambush}</span></div><div class="muse-effect-row effect-disrupt"><b>🎭 擾亂</b><span>${disruption}</span></div>`);
+
     const markerOwner = me && me.id || Net.myId || 'local';
     const markerData = GD.store.get(chainMarkKey(room, markerOwner), {}) || {};
     const markerLines = Object.entries(markerData).flatMap(([slot, values]) => {
       if (!Array.isArray(values) || !values.length) return [];
       const [roundIndex, playerId] = String(slot).split('|');
       const target = U.byId(room, playerId);
-      return [`R${Number(roundIndex)+1} ${target ? U.esc(target.name) : '玩家'}：${values.join(' ')}`];
+      return [`R${Number(roundIndex)+1} ${target ? U.esc(target.name) : '玩家'}：${values.map(U.esc).join(' ')}`];
     });
     UI.html('museMarkers', markerLines.length ? markerLines.map(line=>`<div>› ${line}</div>`).join('') : '尚無個人標記（由「順序」面板管理）');
-    const events = [`房間狀態：${phase}`, `目前玩家：${players.length}/8`, rd ? `本回合獸首：${(rd.beasts || []).map(b=>b.name).join('、') || '尚未抽出'}` : '尚未開始回合'];
-    UI.html('museEvents', events.map(item=>`<div>› ${U.esc(item)}</div>`).join(''));
     root.querySelectorAll('[data-muse-note]').forEach(node=>{ const key='gudong:muse-note:'+node.dataset.museNote; if (document.activeElement !== node) node.value=GD.store.get(key,'') || ''; });
   }
+
   function renderIntel(room, me) {
     const box = UI.byId('intel');
     if (!me || !me.role) return UI.html(box, '<div class="panel-h"><span>🕵️ 個人掌眼筆記</span></div><div class="xs mute">觀戰模式或開局前不顯示個人底牌與暗技紀錄。</div>');
