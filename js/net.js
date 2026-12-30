@@ -1320,7 +1320,7 @@
   }
 
   const PUBLIC_KEYS = [
-    'roomId', 'gameId', 'status', 'mode', 'closed', 'rev',
+    'roomId', 'gameId', 'status', 'mode', 'appVersion', 'closed', 'rev',
     'updatedAt', 'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason',
     'hostId', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'voteSealRound', 'personVoteSealGameId', 'playerIds',
     'turnStartTime', 'spectators', 'voteProgress'
@@ -1329,7 +1329,7 @@
   function packRoom(r) {
     if (!r) return r;
     const pub = {
-      roomId: r.roomId, gameId: r.gameId, status: r.status, mode: r.mode,
+      roomId: r.roomId, gameId: r.gameId, status: r.status, mode: r.mode, appVersion: String(r.appVersion || C.VERSION || ''),
       closed: !!r.closed, rev: r.rev || 0, updatedAt: r.updatedAt || Date.now(),
       ...(r.lastActivityAt !== undefined && r.lastActivityAt !== null
         ? { lastActivityAt: Number(r.lastActivityAt) || 0 } : {}),
