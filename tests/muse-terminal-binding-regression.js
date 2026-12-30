@@ -12,9 +12,11 @@ function element(id) {
     addEventListener(type, handler) {
       (this.listeners[type] ||= []).push(handler);
     },
-    dispatch(type) {
-      for (const handler of this.listeners[type] || []) handler({target:this, preventDefault(){}, stopPropagation(){}});
-    }
+    dispatch(type,target=this) {
+      for (const handler of this.listeners[type] || []) handler({target, preventDefault(){}, stopPropagation(){}});
+    },
+    setAttribute(name,value){this[name]=value;},
+    closest(selector){return selector.includes('muse-marker-pick') && this.dataset.museMarkerPick !== undefined ? this : selector.includes('muse-seat') && this.dataset.museSeat !== undefined ? this : null;}
   };
 }
 
@@ -26,13 +28,19 @@ const root = element('museTerminalTop');
 const preview = element('museSpeechPreview');
 const send = element('museSpeechSend');
 const previewText = element('museSpeechParsePreview');
-const elements = {museTerminalTop:root,museSpeechPreview:preview,museSpeechSend:send,museSpeechParsePreview:previewText};
+const markerStatus = element('museTerminalMarkerStatus');
+const handoff = element('museTerminalHandoff');
+const markerPick = element('markerPick'); markerPick.dataset.museMarkerPick='⭕';
+const seatTarget = element('seatTarget'); seatTarget.dataset.museSeat='p2';
+const elements = {museTerminalTop:root,museSpeechPreview:preview,museSpeechSend:send,museSpeechParsePreview:previewText,museTerminalMarkerStatus:markerStatus,museTerminalHandoff:handoff};
 const room = {roomId:'4536',gameId:'g1',status:'discussion',currentSpeakerId:'p2',players:[]};
 const me = {id:'p1',name:'甲',seatIndex:0};
 const view = {
   seats:[{id:'p1',seat:1,name:'甲',away:false,bot:false},{id:'p2',seat:2,name:'乙',away:false,bot:false}],
   beasts:[],speeches:[],results:null
 };
+const store = new Map();
+root.querySelectorAll = selector => selector === '[data-muse-marker-pick]' ? [markerPick] : [];
 const GD = {
   CONFIG:{VERSION:'10.12.4'},
   Net:{myId:'p1',room:()=>room,mode:()=> 'online'},
@@ -41,8 +49,9 @@ const GD = {
     html(){},text(){},me:()=>me
   },
   U:{esc:value=>String(value),colorOf:()=>({short:'藍',name:'藍色'})},
+  Engine:{remainingToAct:()=>[{id:'p2',seatIndex:1,name:'乙'}]},
   MuseTerminalContract:{seatView:()=>view,frameKey:()=> 'frame-1'},
-  store:{get:()=>'',set(){}}
+  store:{get:(key,fallback)=>store.has(key)?store.get(key):fallback,set:(key,value)=>store.set(key,value)}
 };
 const document = {body:{classList:{contains:name=>name==='muse-mode'}},title:'test',activeElement:null};
 const window = {GD};
@@ -65,6 +74,14 @@ preview.dispatch('click');
 send.dispatch('click');
 assert.equal(previews,1,'one preview click must produce exactly one parse');
 assert.equal(submits,1,'one send click must invoke exactly one dedicated MUSE submit');
+root.dispatch('click',markerPick);
+assert.equal(markerStatus.textContent,'已選標記：⭕；請點選上方八座','personal marker must be selected before choosing a seat');
+root.dispatch('click',seatTarget);
+const markerKey='gudong:muse-terminal-markers:v1:4536:g1:p1';
+assert.equal(store.get(markerKey).p2,'⭕','clicking a seat after selecting a marker must store a local per-viewer mark');
+room.status='playing'; room.currentTurnPlayerId='p1';
+window.GD.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{p1:{step:'c'}}});
+assert.match(handoff.innerHTML,/data-act="pass"/,'handoff must be a separate action button, not part of marker selection');
 assert.match(previewText.textContent,/阻擋：無/,'empty blocker list must render 無, not an empty concatenation');
 assert.match(previewText.textContent,/提醒：無/,'empty warning list must render 無, not an empty concatenation');
 window.GD.MuseSpeech.previewSpeech=()=>({ok:false,publicText:'',blockers:['缺項：立場、證據、推論、保留'],warnings:[],missing:['立場','證據','推論','保留']});
