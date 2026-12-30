@@ -107,25 +107,36 @@ for (const [name, [start, end, expected]] of Object.entries(humanRendererHashes)
   assert.equal(fnv1a(between(board, start, end)), expected, name + ' human renderer must remain byte-for-byte identical to v10.11.94');
 }
 function removeMuseConsole(source) {
-  const start = source.indexOf('<section id="museConsole"');
-  assert(start >= 0, 'MUSE console must exist');
-  let cursor = start, depth = 0;
+  // Reinsert the MUSE-only notebook in its historical left-column location
+  // before removing the MUSE console, so the human-mode DOM hash is comparable.
+  const notebookStart = source.indexOf('<section class="panel muse-notebook" id="museNotebook"');
+  assert(notebookStart >= 0, 'MUSE notebook must exist inside the console');
+  let cursor = notebookStart, depth = 0, notebookEnd = -1;
+  while (cursor < source.length) {
+    const open = source.indexOf('<section', cursor);
+    const close = source.indexOf('</section>', cursor);
+    assert(close >= 0, 'MUSE notebook closing tag must exist');
+    if (open >= 0 && open < close) { depth++; cursor = open + '<section'.length; }
+    else { depth--; cursor = close + '</section>'.length; if (depth === 0) { notebookEnd = cursor; break; } }
+  }
+  assert(notebookEnd > notebookStart, 'MUSE notebook section must be balanced');
+  const notebook = source.slice(notebookStart, notebookEnd).trim();
+  source = source.slice(0, notebookStart) + source.slice(notebookEnd);
+  const consoleStart = source.indexOf('<section id="museConsole"');
+  assert(consoleStart >= 0, 'MUSE console must exist');
+  cursor = consoleStart; depth = 0;
   while (cursor < source.length) {
     const open = source.indexOf('<section', cursor);
     const close = source.indexOf('</section>', cursor);
     assert(close >= 0, 'MUSE console closing tag must exist');
-    if (open >= 0 && open < close) {
-      depth++;
-      cursor = open + '<section'.length;
-    } else {
-      depth--;
-      cursor = close + '</section>'.length;
-      if (depth === 0) return source.slice(0, start) + source.slice(cursor);
-    }
+    if (open >= 0 && open < close) { depth++; cursor = open + '<section'.length; }
+    else { depth--; cursor = close + '</section>'.length; if (depth === 0) { source = source.slice(0, consoleStart) + source.slice(cursor); break; } }
   }
-  throw new Error('unterminated MUSE console section');
+  const humanIntel = '<section class="panel" id="intel"></section>';
+  assert(source.includes(humanIntel), 'human Intel panel must remain in its original left-column position');
+  return source.replace(humanIntel, humanIntel + '\n        ' + notebook);
 }
 assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.11.101', '10.11.94')), 'bcce89ca',
-  'index markup outside the MUSE console must remain byte-for-byte identical to v10.11.94 after version normalization');
+  'human-mode markup must remain byte-for-byte identical after MUSE-only DOM is removed and normalized');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
