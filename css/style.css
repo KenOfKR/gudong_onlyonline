@@ -2097,3 +2097,16 @@ body.muse-mode #museConsole .muse-grid {
 @media (max-width:520px) {
   body.muse-mode #museConsole .muse-grid { gap:6px !important; }
 }
+
+/* Keep room-content metrics identical to human mode; emphasize only MUSE headings. */
+body.muse-mode #board:not([hidden]) > .cols {
+  font-size:14px !important;
+  line-height:1.55 !important;
+}
+body.muse-mode #board:not([hidden]) > .cols .panel-h {
+  font-size:16px !important;
+  line-height:1.4 !important;
+}
+body.muse-mode #board:not([hidden]) > .bar #bRole {
+  line-height:18px !important;
+}
