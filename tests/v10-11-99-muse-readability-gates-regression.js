@@ -29,7 +29,7 @@ assert.match(board, /Array\.from\(\{length:8\}/);
 assert.match(board, /const isMe = String\(player\.id\) === viewerId/);
 assert.match(board, /muse-me-badge">我/);
 assert.match(board, /\$\{isMe \? 'is-me' : ''\}/);
-assert.match(muse, /\.muse-seat-card \{[\s\S]*?min-height:48px/);
+assert.doesNotMatch(muse, /\.muse-seat-card \{[^}]*min-height|\.muse-seat-card \{[^}]*padding:/, 'seat cards must not impose MUSE-only fixed dimensions');
 assert.match(muse, /\.muse-seat-name b \{[\s\S]*?font-size:15px/);
 
 // 3. Content wraps within bounds and active turn is visibly red/blinking.
@@ -40,8 +40,9 @@ assert.match(muse, /\.muse-seat-card\.is-current[\s\S]*?animation:museActingSeat
 assert.match(muse, /\.muse-gate strong\.is-blocked[\s\S]*?museGateBlink/);
 
 // 4. Private vote notebook and vote type are enlarged and visually emphasized.
-assert.match(muse, /#museVoteType \{ min-height:44px[\s\S]*?font-size:16px/);
-assert.match(muse, /#museVoteMemo \{ min-height:76px/);
+assert.match(muse, /#museVoteType \{ font-size:16px/);
+assert.match(muse, /#museVoteMemo \{ font-size:15px/);
+assert.doesNotMatch(muse, /#museVoteType \{[^}]*min-height|#museVoteMemo \{[^}]*min-height/, 'vote controls must use typography, not custom panel sizing');
 assert.match(muse, /\.muse-vote-summary strong \{ font-size:16px/);
 assert.match(muse, /\.muse-vote-counts strong \{ font-size:16px/);
 
