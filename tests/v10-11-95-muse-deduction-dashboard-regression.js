@@ -20,7 +20,9 @@ assert.match(sw, /gudong-v10\.12\.1-shell/);
 // MUSE theme is isolated; shared room/lobby geometry is not overridden.
 const museTheme = css.slice(css.indexOf('/* v10.12.1 MUSE rebuild'));
 assert(museTheme.includes('repeating-linear-gradient'), 'MUSE circuit-board theme must exist');
-assert(!museTheme.includes('body.muse-mode #board > .cols') && !museTheme.includes('body.muse-mode #colL') && !museTheme.includes('body.muse-mode #colC') && !museTheme.includes('body.muse-mode #colR') && !museTheme.includes('body.muse-mode #home #gPortrait'), 'MUSE must not override shared room columns, lobby columns or portrait dimensions');
+assert(!museTheme.includes('body.muse-mode #board > .cols') && !museTheme.includes('body.muse-mode #colL') && !museTheme.includes('body.muse-mode #colC') && !museTheme.includes('body.muse-mode #colR') && !museTheme.includes('body.muse-mode #home:not([hidden])'), 'MUSE must not override shared room columns or lobby dimensions');
+const portraitRule = (museTheme.match(/body\\.muse-mode #home #gPortrait \\{([^}]*)\\}/) || [])[1] || '';
+assert(portraitRule.includes('background-size:contain') && !/(width|height|aspect-ratio|padding)/.test(portraitRule), 'MUSE may change portrait fit only, never the human portrait frame dimensions');
 assert.match(board, /!document\.body\.classList\.contains\('muse-mode'\)/,
   'dashboard rendering must stop outside MUSE mode');
 assert.match(board, /data-muse-suspect-scope/);
