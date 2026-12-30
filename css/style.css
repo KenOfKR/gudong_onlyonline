@@ -1254,7 +1254,8 @@ body.muse-mode .muse-beast-card { border-color:#287f80; background:#0b202c; }
 body.muse-mode .muse-vote-summary strong,
 body.muse-mode .muse-vote-counts strong { color:#fff4c9; }
 body.muse-mode .muse-gate strong.is-blocked { color:#fff; background:#74191e; animation:musePerimeterAlert .8s steps(2,end) infinite; }
-body.muse-mode #museConsoleToggle { display:inline-flex; }
+body.muse-mode #museConsoleToggle:not([hidden]) { display:inline-flex; }
+body.muse-mode #museConsoleToggle[hidden] { display:none !important; }
 @media (max-width:900px) {
   body.muse-mode #museConsole:not([hidden]) { display:none !important; }
   body.muse-mode #museConsoleToggle { display:none !important; }
