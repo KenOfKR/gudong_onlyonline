@@ -75,7 +75,7 @@
         const action = pending; pending = null;
         return {ok:true, action:action.action, preview:action.preview, token:action.token};
       },
-      settle(receipt) { lastReceipt = receipt || null; locked = false; return lastReceipt; },
+      settle(receipt) { if (!receipt || receipt.confirmed !== true || receipt.serverReadback !== true) return {ok:false,reason:'server-readback-required',locked:true}; lastReceipt = receipt; locked = false; return {ok:true,receipt:lastReceipt,locked:false}; },
       state() { return {locked, pending:!!pending, receipt:lastReceipt}; }
     };
   }
