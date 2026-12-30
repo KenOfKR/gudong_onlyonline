@@ -1977,25 +1977,8 @@ async function loadMuseSeatContext(env, token, uid, code, requestedGameId) {
 async function getMuseProjection(env, token, uid, code, requestedGameId) {
   const ctx = await loadMuseSeatContext(env, token, uid, code, requestedGameId);
   const projection = musePublicProjection(ctx.room, ctx.playerId);
-  const privateSnap = await firestoreGet(env, token,
-    roomDocPath(code) + '/musePrivate/' + pathSegment(ctx.gameId) + '/players/' + pathSegment(ctx.playerId));
-  let privateData = null;
-  if (privateSnap) {
-    const data = privateSnap.data || {};
-    if (String(data.gameId || '') !== ctx.gameId || String(data.playerId || '') !== ctx.playerId ||
-        String(data.authUid || '') !== uid || String(data.roomId || '') !== code) {
-      throw new HttpError(403, 'MUSE 私密資料與本人座位不一致。', false, 'MUSE_PRIVATE_BINDING_MISMATCH');
-    }
-    privateData = {
-      role: String(data.role || ''),
-      knownTeammate: data.knownTeammate == null ? null : String(data.knownTeammate),
-      inspectionHistory: Array.isArray(data.inspectionHistory) ? data.inspectionHistory.slice(0, 24).map(item => ({
-        beastName: String(item && item.beastName || '').slice(0, 40),
-        result: String(item && item.result || '').slice(0, 40)
-      })) : []
-    };
-  }
-  return { musePublic: projection, musePrivate: privateData, confirmed: true, serverReadback: true };
+  // This release deliberately does not read shared-room private state.
+  return { musePublic: projection, musePrivate: null, confirmed: true, serverReadback: false };
 }
 
 function publicLobbyPlayer(player) {
