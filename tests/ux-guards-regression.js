@@ -134,6 +134,8 @@ assert(/body\.muse-mode/.test(css) && !/body:not\(\.muse-mode\)\s+#board/.test(c
 assert(/我是 MUSE/.test(idx) && /我是人類/.test(homeMuse), 'MUSE mode must have both entry and human return controls');
 assert(/document\.title = enabled \? `古董局中局 v\$\{C\.VERSION\}｜MUSE 終端`/.test(homeMuse), 'MUSE browser title must use MUSE branding instead of Gemini');
 assert(/museConsole/.test(idx) && /renderMuseTerminal\(room, me, rd\)/.test(board), 'MUSE drawer must render current room state');
+assert(/function syncMusePlayerMode/.test(homeMuse) && /museCollapsedByMode/.test(homeMuse), 'MUSE lobby player must collapse without permanently changing human player state');
+assert(css.includes('body.muse-mode #gdFloatPlayer') && css.includes('body.muse-mode #gdLyricsDetails > div'), 'MUSE player and lyrics must use the circuit palette');
 assert(/gudong:muse-note:/.test(homeMuse), 'MUSE suspicion and boundary notes must persist locally');
 assert(/musePerimeterAlert/.test(css) && /data-my-turn/.test(css) && /MUSE!@#\$MUSE%\^&\*/.test(css), 'MUSE room frame must be connected to active-turn red flashing');
 assert(/id="museTurnWho"/.test(idx) && /id="museTurnPhase"/.test(idx) && /id="museTodoGate"/.test(idx), 'MUSE operator drawer must expose actor, phase and pending gate');
