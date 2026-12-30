@@ -21,8 +21,8 @@ assert(!/(^|\n)\s*(?!body\.muse-mode)(?:#muse|\.muse-seat|\.muse-beast|\.muse-cl
 assert.match(muse, /#museConsole \.muse-cell > div \{ font-size:14px/);
 assert.match(muse, /#museConsole \.muse-cell h3 \{ font-size:14px/);
 assert.match(muse, /#museConsole \.muse-action-strip strong \{ font-size:16px/);
-assert.match(muse, /#home \\.panel-h \\{ font-size:15px/);
-assert.match(muse, /#home \\.btn \\{ min-height:34px[\\s\\S]*?font-size:13px/);
+assert.match(muse, /#home \.panel-h \{ font-size:15px/);
+assert.match(muse, /#home \.btn \{ min-height:34px[\s\S]*?font-size:13px/);
 
 // 2. Eight seats are larger and the local player's own seat is explicitly tagged.
 assert.match(board, /Array\.from\(\{length:8\}/);
