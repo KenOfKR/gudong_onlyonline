@@ -160,7 +160,8 @@ function compare(a,b,label){
       if(states['muse-lobby'].__homePanelColors.some(color=>!color.includes('7, 20, 29')))failures.push(vp.name+' MUSE lobby still has a beige/legacy panel background');
       const mp=states['muse-lobby'].__player, portraitBox=states['muse-lobby']['#gPortrait'];
       if(mp?.bodyDisplay!=='none')failures.push(vp.name+' MUSE lobby player must be collapsed');
-      if(mp && states['muse-lobby'].__homePanelRects.some(r=>!(mp.x+mp.width<=r.x||mp.x>=r.x+r.width||mp.y+mp.height+6<=r.y||mp.y>=r.y+r.height+6)))failures.push(vp.name+' collapsed MUSE player overlaps or crowds a lobby panel (6px clearance required)');
+      if(mp && mp.bodyDisplay!=='none' && states['muse-lobby'].__homePanelRects.some(r=>!(mp.x+mp.width<=r.x||mp.x>=r.x+r.width||mp.y+mp.height+6<=r.y||mp.y>=r.y+r.height+6)))failures.push(vp.name+' visible MUSE player overlaps or crowds a lobby panel (6px clearance required)');
+      if(mp && mp.bodyDisplay==='none' && (mp.width>0.5||mp.height>0.5))failures.push(vp.name+' collapsed MUSE player must not occupy layout space');
       if(mp && (mp.y<0||mp.y+mp.height>vp.height+0.5||mp.height>34))failures.push(vp.name+' collapsed MUSE player exceeds the viewport or compact-height limit');
       if(states['muse-room']['#intel img']?.objectFit!=='contain')failures.push(vp.name+' MUSE role portrait must use object-fit:contain');
       if(!states['muse-room'].__photo?.complete||states['muse-room'].__photo.naturalWidth<1||states['muse-room'].__photo.naturalHeight<1)failures.push(vp.name+' real role photo asset failed to load');
