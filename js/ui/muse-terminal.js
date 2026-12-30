@@ -67,6 +67,27 @@
     }).join('');
     UI.html('museTerminalSeats', seats);
     const beasts = view.beasts;
+    const r3Panel = UI.byId('museR3Checklist');
+    if (r3Panel) {
+      const activeR3 = room.status === 'voting' && Number(rd && rd.roundNum || 0) === 3;
+      r3Panel.hidden = !activeR3;
+      const seatSelect = UI.byId('museR3Pan2');
+      const targetSelect = UI.byId('museR3Pan4Target');
+      const setOptions = (select, options) => {
+        if (!select) return;
+        const signature = options.join('');
+        if (select.dataset.optionsSignature !== signature) {
+          const previous = select.value;
+          select.innerHTML = options.join('');
+          select.dataset.optionsSignature = signature;
+          if (Array.from(select.options || []).some(option => option.value === previous)) select.value = previous;
+        }
+      };
+      setOptions(seatSelect, ['<option value="">請選擇</option>','<option value="無">無</option>', ...view.seats.filter(player => player.id && String(player.id) !== myId).map(player => '<option value="' + esc(player.id) + '">' + esc(player.seat + '座 ' + player.name) + '</option>')]);
+      setOptions(targetSelect, ['<option value="">請選擇</option>', ...beasts.map(beast => '<option value="' + esc(beast.name) + '">' + esc(beast.name) + '</option>')]);
+      const gateStatus = UI.byId('museR3GateStatus');
+      if (gateStatus) gateStatus.textContent = activeR3 ? '請填完六項；正式投票送出時會再次驗證。' : '等待第三回合投票。';
+    }
     UI.html('museTerminalBeasts', beasts.length ? beasts.map((beast,index) => '<span>' + (index+1) + '. ' + esc(beast.name || '未命名獸首') + '</span>').join('') : '<span>本輪獸首資料尚未公開</span>');
     const claims = safePublicClaims(view);
     UI.html('museTerminalClaims', claims.length ? claims.map(item => '<li><b>' + esc(item.speaker) + '</b>／' + esc(item.beast) + '：' + esc(item.claim) + '</li>').join('') : '<li>尚無可顯示的公開宣稱</li>');
