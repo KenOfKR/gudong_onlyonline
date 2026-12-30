@@ -91,17 +91,28 @@
       setOptions(seatSelect, ['<option value="">請選擇</option>','<option value="無">無</option>', ...view.seats.filter(player => player.id && String(player.id) !== myId).map(player => '<option value="' + esc(player.seat) + '">' + esc(player.seat + '座 ' + player.name) + '</option>')]);
       setOptions(targetSelect, ['<option value="">請選擇</option>', ...beasts.map(beast => '<option value="' + esc(beast.name) + '">' + esc(beast.name) + '</option>')]);
       const gateStatus = UI.byId('museR3GateStatus');
-      if (gateStatus) gateStatus.textContent = activeR3 ? '請填完六項；正式投票送出時會再次驗證。' : '等待第三回合投票。';
+      if (gateStatus) {
+        if (!activeR3) {
+          gateStatus.textContent = '等待第三回合投票。';
+          gateStatus.dataset.blocked = '0';
+        } else if (gateStatus.dataset.blocked !== '1') {
+          gateStatus.textContent = '請填完六項；正式投票送出時會再次驗證。';
+        }
+      }
     }
     UI.html('museTerminalBeasts', beasts.length ? beasts.map((beast,index) => '<span>' + (index+1) + '. ' + esc(beast.name || '未命名獸首') + '</span>').join('') : '<span>本輪獸首資料尚未公開</span>');
     const claims = safePublicClaims(view);
     UI.html('museTerminalClaims', claims.length ? claims.map(item => '<li><b>' + esc(item.speaker) + '</b>／' + esc(item.beast) + '：' + esc(item.claim) + '</li>').join('') : '<li>尚無可顯示的公開宣稱</li>');
+    const identifications = Array.isArray(view.identifications) ? view.identifications : [];
+    UI.html('museTerminalIdentifications', identifications.length
+      ? identifications.map(item => '<li><b>' + esc(item.voterName) + '</b> 指認 <b>' + esc(item.targetName) + '</b>（' + esc(item.targetRole) + '）</li>').join('')
+      : room.status === 'gameover' ? '<li>本局沒有公開指認紀錄</li>' : '<li>終局結算後公開</li>');
     const results = view.results;
     const margin = results && results.first && results.second
       ? Math.max(0, Number(results.first.votes || 0) - Number(results.second.votes || 0)) : null;
     const score = room.gameOver && Number.isFinite(Number(room.gameOver.totalScore)) ? Number(room.gameOver.totalScore) : null;
     UI.text('museTerminalMargin', margin == null ? '未開票：票數保密' : '公開第一／第二差 ' + margin + ' 票');
-    UI.text('museTerminalScore', score == null ? '尚無公開終局分數' : '距 6 分門檻 ' + Math.max(0, 6 - score) + ' 分');
+    UI.text('museTerminalScore', score == null ? '尚無公開終局分數' : '總分 ' + score + ' 分｜6 分門檻：' + (score >= 6 ? '已達成' : '尚差 ' + (6 - score) + ' 分'));
     const log = me && rd && rd.turnLogs && rd.turnLogs[me.id] || null;
     const handoffRoot = UI.byId('museTerminalHandoff');
     if (handoffRoot) {
