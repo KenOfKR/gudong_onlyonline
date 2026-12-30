@@ -1610,3 +1610,14 @@ body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame::before {
   border-color:#ff3434;
   box-shadow:inset 0 0 18px rgba(255,0,0,.35),0 0 20px rgba(255,0,0,.85);
 }
+
+/* v10.11.93 final MUSE stability pass: prevent scroll anchoring/layout jumps. */
+body.muse-mode #board,
+body.muse-mode .muse-console,
+body.muse-mode .muse-grid,
+body.muse-mode .muse-cell,
+body.muse-mode .muse-action-strip { overflow-anchor:none; }
+body.muse-mode .muse-console { position:relative !important; top:auto !important; transform:none !important; overflow:visible; contain:layout style; }
+body.muse-mode .muse-cell { position:relative !important; top:auto !important; transform:none !important; overflow-anchor:none; }
+body.muse-mode #museClaims,
+body.muse-mode #museEvents { overscroll-behavior-y:contain; scrollbar-gutter:stable both-edges; overflow-x:hidden; }
