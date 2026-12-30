@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>古董局中局 v10.12.1｜Gemini 自主玩家系統</title>
+  <title>古董局中局 v10.12.2｜Gemini 自主玩家系統</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=10.12.1">
+  <link rel="stylesheet" href="css/style.css?v=10.12.2">
   <link rel="icon" href="favicon.ico" type="image/x-icon">
   <style>
     /* 桌面版：讓陳詞紀錄橫跨「第一人稱牌桌 (#colC)」與「掌眼陳詞 (#colR)」兩欄總寬度 */
@@ -70,7 +70,7 @@
     <div class="row">
       <div class="logo" data-act="home" title="返回大廳">古</div>
       <div>
-        <h1>古董局中局 <span class="pill">v10.12.1</span></h1>
+        <h1>古董局中局 <span class="pill">v10.12.2</span></h1>
         <div class="sub">Muse掌眼博弈，自我進化版</div>
       </div>
     </div>
@@ -153,28 +153,7 @@
       
     </div>
 
-    <section id="museConsole" class="muse-console" aria-label="MUSE 終端機" hidden>
-      <div class="muse-console-head"><strong>MUSE｜版本 10.12.1</strong><span id="musePhase">待命</span><span id="museStatus">等待房間資料</span><button type="button" class="btn" data-act="museConsoleToggle" aria-label="關閉 MUSE 資訊抽屜">關閉</button></div>
-      <section class="muse-action-strip" aria-live="polite" aria-label="MUSE 操作提示"><div><b>本人座位</b><strong id="museSeatStatus">觀戰中／未入座</strong></div><div><b>輪到誰</b><strong id="museTurnWho">—</strong></div><div><b>階段</b><strong id="museTurnPhase">—</strong></div><div class="muse-gate"><b>待辦閘門</b><strong id="museTodoGate">等待房間資料</strong></div><div class="muse-rules"><b>策略邊界</b><strong>宣稱／票型／標記分開記錄；已知贗品：零票；沒把握：一票；R3：留意跳邊。</strong></div></section><div class="muse-grid">
-        <section class="muse-cell muse-seats-cell"><h3>02／八座與本機嫌疑標記</h3><div id="museSeats">—</div></section>
-        <section class="muse-cell muse-beasts-cell"><h3>03／四尊公開宣稱</h3><div id="museBeasts">—</div></section>
-        <section class="muse-cell muse-claims-cell"><h3>04／公開陳詞與私人註解</h3><div id="museClaims">尚無本輪宣稱</div></section>
-        <section class="muse-cell muse-vote-cell"><h3>05／票型統計與邊際</h3><div id="museVote">票向保密</div></section>
-        <section class="muse-cell muse-effects-cell"><h3>06／效果邊界</h3><div id="museEffects">封鎖／偷襲／擾亂狀態</div></section>
-        <section class="muse-cell muse-markers-cell"><h3>07／個人標記</h3><div id="museMarkers">標記仍由「順序」面板管理</div></section>
-        <section class="muse-cell muse-notes-cell"><h3>08／私人推理筆記</h3><textarea class="muse-note" data-muse-note="suspicion" rows="2" placeholder="自己的推理與嫌疑理由（僅本機保存）"></textarea></section>
-      <section class="panel muse-notebook" id="museNotebook" aria-label="MUSE 私人票型筆記">
-          <div class="panel-h"><span>左上／私人票型筆記</span><span class="xs">僅本機</span></div>
-          <label class="sm b" for="museVoteType">本回合票型</label>
-          <select class="input" id="museVoteType" data-muse-note="vote-type" aria-label="私人票型標記">
-            <option value="">尚未標記</option><option value="已知贗品：零票">已知贗品：零票</option><option value="沒把握：一票">沒把握：一票</option><option value="觀察跳邊">觀察跳邊</option><option value="集中票">集中票</option><option value="分散票">分散票</option><option value="待核對">待核對</option>
-          </select>
-          <label class="sm b" for="museVoteMemo">票型觀察／宣稱邊界</label>
-          <textarea class="input muse-note" id="museVoteMemo" data-muse-note="vote-memo" rows="2" maxlength="600" placeholder="記錄自己的票型觀察；不會公開給其他玩家。"></textarea>
-        </section>
-      </div>
-      <div class="muse-private-bar"><button class="btn muse-private-toggle" data-act="musePrivate">▸ 私密資料（僅本機顯示）</button><span>角色底牌／個人情報預設隱藏，不進入公開終端機</span></div>
-    </section>
+    
     <div class="cols">
       <div class="col" id="colL">
         <section class="panel" id="intel"></section>
@@ -229,6 +208,28 @@
 
       <!-- 橫跨 colC 與 colR 兩欄總寬度的陳詞紀錄 -->
       <section class="panel col" id="speechLogPanel" style="min-height:260px">
+        <section id="museConsole" class="muse-console" aria-label="MUSE 終端機" hidden>
+      <div class="muse-console-head"><strong>MUSE｜版本 10.12.2</strong><span id="musePhase">待命</span><span id="museStatus">等待房間資料</span><button type="button" class="btn" data-act="museConsoleToggle" aria-label="關閉 MUSE 資訊抽屜">關閉</button></div>
+      <section class="muse-action-strip" aria-live="polite" aria-label="MUSE 操作提示"><div><b>本人座位</b><strong id="museSeatStatus">觀戰中／未入座</strong></div><div><b>輪到誰</b><strong id="museTurnWho">—</strong></div><div><b>階段</b><strong id="museTurnPhase">—</strong></div><div class="muse-gate"><b>待辦閘門</b><strong id="museTodoGate">等待房間資料</strong></div><div class="muse-rules"><b>策略邊界</b><strong>宣稱／票型／標記分開記錄；已知贗品：零票；沒把握：一票；R3：留意跳邊。</strong></div></section><div class="muse-grid">
+        <section class="muse-cell muse-seats-cell"><h3>02／八座與本機嫌疑標記</h3><div id="museSeats">—</div></section>
+        <section class="muse-cell muse-beasts-cell"><h3>03／四尊公開宣稱</h3><div id="museBeasts">—</div></section>
+        <section class="muse-cell muse-claims-cell"><h3>04／公開陳詞與私人註解</h3><div id="museClaims">尚無本輪宣稱</div></section>
+        <section class="muse-cell muse-vote-cell"><h3>05／票型統計與邊際</h3><div id="museVote">票向保密</div></section>
+        <section class="muse-cell muse-effects-cell"><h3>06／效果邊界</h3><div id="museEffects">封鎖／偷襲／擾亂狀態</div></section>
+        <section class="muse-cell muse-markers-cell"><h3>07／個人標記</h3><div id="museMarkers">標記仍由「順序」面板管理</div></section>
+        <section class="muse-cell muse-notes-cell"><h3>08／私人推理筆記</h3><textarea class="muse-note" data-muse-note="suspicion" rows="2" placeholder="自己的推理與嫌疑理由（僅本機保存）"></textarea></section>
+      <section class="panel muse-notebook" id="museNotebook" aria-label="MUSE 私人票型筆記">
+          <div class="panel-h"><span>左上／私人票型筆記</span><span class="xs">僅本機</span></div>
+          <label class="sm b" for="museVoteType">本回合票型</label>
+          <select class="input" id="museVoteType" data-muse-note="vote-type" aria-label="私人票型標記">
+            <option value="">尚未標記</option><option value="已知贗品：零票">已知贗品：零票</option><option value="沒把握：一票">沒把握：一票</option><option value="觀察跳邊">觀察跳邊</option><option value="集中票">集中票</option><option value="分散票">分散票</option><option value="待核對">待核對</option>
+          </select>
+          <label class="sm b" for="museVoteMemo">票型觀察／宣稱邊界</label>
+          <textarea class="input muse-note" id="museVoteMemo" data-muse-note="vote-memo" rows="2" maxlength="600" placeholder="記錄自己的票型觀察；不會公開給其他玩家。"></textarea>
+        </section>
+      </div>
+      <div class="muse-private-bar"><button class="btn muse-private-toggle" data-act="musePrivate">▸ 私密資料（僅本機顯示）</button><span>角色底牌／個人情報預設隱藏，不進入公開終端機</span></div>
+    </section>
         <div class="panel-h"><span>陳詞紀錄</span><span id="speechPager"></span></div>
         <div class="col scroll" id="speechBody" style="max-height:420px"></div>
       </section>
@@ -245,44 +246,44 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js" onerror="void 0"></script>
 
   <!-- 載入順序：設定 → 工具 → 規則 → 引擎 → 電腦大腦 → 網路/語音 → UI → 啟動 -->
-  <script src="js/config.js?v=10.12.1"></script>
-  <script src="js/utils.js?v=10.12.1"></script>
-  <script src="js/roster.js?v=10.12.1"></script>
-  <script src="js/core/rules.js?v=10.12.1"></script>
-  <script src="js/core/claims.js?v=10.12.1"></script>
-  <script src="js/core/conversation.js?v=10.12.1"></script>
-  <script src="js/core/engine.js?v=10.12.1"></script>
-  <script src="js/bot/genes.js?v=10.12.1"></script>
-  <script src="js/bot/mind.js?v=10.12.1"></script>
-  <script src="js/bot/dialogueBank.js?v=10.12.1"></script>
-  <script src="js/bot/tactics.js?v=10.12.1"></script>
-  <script src="js/bot/strategy.js?v=10.12.1"></script>
-  <script src="js/bot/speech.js?v=10.12.1"></script>
-  <script src="js/bot/gemini.js?v=10.12.1"></script>
-  <script src="js/bot/driver.js?v=10.12.1"></script>
-  <script src="js/bot/learning.js?v=10.12.1"></script>
-  <script src="js/bot/memory.js?v=10.12.1"></script>
-  <script src="js/bot/review.js?v=10.12.1"></script>
-  <script src="js/core/firestore-retry.js?v=10.12.1"></script>
-  <script src="js/net.js?v=10.12.1"></script>
-  <script src="js/room-security.js?v=10.12.1"></script>
-  <script src="js/voice.js?v=10.12.1"></script>
-  <script src="js/offline-voice.js?v=10.12.1"></script>
-  <script src="js/tts.js?v=10.12.1"></script>
-  <script src="js/ui/art.js?v=10.12.1"></script>
-  <script src="js/ui/ui.js?v=10.12.1"></script>
-  <script src="js/ui/home.js?v=10.12.1"></script>
-  <script src="js/ui/round-pager-state.js?v=10.12.1"></script>
-  <script src="js/ui/board.js?v=10.12.1"></script>
-  <script src="js/ui/zodiac-art.js?v=10.12.1"></script>
-  <script src="js/ui/chip-reveal.js?v=10.12.1"></script>
-  <script src="js/ui/material-motion.js?v=10.12.1"></script>
-  <script src="js/turn-notify.js?v=10.12.1"></script>
-  <script src="js/ui/font-scale.js?v=10.12.1"></script>
-  <script src="js/ui/console.js?v=10.12.1"></script>
-  <script src="js/ui/speech.js?v=10.12.1"></script>
-  <script src="js/ui/gameover.js?v=10.12.1"></script>
-  <script src="js/main.js?v=10.12.1"></script>
+  <script src="js/config.js?v=10.12.2"></script>
+  <script src="js/utils.js?v=10.12.2"></script>
+  <script src="js/roster.js?v=10.12.2"></script>
+  <script src="js/core/rules.js?v=10.12.2"></script>
+  <script src="js/core/claims.js?v=10.12.2"></script>
+  <script src="js/core/conversation.js?v=10.12.2"></script>
+  <script src="js/core/engine.js?v=10.12.2"></script>
+  <script src="js/bot/genes.js?v=10.12.2"></script>
+  <script src="js/bot/mind.js?v=10.12.2"></script>
+  <script src="js/bot/dialogueBank.js?v=10.12.2"></script>
+  <script src="js/bot/tactics.js?v=10.12.2"></script>
+  <script src="js/bot/strategy.js?v=10.12.2"></script>
+  <script src="js/bot/speech.js?v=10.12.2"></script>
+  <script src="js/bot/gemini.js?v=10.12.2"></script>
+  <script src="js/bot/driver.js?v=10.12.2"></script>
+  <script src="js/bot/learning.js?v=10.12.2"></script>
+  <script src="js/bot/memory.js?v=10.12.2"></script>
+  <script src="js/bot/review.js?v=10.12.2"></script>
+  <script src="js/core/firestore-retry.js?v=10.12.2"></script>
+  <script src="js/net.js?v=10.12.2"></script>
+  <script src="js/room-security.js?v=10.12.2"></script>
+  <script src="js/voice.js?v=10.12.2"></script>
+  <script src="js/offline-voice.js?v=10.12.2"></script>
+  <script src="js/tts.js?v=10.12.2"></script>
+  <script src="js/ui/art.js?v=10.12.2"></script>
+  <script src="js/ui/ui.js?v=10.12.2"></script>
+  <script src="js/ui/home.js?v=10.12.2"></script>
+  <script src="js/ui/round-pager-state.js?v=10.12.2"></script>
+  <script src="js/ui/board.js?v=10.12.2"></script>
+  <script src="js/ui/zodiac-art.js?v=10.12.2"></script>
+  <script src="js/ui/chip-reveal.js?v=10.12.2"></script>
+  <script src="js/ui/material-motion.js?v=10.12.2"></script>
+  <script src="js/turn-notify.js?v=10.12.2"></script>
+  <script src="js/ui/font-scale.js?v=10.12.2"></script>
+  <script src="js/ui/console.js?v=10.12.2"></script>
+  <script src="js/ui/speech.js?v=10.12.2"></script>
+  <script src="js/ui/gameover.js?v=10.12.2"></script>
+  <script src="js/main.js?v=10.12.2"></script>
   <script>
     // Explicitly register and refresh the shell worker. Older installs that
     // never registered sw.js now join the update lifecycle automatically.
