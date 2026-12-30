@@ -1371,3 +1371,34 @@ body.muse-mode .muse-speech-composer{display:flex;flex-direction:column;gap:5px}
 body.muse-mode .muse-speech-composer label{font-size:11px;font-weight:800;color:var(--ink)}
 body.muse-mode .muse-speech-composer textarea{width:100%;min-height:34px;resize:vertical;border:1px solid var(--edge);border-radius:6px;padding:6px;background:var(--paper);color:var(--ink);font:inherit}
 body.muse-mode .muse-speech-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto;padding:7px;border:1px dashed var(--edge);border-radius:6px;background:rgba(0,0,0,.04);font:11px/1.45 ui-monospace,monospace}
+
+/* v10.12.4 MUSE workspace: 45% seats, 30% public flow, 25% operations. */
+body.muse-mode #museTerminalStatus { min-height:48px; box-sizing:border-box; align-items:center; }
+body.muse-mode .muse-terminal-grid {
+  grid-template-columns:minmax(0,45fr) minmax(0,30fr) minmax(0,25fr);
+  grid-template-areas:"seats flow ops" "speech claims r3";
+  align-items:start;
+}
+body.muse-mode .muse-terminal-seats-cell { grid-area:seats; }
+body.muse-mode .muse-terminal-flow-cell { grid-area:flow; }
+body.muse-mode .muse-terminal-claims-cell { grid-area:claims; }
+body.muse-mode .muse-terminal-speech-cell { grid-area:speech; }
+body.muse-mode .muse-terminal-r3-cell { grid-area:r3; }
+body.muse-mode .muse-terminal-ops-cell { grid-area:ops; }
+body.muse-mode .muse-terminal-seat-list { grid-template-columns:repeat(2,minmax(0,1fr)); }
+body.muse-mode .muse-terminal-seat-list li[data-muse-seat] { cursor:pointer; }
+body.muse-mode .muse-terminal-seat-list li[data-muse-seat]:hover { background:rgba(42,203,185,.16); }
+body.muse-mode .muse-terminal-personal-marker { display:inline-flex; margin-left:4px; padding:0 4px; border-radius:3px; color:#061923; background:#ffe36e; font-style:normal; font-weight:1000; }
+body.muse-mode .muse-terminal-marker-tools { margin-top:7px; padding-top:6px; border-top:1px solid rgba(142,244,228,.24); }
+body.muse-mode .muse-terminal-marker-buttons { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
+body.muse-mode .muse-terminal-marker-buttons button[aria-pressed="true"] { color:#061923 !important; background:#ffe36e !important; border-color:#ffe36e !important; }
+body.muse-mode .muse-terminal-handoff { margin-top:7px; padding-top:6px; border-top:1px solid rgba(142,244,228,.24); }
+body.muse-mode #museTerminalHandoff { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
+body.muse-mode #chainMarkerCard { display:none !important; }
+body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-top,
+body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-bottom { height:8px; }
+body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-left,
+body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-right { width:8px; }
+@media (max-width:1200px) and (min-width:961px) {
+  body.muse-mode .muse-terminal-grid { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-areas:"seats flow" "speech ops" "claims r3"; }
+}
