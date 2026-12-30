@@ -16,7 +16,7 @@ assert(showHome.includes("document.body.classList.remove('muse-mode', 'muse-priv
 assert(showHome.includes("GD.store.set('gudong:muse-mode:v1', false)"), 'returning to lobby must clear persisted MUSE preference');
 assert(showHome.indexOf('classList.remove') < showHome.indexOf("UI.show('home', true)") && showHome.indexOf('GD.store.set') < showHome.indexOf('UI.initHome()'), 'human mode must be restored before lobby display and initialization');
 assert(showHome.includes("museButton.textContent = '我是 MUSE'") && showHome.includes("museButton.setAttribute('aria-pressed', 'false')"), 'mode toggle must advertise human mode');
-assert(/body\.muse-mode #home \{[\s\S]*?display:grid !important;/.test(css), 'MUSE mode must keep the lobby visible as a grid');
+assert(/body\.muse-mode #home:not\(\[hidden\]\) \{[\s\S]*?display:grid !important;/.test(css), 'MUSE mode must show the lobby only when it is not hidden');
 assert(!/body\.muse-mode #home \{ display:none !important; \}/.test(css), 'MUSE mode must never hide the lobby');
 assert(!/body:not\(\.muse-mode\).*#home/.test(css), 'MUSE CSS must not hide human lobby');
 for (const id of ['home','gPortrait','gTitle','inName','inRoom','btnOnline','lobbyList']) assert(new RegExp('id="' + id + '"').test(html), 'human lobby smoke: #' + id + ' must exist');
