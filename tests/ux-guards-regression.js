@@ -132,6 +132,7 @@ assert(/if \(!document\.body\.classList\.contains\('muse-mode'\)\) return/.test(
 assert(/gudong:muse-note:/.test(homeMuse) && /gudong:muse-speech-note:v1:/.test(homeMuse), 'MUSE-only notes and speech annotations must persist locally');
 assert(/body\.muse-mode/.test(css) && !/body:not\(\.muse-mode\)\s+#board/.test(css), 'MUSE theme must not restyle the human board');
 assert(/我是 MUSE/.test(idx) && /我是人類/.test(homeMuse), 'MUSE mode must have both entry and human return controls');
+assert(/document\.title = enabled \? `古董局中局 v\$\{C\.VERSION\}｜MUSE 終端`/.test(homeMuse), 'MUSE browser title must use MUSE branding instead of Gemini');
 assert(/museConsole/.test(idx) && /renderMuseTerminal\(room, me, rd\)/.test(board), 'MUSE drawer must render current room state');
 assert(/gudong:muse-note:/.test(homeMuse), 'MUSE suspicion and boundary notes must persist locally');
 assert(/musePerimeterAlert/.test(css) && /data-my-turn/.test(css) && /MUSE!@#\$MUSE%\^&\*/.test(css), 'MUSE room frame must be connected to active-turn red flashing');
