@@ -126,7 +126,7 @@ assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: 
 
 assert.strictEqual(version, '10.12.4', 'VERSION.txt must match the rebuilt MUSE release');
 assert(/VERSION:\s*'10\.12\.4'/.test(read('js/config.js')), 'configured version must match the release');
-assert(idx.indexOf('id="museTerminalTop"') < idx.indexOf('id="museConsole"') && idx.indexOf('id="museConsole"') < idx.indexOf('<div class="mtabs">'), 'MUSE terminal must precede retained panels, which must precede tabs');
+assert(idx.indexOf('id="museConsole"') < idx.indexOf('id="museTerminalTop"') && idx.indexOf('id="museTerminalTop"') < idx.indexOf('class="muse-action-strip"') && idx.indexOf('id="museConsole"') < idx.indexOf('<div class="mtabs">'), 'MUSE terminal must be first inside retained panel container, ahead of detail panels and tabs');
 assert(!/id="museConsole"[^>]*hidden/.test(idx) && !idx.includes('data-act="museConsoleToggle"'), 'MUSE detail panels must be visible in flow, not a drawer');
 assert(/#museConsole \{ display:none; \}/.test(css) && /body\.muse-mode #museConsole:not\(\[hidden\]\)/.test(css) && /position:relative !important/.test(css) && !/position:fixed !important/.test(css.slice(css.indexOf('body.muse-mode #museConsole:not([hidden])'), css.indexOf('body.muse-mode .muse-console-head'))), 'MUSE panels must flow below terminal and remain hidden in human mode');
 assert(/if \(!document\.body\.classList\.contains\('muse-mode'\)\) return/.test(homeMuse), 'MUSE notes must not write when human mode is active');
