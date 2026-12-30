@@ -108,11 +108,11 @@ function compare(a,b,label){
         const root=document.querySelector('.muse-frame'),names=['top','bottom','left','right'];
         return {visible:getComputedStyle(root).display!=='none',turnAnimation:getComputedStyle(root.querySelector('.muse-frame-top')).animationName,corners:[getComputedStyle(root.querySelector('.muse-frame-top'),'::before').content,getComputedStyle(root.querySelector('.muse-frame-top'),'::after').content,getComputedStyle(root.querySelector('.muse-frame-bottom'),'::before').content,getComputedStyle(root.querySelector('.muse-frame-bottom'),'::after').content],edges:Object.fromEntries(names.map(n=>{
           const el=root.querySelector('.muse-frame-'+n),r=el.getBoundingClientRect(),cs=getComputedStyle(el);
-          return [n,{visible:cs.display!=='none'&&r.width>0&&r.height>0,width:Math.round(r.width),height:Math.round(r.height),text:el.textContent.trim().startsWith('MUSE!@#$MUSE%^&*')}];
+          return [n,{visible:cs.display!=='none'&&r.width>0&&r.height>0,width:Math.round(r.width),height:Math.round(r.height),text:el.textContent.trim().startsWith('MUSE!@#$MUSE%^&*'),length:el.textContent.trim().length}];
         })),border:getComputedStyle(root,'::before').borderTopWidth,borderRadius:getComputedStyle(root,'::before').borderRadius};
       });
       if(!frame.visible)failures.push(vp.name+' MUSE room frame not visible');
-      for(const edge of ['top','bottom','left','right'])if(!frame.edges[edge].visible||!frame.edges[edge].text)failures.push(vp.name+' frame '+edge+' edge missing/empty');
+      for(const edge of ['top','bottom','left','right'])if(!frame.edges[edge].visible||!frame.edges[edge].text||frame.edges[edge].length<200)failures.push(vp.name+' frame '+edge+' edge missing/too short to wrap the perimeter');
       if(frame.border!=='2px'||frame.borderRadius==='0px')failures.push(vp.name+' frame border/corner connection missing');
       if(frame.turnAnimation!=='musePerimeterAlert')failures.push(vp.name+' turn state does not trigger red perimeter animation');
       if(frame.corners.some(value=>!value||value==='none'))failures.push(vp.name+' one or more corner glyphs are missing');
