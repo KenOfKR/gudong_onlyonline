@@ -780,6 +780,8 @@
     } else if (room.status === 'gameover') todo = '檢視已公開的結算與推理紀錄';
     UI.text('musePhase', phase);
     UI.text('museStatus', `房間 ${room.roomId || '本機'} · 第 ${rd ? rd.roundNum : '—'}／3 輪 · ${phaseNames[room.status] || phase}`);
+    const ownColor = me ? U.colorOf(me) : null;
+    UI.text('museSeatStatus', me ? `第 ${Number(me.seatIndex)+1} 座 · ${ownColor && ownColor.name || '顏色未同步'} · 真人` : '觀戰中／未入座');
     UI.text('museTurnWho', turnLabel);
     UI.text('museTurnPhase', phaseNames[room.status] || phase);
     UI.text('museTodoGate', todo);
