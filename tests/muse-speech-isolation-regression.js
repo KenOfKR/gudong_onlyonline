@@ -23,6 +23,11 @@ assert.doesNotMatch(html,/js\/ui\/muse-speech\.js/,'MUSE speech must not be load
 const home=fs.readFileSync(path.join(root,'js/ui/home.js'),'utf8');
 assert.match(home,/if \(enabled\) loadMuseSpeechModule\(\)/);
 assert.match(home,/script\.src = 'js\/ui\/muse-speech\.js/);
+assert.match(home,/bindMuseSpeechFailClosedGuard\(\)/,'a static MUSE-only guard must exist even if the lazy module fails to load');
+assert.match(home,/event\.stopImmediatePropagation\(\)/,'missing MUSE module must block the legacy human speech handler');
+assert.match(home,/MUSE 陳詞模組尚未載入，已拒絕送出/,'fail-closed rejection must be explicit and must not fall back to human draft');
+assert.match(home,/setMuseLegacySpeechControlsBlocked\(true\)/,'legacy speech controls must be disabled while MUSE module is unavailable');
+
 assert.match(muse,/if \(!isMuse\(\)\) return/);
 assert.match(muse,/form\.missing\.length/);
 assert.match(muse,/slice\(0,3\)\.join\('。'\)/);
