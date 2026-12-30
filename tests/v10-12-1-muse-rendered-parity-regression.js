@@ -1,0 +1,122 @@
+'use strict';
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const root = path.resolve(__dirname, '..');
+const outDir = path.join(__dirname, 'artifacts', 'v10-12-1-muse-rendered-evidence');
+const viewports = [
+  { name:'desktop-1440x900', width:1440, height:900 },
+  { name:'desktop-1280x800', width:1280, height:800 },
+  { name:'desktop-1024x768', width:1024, height:768 }
+];
+const lobbySelectors = ['#home','#gPortrait','#gTitle','#gDesc','#gDots','#home > .panel','#home > .col','#inName','#inRoom','#btnOnline','#lobbyList'];
+const roomSelectors = ['#board > .bar','#board > .mtabs','#board > .cols','#colL','#colC','#colR','#intel','#chainMarkerCard','#voteCard','#colC > .panel:first-child','#oval','#colorBar','#console','#speechPanel','#speechLogPanel'];
+const round = n => Math.round(n*100)/100;
+
+function startServer(){
+  const server=http.createServer((req,res)=>{
+    const pathname=decodeURIComponent(new URL(req.url,'http://127.0.0.1').pathname);
+    const target=path.resolve(root,'.'+pathname);
+    if(!target.startsWith(root+path.sep)&&target!==path.join(root,'index.html')){res.writeHead(403);res.end('forbidden');return;}
+    fs.readFile(target,(err,bytes)=>{
+      if(err){res.writeHead(404);res.end('not found');return;}
+      const ext=path.extname(target),types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.txt':'text/plain; charset=utf-8','.svg':'image/svg+xml'};
+      res.writeHead(200,{'content-type':types[ext]||'application/octet-stream','cache-control':'no-store'});res.end(bytes);
+    });
+  });
+  return new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(server)));
+}
+async function setup(page,mode,place){
+  await page.evaluate(({mode,place})=>{
+    const home=document.getElementById('home'),board=document.getElementById('board');
+    home.hidden=place!=='lobby'; board.hidden=place!=='room';
+    board.dataset.tab='table'; board.dataset.myTurn='0';
+    document.body.classList.toggle('muse-mode',mode==='muse');
+    const drawer=document.getElementById('museConsole'); if(drawer)drawer.hidden=true;
+    const drawerButton=document.getElementById('museConsoleToggle'); if(drawerButton)drawerButton.hidden=mode!=='muse';
+    document.getElementById('intel').innerHTML='<div class="panel-h">玩家情報</div><div>紅色座位　真人在線</div><div>藍色座位　等待查驗</div>';
+    document.getElementById('chains').innerHTML='<div>R1 → R2 → R3</div><div>順序標記資訊</div>';
+    document.getElementById('voteBody').innerHTML='<div>獸首票型</div><div>公開統計摘要</div>';
+    document.getElementById('console').innerHTML='<div class="panel-h">操作資訊</div><div>目前階段與玩家狀態</div>';
+    document.getElementById('speechBody').innerHTML='<div>玩家公開陳詞內容</div><div>第二則公開陳詞</div>';
+  },{mode,place});
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+}
+async function measure(page,selectors){
+  return page.evaluate(list=>{
+    const round=n=>Math.round(n*100)/100,out={};
+    for(const selector of list){
+      const el=document.querySelector(selector);
+      if(!el){out[selector]=null;continue;}
+      const r=el.getBoundingClientRect(),cs=getComputedStyle(el);
+      out[selector]={visible:cs.display!=='none'&&r.width>0&&r.height>0,x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)};
+    }
+    const cols=document.querySelector('#board > .cols');
+    if(cols){const s=getComputedStyle(cols);out.__grid={columns:s.gridTemplateColumns,rows:s.gridTemplateRows,gap:s.gap};}
+    return out;
+  },selectors);
+}
+function compare(a,b,label){
+  const errors=[];
+  for(const selector of Object.keys(a)){
+    if(selector==='__grid')continue;
+    const x=a[selector],y=b[selector];
+    if(!x||!y){errors.push(label+' '+selector+' missing');continue;}
+    if(x.visible!==y.visible){errors.push(label+' '+selector+' visibility '+x.visible+' vs '+y.visible);continue;}
+    if(!x.visible)continue;
+    for(const k of ['x','y','width','height'])if(Math.abs(x[k]-y[k])>2)errors.push(label+' '+selector+'.'+k+' human='+x[k]+' MUSE='+y[k]+' delta='+round(Math.abs(x[k]-y[k]))+'px');
+  }
+  if(a.__grid&&b.__grid&&a.__grid.columns!==b.__grid.columns)errors.push(label+' column tracks differ: '+a.__grid.columns+' vs '+b.__grid.columns);
+  if(a.__grid&&b.__grid&&a.__grid.rows!==b.__grid.rows)errors.push(label+' row tracks differ: '+a.__grid.rows+' vs '+b.__grid.rows);
+  return errors;
+}
+(async()=>{
+  fs.mkdirSync(outDir,{recursive:true});
+  const server=await startServer(),port=server.address().port,browser=await chromium.launch({headless:true});
+  const evidence={version:'10.12.1',engine:'Playwright Chromium',liveFirebase:false,viewports:[],frame:{},turnBlink:'UNTESTED: no live player turn was generated'};
+  try{
+    for(const vp of viewports){
+      const page=await browser.newPage({viewport:{width:vp.width,height:vp.height},deviceScaleFactor:1});
+      await page.route('https://**/*',r=>r.abort());
+      await page.route('**/*.js*',r=>r.abort());
+      await page.goto('http://127.0.0.1:'+port+'/index.html',{waitUntil:'domcontentloaded'});
+      await page.evaluate(()=>document.fonts.ready);
+      const states={};
+      for(const place of ['lobby','room']){
+        await setup(page,'human',place);
+        states['human-'+place]=await measure(page,place==='lobby'?lobbySelectors:roomSelectors);
+        await page.screenshot({path:path.join(outDir,vp.name+'-human-'+place+'.png'),fullPage:true});
+        await setup(page,'muse',place);
+        states['muse-'+place]=await measure(page,place==='lobby'?lobbySelectors:roomSelectors);
+        await page.screenshot({path:path.join(outDir,vp.name+'-muse-'+place+'.png'),fullPage:true});
+      }
+      const failures=[
+        ...compare(states['human-lobby'],states['muse-lobby'],vp.name+' lobby'),
+        ...compare(states['human-room'],states['muse-room'],vp.name+' room')
+      ];
+      const frame=await page.evaluate(()=>{
+        const root=document.querySelector('.muse-frame'),names=['top','bottom','left','right'];
+        return {visible:getComputedStyle(root).display!=='none',edges:Object.fromEntries(names.map(n=>{
+          const el=root.querySelector('.muse-frame-'+n),r=el.getBoundingClientRect(),cs=getComputedStyle(el);
+          return [n,{visible:cs.display!=='none'&&r.width>0&&r.height>0,width:Math.round(r.width),height:Math.round(r.height),text:el.textContent.trim().startsWith('MUSE!@#$MUSE%^&*')}];
+        })),border:getComputedStyle(root,'::before').borderTopWidth,borderRadius:getComputedStyle(root,'::before').borderRadius};
+      });
+      if(!frame.visible)failures.push(vp.name+' MUSE room frame not visible');
+      for(const edge of ['top','bottom','left','right'])if(!frame.edges[edge].visible||!frame.edges[edge].text)failures.push(vp.name+' frame '+edge+' edge missing/empty');
+      if(frame.border!=='2px'||frame.borderRadius==='0px')failures.push(vp.name+' frame border/corner connection missing');
+      evidence.viewports.push({viewport:vp,states,frame,failures});
+      evidence.frame[vp.name]=frame;
+      fs.writeFileSync(path.join(outDir,'measurements.json'),JSON.stringify(evidence,null,2));
+      console.log('\n'+vp.name+' '+(failures.length?'FAIL':'PASS'));
+      console.log(JSON.stringify({lobbyHuman:states['human-lobby'],lobbyMuse:states['muse-lobby'],roomHuman:states['human-room'],roomMuse:states['muse-room'],frame,failures},null,2));
+      assert.equal(failures.length,0,failures.join('\n'));
+      await page.close();
+    }
+    evidence.layoutParity='PASS'; evidence.frameEdges='PASS'; evidence.turnBlink='UNTESTED';
+    fs.writeFileSync(path.join(outDir,'measurements.json'),JSON.stringify(evidence,null,2));
+    console.log('v10.12.1 MUSE rendered parity PASS; screenshots and measurements saved.');
+  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+})().catch(e=>{console.error(e);process.exitCode=1;});
