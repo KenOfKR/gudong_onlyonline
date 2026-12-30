@@ -4,6 +4,8 @@
 (function (GD) {
   'use strict';
   const { U, UI, Net, Engine, Rules } = GD;
+  // Module-scope config binding used by board rendering and identity peek.
+  const C = GD.CONFIG;
   const S = UI.state;
   const seatTakenFlashTimers = new Map();
   const seatRequestCooldowns = new Map();
