@@ -27,6 +27,7 @@ assert.match(home,/bindMuseSpeechFailClosedGuard\(\)/,'a static MUSE-only guard 
 assert.match(home,/event\.stopImmediatePropagation\(\)/,'missing MUSE module must block the legacy human speech handler');
 assert.match(home,/MUSE 陳詞模組尚未載入，已拒絕送出/,'fail-closed rejection must be explicit and must not fall back to human draft');
 assert.match(home,/setMuseLegacySpeechControlsBlocked\(true\)/,'legacy speech controls must be disabled while MUSE module is unavailable');
+assert.ok(home.includes("'publicSubtitleBtn'"), 'public subtitle must also remain blocked when MUSE privacy masking is unavailable');
 
 assert.match(muse,/if \(!isMuse\(\)\) return/);
 assert.match(muse,/form\.missing\.length/);
