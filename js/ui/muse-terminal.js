@@ -7,6 +7,8 @@
   let lastFrameKey = '';
   let titleTimer = null;
   let titleFlash = false;
+  let privateLoadKey = '';
+  let privateLoadState = { status:'idle', data:null, message:'私密資料尚未讀取' };
   const originalTitle = document.title;
   const esc = value => U.esc(String(value == null ? '' : value));
   const currentFrame = () => String(frame);
@@ -69,8 +71,8 @@
     const claims = safePublicClaims(view);
     UI.html('museTerminalClaims', claims.length ? claims.map(item => '<li><b>' + esc(item.speaker) + '</b>／' + esc(item.beast) + '：' + esc(item.claim) + '</li>').join('') : '<li>尚無可顯示的公開宣稱</li>');
     const results = view.results;
-    const margin = results && results.rank1 && results.rank2
-      ? Math.max(0, Number(results.rank1.votes || 0) - Number(results.rank2.votes || 0)) : null;
+    const margin = results && results.first && results.second
+      ? Math.max(0, Number(results.first.votes || 0) - Number(results.second.votes || 0)) : null;
     const score = room.gameOver && Number.isFinite(Number(room.gameOver.totalScore)) ? Number(room.gameOver.totalScore) : null;
     UI.text('museTerminalMargin', margin == null ? '未開票：票數保密' : '公開第一／第二差 ' + margin + ' 票');
     UI.text('museTerminalScore', score == null ? '尚無公開終局分數' : '距 6 分門檻 ' + Math.max(0, 6 - score) + ' 分');
@@ -86,6 +88,31 @@
     else if (room.status === 'waiting') actions.push('入座：確認暱稱、座位與版本後等待開局');
     else actions.push('目前沒有輪到本人的可操作指令');
     UI.html('museTerminalCommands', actions.map(item => '<li>' + esc(item) + '</li>').join(''));
+    const privateFacts = UI.byId('museTerminalPrivateFacts');
+    if (privateFacts) {
+      const data = privateLoadState.data;
+      privateFacts.textContent = data
+        ? ['本人身分：' + (data.role || '未記錄'), '互知同伴：' + (data.knownTeammate || '無／未提供'), '本人查驗：' + (Array.isArray(data.inspectionHistory) ? data.inspectionHistory.map(item => item.beastName + ' ' + item.result).join('、') : '無')].join('｜')
+        : privateLoadState.message;
+    }
+    const privateKey = [room.roomId || '', room.gameId || '', myId].join(':');
+    if (Net.mode() === 'online' && privateKey !== privateLoadKey && typeof Net.loadMusePrivateProjection === 'function') {
+      privateLoadKey = privateKey;
+      privateLoadState = {status:'loading',data:null,message:'正在從伺服器讀取本人私密資料…'};
+      Promise.resolve().then(() => Net.loadMusePrivateProjection()).then(result => {
+        if (privateLoadKey !== privateKey || !document.body.classList.contains('muse-mode')) return;
+        if (result && result.ok && result.confirmed) {
+          privateLoadState = {status:'ready',data:result.data || null,message:result.data ? '本人私密資料已由伺服器讀回' : '伺服器尚無本人私密資料紀錄'};
+        } else {
+          privateLoadState = {status:'error',data:null,message:'本人私密資料讀取失敗：' + String(result && result.reason || 'UNKNOWN')};
+        }
+        render(room, me, rd);
+      }).catch(error => {
+        if (privateLoadKey !== privateKey) return;
+        privateLoadState = {status:'error',data:null,message:'本人私密資料讀取失敗：' + String(error && error.code || error && error.message || 'UNKNOWN')};
+        render(room, me, rd);
+      });
+    }
     const note = UI.byId('museTerminalNote');
     if (note && document.activeElement !== note) note.value = GD.store.get('gudong:muse-terminal-note:' + String(room.roomId || 'local') + ':' + String(room.gameId || 'game'), '') || '';
     UI.text('museTerminalMachine', 'MUSE/1 | room=' + String(room.roomId || 'local') + ' | game=' + String(room.gameId || 'none') + ' | round=' + String(rd && rd.roundNum || 0) + ' | phase=' + String(room.status || 'unknown') + ' | frame=' + screen + ' | privacy=seat-view-projection');
