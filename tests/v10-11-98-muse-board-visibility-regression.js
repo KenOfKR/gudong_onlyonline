@@ -83,6 +83,7 @@ const museContext = {
   UI,
   names,
   result,
+  museFixture,
   portraitNode: museFixture.portraitNode,
   syncMusePlayerMode() {}
 };
