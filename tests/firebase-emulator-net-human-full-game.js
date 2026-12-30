@@ -47,7 +47,7 @@ global.sessionStorage = {
 const tabAuthId = 'ci-net-human-full-game';
 const appName = 'gudong-tab-' + tabAuthId;
 session.set('gudong_v10_tab_auth_app', tabAuthId);
-session.set('gudong_v10_tab_pid', 'ci-human-1');
+session.set('gudong_v10_tab_pid', 'p_ci-human-1');
 
 const GD = require('./harness')();
 GD.FIREBASE_CONFIG.projectId = projectId;
@@ -116,7 +116,7 @@ async function main() {
 
     const identities = [];
     for (let index = 0; index < 8; index++) {
-      const playerId = 'ci-human-' + (index + 1);
+      const playerId = 'p_ci-human-' + (index + 1);
       const email = playerId + '@gudong-ci.invalid';
       const credential = await auth.createUserWithEmailAndPassword(email, password);
       const uid = String(credential.user.uid);
