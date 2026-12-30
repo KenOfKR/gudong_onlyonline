@@ -24,6 +24,58 @@ test('seat approval removes every observer session for the applicant UID', () =>
   assert.deepEqual(remaining, [{ id: 'obs_other', uid: 'uid_other', name: '其他玩家' }]);
 });
 
+test('MUSE server projection is a strict public whitelist and never exposes sealed truth or ballots', () => {
+  const room = {
+    roomId: '6039', gameId: 'game_muse_1', appVersion: '10.12.4', status: 'discussion',
+    currentRoundIdx: 0, currentTurnPlayerId: 'p_a', currentSpeakerId: 'p_b',
+    players: [
+      { id: 'p_a', name: '甲', seatIndex: 0, color: 'red', isBot: false, authUid: 'uid_a', role: '許願', secretTeammateName: '乙' },
+      { id: 'p_b', name: '乙', seatIndex: 1, color: 'blue', isBot: false, authUid: 'uid_b', role: '老朝奉' }
+    ],
+    rounds: [{
+      roundNum: 1,
+      beasts: [{ name: '獸首甲', isReal: true }, { name: '獸首乙', isReal: false }],
+      speeches: [{ playerId: 'p_b', speakerName: '乙', text: '公開陳詞', p: { speakerClaims: [{ beast: '獸首甲', real: true }] } }],
+      votes: { p_a: { secret: 'private-ballot' } },
+      voteAudit: { p_a: { private: 'audit' } },
+      turnLogs: { p_a: { inspect: [{ secret: 'truth' }] } },
+      voteResults: null
+    }]
+  };
+  const view = __test.musePublicProjection(room, 'p_a');
+  assert.equal(view.viewer.id, 'p_a');
+  assert.equal(view.seats.length, 8);
+  assert.equal(view.beasts.length, 2);
+  assert.equal(view.beasts[0].isReal, undefined);
+  assert.equal(view.speeches[0].claims[0].claim, '宣稱真');
+  assert.equal(view.votes, undefined);
+  assert.equal(view.voteAudit, undefined);
+  assert.equal(JSON.stringify(view).includes('private-ballot'), false);
+  assert.equal(JSON.stringify(view).includes('secret-teammate'), false);
+  assert.throws(() => __test.musePublicProjection(room, 'p_b', { isBot: true }), /真人座位/);
+});
+
+test('MUSE server-side R3 gate names every missing field and rejects invalid chip budgets and targets', () => {
+  const context = { seatIds: ['p_a', 'p_b'], viewerId: 'p_a', availableChips: 4, ballotUsed: 2, beastNames: ['獸首甲', '獸首乙'] };
+  const empty = __test.museR3ServerGate({}, context);
+  assert.equal(empty.ok, false);
+  assert.deepEqual(empty.missing, ['盤1-R1 真偽', '盤1-R2 真偽', '盤2 對象', '盤3 查驗記錄', '盤4 籌碼預算', '盤4 投放目標']);
+  const invalid = __test.museR3ServerGate({
+    pan1R1: '真', pan1R2: '贗', pan2: 'p_a', pan3: '查驗',
+    pan4Budget: 1, pan4Target: '不存在'
+  }, context);
+  assert.equal(invalid.ok, false);
+  assert.ok(invalid.missing.includes('盤2 對象'));
+  assert.ok(invalid.missing.includes('盤4 籌碼預算（低於已配置籌碼）'));
+  assert.ok(invalid.missing.includes('盤4 投放目標'));
+  const valid = __test.museR3ServerGate({
+    pan1R1: '真', pan1R2: '贗', pan2: 'p_b', pan3: '第1尊獸首查驗',
+    pan4Budget: 3, pan4Target: '獸首甲'
+  }, context);
+  assert.equal(valid.ok, true);
+  assert.deepEqual(valid.missing, []);
+});
+
 test('room code accepts exactly four numeric digits after normalization', () => {
   assert.equal(__test.validateRoomCode('4536'), '4536');
   assert.equal(__test.validateRoomCode('45a36'), '4536');
