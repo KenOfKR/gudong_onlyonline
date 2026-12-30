@@ -1283,16 +1283,15 @@ body.muse-mode #gdLyricsDetails > div {
 .muse-feature-guide-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
 .muse-feature-guide-list span { padding:5px 8px; color:#dffff9; background:#102a35; border:1px solid #287f80; border-radius:5px; font-weight:800; }
 .muse-panel-placeholder { padding:8px; color:#b8d8d2; border:1px dashed #429b94; background:rgba(6,25,35,.65); }
+#museConsole { display:none; }
 body.muse-mode #museConsole:not([hidden]) {
-  display:block !important; position:fixed !important; z-index:80 !important;
-  top:92px !important; right:18px !important;
-  width:min(560px,calc(100vw - 36px)) !important;
-  max-width:calc(100vw - 36px) !important;
-  max-height:calc(100dvh - 100px) !important; overflow:auto !important;
-  box-sizing:border-box; padding:14px;
+  display:block !important; position:relative !important; inset:auto !important;
+  z-index:auto !important; width:100% !important; max-width:none !important;
+  max-height:none !important; overflow:visible !important; box-sizing:border-box;
+  margin:12px 0 16px; padding:14px;
   color:#e2fbf7 !important; background:rgba(3,13,21,.98) !important;
   border:2px solid #2acbb9 !important; border-radius:10px;
-  box-shadow:0 12px 36px rgba(0,0,0,.7),0 0 22px rgba(25,214,192,.22) !important;
+  box-shadow:0 8px 22px rgba(0,0,0,.28),0 0 14px rgba(25,214,192,.14) !important;
   font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
 }
 body.muse-mode #museConsole[hidden] { display:none !important; }
