@@ -161,7 +161,12 @@ function removeMuseConsole(source) {
     if (open >= 0 && open < close) { depth++; cursor = open + '<section'.length; }
     else { depth--; cursor = close + '</section>'.length; if (depth === 0) { source = source.slice(0, consoleStart) + source.slice(cursor); break; } }
   }
-  source = removeSectionById(source, 'museTerminalTop');
+  // v10.12.4 nests the terminal inside #museConsole; after removing that MUSE-only
+  // container there is no terminal node left to strip. Keep compatibility with
+  // earlier layouts where the terminal was a sibling outside the console.
+  if (source.includes('<section id="museTerminalTop"')) {
+    source = removeSectionById(source, 'museTerminalTop');
+  }
   const humanIntel = '<section class="panel" id="intel"></section>';
   assert(source.includes(humanIntel), 'human Intel panel must remain in its original left-column position');
   return source.replace(humanIntel, humanIntel + '\n        ' + notebook)
