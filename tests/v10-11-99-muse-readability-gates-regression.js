@@ -29,7 +29,7 @@ assert.match(board, /Array\.from\(\{length:8\}/);
 assert.match(board, /const isMe = String\(player\.id\) === viewerId/);
 assert.match(board, /muse-me-badge">我/);
 assert.match(board, /\$\{isMe \? 'is-me' : ''\}/);
-assert.doesNotMatch(muse, /\.muse-seat-card \{[^}]*min-height|\.muse-seat-card \{[^}]*padding:/, 'seat cards must not impose MUSE-only fixed dimensions');
+assert.doesNotMatch(muse, /\.muse-seat-card \{[^}]*min-height|\.muse-seat-card \{[^}]*padding:|\.muse-seat-card \{[^}]*grid-template-columns/, 'seat cards must not impose MUSE-only fixed dimensions or fixed column ratios');
 assert.match(muse, /\.muse-seat-name b \{[\s\S]*?font-size:15px/);
 
 // 3. Content wraps within bounds and active turn is visibly red/blinking.
