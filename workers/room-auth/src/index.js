@@ -2000,7 +2000,7 @@ async function getMuseProjection(env, token, uid, code, requestedGameId) {
       })) : []
     };
   }
-  return { public: projection, private: privateData, confirmed: true, serverReadback: true };
+  return { musePublic: projection, musePrivate: privateData, confirmed: true, serverReadback: true };
 }
 
 function publicLobbyPlayer(player) {
