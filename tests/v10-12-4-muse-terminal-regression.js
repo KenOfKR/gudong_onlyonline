@@ -24,7 +24,9 @@ assert.ok(net.includes('saveMusePrivateProjection') && net.includes('loadMusePri
 assert.ok(net.includes("get({source:'server'})"), 'private projection must be server-read back before confirmed');
 assert.ok(rules.includes('match /musePrivate/{gameId}/players/{playerId}') && rules.includes('allow list: if false'), 'Firestore Rules must deny collection listing and scope private projection by seat');
 assert.ok(emulator.includes('musePrivate') && emulator.includes('Cross-seat'), 'emulator must test cross-seat private read rejection');
-assert.ok(terminal.includes("results.rank1") && terminal.includes("results.rank2"), 'vote margin must be sourced only from published results');
+assert.ok(terminal.includes("results.first && results.second"), "vote margin must use public projection result names");
+assert.ok(terminal.includes("Net.loadMusePrivateProjection()") && terminal.includes("museTerminalPrivateFacts"), "private seat facts must load from the server-only seat projection");
+assert.ok(html.includes("id=\"museTerminalPrivateFacts\""), "private facts must render inside the masked private area");
 const speech = read('js/ui/speech.js');
 assert.ok(speech.includes('pendingSpeechFrameKey') && speech.includes('畫面號已過期'), 'MUSE delayed speech must reject stale frame submissions');
 assert.ok(speech.includes('GD.MuseTerminalContract.scanSpeech') && speech.includes('陳詞被硬性擋下'), 'MUSE speech must run scanner before Engine.speak');
