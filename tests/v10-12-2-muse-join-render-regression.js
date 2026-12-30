@@ -12,6 +12,8 @@ assert.ok(board.includes("UI.text('bRound', `v${C.VERSION}"), 'status rendering 
 assert.ok(board.includes("UI.on('peek', () => { S.peek = !S.peek; UI.render(); });"), 'identity peek must re-render through the repaired board module');
 const joinAt = home.indexOf('const joined = await Net.join'); const showAt = home.indexOf('GD.UI.showBoard();', joinAt); assert.ok(joinAt >= 0 && showAt > joinAt, 'join must resolve before the board is displayed');
 assert.ok(home.includes('terminal.hidden = false;') && home.includes("document.body.classList.add('muse-console-open');"), 'first MUSE room entry must open the dashboard');
+assert.ok(home.includes('UI.syncMuseDrawerButton = syncMuseDrawerButton;'), 'MUSE dashboard sync must be callable after board visibility changes');
+assert.ok(home.includes('let joinSucceeded = false;') && home.includes('joinSucceeded = true;') && home.includes('if (joinSucceeded) {'), 'post-join render errors must not be misreported as join failures');
 assert.ok(board.includes('開局後填入獸首、查驗與公開宣稱資料'), 'beast stream must retain its pre-game placeholder');
 assert.ok(board.includes('開局後填入票型統計、第一與第二名差距'), 'margin panel must retain its pre-game placeholder');
 assert.ok(board.includes('開局後填入封鎖、偷襲與擾亂的可見效果邊界'), 'boundary panel must retain its pre-game placeholder');
