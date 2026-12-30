@@ -739,7 +739,8 @@
       const actorIsBot = typeof sp.actorIsBotAtTime === 'boolean' ? sp.actorIsBotAtTime : sp.source !== 'human';
       const actorName = sp.actorNameAtTime || sp.speakerName || '玩家';
       const speechId = String(sp.id || `${sp.playerId || actorName}-${speechRound.roundNum}-${index}`);
-      // Per-speaker annotations are browser-local only and are not attached to room documents.\n      const annotationKey = `gudong:muse-speech-note:v1:${encodeURIComponent(museRoomKey)}:${encodeURIComponent(museGameKey)}:${Number(speechRound.roundNum)||0}:${encodeURIComponent(speechId)}`;
+      // Per-speaker annotations are browser-local only and are not attached to room documents.
+      const annotationKey = `gudong:muse-speech-note:v1:${encodeURIComponent(museRoomKey)}:${encodeURIComponent(museGameKey)}:${Number(speechRound.roundNum)||0}:${encodeURIComponent(speechId)}`;
       const annotation = !actorIsBot ? (GD.store.get(annotationKey, {}) || {}) : {};
       const tags = Array.isArray(annotation.tags) ? annotation.tags : [];
       const stance = ['信','不信'].includes(annotation.stance) ? annotation.stance : '';
