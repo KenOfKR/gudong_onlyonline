@@ -624,14 +624,69 @@
   const MUSE_MODE_KEY = 'gudong:muse-mode:v1';
   let museSpeechModuleLoading = false;
   let museSpeechModuleLoaded = false;
+  let museSpeechFailClosedGuardBound = false;
+  function museSpeechModuleReady() {
+    return !!(museSpeechModuleLoaded && GD.MuseSpeech &&
+      typeof GD.MuseSpeech.previewSpeech === 'function' &&
+      typeof GD.MuseSpeech.submitSpeech === 'function');
+  }
+  function setMuseLegacySpeechControlsBlocked(blocked) {
+    if (!document.body.classList.contains('muse-mode')) return;
+    ['btnSpeakType','btnSpeakPass'].forEach(id => {
+      const button = UI.byId(id);
+      if (!button) return;
+      if (blocked) {
+        if (button.dataset.museSpeechPrevDisabled == null) button.dataset.museSpeechPrevDisabled = button.disabled ? '1' : '0';
+        button.disabled = true;
+      } else if (button.dataset.museSpeechPrevDisabled != null) {
+        button.disabled = button.dataset.museSpeechPrevDisabled === '1';
+        delete button.dataset.museSpeechPrevDisabled;
+      }
+    });
+  }
+  function bindMuseSpeechFailClosedGuard() {
+    if (museSpeechFailClosedGuardBound) return;
+    museSpeechFailClosedGuardBound = true;
+    document.addEventListener('click', event => {
+      if (!document.body.classList.contains('muse-mode')) return;
+      const target = event.target && event.target.closest ? event.target.closest('#btnSpeakType,#btnSpeakPass') : null;
+      if (!target || museSpeechModuleReady()) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setMuseLegacySpeechControlsBlocked(true);
+      UI.toast('MUSE 陳詞模組尚未載入，已拒絕送出；不會退回人類草稿流程。', 'warn');
+    }, true);
+  }
+  bindMuseSpeechFailClosedGuard();
   function loadMuseSpeechModule() {
-    if (museSpeechModuleLoaded || museSpeechModuleLoading) return;
+    setMuseLegacySpeechControlsBlocked(true);
+    if (museSpeechModuleReady()) {
+      setMuseLegacySpeechControlsBlocked(false);
+      if (typeof UI.render === 'function') UI.render();
+      return;
+    }
+    if (museSpeechModuleLoading) return;
     museSpeechModuleLoading = true;
     const script = document.createElement('script');
     script.src = 'js/ui/muse-speech.js?v=' + String(GD.CONFIG.VERSION || '10.12.4');
     script.async = false;
-    script.onload = () => { museSpeechModuleLoaded = true; museSpeechModuleLoading = false; };
-    script.onerror = () => { museSpeechModuleLoading = false; UI.toast('MUSE 陳詞模組載入失敗，請重新整理後再試。', 'warn'); };
+    script.onload = () => {
+      museSpeechModuleLoaded = true;
+      museSpeechModuleLoading = false;
+      if (museSpeechModuleReady()) {
+        setMuseLegacySpeechControlsBlocked(false);
+        if (typeof GD.MuseTerminalSpeechReady === 'function') GD.MuseTerminalSpeechReady();
+        if (typeof UI.render === 'function') UI.render();
+      } else {
+        setMuseLegacySpeechControlsBlocked(true);
+        UI.toast('MUSE 陳詞模組初始化不完整，送出已鎖定。', 'warn');
+      }
+    };
+    script.onerror = () => {
+      museSpeechModuleLoading = false;
+      setMuseLegacySpeechControlsBlocked(true);
+      UI.toast('MUSE 陳詞模組載入失敗，送出已鎖定；不會退回人類草稿流程。', 'warn');
+    };
     document.head.appendChild(script);
   }
   const syncMusePlayerMode = enabled => {
@@ -653,6 +708,7 @@
     document.title = enabled ? `古董局中局 v${GD.CONFIG.VERSION}｜MUSE 終端` : document.documentElement.dataset.humanTitle;
     document.body.classList.toggle('muse-mode', !!enabled);
     if (enabled) loadMuseSpeechModule();
+    else setMuseLegacySpeechControlsBlocked(false);
     syncMusePlayerMode(!!enabled);
     document.body.classList.remove('muse-private-open');
     const button = UI.byId('btnMuseMode');
