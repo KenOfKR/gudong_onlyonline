@@ -636,7 +636,7 @@
     syncMusePlayerMode(!!enabled);
     document.body.classList.remove('muse-private-open');
     const button = UI.byId('btnMuseMode');
-    if (button) { button.textContent = enabled ? '我是人類' : '我是 MUSE'; button.setAttribute('aria-pressed', enabled ? 'true' : 'false'); }
+    if (button) { button.textContent = enabled ? '我是人類　' : '我是 MUSE'; button.setAttribute('aria-pressed', enabled ? 'true' : 'false'); }
     const terminal = UI.byId('museConsole'); if (terminal) terminal.hidden = true;
     document.body.classList.remove('muse-console-open');
     const drawerButton = UI.byId('museConsoleToggle');
