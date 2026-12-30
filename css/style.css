@@ -1243,6 +1243,24 @@ body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge::after {
 
 /* MUSE-only terminal is a drawer: it never inserts a row or resizes the room columns. */
 /* MUSE lobby media skin: collapse the floating player and remove the brown/gold palette. */
+/* MUSE lobby: keep the collapsed music control inside the bottom safe strip.
+   The original 48px floating header collided with the last lobby panel at 1280x800
+   (and can do so at nearby desktop heights). This is strictly MUSE-scoped. */
+body.muse-mode:has(#home:not([hidden])) #gdFloatPlayer {
+  position:fixed !important; top:auto !important; bottom:0 !important; left:24px !important;
+  box-sizing:border-box !important; width:185px !important;
+  height:32px !important; min-height:32px !important; max-height:32px !important;
+  padding:2px 6px !important; overflow:hidden !important;
+}
+body.muse-mode:has(#home:not([hidden])) #gdFloatPlayer #gdFloatBody { display:none !important; }
+body.muse-mode:has(#home:not([hidden])) #gdFloatPlayer #gdFloatHeader {
+  display:flex !important; align-items:center !important; min-height:0 !important;
+  margin:0 !important; padding:0 !important; gap:6px !important;
+  font-size:11px !important; line-height:1.15 !important; white-space:nowrap !important;
+}
+body.muse-mode:has(#home:not([hidden])) #gdFloatPlayer #gdFloatHeader button {
+  flex:0 0 auto !important; padding:2px 6px !important; line-height:1 !important;
+}
 body.muse-mode #gdFloatPlayer {
   z-index:60 !important; color:#e2fbf7 !important;
   background:rgba(3,13,21,.98) !important; border-color:#2acbb9 !important;
