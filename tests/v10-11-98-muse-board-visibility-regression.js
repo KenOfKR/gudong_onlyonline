@@ -99,9 +99,9 @@ assert.equal(museFixture.terminal.hidden, true, 'MUSE drawer starts closed and c
 assert.ok(museFixture.galleryToggle, 'MUSE lobby pause control is created only when MUSE mode is enabled');
 assert.equal(result.galleryText, '暫停輪播');
 assert.equal(result.removed, true, 'MUSE-only gallery control is removed in human mode');
-assert.match(css, /body\\.muse-mode #museConsole:not\\(\\[hidden\\]\\)\\s*\\{[\\s\\S]*?position:fixed/);
-assert.match(home, /UI\\.on\\('museConsoleToggle'/);
-assert.match(home, /GD\\.bus\\.on\\('room', syncMuseDrawerButton\\)/);
+assert.match(css, /body\.muse-mode #museConsole:not\(\[hidden\]\)\s*\{[\s\S]*?position:fixed/);
+assert.match(home, /UI\.on\('museConsoleToggle'/);
+assert.match(home, /GD\.bus\.on\('room', syncMuseDrawerButton\)/);
 
 const boardStart = board.indexOf('UI.showBoard = () => {');
 const boardEnd = board.indexOf('UI.showHome = () => {', boardStart);
