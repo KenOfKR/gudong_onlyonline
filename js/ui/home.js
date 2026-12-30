@@ -610,6 +610,8 @@
     if (enabled) document.querySelectorAll('[data-muse-note]').forEach(node => { node.value = GD.store.get('gudong:muse-note:'+node.dataset.museNote, '') || ''; });
   };
   UI.on('museMode', () => { const enabled = !document.body.classList.contains('muse-mode'); GD.store.set(MUSE_MODE_KEY, enabled); applyMuseMode(enabled); });
+  const syncMuseDrawerButton = () => { const button = UI.byId('museConsoleToggle'); if (button) button.hidden = !document.body.classList.contains('muse-mode') || UI.byId('board')?.hidden !== false; };
+  if (GD.bus && typeof GD.bus.on === 'function') GD.bus.on('room', syncMuseDrawerButton);
   UI.on('museConsoleToggle', () => {
     if (!document.body.classList.contains('muse-mode')) return;
     const terminal = UI.byId('museConsole');
