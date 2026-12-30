@@ -1266,6 +1266,11 @@ body.muse-mode #gdFloatPlayer {
   background:rgba(3,13,21,.98) !important; border-color:#2acbb9 !important;
   box-shadow:0 8px 28px rgba(0,0,0,.62),0 0 16px rgba(25,214,192,.22) !important;
 }
+@media (min-width:1201px) {
+  body.muse-mode:has(#home:not([hidden])) #gdFloatPlayer {
+    left:auto !important; right:24px !important;
+  }
+}
 body.muse-mode #gdFloatPlayer #gdFloatHeader { border-bottom-color:#287f80 !important; }
 body.muse-mode #gdFloatPlayer #gdFloatHeader span,
 body.muse-mode #gdFloatPlayer #bgmCurTime,
