@@ -65,6 +65,12 @@ preview.dispatch('click');
 send.dispatch('click');
 assert.equal(previews,1,'one preview click must produce exactly one parse');
 assert.equal(submits,1,'one send click must invoke exactly one dedicated MUSE submit');
+assert.match(previewText.textContent,/阻擋：無/,'empty blocker list must render 無, not an empty concatenation');
+assert.match(previewText.textContent,/提醒：無/,'empty warning list must render 無, not an empty concatenation');
+window.GD.MuseSpeech.previewSpeech=()=>({ok:false,publicText:'',blockers:['缺項：立場、證據、推論、保留'],warnings:[],missing:['立場','證據','推論','保留']});
+preview.dispatch('click');
+assert.match(previewText.textContent,/缺項：立場、證據、推論、保留/,'no-word preview must preserve all missing-field blockers');
+
 
 // Execute the actual MUSE speech module with four fields. XYZ is the fourth,
 // internal-only field: it must not enter the public output or shared human draft.
