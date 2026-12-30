@@ -102,6 +102,7 @@ const sv = vOf(sw, /'\.\/((?:js|css)\/[^'?]+)\?v=([\d.]+)'/g);
 // zodiac-art.js is loaded by index.html but was never in the sw.js precache list on main; only compare files that sw.js lists.
 for (const [f, v] of Object.entries(iv)) if (sv[f] !== undefined) assert.strictEqual(sv[f], v, `${f}: index.html ?v=${v} vs sw.js ?v=${sv[f]}`);
 const version = read('VERSION.txt').trim();
+const homeMuse = read('js/ui/home.js');
 ['js/bot/driver.js', 'js/config.js', 'js/ui/console.js', 'js/ui/board.js', 'js/ui/gameover.js', 'js/ui/speech.js', 'js/ui/home.js', 'js/ui/material-motion.js', 'js/turn-notify.js', 'css/style.css']
   .forEach(f => assert.strictEqual(iv[f], version, `${f} must carry ?v=${version} or browsers keep the old copy`));
 assert(new RegExp(`CACHE_VERSION = 'gudong-v${version.replace(/\./g, '\\.')}-shell'`).test(sw), 'service worker cache name must follow the version');
