@@ -1986,3 +1986,112 @@ body.muse-mode #home :is(.stamp,.mute,.xs,.sm,.desc,.hint) { font-size:12px !imp
   body.muse-mode #home .input { min-height:34px !important; font-size:13px !important; }
   body.muse-mode #home :is(.stamp,.mute,.xs,.sm,.desc,.hint) { font-size:11px !important; }
 }
+
+
+/* v10.11.100 — match human-panel geometry and show every character portrait in full. */
+/* Human desktop column ratio is 3:5:4; do not substitute MUSE-specific column scales. */
+body.muse-mode #board > .cols {
+  grid-template-columns:minmax(0,3fr) minmax(0,5fr) minmax(0,4fr) !important;
+  grid-template-rows:minmax(0,1fr) !important;
+  align-items:stretch !important;
+}
+body.muse-mode #home:not([hidden]) {
+  grid-template-columns:minmax(0,5fr) minmax(0,7fr) !important;
+}
+body.muse-mode #home #gPortrait {
+  box-sizing:border-box !important;
+  flex:0 0 auto !important;
+  width:min(100%, calc(32dvh * 960 / 1050)) !important;
+  max-width:100% !important;
+  height:auto !important;
+  max-height:none !important;
+  aspect-ratio:960 / 1050 !important;
+  overflow:visible !important;
+  background-size:contain !important;
+  background-position:center center !important;
+  background-repeat:no-repeat !important;
+  background-color:#07151d !important;
+}
+/* Role portraits and zodiac artwork must never use cover-cropping in MUSE. */
+body.muse-mode #intel img,
+body.muse-mode #musePrivatePanel img,
+body.muse-mode .muse-character-portrait {
+  width:auto !important;
+  max-width:100% !important;
+  height:auto !important;
+  max-height:100% !important;
+  object-fit:contain !important;
+  object-position:center center !important;
+}
+body.muse-mode .zodiac-art {
+  width:100% !important;
+  height:100% !important;
+  object-fit:contain !important;
+  object-position:center center !important;
+}
+/* At tablet widths retain the same three-column human layout, not a MUSE-only 2-column remix. */
+@media (max-width:900px) {
+  body.muse-mode #board > .cols {
+    grid-template-columns:minmax(0,3fr) minmax(0,5fr) minmax(0,4fr) !important;
+    grid-template-rows:minmax(0,1fr) !important;
+  }
+  body.muse-mode #colL,
+  body.muse-mode #colC,
+  body.muse-mode #colR {
+    grid-column:auto !important;
+    grid-row:auto !important;
+  }
+}
+/* Human mobile layout is a single column controlled by the same four board tabs. */
+@media (max-width:520px) {
+  body.muse-mode #home:not([hidden]) {
+    grid-template-columns:minmax(0,1fr) !important;
+    grid-template-rows:minmax(0,1fr) !important;
+  }
+  body.muse-mode #home #gPortrait {
+    width:min(100%, calc(25dvh * 960 / 1050)) !important;
+    max-width:100% !important;
+    height:auto !important;
+    aspect-ratio:960 / 1050 !important;
+    background-size:contain !important;
+  }
+  body.muse-mode #board > .cols {
+    grid-template-columns:minmax(0,1fr) !important;
+    grid-template-rows:auto !important;
+    height:auto !important;
+    overflow:visible !important;
+    align-items:start !important;
+  }
+  body.muse-mode #colL,
+  body.muse-mode #colC,
+  body.muse-mode #colR {
+    grid-column:auto !important;
+    grid-row:auto !important;
+  }
+  body.muse-mode #board[data-tab="table"] #colL,
+  body.muse-mode #board[data-tab="table"] #colR,
+  body.muse-mode #board[data-tab="markers"] #colC,
+  body.muse-mode #board[data-tab="markers"] #colR,
+  body.muse-mode #board[data-tab="votes"] #colC,
+  body.muse-mode #board[data-tab="votes"] #colR,
+  body.muse-mode #board[data-tab="speech"] #colL,
+  body.muse-mode #board[data-tab="speech"] #colC { display:none !important; }
+}
+
+@media (max-width:1023px) {
+  body.muse-mode #home:not([hidden]) {
+    grid-template-columns:minmax(0,1fr) !important;
+    grid-template-rows:auto auto !important;
+    align-content:start !important;
+    overflow-x:hidden !important;
+    overflow-y:auto !important;
+  }
+  body.muse-mode #home > .panel,
+  body.muse-mode #home > .col,
+  body.muse-mode #home > .col > .panel {
+    max-height:none !important;
+    overflow:visible !important;
+  }
+  body.muse-mode #home > .col { grid-template-rows:auto auto auto !important; }
+  body.muse-mode #home #gPortrait { width:min(100%,calc(28dvh * 960 / 1050)) !important; }
+}
