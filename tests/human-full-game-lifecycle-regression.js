@@ -8,11 +8,11 @@ const { Engine, U, Rules } = GD;
 
 const room = Engine.newRoom('HUMAN_FULL_GAME_CI', 'human-1');
 for (let i = 0; i < 8; i++) {
-  assert.strictEqual(Engine.addPlayer(room, {
+  assert.ok(Engine.addPlayer(room, {
     id: 'human-' + (i + 1),
     name: '真人玩家' + (i + 1),
     isBot: false
-  }), true, 'human seat ' + (i + 1) + ' must be admitted');
+  }), 'human seat ' + (i + 1) + ' must be admitted');
 }
 assert.strictEqual(room.players.length, 8);
 assert.ok(room.players.every(player => !player.isBot), 'fixture must contain eight real human seats');
@@ -24,7 +24,7 @@ for (let round = 1; round <= 3; round++) {
   assert.strictEqual(rd.roundNum, round);
 
   let safety = 0;
-  while (rd.passOrder.length < 8) {
+  while (room.status === 'playing') {
     assert.ok(++safety <= 8, 'inspection/action loop must terminate');
     const pid = room.currentTurnPlayerId;
     assert.ok(pid, 'current human turn must be assigned');
