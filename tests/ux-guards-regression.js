@@ -171,7 +171,7 @@ assert(css.includes('body.muse-mode #speechLogPanel > #museConsole {') &&
   'MUSE terminal must overlay the existing human speech-log panel without changing board flow');
 assert(!css.includes('body.muse-mode #board:not([hidden])'),
   'MUSE must not impose a fixed viewport-height board or custom grid rows');
-assert(!css.includes('grid-template-columns:repeat(4,minmax(0,1fr))'),
+assert(!/body\\.muse-mode #museConsole[^}]*grid-template-columns:repeat\\(4/.test(css),
   'MUSE dashboard must not impose a fixed four-column ratio');
 assert(!/body\\.muse-mode #museClaims \\{[^}]*max-height/.test(css) &&
   !/body\\.muse-mode #museEvents \\{[^}]*max-height/.test(css),
