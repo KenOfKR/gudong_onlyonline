@@ -25,4 +25,4 @@ assert.match(gate,/room\.status !== 'discussion'/);
 assert.match(gate,/room\.currentSpeakerId/);
 assert.equal((speech.match(/document\.body\.classList\.contains\('muse-mode'\)/g)||[]).length>=3,true,'extra live speech guard must be MUSE-scoped only');
 assert.match(speech,/if \(!myTurn \|\| !me \|\| !room\) return UI\.toast\('還沒輪到您發言'/,'human send path must retain its original local turn guard');
-console.log('v10.12.1 version mismatch and MUSE Firebase error classification regression: PASS');
+console.log('v10.12.2 version mismatch and MUSE Firebase error classification regression: PASS');
