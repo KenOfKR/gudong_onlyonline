@@ -33,7 +33,9 @@
       return;
     }
     const frameKey = Contract.frameKey(room, me.id);
-    const checked = scan(form.publicText, room, me, true);
+    const safePublicText = Contract.maskPrivateText(form.publicText, privateTerms(me));
+    if (safePublicText !== form.publicText) UI.toast('公開前已自動遮蔽本人私密字詞。', 'warn');
+    const checked = scan(safePublicText, room, me, true);
     if (!checked.ok) {
       UI.toast('MUSE 陳詞硬性阻擋：' + checked.blockers.join('、'), 'warn');
       return;
@@ -48,7 +50,7 @@
     locked = true;
     if (button) button.disabled = true;
     try {
-      const ok = await Net.act(r => Engine.speak(r, me.id, { text:form.publicText, source:'human' }));
+      const ok = await Net.act(r => Engine.speak(r, me.id, { text:safePublicText, source:'human' }));
       if (ok) {
         ['museSpeechStep1','museSpeechStep2','museSpeechStep3','museSpeechStep4'].forEach(id => { const field=byId(id); if(field) field.value=''; });
         const preview = byId('museSpeechParsePreview');
