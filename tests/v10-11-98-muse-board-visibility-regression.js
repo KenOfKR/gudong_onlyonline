@@ -9,7 +9,7 @@ const start=home.indexOf('const applyMuseMode = enabled => {'),end=home.indexOf(
 assert(start>=0&&end>start,'mode applier must exist');
 const names=new Set(),body={classList:{toggle(n,v){v?names.add(n):names.delete(n)},remove(n){names.delete(n)},contains(n){return names.has(n)}}};
 const terminal={hidden:true},modeButton={textContent:'',setAttribute(){}},drawerButton={hidden:true},galleryToggle={hidden:true,textContent:'',setAttribute(){}};
-const document={body,querySelectorAll(){return []}};
+const document={title:'古董局中局',documentElement:{dataset:{}},body,querySelectorAll(){return []}};
 vm.runInNewContext(home.slice(start,end)+'\napplyMuseMode(true);',{document,GD:{store:{get(){return ''}}},UI:{on(){},setGalleryAutoPlayPaused(){return false},isGalleryAutoPlayPaused(){return false},byId(id){return id==='museConsole'?terminal:id==='btnMuseMode'?modeButton:id==='museConsoleToggle'?drawerButton:id==='museGalleryToggle'?galleryToggle:null}}});
 assert.equal(names.has('muse-mode'),true);assert.equal(terminal.hidden,true,'MUSE drawer starts closed and cannot insert a room row');
 assert.equal(galleryToggle.hidden,false,'MUSE lobby pause control is visible in MUSE mode');assert.equal(galleryToggle.textContent,'暫停輪播');
