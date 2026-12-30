@@ -2077,3 +2077,23 @@ body.muse-mode #board:not([hidden]) > .cols .panel { border-width:3px !important
 @media (min-width:961px) {
   body.muse-mode #board:not([hidden]) #colC { transform:translateY(6px) !important; }
 }
+
+/* The MUSE dashboard's own cards follow the same human room column proportions and breakpoints. */
+body.muse-mode #museConsole .muse-grid {
+  grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1fr) !important;
+  grid-template-rows:none !important;
+  gap:14px !important;
+  height:auto !important;
+  max-height:none !important;
+  overflow:visible !important;
+}
+@media (max-width:960px) {
+  body.muse-mode #museConsole .muse-grid {
+    grid-template-columns:minmax(0,1fr) !important;
+    grid-template-rows:none !important;
+    gap:12px !important;
+  }
+}
+@media (max-width:520px) {
+  body.muse-mode #museConsole .muse-grid { gap:6px !important; }
+}
