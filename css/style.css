@@ -1854,7 +1854,7 @@ body.muse-mode #speechLogPanel { position:relative !important; }
 body.muse-mode #speechLogPanel > .panel-h,
 body.muse-mode #speechLogPanel > #speechBody { visibility:hidden !important; }
 body.muse-mode #speechLogPanel > #museConsole {
-  display:flex !important;
+  display:block !important;
   position:absolute !important;
   inset:0 !important;
   box-sizing:border-box !important;
