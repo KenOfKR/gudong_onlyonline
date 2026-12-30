@@ -170,7 +170,7 @@ function compare(a,b,label){
         const edgeElements=Object.fromEntries(names.map(n=>[n,requiredElement('.muse-frame-'+n,root)]));
         const cornerNames=names;
         const corners=cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(edgeElements[n],'::'+p).content));
-        const cornerAnimations=cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(root.querySelector('.muse-frame-'+n),'::'+p).animationName));
+        const cornerAnimations=cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(edgeElements[n],'::'+p).animationName));
         const rootRect=root.getBoundingClientRect(),headerBottom=requiredElement('header.top').getBoundingClientRect().bottom,topEdge=edgeElements.top,statusTodo=requiredElement('#museConsoleToggle .muse-status-todo');
         return {visible:getComputedStyle(root).display!=='none',top:Math.round(rootRect.top),headerBottom:Math.round(headerBottom),turnAnimation:getComputedStyle(topEdge).animationName,statusTodoAnimation:getComputedStyle(statusTodo).animationName,turnColor:getComputedStyle(topEdge).color,cornerColors:cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(edgeElements[n],'::'+p).color)),cornerAnimations,corners,edges:Object.fromEntries(names.map(n=>{
           const el=edgeElements[n],r=el.getBoundingClientRect(),cs=getComputedStyle(el);
