@@ -451,7 +451,7 @@ service cloud.firestore {
       }
       function roomServerFieldsUnchanged() {
         return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason'
+          'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason', 'appVersion'
         ]);
       }
       // Legacy gudong_online uses room_<four digits>; room 8888 uses active_room.
