@@ -1225,7 +1225,7 @@ body.muse-mode .muse-frame-right::after { content:"MUSE!@#$"; right:0; bottom:0;
 body.muse-mode .muse-frame-top { top:0; left:0; right:0; height:16px; padding-inline:48px; }
 body.muse-mode .muse-frame-bottom { bottom:0; left:0; right:0; height:16px; padding-inline:48px; }
 body.muse-mode .muse-frame-left { left:0; top:0; bottom:0; width:16px; padding-block:48px; writing-mode:vertical-lr; text-orientation:upright; transform:none; }
-body.muse-mode .muse-frame-right { right:0; top:0; bottom:0; width:16px; padding-block:48px; writing-mode:vertical-rl; }
+body.muse-mode .muse-frame-right { right:0; top:0; bottom:0; width:16px; padding-block:48px; writing-mode:vertical-rl; text-orientation:upright; }
 body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame::before,
 body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge,
 body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge::before,
