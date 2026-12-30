@@ -43,15 +43,23 @@ test('MUSE server projection is a strict public whitelist and never exposes seal
     }]
   };
   const view = __test.musePublicProjection(room, 'p_a');
-  assert.equal(view.viewer.id, 'p_a');
+  assert.equal(view.viewer, undefined, 'public projection must not expose a viewer identity object');
   assert.equal(view.seats.length, 8);
+  assert.equal(view.seats[0].seat, 1);
+  assert.equal(view.seats[0].id, undefined, 'public seat must not expose player id');
   assert.equal(view.beasts.length, 2);
   assert.equal(view.beasts[0].isReal, undefined);
-  assert.equal(view.speeches[0].claims[0].claim, '宣稱真');
+  assert.equal(view.beasts[0].opened, undefined, 'public beast flow must not reveal sealed opened state');
+  assert.equal(view.speeches[0].speakerId, undefined, 'public speech must not expose player identity');
+  assert.equal(view.speeches[0].text, '公開陳詞');
+  assert.equal(view.currentTurnPlayerId, undefined);
+  assert.equal(view.currentSpeakerId, undefined);
   assert.equal(view.votes, undefined);
   assert.equal(view.voteAudit, undefined);
-  assert.equal(JSON.stringify(view).includes('private-ballot'), false);
-  assert.equal(JSON.stringify(view).includes('secret-teammate'), false);
+  const serialized = JSON.stringify(view);
+  for (const secret of ['private-ballot','secret-teammate','uid_a','p_a','p_b','許願','老朝奉','inspectionHistory','turnLogs']) {
+    assert.equal(serialized.includes(secret), false, 'public projection leaked ' + secret);
+  }
   assert.throws(() => __test.musePublicProjection({ ...room, players: [{ ...room.players[0], isBot: true }, room.players[1]] }, 'p_a'), /真人座位/);
 });
 
