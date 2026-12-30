@@ -1121,7 +1121,7 @@ body.muse-mode { background: #07111a; color: #d6f8f4; }
 body.muse-mode::before { content:""; position:fixed; inset:0; pointer-events:none; z-index:0; opacity:.16; background-image:linear-gradient(90deg,transparent 49%,#28d7c2 50%,transparent 51%),linear-gradient(0deg,transparent 49%,#28d7c2 50%,transparent 51%); background-size:42px 42px; mask-image:radial-gradient(ellipse at center,#000,transparent 85%); }
 body.muse-mode .top, body.muse-mode #home, body.muse-mode #board { position:relative; z-index:1; }
 body.muse-mode .top { background:rgba(7,20,29,.94); color:#d6f8f4; box-shadow:0 0 0 1px rgba(41,224,201,.12),0 0 18px rgba(22,201,181,.08); }
-body.muse-mode .panel { background:rgba(7,20,29,.94); color:#d6f8f4; border:3px solid #1e807b; box-shadow:0 0 0 1px rgba(41,224,201,.12),0 0 18px rgba(22,201,181,.08); }
+body.muse-mode .panel { background:rgba(7,20,29,.94); color:#d6f8f4; border:1px solid #1e807b; box-shadow:0 0 0 1px rgba(41,224,201,.12),0 0 18px rgba(22,201,181,.08); }
 body.muse-mode .top::after, body.muse-mode #board::after { content:"MUSE!@#$MUSE%^&*MUSE!@#$MUSE%^&*"; display:block; position:absolute; left:0; right:0; bottom:-11px; overflow:hidden; white-space:nowrap; color:#41dcca; font:700 9px/1 monospace; letter-spacing:3px; opacity:.8; text-align:center; pointer-events:none; }
 body.muse-mode .btn { background:#102a35; color:#bdfaf1; border:1px solid #268e86; }
 body.muse-mode .btn.red, body.muse-mode .btn.gold { background:#123d42; color:#e5fffb; border-color:#3bdac5; }
@@ -1172,7 +1172,7 @@ body.muse-mode header.top { isolation:isolate; }
 body.muse-mode header.top {
   background:linear-gradient(100deg,#071923,#0c2935 55%,#071923) !important;
   color:var(--muse-text) !important;
-  border-bottom:4px solid var(--muse-line-bright) !important;
+  border-bottom:2px solid var(--muse-line-bright) !important;
   box-shadow:0 5px 24px rgba(0,0,0,.45),0 1px 14px rgba(48,220,200,.16) !important;
 }
 body.muse-mode header.top h1,
@@ -1533,7 +1533,7 @@ body.muse-mode .muse-frame-right {
 body.muse-mode .muse-frame-left { left:4px; transform:rotate(180deg); }
 body.muse-mode .muse-frame-right { right:4px; }
 body.muse-mode #board::after { content:none !important; display:none !important; }
-body.muse-mode header.top { padding-top:8px; }
+body.muse-mode:has(#home:not([hidden])) header.top { padding-top:22px; }
 body.muse-mode #board { padding-inline:24px; padding-bottom:30px; }
 body.muse-mode .muse-console,
 body.muse-mode .muse-grid,
@@ -1563,7 +1563,7 @@ body.muse-mode #board textarea { max-width:100%; }
 @media (max-width:900px) {
 }
 @media (max-width:700px) {
-  body.muse-mode header.top { padding-top:8px; }
+  body.muse-mode:has(#home:not([hidden])) header.top { padding-top:22px; }
   body.muse-mode #board { padding-inline:24px; padding-bottom:30px; }
   body.muse-mode .muse-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   body.muse-mode .muse-action-strip { grid-template-columns:repeat(2,minmax(0,1fr)); }
@@ -1940,6 +1940,13 @@ body.muse-mode .zodiac-art {
 /* v10.11.101 — the room itself uses the exact human-mode flow and breakpoints.
    MUSE console is placed after .cols in the document, so it cannot steal room rows. */
 body.muse-mode {
+  height:100vh !important;
+  height:100dvh !important;
+  min-height:0 !important;
+  overflow:hidden !important;
+  overscroll-behavior:none !important;
+}
+body.muse-mode:has(#board:not([hidden])) {
   height:auto !important;
   min-height:100vh !important;
   min-height:100dvh !important;
@@ -2028,17 +2035,29 @@ body.muse-mode #museConsole .muse-cell {
 }
 
 /* MUSE room parity: retain human panel border thickness and responsive room padding. */
-body.muse-mode #board:not([hidden]) { padding:16px 24px 30px !important; }
-body.muse-mode header.top { padding:8px 14px !important; }
-body.muse-mode .panel { border-width:3px !important; }
+body.muse-mode:has(#board:not([hidden])) #board:not([hidden]) { padding:16px 24px 30px !important; }
+body.muse-mode:has(#board:not([hidden])) header.top { min-height:initial !important; height:auto !important; padding:8px 14px !important; gap:8px !important; overflow:visible !important; border-bottom-width:4px !important; }
+body.muse-mode:has(#board:not([hidden])) .panel { border-width:3px !important; }
 @media (max-width:700px) {
-  body.muse-mode #board:not([hidden]) { padding:16px 24px 30px !important; }
-  body.muse-mode header.top { padding:8px 14px !important; }
+  body.muse-mode:has(#board:not([hidden])) #board:not([hidden]) { padding:16px 24px 30px !important; }
+  body.muse-mode:has(#board:not([hidden])) header.top { min-height:initial !important; height:auto !important; padding:8px 14px !important; overflow:visible !important; }
 }
 @media (max-width:520px) {
-  body.muse-mode #board:not([hidden]) { padding:6px 8px 132px !important; }
+  body.muse-mode:has(#board:not([hidden])) #board:not([hidden]) { padding:6px 8px 132px !important; }
 }
 
 body.muse-mode:not(.muse-private-open) #intel { visibility:hidden !important; }
 body.muse-mode #museConsole .muse-grid { font-size:14px !important; }
 body.muse-mode #museSeats { font-size:14px !important; }
+
+/* Keep the pre-existing compact fixed MUSE lobby; only the in-room state switches to human flow. */
+body.muse-mode:has(#home:not([hidden])) header.top {
+  min-height:0 !important;
+  height:clamp(42px,6.2dvh,58px) !important;
+  padding:3px 14px !important;
+  gap:8px !important;
+  overflow:hidden !important;
+}
+body.muse-mode:has(#home:not([hidden])) header.top h1 { font-size:clamp(14px,1.35vw,19px) !important; margin:0 !important; }
+body.muse-mode:has(#home:not([hidden])) header.top .sub { display:none !important; }
+body.muse-mode:has(#home:not([hidden])) header.top .btn { min-height:30px !important; padding:4px 8px !important; font-size:clamp(10px,.8vw,12px) !important; }
