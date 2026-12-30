@@ -1119,7 +1119,6 @@ header.top .font-btn { white-space:nowrap; }
 /* MUSE terminal skin — visual-only mode; game state and network protocol remain unchanged. */
 body.muse-mode { background: #07111a; color: #d6f8f4; }
 body.muse-mode::before { content:""; position:fixed; inset:0; pointer-events:none; z-index:0; opacity:.16; background-image:linear-gradient(90deg,transparent 49%,#28d7c2 50%,transparent 51%),linear-gradient(0deg,transparent 49%,#28d7c2 50%,transparent 51%); background-size:42px 42px; mask-image:radial-gradient(ellipse at center,#000,transparent 85%); }
-body.muse-mode .top, body.muse-mode #home, body.muse-mode #board { position:relative; z-index:1; }
 body.muse-mode .top, body.muse-mode .panel { background:rgba(7,20,29,.94); color:#d6f8f4; border-color:#1e807b; box-shadow:0 0 0 1px rgba(41,224,201,.12),0 0 18px rgba(22,201,181,.08); }
 body.muse-mode .top::after, body.muse-mode #board::after { content:"MUSE!@#$MUSE%^&*MUSE!@#$MUSE%^&*"; display:block; position:absolute; left:0; right:0; bottom:-11px; overflow:hidden; white-space:nowrap; color:#41dcca; font:700 9px/1 monospace; letter-spacing:3px; opacity:.8; text-align:center; pointer-events:none; }
 body.muse-mode .btn { background:#102a35; color:#bdfaf1; border-color:#268e86; }
