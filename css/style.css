@@ -1234,7 +1234,7 @@ body.muse-mode .chain-marker-cancel,
 body.muse-mode .chain-personal-mark {
   color:#e5fffb !important;
   background:linear-gradient(145deg,#153b48,#0b2532) !important;
-  border:1px solid #3caaa0 !important;
+  border-color:#3caaa0 !important;
   box-shadow:0 2px 0 #041018,inset 0 0 0 1px rgba(117,255,235,.07) !important;
   text-shadow:none !important;
 }
