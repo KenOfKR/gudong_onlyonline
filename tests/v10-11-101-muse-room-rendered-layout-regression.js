@@ -144,9 +144,6 @@ function compare(human, muse) {
   try {
     for (const viewport of viewports) {
       const page = await browser.newPage({ viewport:{ width:viewport.width, height:viewport.height }, deviceScaleFactor:1 });
-      await page.addInitScript(() => {
-        try { Object.defineProperty(navigator, 'serviceWorker', { configurable:true, value:undefined }); } catch (_) {}
-      });
       await page.route('https://**/*', route => route.abort());
       await page.route('**/*.js*', route => route.abort());
       await page.goto('http://127.0.0.1:' + port + '/index.html', { waitUntil:'domcontentloaded' });
