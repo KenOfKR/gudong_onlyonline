@@ -1376,15 +1376,11 @@ body.muse-mode .muse-speech-preview{white-space:pre-wrap;overflow-wrap:anywhere;
 body.muse-mode #museTerminalStatus { min-height:48px; box-sizing:border-box; align-items:center; }
 body.muse-mode .muse-terminal-grid {
   grid-template-columns:minmax(0,45fr) minmax(0,30fr) minmax(0,25fr);
-  grid-template-areas:"seats flow ops" "speech claims r3";
   align-items:start;
 }
-body.muse-mode .muse-terminal-seats-cell { grid-area:seats; }
-body.muse-mode .muse-terminal-flow-cell { grid-area:flow; }
-body.muse-mode .muse-terminal-claims-cell { grid-area:claims; }
-body.muse-mode .muse-terminal-speech-cell { grid-area:speech; }
-body.muse-mode .muse-terminal-r3-cell { grid-area:r3; }
-body.muse-mode .muse-terminal-ops-cell { grid-area:ops; }
+body.muse-mode .muse-terminal-left { grid-column:1; display:grid; grid-template-rows:auto auto; gap:6px; min-width:0; }
+body.muse-mode .muse-terminal-center { grid-column:2; min-width:0; }
+body.muse-mode .muse-terminal-right { grid-column:3; display:grid; grid-template-rows:auto auto auto; gap:6px; min-width:0; }
 body.muse-mode .muse-terminal-seat-list { grid-template-columns:repeat(2,minmax(0,1fr)); }
 body.muse-mode .muse-terminal-seat-list li[data-muse-seat] { cursor:pointer; }
 body.muse-mode .muse-terminal-seat-list li[data-muse-seat]:hover { background:rgba(42,203,185,.16); }
@@ -1399,7 +1395,10 @@ body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-bottom { 
 body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-left,
 body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-right { width:8px; }
 @media (max-width:1200px) and (min-width:961px) {
-  body.muse-mode .muse-terminal-grid { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-areas:"seats flow" "speech ops" "claims r3"; }
+  body.muse-mode .muse-terminal-grid { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+  body.muse-mode .muse-terminal-left { grid-column:1; }
+  body.muse-mode .muse-terminal-center { grid-column:2; }
+  body.muse-mode .muse-terminal-right { grid-column:1 / -1; grid-template-columns:repeat(3,minmax(0,1fr)); grid-template-rows:auto; }
 }
 
 body.muse-mode #museR3GateStatus[data-blocked="1"] { display:block; padding:5px 7px; color:#fff; background:#74191e; border:1px solid #ff5757; font-weight:900; }
