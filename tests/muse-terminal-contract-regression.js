@@ -26,7 +26,8 @@ assert.match(speechSource,/const ids = \['museSpeechStep1','museSpeechStep2','mu
 assert.match(speechSource,/Contract\.maskPrivateText\(form\.publicText, privateTerms\(me\)\)/,'MUSE private words must be masked before public speech');
 assert.match(speechSource,/if \(form\.missing\.length\)/,'MUSE speech must hard-block missing four fields');
 assert.match(speechSource,/缺項：' \+ form\.missing\.join/,'MUSE speech must name every missing field');
-assert.match(speechSource,/slice\(0,3\)\.join\('。'\)/,'fourth field must remain internal and public speech is three natural sentences');
+assert.match(speechSource,/const publicParts = values\.slice\(0,3\)/,'only the first three fields may be selected for public speech');
+assert.match(speechSource,/publicParts\.join\('。'\)/,'the three public fields must be joined into natural sentences');
 assert.match(speechSource,/window\.confirm/,'important MUSE speech action requires second confirmation');
 assert.match(speechSource,/Contract\.frameKey/,'MUSE speech action must reject stale frame keys');
 assert.match(speechSource,/Net\.act\(r => Engine\.speak/,'MUSE speech must use server-confirmed existing action path');
