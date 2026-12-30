@@ -125,7 +125,10 @@ function assertSameGeometry(human, muse, label) {
     { width:1024, height:768, tabs:['table'] },
     { width:961, height:768, tabs:['table'] },
     { width:960, height:800, tabs:['table','speech'] },
+    { width:900, height:800, tabs:['table','speech'] },
+    { width:700, height:900, tabs:['table','speech'] },
     { width:768, height:1024, tabs:['table','speech'] },
+    { width:521, height:844, tabs:['table','speech'] },
     { width:520, height:844, tabs:['table','speech'] },
     { width:390, height:844, tabs:['table','speech'] },
     { width:320, height:720, tabs:['table','speech'] }
