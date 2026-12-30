@@ -30,7 +30,8 @@ assert.match(home,/setMuseLegacySpeechControlsBlocked\(true\)/,'legacy speech co
 
 assert.match(muse,/if \(!isMuse\(\)\) return/);
 assert.match(muse,/form\.missing\.length/);
-assert.match(muse,/slice\(0,3\)\.join\('。'\)/);
+assert.match(muse,/const publicParts = values\.slice\(0,3\)/);
+assert.match(muse,/publicParts\.join\('。'\)/);
 assert.match(muse,/Contract\.maskPrivateText\(form\.publicText, privateTerms\(me\)\)/);
 assert.match(muse,/function resultMismatch/);
 assert.match(muse,/resultMismatch:resultMismatch\(text,room,me\)/);
