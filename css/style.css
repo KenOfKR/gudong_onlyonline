@@ -1344,47 +1344,6 @@ body.muse-mode .muse-action-strip .muse-rules strong { color:#fff4bd !important;
 }
 
  
-/* MUSE full-perimeter repeating identity frame */
-body.muse-mode #board .muse-frame {
-  position:fixed; inset:3px; z-index:80; pointer-events:none;
-  color:#79f7e5; text-shadow:0 0 7px rgba(64,235,213,.75),0 0 14px rgba(64,235,213,.35);
-  font:900 10px/1 ui-monospace,Consolas,monospace; letter-spacing:2px;
-}
-body.muse-mode #board .muse-frame::before {
-  content:""; position:absolute; inset:0; border:2px solid rgba(92,245,224,.88);
-  box-shadow:inset 0 0 12px rgba(64,235,213,.22),0 0 12px rgba(64,235,213,.28);
-}
-body.muse-mode .muse-frame-edge { position:absolute; display:block; overflow:hidden; white-space:nowrap; }
-body.muse-mode .muse-frame-top { top:3px; left:22px; right:22px; height:15px; text-align:center; }
-body.muse-mode .muse-frame-bottom { bottom:3px; left:22px; right:22px; height:15px; text-align:center; transform:rotate(180deg); }
-body.muse-mode .muse-frame-left,
-body.muse-mode .muse-frame-right {
-  top:22px; bottom:22px; width:14px; writing-mode:vertical-rl; text-align:center;
-}
-body.muse-mode .muse-frame-left { left:4px; transform:rotate(180deg); }
-body.muse-mode .muse-frame-right { right:4px; }
-body.muse-mode #board[data-my-turn="1"] .muse-frame {
-  color:#ff3434; text-shadow:0 0 5px #ff1717,0 0 13px rgba(255,0,0,.95);
-  animation:museTurnRedAlert .48s steps(2,end) infinite;
-}
-body.muse-mode #board[data-my-turn="1"] .muse-frame::before {
-  border-color:#ff3434; box-shadow:inset 0 0 18px rgba(255,0,0,.35),0 0 20px rgba(255,0,0,.85);
-}
-@keyframes museTurnRedAlert {
-  0%,100% { opacity:1; filter:brightness(1.25); }
-  50% { opacity:.42; filter:brightness(.75); }
-}
-body.muse-mode #board[data-my-turn="1"] .muse-action-strip {
-  border-color:#ff3434; border-left-color:#ff3434;
-  box-shadow:0 0 10px rgba(255,0,0,.85),0 0 24px rgba(255,0,0,.45);
-  animation:museTurnRedAlert .48s steps(2,end) infinite;
-}
-@media (prefers-reduced-motion:reduce) {
-  body.muse-mode #board[data-my-turn="1"] .muse-frame,
-  body.muse-mode #board[data-my-turn="1"] .muse-action-strip { animation:none !important; }
-}
-
- 
 /* MUSE per-human-speech annotations */
 body.muse-mode .muse-claim-entry {
   margin:7px 0; padding:9px 10px; border:1px solid rgba(121,245,223,.35);
@@ -1414,7 +1373,7 @@ body.muse-mode .muse-speech-bot { margin-top:4px; color:#9ab0b5; font-size:10px;
 body.muse-mode #museClaims { max-height: min(62vh, 720px); overflow-y:auto; padding-right:4px; }
 
 
-/* v10.11.92 MUSE complete high-contrast skin: every hint, card, table and overlay. */
+/* v10.11.93 MUSE complete high-contrast skin: every hint, card, table and overlay. */
 body.muse-mode,
 body.muse-mode #home,
 body.muse-mode #board {
@@ -1531,3 +1490,134 @@ body.muse-mode #board[data-my-turn="1"] .muse-frame-edge {
 @media (prefers-reduced-motion:reduce) {
   body.muse-mode #board[data-my-turn="1"] .muse-frame-edge { animation:none !important; }
 }
+
+
+/* v10.11.93 MUSE layout hardening: viewport-only frame, stable scroll regions, responsive controls. */
+.muse-frame { display:none; }
+body.muse-mode .muse-frame {
+  position:fixed !important;
+  inset: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+  z-index:10000;
+  display:block;
+  pointer-events:none !important;
+  user-select:none;
+  -webkit-user-select:none;
+  color:#79f7e5;
+  text-shadow:0 0 7px rgba(64,235,213,.75),0 0 14px rgba(64,235,213,.35);
+  font:900 10px/1 ui-monospace,Consolas,monospace;
+  letter-spacing:2px;
+  contain:layout paint;
+}
+body.muse-mode .muse-frame::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  border:2px solid rgba(92,245,224,.88);
+  box-shadow:inset 0 0 12px rgba(64,235,213,.22),0 0 12px rgba(64,235,213,.28);
+  pointer-events:none;
+}
+body.muse-mode .muse-frame-edge {
+  position:absolute;
+  display:block;
+  overflow:hidden;
+  white-space:nowrap;
+  pointer-events:none !important;
+}
+body.muse-mode .muse-frame-top { top:3px; left:22px; right:22px; height:14px; text-align:center; }
+body.muse-mode .muse-frame-bottom { bottom:3px; left:22px; right:22px; height:14px; text-align:center; transform:rotate(180deg); }
+body.muse-mode .muse-frame-left,
+body.muse-mode .muse-frame-right {
+  top:22px; bottom:22px; width:13px;
+  writing-mode:vertical-rl; text-align:center;
+}
+body.muse-mode .muse-frame-left { left:4px; transform:rotate(180deg); }
+body.muse-mode .muse-frame-right { right:4px; }
+body.muse-mode #board::after { content:none !important; display:none !important; }
+body.muse-mode header.top { padding-top:22px; }
+body.muse-mode #board { padding-inline:24px; padding-bottom:34px; }
+body.muse-mode .muse-console,
+body.muse-mode .muse-grid,
+body.muse-mode .muse-cell { min-width:0; max-width:100%; }
+body.muse-mode .muse-action-strip {
+  position:relative !important;
+  top:auto !important;
+  z-index:auto !important;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:stretch;
+}
+body.muse-mode .muse-action-strip > div { min-width:0; overflow-wrap:anywhere; }
+body.muse-mode #museClaims {
+  box-sizing:border-box;
+  width:100%;
+  max-height:clamp(220px,56vh,560px);
+  overflow-x:hidden;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+  -webkit-overflow-scrolling:touch;
+}
+body.muse-mode #museClaims .muse-claim-entry { min-width:0; overflow-wrap:anywhere; }
+body.muse-mode #museClaims textarea { min-width:0; max-width:100%; }
+body.muse-mode #museEvents {
+  max-height:min(32vh,260px);
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+}
+body.muse-mode #board .cols,
+body.muse-mode #board .col,
+body.muse-mode #board .panel { min-width:0; }
+body.muse-mode #board button,
+body.muse-mode #board input,
+body.muse-mode #board select,
+body.muse-mode #board textarea { max-width:100%; }
+@media (max-width:900px) {
+  body.muse-mode .muse-action-strip { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:700px) {
+  body.muse-mode header.top { padding-top:22px; }
+  body.muse-mode #board { padding-inline:22px; padding-bottom:34px; }
+  body.muse-mode .muse-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  body.muse-mode .muse-action-strip { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media (max-width:520px) {
+  body.muse-mode .muse-grid { grid-template-columns:minmax(0,1fr); }
+  body.muse-mode .muse-action-strip { grid-template-columns:minmax(0,1fr); }
+  body.muse-mode .muse-action-strip .muse-rules { grid-column:auto; }
+  body.muse-mode .muse-action-strip > div { border-right:0; border-bottom:1px solid rgba(153,255,237,.25); }
+  body.muse-mode .muse-action-strip > div:last-child { border-bottom:0; }
+  body.muse-mode .muse-frame-top,
+  body.muse-mode .muse-frame-bottom { left:17px; right:17px; letter-spacing:1px; }
+  body.muse-mode .muse-frame-left,
+  body.muse-mode .muse-frame-right { width:11px; }
+  body.muse-mode #museClaims { max-height:48vh; }
+  body.muse-mode #museEvents { max-height:28vh; }
+}
+@media (prefers-reduced-motion:reduce) {
+  body.muse-mode #board[data-my-turn="1"] .muse-frame,
+  body.muse-mode #board[data-my-turn="1"] .muse-frame-edge,
+  body.muse-mode #board[data-my-turn="1"] .muse-action-strip { animation:none !important; }
+}
+
+/* Keep the turn alert attached to the viewport-level frame after it is moved out of #board. */
+body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame,
+body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge {
+  color:#ff3434 !important;
+  text-shadow:0 0 5px #ff1717,0 0 13px rgba(255,0,0,.95) !important;
+  animation:museTurnRedAlert .48s steps(2,end) infinite;
+}
+body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame::before {
+  border-color:#ff3434;
+  box-shadow:inset 0 0 18px rgba(255,0,0,.35),0 0 20px rgba(255,0,0,.85);
+}
+
+/* v10.11.93 final MUSE stability pass: prevent scroll anchoring/layout jumps. */
+body.muse-mode #board,
+body.muse-mode .muse-console,
+body.muse-mode .muse-grid,
+body.muse-mode .muse-cell,
+body.muse-mode .muse-action-strip { overflow-anchor:none; }
+body.muse-mode .muse-console { position:relative !important; top:auto !important; transform:none !important; overflow:visible; contain:layout style; }
+body.muse-mode .muse-cell { position:relative !important; top:auto !important; transform:none !important; overflow-anchor:none; }
+body.muse-mode #museClaims,
+body.muse-mode #museEvents { overscroll-behavior-y:contain; scrollbar-gutter:stable both-edges; overflow-x:hidden; }

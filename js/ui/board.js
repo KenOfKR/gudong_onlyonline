@@ -625,30 +625,14 @@
       player && !player.isBot && String(player.id || '') === String(transferRequest.playerId) &&
       String(player.authUid || '') === String(transferRequest.authUid)
     ) : null;
-    const ownTransferRequest = !!(transferTarget && me &&
-      String(transferTarget.id) === String(me.id));
-    const claimHostHtml = canClaimHost
-      ? (transferRequestFresh
-        ? ' <span class="xs" style="margin-left:8px;color:#92400e">已有接任申請等待房主處理</span>'
-        : ' <button type="button" class="btn gold" data-act="claim-host" style="margin-left:8px;padding:3px 9px;font-size:11px">申請接任房主</button>')
+    const claimHostHtml = canClaimHost && !transferRequestFresh
+      ? ' <button type="button" class="btn gold" data-act="claim-host" style="margin-left:8px;padding:3px 9px;font-size:11px">申請接任房主</button>'
       : '';
     const acceptHostTransferHtml = isTrustedCoordinator && transferTarget
       ? ' <button type="button" class="btn gold" data-act="accept-host-transfer" style="margin-left:8px;padding:3px 9px;font-size:11px">同意 ' + U.esc(transferTarget.name || '玩家') + ' 接任</button><button type="button" class="btn red" data-act="reject-host-transfer" style="margin-left:5px;padding:3px 9px;font-size:11px">拒絕</button>'
       : '';
-    const hostDecision = room.hostTransferDecision && me &&
-      String(room.hostTransferDecision.playerId || '') === String(me.id || '') &&
-      Date.now() - Number(room.hostTransferDecision.updatedAt || 0) <= 120000
-      ? room.hostTransferDecision : null;
-    const ownRequestHtml = ownTransferRequest && !isTrustedCoordinator
-      ? ' <span class="xs" style="margin-left:8px;color:#92400e">接任申請已送出，等待房主確認</span>'
-      : hostDecision && hostDecision.status === 'rejected'
-        ? ' <span class="xs" style="margin-left:8px;color:#b91c1c">接任申請已遭拒絕</span>'
-        : hostDecision && hostDecision.status === 'approved'
-          ? ' <span class="xs" style="margin-left:8px;color:#166534">房主已同意，正在同步授權</span>'
-          : '';
     const currentHost = (room.players || []).find(player =>
       player && !player.isBot && String(player.id || '') === String(room.hostId || ''));
-    const hostNameText = currentHost ? `・房主：${U.esc(currentHost.name || '未命名')}` : '';
     const lobbyWanderText = lobbyWanderers
       .map(spectator => `・${U.esc(spectator.name || '玩家')}在大廳遊蕩`).join('');
     const awayPlayers = (room.players || []).filter(player =>
@@ -662,7 +646,7 @@
       legacyAwayNames.length ? `・暫離／狀態待確認：${legacyAwayNames.join('、')}` : ''
     ].filter(Boolean).join('');
     const seatDecisionHtml = Net.mode() === 'online' ? renderSeatDecision(room.roomId) : '';
-    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${hostNameText}${awayText}${lobbyWanderText}${specHtml}${ownSpectatorBadge}${claimHostHtml}${acceptHostTransferHtml}${ownRequestHtml}${seatDecisionHtml}`);
+    UI.html('bRoom', `房號 ${room.roomId}${Net.mode() === 'online' ? '・連線' : '・單人'}${awayText}${lobbyWanderText}${specHtml}${ownSpectatorBadge}${claimHostHtml}${acceptHostTransferHtml}${seatDecisionHtml}`);
 
     const onlineLobby = Net.mode() === 'online' || String(room.mode || '').toLowerCase() === 'online';
     UI.byId('board').dataset.onlineLobby = onlineLobby ? '1' : '0';
@@ -689,7 +673,7 @@
       ? '等待真人入座'
       : (rd ? `第 ${rd.roundNum} 回合` : '大廳準備中'));
     UI.text('bPhase', onlineLobby && room.status === 'waiting'
-      ? `真人 ${lobbyHumans}/8・空席 ${lobbyVacancies}・暫離 ${lobbyAway}・電腦 ${lobbyBots}`
+      ? ''
       : vacancyPaused ? '⛔ 空位待真人接手，整局暫停' : (PHASE[room.status] || ''));
     const canStartRoom = !onlineLobby ||
       (!!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room) &&
@@ -897,7 +881,7 @@
             String(backup.id || '') !== String(room.hostId || '');
           const repairControl = canRepair
             ? `<button type="button" class="btn red gd-kick-btn" data-kick-id="${U.esc(backup.id)}" title="從安全快照修復並釋出此空席" style="position:absolute;bottom:-18px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 7px;font-size:10px;z-index:32">修復空席</button>`
-            : '<span style="position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:2px 7px;font-size:10px;z-index:32;background:#fff;color:#92400e;border:1px solid #d97706">待房主修復</span>';
+            : '';
           seats += `<div class="seat empty" style="left:${left}%;top:${top}%"><div class="chip" style="background:${backupColor.hex};color:${backupColor.text};border-color:${backupColor.hex}"><small>${U.esc(backupColor.short || backupColor.name)}</small></div><span class="seat-state-label is-empty">空</span>${repairControl}</div>`;
         } else if (room.status === 'waiting') {
           // A waiting room may legitimately have fewer than eight player rows.

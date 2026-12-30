@@ -122,7 +122,7 @@ assert(!/許願大家一起投|方震大家一起投/.test(speech),
 assert(!/btn jade" data-act="quick"/.test(speech), 'no green quick buttons left');
 assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: #fdf6e9; \}/.test(css), 'black button style must exist');
 
-assert.strictEqual(version, '10.11.92', 'VERSION.txt must match the integrated MUSE release');
+assert.strictEqual(version, '10.11.93', 'VERSION.txt must match the integrated MUSE release');
 const homeMuse = read('js/ui/home.js');
 assert(/我是 MUSE/.test(idx) && /我是人類/.test(homeMuse), 'MUSE mode must have both entry and human return controls');
 assert(/museConsole/.test(idx) && /renderMuseTerminal\(room, me, rd\)/.test(board), 'MUSE fixed terminal must render from current room state');
@@ -132,12 +132,12 @@ assert(/museTurnPulse/.test(css) && /data-my-turn/.test(css) && /MUSE!@#\$MUSE%\
 assert(/markerData = GD\.store\.get\(chainMarkKey\(room, markerOwner\)/.test(board), 'MUSE marker ledger must read the current user local marker data');
 
 assert(/id="museTurnWho"/.test(idx) && /id="museTurnPhase"/.test(idx) && /id="museTodoGate"/.test(idx), 'MUSE operator strip must expose current actor, phase and pending gate');
-assert(/muse-action-strip/.test(css) && /position:sticky/.test(css) && /#79f5df/.test(css), 'MUSE operator strip must remain fixed-position and high-contrast');
+assert(/muse-action-strip/.test(css) && /position:relative !important/.test(css) && /#79f5df/.test(css), 'MUSE operator strip must stay in normal flow and remain high-contrast');
 assert(/已知贗品：零票；沒把握：一票；R3：留意跳邊/.test(idx), 'MUSE strategy boundary reminders must remain visible');
 assert(/museTurnWho/.test(board) && /museTodoGate/.test(board) && /currentSpeakerId/.test(board), 'MUSE operator strip must resolve live turn owner and action gate');
 
 assert(/class="muse-frame"/.test(idx) && /muse-frame-top/.test(idx) && /muse-frame-right/.test(idx) && /muse-frame-bottom/.test(idx) && /muse-frame-left/.test(idx), 'MUSE frame must repeat the identity text along all four edges');
-assert(/#board\[data-my-turn="1"\] \.muse-frame/.test(css) && /color:#ff3434/.test(css) && /museTurnRedAlert/.test(css), 'MUSE active turn must flash red text around the full frame');
+assert(css.includes('body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame') && css.includes('color:#ff3434') && css.includes('museTurnRedAlert'), 'MUSE active turn must flash red text around the full frame');
 
 assert(/flatMap\(speechRound/.test(board) && /muse-speech-note:v1/.test(board) && /actorIsBot/.test(board) && /data-muse-speech-stance/.test(board), 'MUSE must render annotations for human speech entries and exclude bots');
 assert(/data-muse-speech-tag/.test(board) && /data-muse-speech-note/.test(board) && /宣稱/.test(board) && /嫌疑/.test(board) && /待核/.test(board), 'human speech annotations must support stance, claim, suspicion, pending-check tags and notes');
@@ -145,9 +145,38 @@ assert(/saveSpeechAnnotation/.test(home) && /gudong:muse-speech-note:v1:/.test(h
 assert(/muse-speech-annotation/.test(css) && /muse-claim-entry/.test(css), 'MUSE speech annotation controls must be styled and legible');
 
 
-assert(/v10\.11\.92 MUSE complete high-contrast skin/.test(css), 'MUSE theme must include the complete high-contrast pass');
+assert(css.includes('v10.11.93 MUSE complete high-contrast skin'), 'MUSE theme must include the complete high-contrast pass');
 assert(/#home :is\(\.mute,\.xs,\.sm,\.sub,\.hint,\.help,\.desc,\[class\*="hint"\],\[class\*="help"\]\)/.test(css), 'MUSE home hints and helper text must stay readable');
-assert(/#board\[data-my-turn="1"\] \.muse-frame-edge/.test(css), 'MUSE perimeter lettering must flash red during the active turn');
+assert(css.includes('body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge'), 'MUSE perimeter lettering must flash red during the active turn');
 assert(/focus-visible/.test(css) && /outline:3px solid #fff1a8/.test(css), 'MUSE controls must retain visible high-contrast keyboard focus');
+
+
+
+const boardStart = idx.indexOf('<section id="board"');
+const frameStart = idx.indexOf('class="muse-frame"');
+assert(frameStart >= 0 && boardStart > frameStart, 'MUSE perimeter frame must be a body-level overlay, not a child of the scrolling board');
+assert(css.includes('.muse-frame { display:none; }') && css.includes('body.muse-mode .muse-frame {') && css.includes('position:fixed !important;'), 'MUSE frame must be hidden outside MUSE mode and anchored to the viewport when active');
+assert(css.includes('pointer-events:none !important;'), 'MUSE frame and its edge labels must never intercept clicks');
+assert(!css.includes('body.muse-mode #board .muse-frame {'), 'MUSE frame must not be fixed inside the board stacking/scroll context');
+assert(idx.includes('class="muse-frame-edge muse-frame-top"') && idx.includes('class="muse-frame-edge muse-frame-right"') && idx.includes('class="muse-frame-edge muse-frame-bottom"') && idx.includes('class="muse-frame-edge muse-frame-left"'), 'all four perimeter labels must use the positioned edge class');
+assert(css.includes('body.muse-mode .muse-action-strip {') && css.includes('position:relative !important;'), 'MUSE operator strip must stay in normal flow and not jump as a sticky layer');
+const museClaimsRule = css.slice(css.indexOf('body.muse-mode #museClaims {'));
+assert(/overflow-y:auto/.test(museClaimsRule) && /overscroll-behavior:contain/.test(museClaimsRule), 'MUSE claims must scroll independently without chaining the page scroll');
+const museEventsRule = css.slice(css.indexOf('body.muse-mode #museEvents {'));
+assert(/overflow-y:auto/.test(museEventsRule) && /overscroll-behavior:contain/.test(museEventsRule), 'MUSE event stream must scroll independently and keep its own boundary');
+assert(css.includes('@media (max-width:520px) {\n  body.muse-mode .muse-grid { grid-template-columns:minmax(0,1fr); }'), 'MUSE panels must switch to one readable column on narrow phones');
+assert(css.includes('body.muse-mode .muse-action-strip { grid-template-columns:minmax(0,1fr); }'), 'MUSE operator controls must fit narrow phones without horizontal overflow');
+assert(css.includes('body.muse-mode #board { padding-inline:22px; padding-bottom:34px; }'), 'MUSE content must keep a safe inset from the fixed viewport frame on mobile');
+
+const boardSource = require('fs').readFileSync(require('path').join(__dirname, '..', 'js/ui/board.js'), 'utf8');
+assert(boardSource.includes("? ''\n      : vacancyPaused"), 'MUSE waiting-room header must not render a player-count row');
+assert(!boardSource.includes('lobbyHumans}/8'), 'player count row must be removed from the board header');
+assert(!boardSource.includes('待房主修復'), 'deputy/host repair notice must be removed without leaving a placeholder');
+assert(!boardSource.includes('hostNameText'), 'host identity notice must not occupy the board header');
+assert(!boardSource.includes('接任申請已送出，等待房主確認') && !boardSource.includes('已有接任申請等待房主處理'), 'deputy-host pending notices must not render in the board header');
+assert(css.includes('body.muse-mode .muse-console {') && css.includes('position:relative !important;') && css.includes('overflow:visible;'), 'MUSE console must remain in stable normal flow instead of floating while scrolling');
+assert(css.includes('overflow-anchor:none;'), 'MUSE panels must disable browser scroll anchoring to prevent jump/shift');
+assert(css.includes('scrollbar-gutter:stable both-edges;'), 'MUSE inner scroll panels must reserve stable scrollbar space');
+assert(css.includes('overscroll-behavior-y:contain;'), 'MUSE inner panels must contain scroll gestures');
 
 console.log('ux-guards-regression: all checks passed');

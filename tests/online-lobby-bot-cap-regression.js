@@ -19,8 +19,10 @@ assert.match(board, /const lobbyHumans = onlineLobby \? readySeatIndexes\.size/,
   'the online lobby must count unique ready human seats, not raw player rows');
 assert.match(board, /const lobbyVacancies = onlineLobby\s*\? Math\.max\(0, 8 - onlineSeatIndexes\.size\)/,
   'the online lobby must count missing and released physical seat indexes as vacancies');
-assert.match(board, /真人 \$\{lobbyHumans\}\/8/,
-  'the online lobby must show the eight-human requirement');
+assert.match(board, /8 位真人入座後才能開始/,
+  'the MUSE todo gate must retain the eight-human start requirement without a player-count row');
+assert.doesNotMatch(board, /真人 \$\{lobbyHumans\}\/8/,
+  'the board header must not render a player-count row');
 
 const GD = require('./harness')();
 const Engine = GD.Engine;
