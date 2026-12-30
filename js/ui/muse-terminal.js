@@ -29,7 +29,7 @@
     const round = rd && rd.roundNum ? 'R' + rd.roundNum + '/3' : '等待首回合';
     const connection = Net.mode() === 'online' ? 'ONLINE' : 'LOCAL';
     const screen = 'F' + currentFrame();
-    const turnText = turnPlayer ? '#' + (Number(turnPlayer.seatIndex) + 1) + ' ' + (turnPlayer.name || '未命名') : room.status === 'voting' || room.status === 'person_voting' ? '全員提交中' : room.status === 'waiting' ? '等待開局' : '尚未指定';
+    const turnText = turnPlayer ? '#' + Number(turnPlayer.seat) + ' ' + (turnPlayer.name || '未命名') : room.status === 'voting' || room.status === 'person_voting' ? '全員提交中' : room.status === 'waiting' ? '等待開局' : '尚未指定';
     root.classList.toggle('is-my-turn', mine);
     root.dataset.frame = currentFrame();
     UI.html('museTerminalStatus', '<b>房 ' + esc(room.roomId || '本機') + '</b><b>v' + esc(GD.CONFIG.VERSION) + '</b><b class="muse-terminal-lamp">' + connection + '</b><b>' + esc(ownText) + '</b><b>' + esc(round) + '</b><b>' + esc(phaseLabel(room.status)) + '</b><b>輪到 ' + esc(turnText) + '</b><b>' + screen + '</b>');
