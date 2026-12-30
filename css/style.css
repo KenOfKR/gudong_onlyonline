@@ -1181,6 +1181,8 @@ body.muse-mode .sendbar {
   color:#eafffa !important; background-color:#0b202b !important; border-color:#246c6b !important;
 }
 body.muse-mode .modal { background:rgba(0,8,13,.92) !important; }
+body.muse-mode .modal > .panel { background:rgba(7,20,29,.98) !important; color:#d6f8f4 !important; border-color:#1e807b !important; box-shadow:0 18px 52px rgba(0,0,0,.72),0 0 22px rgba(25,214,192,.16) !important; }
+body.muse-mode .modal > .panel .panel-h { color:#70f5df !important; }
 body.muse-mode #home #gPortrait { background-size:contain !important; background-position:center center !important; background-repeat:no-repeat !important; background-color:#0b202c !important; border-color:#2acbb9 !important; box-shadow:0 0 14px rgba(42,203,185,.18) !important; }
 body.muse-mode #gPortrait #museGalleryToggle:not([hidden]) {
   position:absolute !important; top:8px !important; right:8px !important; z-index:6 !important;
