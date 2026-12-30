@@ -12,13 +12,13 @@ const config = read('js/config.js');
 const sw = read('sw.js');
 const version = read('VERSION.txt').trim();
 
-assert.equal(version, '10.11.95');
+assert.equal(version, '10.11.96');
 assert.match(config, /VERSION:\s*'10\.11\.95'/);
 assert.match(html, /js\/ui\/board\.js\?v=10\.11\.95/);
 assert.match(sw, /gudong-v10\.11\.95-shell/);
 
 // All new dashboard selectors are MUSE-scoped; human selectors and layout remain untouched.
-const v95Css = css.slice(css.indexOf('/* v10.11.95 — MUSE-only deduction dashboard.'));
+const v95Css = css.slice(css.indexOf('/* v10.11.96 — MUSE-only deduction dashboard.'));
 assert(v95Css.length > 0, 'MUSE v95 CSS block must exist');
 assert(!/(^|\n)\s*(?!body\.muse-mode)(?:#muse|\.muse-seat|\.muse-beast|\.muse-claim|\.muse-vote|\.muse-effect)/.test(v95Css),
   'new dashboard CSS must be scoped to MUSE mode');
@@ -125,7 +125,7 @@ function removeMuseConsole(source) {
   }
   throw new Error('unterminated MUSE console section');
 }
-assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.11.95', '10.11.94')), 'bcce89ca',
+assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.11.96', '10.11.94')), 'bcce89ca',
   'index markup outside the MUSE console must remain byte-for-byte identical to v10.11.94 after version normalization');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
