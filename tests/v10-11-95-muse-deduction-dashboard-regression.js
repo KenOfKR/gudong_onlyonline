@@ -20,8 +20,7 @@ assert.match(sw, /gudong-v10\.12\.1-shell/);
 // MUSE theme is isolated; shared room/lobby geometry is not overridden.
 const museTheme = css.slice(css.indexOf('/* v10.12.1 MUSE rebuild'));
 assert(museTheme.includes('repeating-linear-gradient'), 'MUSE circuit-board theme must exist');
-assert(!/body\\.muse-mode #board > \\.cols|body\\.muse-mode #col[ LCR]|body\\.muse-mode #home #gPortrait/.test(museTheme),
-  'MUSE must not override shared room columns, lobby columns or portrait dimensions');
+assert(!museTheme.includes('body.muse-mode #board > .cols') && !museTheme.includes('body.muse-mode #colL') && !museTheme.includes('body.muse-mode #colC') && !museTheme.includes('body.muse-mode #colR') && !museTheme.includes('body.muse-mode #home #gPortrait'), 'MUSE must not override shared room columns, lobby columns or portrait dimensions');
 assert.match(board, /!document\.body\.classList\.contains\('muse-mode'\)/,
   'dashboard rendering must stop outside MUSE mode');
 assert.match(board, /data-muse-suspect-scope/);
@@ -129,9 +128,9 @@ function removeMuseConsole(source) {
     else { depth--; cursor = close + 10; if (depth === 0) { source = source.slice(0, consoleStart) + source.slice(cursor); break; } }
   }
   source = source.replace('<section class="panel" id="intel"></section>', '<section class="panel" id="intel"></section>\n        ' + notebook);
-  return source.replace(/\\s*<button class="btn" id="museConsoleToggle"[^>]*>[\\s\\S]*?<\\/button>/, '');
+  return source.replace(/\s*<button class="btn" id="museConsoleToggle"[^>]*>[\s\S]*?<\/button>/, '');
 }
-assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.1', '10.11.94')), 'bcce89ca',
+assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.1', '10.11.94')), '84651f8a',
   'index markup outside the MUSE console must remain byte-for-byte identical to v10.11.94 after version normalization');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
