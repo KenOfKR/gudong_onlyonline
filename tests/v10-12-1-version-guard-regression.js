@@ -3,6 +3,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 const net=read('js/net.js'),engine=read('js/core/engine.js'),home=read('js/ui/home.js'),speech=read('js/ui/speech.js');
 assert.match(engine,/appVersion:\s*GD\.CONFIG\s*&&\s*GD\.CONFIG\.VERSION/,'new rooms must carry their app version');
+assert.match(net,/appVersion: String\(r\.appVersion \|\| C\.VERSION \|\| ''\)/,'Firestore room root must persist the authoritative app version');
+assert.match(net,/\x27roomId\x27, \x27gameId\x27, \x27status\x27, \x27mode\x27, \x27appVersion\x27/,'appVersion must be treated as a public room field, not sealed private payload');
 const versionGuard=net.slice(net.indexOf("if (existing && !isClosedOrStaleRoom(existing))"),net.indexOf("if (existing && existing.forcedClosed",net.indexOf("if (existing && !isClosedOrStaleRoom(existing))")));
 assert.match(versionGuard,/existing\.appVersion/);
 assert.match(versionGuard,/roomVersion !== localVersion/);
