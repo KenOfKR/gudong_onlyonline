@@ -66,7 +66,7 @@
     const log = round && round.turnLogs && round.turnLogs[viewerId];
     return [text(room && room.gameId),text(room && room.status),Number(room && room.currentRoundIdx || 0),
       text(room && room.currentTurnPlayerId),text(room && room.currentSpeakerId),
-      text(log && log.step),text(viewerId),text(player && player.seatIndex)].join('|');
+      text(log && log.step),String(log && Array.isArray(log.inspect) ? log.inspect.length : 0),text(viewerId),text(player && player.seatIndex),text(player && player.role),text(player && player.seatStatus),String(!!(player && player.isBot))].join('|');
   }
   function createActionGate() {
     let pending = null, locked = false, lastReceipt = null;
