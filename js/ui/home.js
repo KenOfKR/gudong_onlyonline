@@ -614,6 +614,8 @@
   // Private MUSE notes and speech annotations use only GD.store (browser-local); never Net/Engine room payloads.
   const MUSE_MODE_KEY = 'gudong:muse-mode:v1';
   const applyMuseMode = enabled => {
+    if (!document.documentElement.dataset.humanTitle) document.documentElement.dataset.humanTitle = document.title;
+    document.title = enabled ? `古董局中局 v${C.VERSION}｜MUSE 終端` : document.documentElement.dataset.humanTitle;
     document.body.classList.toggle('muse-mode', !!enabled);
     document.body.classList.remove('muse-private-open');
     const button = UI.byId('btnMuseMode');
