@@ -631,7 +631,7 @@
   };
   const applyMuseMode = enabled => {
     if (!document.documentElement.dataset.humanTitle) document.documentElement.dataset.humanTitle = document.title;
-    document.title = enabled ? `古董局中局 v${C.VERSION}｜MUSE 終端` : document.documentElement.dataset.humanTitle;
+    document.title = enabled ? `古董局中局 v${GD.CONFIG.VERSION}｜MUSE 終端` : document.documentElement.dataset.humanTitle;
     document.body.classList.toggle('muse-mode', !!enabled);
     syncMusePlayerMode(!!enabled);
     document.body.classList.remove('muse-private-open');
