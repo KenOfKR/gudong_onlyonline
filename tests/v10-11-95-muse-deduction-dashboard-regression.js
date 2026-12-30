@@ -123,7 +123,7 @@ function removeMuseConsole(source) {
     assert(guideEnd >= 0, 'MUSE lobby guide closing tag must exist');
     const nextLine = source.indexOf('\n', guideEnd);
     assert(nextLine >= 0, 'MUSE lobby guide must end on its own line');
-    source = source.slice(0, lineStart) + source.slice(nextLine + 1);
+    source = source.slice(0, lineStart) + source.slice(nextLine + 2);
   }
   const notebookStart = source.indexOf('<section class="panel muse-notebook" id="museNotebook"');
   assert(notebookStart >= 0, 'MUSE notebook must exist inside the console');
