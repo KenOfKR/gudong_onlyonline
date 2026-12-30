@@ -22,6 +22,7 @@ assert.match(board,/const isMe = String\(player\.id\) === viewerId/);
 assert.match(board,/muse-me-badge">我/);
 assert(board.includes("const ownStatus = me ? `${ownColor && (ownColor.short || ownColor.name) || '色未同步'}【${me.name || '未命名'}】第${Number(me.seatIndex)+1}座・我・真人` : '觀戰／未入座';"),'MUSE status must identify color, nickname, seat and self');
 assert(board.includes("const statusLine = `MUSE｜v${GD.CONFIG.VERSION}｜${ownStatus}｜${phase}｜輪到：${turnLabel}｜待辦：${compactTodo}`"),'MUSE status must keep version, phase, turn and todo visible');
+assert(board.includes("playing:'獸首查驗／暗技', discussion:'公開陳詞', voting:'獸首投票'"),'MUSE status phase names must be Chinese');
 assert(board.includes('if (root.hidden) return;'),'MUSE status must update even when the information drawer is closed');
 assert.match(css,/\.muse-seat-card\.is-current/);
 assert.match(board,/const missingSeatLabels = Array\.from\(\{length:8\}/);
