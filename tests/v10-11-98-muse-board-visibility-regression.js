@@ -87,7 +87,8 @@ const museContext = {
   portraitNode: museFixture.portraitNode,
   syncMusePlayerMode() {},
   setMuseLegacySpeechControlsBlocked() {},
-  loadMuseSpeechModule() { result.museSpeechLoadRequested = true; }
+  loadMuseSpeechModule() { result.museSpeechLoadRequested = true; },
+  setMuseLegacySpeechControlsBlocked(blocked) { result.speechControlsRestoreCalled = !blocked; }
 };
 const museProbe = [
   'applyMuseMode(true);',
@@ -101,6 +102,7 @@ vm.runInNewContext(home.slice(start, end) + '\n' + museProbe, museContext);
 
 assert.equal(result.enabled, true);
 assert.equal(result.museSpeechLoadRequested, true, 'MUSE mode must request the MUSE-only speech module');
+assert.equal(result.speechControlsRestoreCalled, true, 'leaving MUSE mode must restore the prior speech control state');
 assert.equal(result.panelVisible, true, 'MUSE mode must show retained panels in normal document flow');
 assert.equal(museFixture.terminal.hidden, true, 'retained panels are hidden again when returning to human mode');
 assert.ok(museFixture.galleryToggle, 'MUSE lobby pause control is created only when MUSE mode is enabled');
