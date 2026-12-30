@@ -176,7 +176,7 @@ assert(!/body\.muse-mode #museConsole[^}]*grid-template-columns:repeat\(4/.test(
 assert(!/body\.muse-mode #museClaims \{[^}]*max-height/.test(css) &&
   !/body\.muse-mode #museEvents \{[^}]*max-height/.test(css),
   'MUSE information panels must not be clipped to custom viewport heights');
-assert(css.includes('grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))'),
+assert(css.includes('body.muse-mode #museConsole .muse-grid { display:flex !important; flex-wrap:wrap !important;'),
   'MUSE dashboard content must wrap fluidly instead of forcing a fixed panel ratio');
 assert(css.includes('body.muse-mode:not(.muse-private-open) #intel { visibility:hidden !important; }'),
   'MUSE private intel must preserve its human panel box while hidden');
