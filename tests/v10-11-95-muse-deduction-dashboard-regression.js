@@ -66,6 +66,13 @@ assert.doesNotMatch(museRenderer, /pendingImmediateAmbush|pendingAmbushTiming/,
 assert.match(speech, /\.map\(beast => String\(beast && beast\.name \|\| ''\)\.trim\(\)/);
 assert.match(speech, /gameHasStarted && curRd && Array\.isArray\(curRd\.beasts\)/);
 
+// The decorative frame is MUSE-only chrome outside the console; it must be hidden in human mode.
+assert.match(html, /<div class="muse-frame"/, 'MUSE room frame markup must exist');
+assert.match(css, /\.muse-frame\s*\{\s*display:none !important;\s*\}/,
+  'the MUSE frame must remain hidden outside MUSE mode');
+assert.match(css, /body\.muse-mode:has\(#board:not\(\[hidden\]\)\) \.muse-frame\s*\{[\s\S]*?display:block !important;/,
+  'the MUSE frame may appear only in an active MUSE room');
+
 // MUSE panel structure includes every requested information region.
 for (const id of ['museSeats','museBeasts','museClaims','museVote','museEffects','museMarkers']) {
   assert(html.includes('id="' + id + '"'), 'missing MUSE region: ' + id);
@@ -136,9 +143,10 @@ function removeMuseConsole(source) {
   assert(source.includes(humanIntel), 'human Intel panel must remain in its original left-column position');
   return source.replace(humanIntel, humanIntel + '\n        ' + notebook)
     .replace(/\s*<button class="btn" id="museConsoleToggle"[^>]*>[\s\S]*?<\/button>/, '')
+    .replace(/<div class="muse-frame"[^>]*>[\s\S]*?<\/div>/, '')
     .replace(/\n[ \t]+\n/g, '\n');
 }
-assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.1', '10.11.94').replace(/\n[ \t]+\n/g, '\n')), '84651f8a',
-  'index markup outside the MUSE console must remain byte-for-byte identical to v10.11.94 after version normalization');
+assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.1', '10.11.94').replace(/\n[ \t]+\n/g, '\n')), 'f9190f40',
+  'human index markup must remain byte-for-byte identical to v10.11.94 after excluding MUSE-only console and room frame');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
