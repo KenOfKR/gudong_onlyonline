@@ -643,6 +643,7 @@
     if (drawerButton) drawerButton.hidden = !enabled || UI.byId('board')?.hidden !== false;
     document.body.classList.remove('muse-console-open');
     if (enabled) document.querySelectorAll('[data-muse-note]').forEach(node => { node.value = GD.store.get('gudong:muse-note:'+node.dataset.museNote, '') || ''; });
+    if (UI.byId('board')?.hidden === false && typeof UI.render === 'function') UI.render();
   };
   UI.on('museMode', () => { const enabled = !document.body.classList.contains('muse-mode'); GD.store.set(MUSE_MODE_KEY, enabled); applyMuseMode(enabled); });
   const syncMuseDrawerButton = () => { const button = UI.byId('museConsoleToggle'); if (button) button.hidden = !document.body.classList.contains('muse-mode') || UI.byId('board')?.hidden !== false; };
