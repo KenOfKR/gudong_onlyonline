@@ -197,7 +197,7 @@
 
   UI.me = () => { const r = Net.room(); return r ? (U.byId(r, Net.myId) || null) : null; };
 
-  UI.showBoard = () => { UI.show('home', false); UI.show('board', true); S.lastGame = null; UI.render(); };
+  UI.showBoard = () => { UI.show('home', false); UI.show('board', true); S.lastGame = null; UI.render(); if (typeof UI.syncMuseDrawerButton === 'function') UI.syncMuseDrawerButton(); };
   UI.showHome = () => {
     // Returning to the lobby always restores the human interface. MUSE is a board-only
     // presentation mode; its persisted preference must never hide the human lobby.
