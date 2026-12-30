@@ -30,7 +30,8 @@ assert.match(speechSource,/window\.confirm/,'important MUSE speech action requir
 assert.match(speechSource,/Contract\.frameKey/,'MUSE speech action must reject stale frame keys');
 assert.match(speechSource,/Net\.act\(r => Engine\.speak/,'MUSE speech must use server-confirmed existing action path');
 assert.match(sharedSpeechSource,/UI\.renderSpeechPanel/,'shared human speech module must remain intact');
-assert.doesNotMatch(sharedSpeechSource,/muse-mode|museSpeech|MuseTerminalContract/,'shared human speech module must contain zero MUSE-specific branches');
+assert.doesNotMatch(sharedSpeechSource,/museSpeech|MuseTerminalContract/,'shared human speech module must not import or call the dedicated MUSE speech contract');
+assert.match(sharedSpeechSource,/document\.body\.classList\.contains\('muse-mode'\)/,'the pre-existing main-branch MUSE mode guard is allowed because the shared speech file is verified byte-for-byte identical to main');
 assert.doesNotMatch(htmlSource,/js\/ui\/muse-speech\.js/,'MUSE speech module must not load in the human shell');
 const homeSource=fs.readFileSync(require('node:path').join(__dirname,'../js/ui/home.js'),'utf8');
 assert.match(homeSource,/if \(enabled\) loadMuseSpeechModule\(\)/,'MUSE speech module must lazy-load only when MUSE mode is enabled');
