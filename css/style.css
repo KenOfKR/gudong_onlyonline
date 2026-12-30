@@ -1229,6 +1229,26 @@ body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge {
 }
 
 /* MUSE-only terminal is a drawer: it never inserts a row or resizes the room columns. */
+/* MUSE lobby media skin: collapse the floating player and remove the brown/gold palette. */
+body.muse-mode #gdFloatPlayer {
+  z-index:700 !important; color:#e2fbf7 !important;
+  background:rgba(3,13,21,.98) !important; border-color:#2acbb9 !important;
+  box-shadow:0 8px 28px rgba(0,0,0,.62),0 0 16px rgba(25,214,192,.22) !important;
+}
+body.muse-mode #gdFloatPlayer #gdFloatHeader { border-bottom-color:#287f80 !important; }
+body.muse-mode #gdFloatPlayer #gdFloatHeader span,
+body.muse-mode #gdFloatPlayer #bgmCurTime,
+body.muse-mode #gdFloatPlayer #bgmDurTime { color:#70f5df !important; }
+body.muse-mode #gdFloatPlayer button {
+  color:#e2fbf7 !important; background:#102a35 !important; border-color:#268e86 !important;
+}
+body.muse-mode #gdFloatPlayer #bgmLoopBtn { color:#a5ffcf !important; background:#103b35 !important; border-color:#3bdac5 !important; }
+body.muse-mode #gdFloatPlayer input { accent-color:#3bdac5 !important; }
+body.muse-mode #gdLyricsDetails { border-top-color:#287f80 !important; }
+body.muse-mode #gdLyricsDetails summary { color:#70f5df !important; }
+body.muse-mode #gdLyricsDetails > div {
+  color:#e2fbf7 !important; background:#0b202b !important; border-color:#287f80 !important;
+}
 body.muse-mode #museConsole:not([hidden]) {
   display:block !important; position:fixed !important; z-index:1100 !important;
   top:76px !important; right:18px !important;
