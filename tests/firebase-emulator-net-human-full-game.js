@@ -44,35 +44,9 @@ global.sessionStorage = {
   removeItem: key => session.delete(key)
 };
 
-const originalInitializeApp = firebase.initializeApp.bind(firebase);
-firebase.initializeApp = function (config, name) {
-  const app = originalInitializeApp(config, name);
-  // rules-unit-testing creates its own fake-key app. Only attach the Auth and
-  // Firestore emulators to the production Net app using the real app config.
-  if (!config || !config.apiKey || config.apiKey === 'fake-api-key') return app;
-  const db = app.firestore();
-  db.useEmulator('127.0.0.1', 8080);
-  // The Node compat Auth resolver expects browser popup classes. Keep the
-  // production Net API surface, but back it with the real modular Auth Emulator.
-  const modularApp = app._delegate || app;
-  const modularAuth = initializeAuth(modularApp, { persistence: inMemoryPersistence });
-  connectAuthEmulator(modularAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
-  const authAdapter = {
-    get currentUser() { return modularAuth.currentUser; },
-    onAuthStateChanged(callback, error) { return onAuthStateChanged(modularAuth, callback, error); },
-    signInAnonymously() { return signInAnonymously(modularAuth); },
-    createUserWithEmailAndPassword(email, password) {
-      return createUserWithEmailAndPassword(modularAuth, email, password);
-    },
-    signInWithEmailAndPassword(email, password) {
-      return signInWithEmailAndPassword(modularAuth, email, password);
-    },
-    signOut() { return signOut(modularAuth); },
-    setPersistence() { return Promise.resolve(true); }
-  };
-  app.auth = () => authAdapter;
-  return app;
-};
+const appName = 'gudong-ci-net-human-full-game';
+session.set('gudong_v10_tab_auth_app', appName);
+session.set('gudong_v10_tab_pid', 'ci-human-1');
 
 const GD = require('./harness')();
 GD.FIREBASE_CONFIG.projectId = projectId;
@@ -115,9 +89,27 @@ async function main() {
   let app = null;
   let auth = null;
   try {
-    const appsBefore = new Set(firebase.apps.map(item => item.name));
+    // Create the named production Net app explicitly so only this app is
+    // connected to emulators; rules-unit-testing keeps its own isolated app.
+    app = firebase.initializeApp(GD.FIREBASE_CONFIG, appName);
+    app.firestore().useEmulator('127.0.0.1', 8080);
+    const modularAuth = initializeAuth(app._delegate || app, { persistence: inMemoryPersistence });
+    connectAuthEmulator(modularAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    const authAdapter = {
+      get currentUser() { return modularAuth.currentUser; },
+      onAuthStateChanged(callback, error) { return onAuthStateChanged(modularAuth, callback, error); },
+      signInAnonymously() { return signInAnonymously(modularAuth); },
+      createUserWithEmailAndPassword(email, password) {
+        return createUserWithEmailAndPassword(modularAuth, email, password);
+      },
+      signInWithEmailAndPassword(email, password) {
+        return signInWithEmailAndPassword(modularAuth, email, password);
+      },
+      signOut() { return signOut(modularAuth); },
+      setPersistence() { return Promise.resolve(true); }
+    };
+    app.auth = () => authAdapter;
     assert.equal(await GD.Net.init(), true, 'production Net.init must connect to Firebase Emulator');
-    app = firebase.apps.find(item => !appsBefore.has(item.name)) || null;
     auth = GD.Net.authService();
     await waitForAuthUser(auth);
 
