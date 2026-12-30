@@ -122,7 +122,7 @@ assert(!/許願大家一起投|方震大家一起投/.test(speech),
 assert(!/btn jade" data-act="quick"/.test(speech), 'no green quick buttons left');
 assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: #fdf6e9; \}/.test(css), 'black button style must exist');
 
-assert.strictEqual(version, '10.11.92', 'VERSION.txt must match the integrated MUSE release');
+assert.strictEqual(version, '10.11.93', 'VERSION.txt must match the integrated MUSE release');
 const homeMuse = read('js/ui/home.js');
 assert(/我是 MUSE/.test(idx) && /我是人類/.test(homeMuse), 'MUSE mode must have both entry and human return controls');
 assert(/museConsole/.test(idx) && /renderMuseTerminal\(room, me, rd\)/.test(board), 'MUSE fixed terminal must render from current room state');
@@ -132,7 +132,7 @@ assert(/museTurnPulse/.test(css) && /data-my-turn/.test(css) && /MUSE!@#\$MUSE%\
 assert(/markerData = GD\.store\.get\(chainMarkKey\(room, markerOwner\)/.test(board), 'MUSE marker ledger must read the current user local marker data');
 
 assert(/id="museTurnWho"/.test(idx) && /id="museTurnPhase"/.test(idx) && /id="museTodoGate"/.test(idx), 'MUSE operator strip must expose current actor, phase and pending gate');
-assert(/muse-action-strip/.test(css) && /position:sticky/.test(css) && /#79f5df/.test(css), 'MUSE operator strip must remain fixed-position and high-contrast');
+assert(/muse-action-strip/.test(css) && /position:relative !important/.test(css) && /#79f5df/.test(css), 'MUSE operator strip must stay in normal flow and remain high-contrast');
 assert(/已知贗品：零票；沒把握：一票；R3：留意跳邊/.test(idx), 'MUSE strategy boundary reminders must remain visible');
 assert(/museTurnWho/.test(board) && /museTodoGate/.test(board) && /currentSpeakerId/.test(board), 'MUSE operator strip must resolve live turn owner and action gate');
 
@@ -149,5 +149,19 @@ assert(/v10\.11\.92 MUSE complete high-contrast skin/.test(css), 'MUSE theme mus
 assert(/#home :is\(\.mute,\.xs,\.sm,\.sub,\.hint,\.help,\.desc,\[class\*="hint"\],\[class\*="help"\]\)/.test(css), 'MUSE home hints and helper text must stay readable');
 assert(/#board\[data-my-turn="1"\] \.muse-frame-edge/.test(css), 'MUSE perimeter lettering must flash red during the active turn');
 assert(/focus-visible/.test(css) && /outline:3px solid #fff1a8/.test(css), 'MUSE controls must retain visible high-contrast keyboard focus');
+
+
+const boardStart = idx.indexOf('<section id="board"');
+const frameStart = idx.indexOf('class="muse-frame"');
+assert(frameStart >= 0 && boardStart > frameStart, 'MUSE perimeter frame must be a body-level overlay, not a child of the scrolling board');
+assert(/body\\.muse-mode \\.muse-frame \\{[\\s\\S]*?position:fixed !important/.test(css), 'MUSE frame must be anchored to the viewport, not a panel');
+assert(/pointer-events:none !important/.test(css), 'MUSE frame and its edge labels must never intercept clicks');
+assert(!/body\\.muse-mode #board \\.muse-frame \\{[\\s\\S]*?position:fixed/.test(css), 'MUSE frame must not be fixed inside the board stacking/scroll context');
+assert(/body\\.muse-mode \\.muse-action-strip \\{[\\s\\S]*?position:relative !important/.test(css), 'MUSE operator strip must not use sticky positioning that can jump during scroll');
+assert(/#museClaims \\{[\\s\\S]*?overflow-y:auto[\\s\\S]*?overscroll-behavior:contain/.test(css), 'MUSE claims must scroll independently without chaining the page scroll');
+assert(/#museEvents \\{[\\s\\S]*?overflow-y:auto[\\s\\S]*?overscroll-behavior:contain/.test(css), 'MUSE event stream must scroll independently and keep its own boundary');
+assert(/@media \\(max-width:520px\\) \\{[\\s\\S]*?muse-grid \\{ grid-template-columns:minmax\\(0,1fr\\)/.test(css), 'MUSE panels must switch to one readable column on narrow phones');
+assert(/@media \\(max-width:520px\\) \\{[\\s\\S]*?muse-action-strip \\{ grid-template-columns:minmax\\(0,1fr\\)/.test(css), 'MUSE operator controls must fit narrow phones without horizontal overflow');
+assert(/body\\.muse-mode #board \\{ padding-inline:22px; padding-bottom:34px; \}/.test(css), 'MUSE content must keep a safe inset from the fixed viewport frame on mobile');
 
 console.log('ux-guards-regression: all checks passed');
