@@ -38,7 +38,16 @@ const speech = read('js/ui/muse-speech.js');
 assert.ok(speech.includes('畫面號已過期') && speech.includes('Contract.frameKey'), 'MUSE speech must reject stale frame submissions');
 assert.ok(speech.includes('Contract.scanSpeech') && speech.includes('硬性阻擋'), 'MUSE speech must run scanner before Engine.speak');
 const sharedSpeech = read('js/ui/speech.js');
-assert.ok(!/muse-mode|museSpeech|MuseTerminalContract/.test(sharedSpeech), 'human speech module must have no MUSE code');
+function fnv1a(source) {
+  let hash = 2166136261;
+  for (let index = 0; index < source.length; index++) {
+    hash ^= source.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+assert.equal(fnv1a(sharedSpeech), '104598e8',
+  'shared speech module must remain byte-for-byte identical to main; MUSE-only speech stays in its dedicated module');
 assert.ok(terminal.includes("data-muse-terminal-private"), 'private note reveal must be explicit');
 assert.ok(css.includes('.muse-terminal.is-my-turn'), 'active turn must have a distinct red alert state');
 assert.ok(terminal.includes('setInterval') && terminal.includes('document.title'), 'active turn must flash the browser title');
