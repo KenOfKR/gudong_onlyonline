@@ -366,8 +366,7 @@
       .filter(term => typeof term === 'string' && term.trim().length >= 2)
       .sort((a,b) => b.length-a.length);
     privateTerms.forEach(term => {
-      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\  async function publishPublicSubtitle() {');
-      output = output.replace(new RegExp(escaped, 'gi'), '〔私密資訊已遮蔽〕');
+      output = output.split(term).join('〔私密資訊已遮蔽〕');
     });
     return output;
   }
