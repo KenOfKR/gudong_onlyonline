@@ -1493,6 +1493,7 @@ body.muse-mode #board[data-my-turn="1"] .muse-frame-edge {
 
 
 /* v10.11.93 MUSE layout hardening: viewport-only frame, stable scroll regions, responsive controls. */
+.muse-frame { display:none; }
 body.muse-mode .muse-frame {
   position:fixed !important;
   inset: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
