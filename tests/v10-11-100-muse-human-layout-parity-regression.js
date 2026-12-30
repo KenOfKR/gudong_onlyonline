@@ -25,5 +25,5 @@ assert(muse.includes('body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-e
 assert.match(muse,/border-radius:8px/);
 assert.match(muse,/musePerimeterAlert/);
 assert.match(muse,/position:fixed !important/);
-assert.match(html,/id="museConsoleToggle"/);
+assert.match(html,/data-act="museConsoleToggle"/,"MUSE drawer close control uses delegated data-act binding");
 console.log('v10-12-1-muse-human-layout-parity-regression: static shared-skeleton guards PASS');
