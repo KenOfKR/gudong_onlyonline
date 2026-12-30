@@ -176,7 +176,7 @@ function compare(a,b,label){
       const roomBeforeDrawer=await measure(page,roomSelectors);
       const drawer=await page.evaluate(()=>{
         const root=document.getElementById('museConsole');
-        root.hidden=false;
+        root.hidden=false;document.body.classList.add('muse-console-open');
         document.getElementById('museSeats').innerHTML=Array.from({length:8},(_,i)=>'<div class="muse-seat-card '+(i===0?'is-me':'')+'"><span class="muse-seat-color">紅</span><span class="muse-seat-name"><b>'+(i+1)+'號玩家'+(i===0?'<em class="muse-me-badge">我</em>':'')+'</b><small>真人</small></span><button class="muse-suspect-toggle">＋ 嫌疑</button></div>').join('');
         document.getElementById('museBeasts').innerHTML=Array.from({length:4},(_,i)=>'<article class="muse-beast-card"><header><b>第'+(i+1)+'尊獸首</b><span>公開宣稱</span></header><div>目前沒有自動代打或嫌疑排名</div></article>').join('');
         document.getElementById('museClaims').innerHTML='<article class="muse-claim-entry">公開陳詞與私人註解</article>';
