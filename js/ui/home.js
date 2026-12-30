@@ -595,7 +595,7 @@
     });
   }
 
-  const MUSE_MODE_KEY = 'gudong:muse-mode:v1';
+  // Private MUSE notes and speech annotations use only GD.store (browser-local); never Net/Engine room payloads.\n  const MUSE_MODE_KEY = 'gudong:muse-mode:v1';
   const applyMuseMode = enabled => {
     document.body.classList.toggle('muse-mode', !!enabled);
     document.body.classList.remove('muse-private-open');
