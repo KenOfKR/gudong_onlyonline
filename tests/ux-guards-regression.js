@@ -77,6 +77,7 @@ assert(new Set(types.map(family)).size >= 5, 'sounds must span at least 5 differ
 const bellFreqs = [...sig.bell.matchAll(/osc:sine:(\d+)/g)].map(m => +m[1]);
 assert(bellFreqs.length >= 4, 'bell must be built from several inharmonic partials');
 const home = read('js/ui/home.js');
+const ui = read('js/ui/ui.js');
 types.forEach(t => assert(home.includes(`<option value="${t}"`), `settings dropdown must offer ${t}`));
 assert.strictEqual((home.match(/<option value="(chime|bell|alert|wood|gong|pluck|drop|beep|coin|knock)"/g) || []).length, 10);
 
@@ -133,6 +134,7 @@ assert(/gudong:muse-note:/.test(homeMuse) && /gudong:muse-speech-note:v1:/.test(
 assert(/body\.muse-mode/.test(css) && !/body:not\(\.muse-mode\)\s+#board/.test(css), 'MUSE theme must not restyle the human board');
 assert(/我是 MUSE/.test(idx) && /我是人類/.test(homeMuse), 'MUSE mode must have both entry and human return controls');
 assert(/document\.title = enabled \? `古董局中局 v\$\{C\.VERSION\}｜MUSE 終端`/.test(homeMuse), 'MUSE browser title must use MUSE branding instead of Gemini');
+assert(/id="museGalleryToggle"[^>]*hidden/.test(idx) && /UI\.setGalleryAutoPlayPaused/.test(ui) && /UI\.on\('museGalleryToggle'/.test(home) && /galleryToggle\.hidden = !enabled/.test(home), 'MUSE lobby must offer a pause/resume control without changing the human gallery');
 assert(/museConsole/.test(idx) && /renderMuseTerminal\(room, me, rd\)/.test(board), 'MUSE drawer must render current room state');
 assert(/(?:function syncMusePlayerMode|const syncMusePlayerMode\s*=\s*enabled\s*=>)/.test(homeMuse) && /museCollapsedByMode/.test(homeMuse), 'MUSE lobby player must collapse without permanently changing human player state');
 assert(/musePlayer\.dataset\.museCollapsedByMode === '1'/.test(board), 'returning to human lobby must restore the prior player size');
