@@ -655,21 +655,32 @@
       galleryToggle.setAttribute('aria-pressed', UI.isGalleryAutoPlayPaused() ? 'true' : 'false');
     }
     document.body.classList.remove('muse-console-open');
-    const drawerButton = UI.byId('museConsoleToggle');
-    if (drawerButton) drawerButton.hidden = !enabled || UI.byId('board')?.hidden !== false;
     document.body.classList.remove('muse-console-open');
     if (enabled) document.querySelectorAll('[data-muse-note]').forEach(node => { node.value = GD.store.get('gudong:muse-note:'+node.dataset.museNote, '') || ''; });
     if (UI.byId('board')?.hidden === false && typeof UI.render === 'function') UI.render();
   };
-  UI.on('museMode', () => { const enabled = !document.body.classList.contains('muse-mode'); GD.store.set(MUSE_MODE_KEY, enabled); applyMuseMode(enabled); });
+  UI.on('museMode', () => { const enabled = !document.body.classList.contains('muse-mode'); GD.store.set(MUSE_MODE_KEY, enabled); applyMuseMode(enabled); syncMuseDrawerButton(); });
   UI.on('museGalleryToggle', () => {
     if (!document.body.classList.contains('muse-mode') || typeof UI.setGalleryAutoPlayPaused !== 'function') return;
     const paused = UI.setGalleryAutoPlayPaused(!UI.isGalleryAutoPlayPaused());
     const button = UI.byId('museGalleryToggle');
     if (button) { button.textContent = paused ? '繼續輪播' : '暫停輪播'; button.setAttribute('aria-pressed', paused ? 'true' : 'false'); }
   });
-  const syncMuseDrawerButton = () => { const button = UI.byId('museConsoleToggle'); if (button) button.hidden = !document.body.classList.contains('muse-mode') || UI.byId('board')?.hidden !== false; };
-  if (GD.bus && typeof GD.bus.on === 'function') GD.bus.on('room', syncMuseDrawerButton);
+  const syncMuseDrawerButton = () => {
+    const board = UI.byId('board');
+    const active = document.body.classList.contains('muse-mode') && board && board.hidden === false;
+    let button = UI.byId('museConsoleToggle');
+    if (active && !button) {
+      const bar = board.querySelector('.bar');
+      if (!bar) return;
+      button = document.createElement('button');
+      button.type = 'button'; button.className = 'btn muse-console-toggle';
+      button.id = 'museConsoleToggle'; button.dataset.act = 'museConsoleToggle';
+      button.textContent = 'MUSE 資訊'; bar.appendChild(button);
+      if (typeof UI.render === 'function') UI.render();
+    } else if (!active && button) button.remove();
+  };
+  if (GD.bus && typeof GD.bus.on === 'function') { GD.bus.on('room', syncMuseDrawerButton); GD.bus.on('left', syncMuseDrawerButton); }
   UI.on('museConsoleToggle', () => {
     if (!document.body.classList.contains('muse-mode')) return;
     const terminal = UI.byId('museConsole');
