@@ -25,6 +25,9 @@ assert.ok(net.includes("get({source:'server'})"), 'private projection must be se
 assert.ok(rules.includes('match /musePrivate/{gameId}/players/{playerId}') && rules.includes('allow list: if false'), 'Firestore Rules must deny collection listing and scope private projection by seat');
 assert.ok(emulator.includes('musePrivate') && emulator.includes('Cross-seat'), 'emulator must test cross-seat private read rejection');
 assert.ok(terminal.includes("results.rank1") && terminal.includes("results.rank2"), 'vote margin must be sourced only from published results');
+const speech = read('js/ui/speech.js');
+assert.ok(speech.includes('pendingSpeechFrameKey') && speech.includes('畫面號已過期'), 'MUSE delayed speech must reject stale frame submissions');
+assert.ok(speech.includes('GD.MuseTerminalContract.scanSpeech') && speech.includes('陳詞被硬性擋下'), 'MUSE speech must run scanner before Engine.speak');
 assert.ok(terminal.includes("data-muse-terminal-private"), 'private note reveal must be explicit');
 assert.ok(css.includes('.muse-terminal.is-my-turn'), 'active turn must have a distinct red alert state');
 assert.ok(css.includes('.muse-terminal-seat-list'), 'terminal seat rows must have dedicated compact styling');
