@@ -24,6 +24,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
         timeout-minutes: 5
+      - name: Install Chromium for rendered room geometry test
+        run: npm install --no-save --package-lock=false playwright@latest && npx playwright install chromium
+        timeout-minutes: 10
       - name: Run release-gate tests
         run: npm test
         # npm test 包含完整回歸套件與 Firestore Emulator；保留全部測試，

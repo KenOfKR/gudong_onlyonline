@@ -11,9 +11,9 @@ const homeSource = read('js/ui/home.js');
 const boardSource = read('js/ui/board.js');
 const version = read('VERSION.txt').trim();
 
-assert.strictEqual(version, '10.11.100', 'release version must be v10.11.100');
-assert(/VERSION:\s*'10\.11\.100'/.test(read('js/config.js')), 'runtime version must match release');
-assert(html.includes('v10.11.100') && html.includes('css/style.css?v=10.11.100'), 'HTML and stylesheet cache key must match release');
+assert.strictEqual(version, '10.11.101', 'release version must be v10.11.101');
+assert(/VERSION:\s*'10\.11\.101'/.test(read('js/config.js')), 'runtime version must match release');
+assert(html.includes('v10.11.101') && html.includes('css/style.css?v=10.11.101'), 'HTML and stylesheet cache key must match release');
 
 // Both modes use the same lobby markup; the MUSE class must style it, never remove it.
 const requiredIds = ['home','gPortrait','gTitle','inName','inRoom','btnOnline','lobbyList'];
@@ -37,8 +37,10 @@ assert(/body\.muse-mode #home > \.col\s*\{[^}]*grid-template-rows:auto auto minm
   'MUSE lobby must allocate a bounded room-list panel');
 assert(/body\.muse-mode \.muse-frame\s*\{[^}]*pointer-events:none/s.test(css),
   'decorative frame must not intercept controls');
-assert(/body\.muse-mode\s*\{[^}]*overflow:hidden/s.test(css),
-  'MUSE mode must keep the viewport fixed');
+assert(/body\.muse-mode:has\(#home:not\(\[hidden\]\)\)\s*\{[^}]*overflow:hidden/s.test(css),
+  'MUSE lobby alone must keep its fixed viewport');
+assert(!/body\.muse-mode:has\(#board:not\(\[hidden\]\)\)\s*\{[^}]*overflow:hidden/s.test(css),
+  'MUSE active rooms must keep the same natural page flow as human rooms');
 assert(!/body:not\(\.muse-mode\)[^{}]*#home[^{}]*display\s*:\s*none/i.test(css),
   'human lobby must not be hidden by a non-MUSE selector');
 

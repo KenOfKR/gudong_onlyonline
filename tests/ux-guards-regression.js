@@ -123,9 +123,9 @@ assert(!/許願大家一起投|方震大家一起投/.test(speech),
 assert(!/btn jade" data-act="quick"/.test(speech), 'no green quick buttons left');
 assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: #fdf6e9; \}/.test(css), 'black button style must exist');
 
-assert.strictEqual(version, '10.11.100', 'VERSION.txt must match the integrated MUSE release');
-assert(/VERSION:\s*'10\.11\.100'/.test(read('js/config.js')), 'configured version must match the release');
-assert(/body\.muse-mode #museConsole \{ display:flex/.test(css), 'MUSE terminal must remain visible with seats and beasts');
+assert.strictEqual(version, '10.11.101', 'VERSION.txt must match the integrated MUSE release');
+assert(/VERSION:\s*'10\.11\.101'/.test(read('js/config.js')), 'configured version must match the release');
+assert(/body\.muse-mode #speechLogPanel > #museConsole\s*\{\s*display:block !important;[\s\S]*?position:absolute !important;/.test(css), 'MUSE terminal must overlay the existing room speech-log panel without adding a layout row');
 assert(/#museNotebook \{ display:none !important; \}/.test(css), 'MUSE vote notebook must be hidden in human mode');
 assert(/if \(!document\.body\.classList\.contains\('muse-mode'\)\) return/.test(homeMuse), 'MUSE notes must not write when human mode is active');
 assert(/gudong:muse-note:/.test(homeMuse) && /gudong:muse-speech-note:v1:/.test(homeMuse), 'MUSE-only notes and speech annotations must persist locally');
@@ -166,13 +166,22 @@ assert(css.includes('pointer-events:none !important;'), 'MUSE frame and its edge
 assert(!css.includes('body.muse-mode #board .muse-frame {'), 'MUSE frame must not be fixed inside the board stacking/scroll context');
 assert(idx.includes('class="muse-frame-edge muse-frame-top"') && idx.includes('class="muse-frame-edge muse-frame-right"') && idx.includes('class="muse-frame-edge muse-frame-bottom"') && idx.includes('class="muse-frame-edge muse-frame-left"'), 'all four perimeter labels must use the positioned edge class');
 assert(css.includes('body.muse-mode .muse-action-strip {') && css.includes('position:relative !important;'), 'MUSE operator strip must stay in normal flow and not jump as a sticky layer');
-const museClaimsRule = css.slice(css.lastIndexOf('body.muse-mode #museClaims {'));
-assert(/overflow:hidden/.test(museClaimsRule) && /body.muse-mode/.test(museClaimsRule), 'MUSE claims must remain inside the fixed viewport');
-const museEventsRule = css.slice(css.lastIndexOf('body.muse-mode #museEvents {'));
-assert(/overflow:hidden/.test(museEventsRule) || /display:none/.test(museEventsRule), 'MUSE event stream must not create a page scroll');
-assert(css.includes('body.muse-mode #museConsole .muse-grid { display:grid !important; grid-template-columns:repeat(4,minmax(0,1fr))'), 'MUSE terminal must keep seat and beast summaries in a compact fixed grid');
-assert(css.includes('body.muse-mode #museConsole { display:flex !important;'), 'MUSE terminal must remain visible instead of hiding the eight-seat/four-beast display');
-assert(css.includes('body.muse-mode #board:not([hidden])') && css.includes('overflow:hidden !important'), 'MUSE board must remain fixed within the viewport');
+assert(css.includes('body.muse-mode #speechLogPanel > #museConsole {') &&
+  css.includes('display:block !important;') && css.includes('position:absolute !important;') && css.includes('inset:0 !important;'),
+  'MUSE terminal must overlay the existing human speech-log panel without changing board flow');
+assert(!css.includes('body.muse-mode #board:not([hidden])'),
+  'MUSE must not impose a fixed viewport-height board or custom grid rows');
+assert(!/body\.muse-mode #museConsole[^}]*grid-template-columns:repeat\(4/.test(css),
+  'MUSE dashboard must not impose a fixed four-column ratio');
+assert(!/body\.muse-mode #museClaims \{[^}]*max-height/.test(css) &&
+  !/body\.muse-mode #museEvents \{[^}]*max-height/.test(css),
+  'MUSE information panels must not be clipped to custom viewport heights');
+assert(css.includes('body.muse-mode #museConsole .muse-grid { display:flex !important; flex-wrap:wrap !important;'),
+  'MUSE dashboard content must wrap fluidly instead of forcing a fixed panel ratio');
+assert(css.includes('body.muse-mode:not(.muse-private-open) #intel { visibility:hidden !important; }'),
+  'MUSE private intel must preserve its human panel box while hidden');
+assert(idx.includes('id="speechLogPanel"') && idx.indexOf('id="museConsole"') > idx.indexOf('id="speechLogPanel"'),
+  'MUSE terminal must remain inside the existing human speech-log panel');
 
 const boardSource = require('fs').readFileSync(require('path').join(__dirname, '..', 'js/ui/board.js'), 'utf8');
 assert(boardSource.includes("? ''\n      : vacancyPaused"), 'MUSE waiting-room header must not render a player-count row');
@@ -180,9 +189,5 @@ assert(!boardSource.includes('lobbyHumans}/8'), 'player count row must be remove
 assert(!boardSource.includes('待房主修復'), 'deputy/host repair notice must be removed without leaving a placeholder');
 assert(!boardSource.includes('hostNameText'), 'host identity notice must not occupy the board header');
 assert(!boardSource.includes('接任申請已送出，等待房主確認') && !boardSource.includes('已有接任申請等待房主處理'), 'deputy-host pending notices must not render in the board header');
-assert(css.includes('body.muse-mode .muse-console {') && css.includes('position:relative !important;') && css.includes('overflow:visible;'), 'MUSE console must remain in stable normal flow instead of floating while scrolling');
-assert(css.includes('overflow-anchor:none;'), 'MUSE panels must disable browser scroll anchoring to prevent jump/shift');
-assert(css.includes('scrollbar-gutter:stable both-edges;'), 'MUSE inner scroll panels must reserve stable scrollbar space');
-assert(css.includes('overscroll-behavior-y:contain;'), 'MUSE inner panels must contain scroll gestures');
 
 console.log('ux-guards-regression: all checks passed');

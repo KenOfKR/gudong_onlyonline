@@ -8,10 +8,10 @@ const board = read('js/ui/board.js');
 const html = read('index.html');
 const config = read('js/config.js');
 const sw = read('sw.js');
-assert.equal(read('VERSION.txt').trim(), '10.11.100');
-assert.match(config, /VERSION:\s*'10\.11\.100'/);
-assert.match(html, /css\/style\.css\?v=10\.11\.100/);
-assert.match(sw, /gudong-v10\.11\.100-shell/);
+assert.equal(read('VERSION.txt').trim(), '10.11.101');
+assert.match(config, /VERSION:\s*'10\.11\.101'/);
+assert.match(html, /css\/style\.css\?v=10\.11\.101/);
+assert.match(sw, /gudong-v10\.11\.101-shell/);
 const muse = css.slice(css.indexOf('/* v10.11.99 — MUSE readability'));
 assert(muse.length > 0, 'v99 MUSE-only visual rules must exist');
 assert(!/(^|\n)\s*(?!body\.muse-mode)(?:#muse|\.muse-seat|\.muse-beast|\.muse-claim|\.muse-vote|\.muse-effect)/.test(muse),
@@ -29,7 +29,7 @@ assert.match(board, /Array\.from\(\{length:8\}/);
 assert.match(board, /const isMe = String\(player\.id\) === viewerId/);
 assert.match(board, /muse-me-badge">我/);
 assert.match(board, /\$\{isMe \? 'is-me' : ''\}/);
-assert.match(muse, /\.muse-seat-card \{[\s\S]*?min-height:48px/);
+assert.doesNotMatch(muse, /\.muse-seat-card \{[^}]*min-height|\.muse-seat-card \{[^}]*padding:/, 'seat cards must not impose MUSE-only fixed dimensions');
 assert.match(muse, /\.muse-seat-name b \{[\s\S]*?font-size:15px/);
 
 // 3. Content wraps within bounds and active turn is visibly red/blinking.
@@ -40,8 +40,9 @@ assert.match(muse, /\.muse-seat-card\.is-current[\s\S]*?animation:museActingSeat
 assert.match(muse, /\.muse-gate strong\.is-blocked[\s\S]*?museGateBlink/);
 
 // 4. Private vote notebook and vote type are enlarged and visually emphasized.
-assert.match(muse, /#museVoteType \{ min-height:44px[\s\S]*?font-size:16px/);
-assert.match(muse, /#museVoteMemo \{ min-height:76px/);
+assert.match(muse, /#museVoteType \{ font-size:16px/);
+assert.match(muse, /#museVoteMemo \{ font-size:15px/);
+assert.doesNotMatch(muse, /#museVoteType \{[^}]*min-height|#museVoteMemo \{[^}]*min-height/, 'vote controls must use typography, not custom panel sizing');
 assert.match(muse, /\.muse-vote-summary strong \{ font-size:16px/);
 assert.match(muse, /\.muse-vote-counts strong \{ font-size:16px/);
 

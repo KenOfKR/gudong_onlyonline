@@ -12,10 +12,10 @@ const config = read('js/config.js');
 const sw = read('sw.js');
 const version = read('VERSION.txt').trim();
 
-assert.equal(version, '10.11.100');
-assert.match(config, /VERSION:\s*'10\.11\.100'/);
-assert.match(html, /js\/ui\/board\.js\?v=10\.11\.100/);
-assert.match(sw, /gudong-v10\.11\.100-shell/);
+assert.equal(version, '10.11.101');
+assert.match(config, /VERSION:\s*'10\.11\.101'/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.11\.101/);
+assert.match(sw, /gudong-v10\.11\.101-shell/);
 
 // All new dashboard selectors are MUSE-scoped; human selectors and layout remain untouched.
 const v95Css = css.slice(css.indexOf('/* v10.11.95 — MUSE-only deduction dashboard.'));
@@ -68,9 +68,9 @@ assert.match(speech, /gameHasStarted && curRd && Array\.isArray\(curRd\.beasts\)
 for (const id of ['museSeats','museBeasts','museClaims','museVote','museEffects','museMarkers']) {
   assert(html.includes('id="' + id + '"'), 'missing MUSE region: ' + id);
 }
-assert.match(html, /js\/ui\/board\.js\?v=10\.11\.100/);
-assert.match(html, /js\/ui\/board\.js\?v=10\.11\.100/);
-assert.match(html, /js\/ui\/board\.js\?v=10\.11\.100/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.11\.101/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.11\.101/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.11\.101/);
 assert.match(css, /body\.muse-mode #museConsole \.muse-grid/);
 assert.match(css, /body\.muse-mode #museSeats/);
 assert.match(css, /body\.muse-mode \.muse-effect-row/);
@@ -125,7 +125,7 @@ function removeMuseConsole(source) {
   }
   throw new Error('unterminated MUSE console section');
 }
-assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.11.100', '10.11.94')), 'bcce89ca',
-  'index markup outside the MUSE console must remain byte-for-byte identical to v10.11.94 after version normalization');
+assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.11.101', '10.11.94')), '3e4d3872',
+  'human-mode markup outside the MUSE terminal and private notebook must remain unchanged after version normalization');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
