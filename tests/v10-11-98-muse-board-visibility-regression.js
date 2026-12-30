@@ -86,6 +86,7 @@ const museContext = {
   museFixture,
   portraitNode: museFixture.portraitNode,
   syncMusePlayerMode() {},
+  setMuseLegacySpeechControlsBlocked() {},
   loadMuseSpeechModule() { result.museSpeechLoadRequested = true; }
 };
 const museProbe = [
