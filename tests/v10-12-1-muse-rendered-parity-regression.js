@@ -57,7 +57,7 @@ async function setup(page,mode,place){
     }
     const playerBody=document.getElementById('gdFloatBody'),minButton=document.getElementById('bgmMinBtn'),player=document.getElementById('gdFloatPlayer');
     player.style.display=place==='lobby'?'flex':'none';
-    if(mode==='muse'){playerBody.style.display='none';minButton.textContent='+';player.style.width='185px';player.style.top='auto';player.style.bottom='12px';player.style.transform='none';player.style.left='14px';}
+    if(mode==='muse'){playerBody.style.display='none';minButton.textContent='+';player.style.width='185px';player.style.top='auto';player.style.bottom='28px';player.style.transform='none';player.style.left='24px';}
     else{playerBody.style.display='flex';minButton.textContent='−';player.style.width='270px';}
   },{mode,place});
   await page.waitForTimeout(220); // let the existing 180ms panel-enter animation settle before parity measurements
