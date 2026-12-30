@@ -590,7 +590,17 @@
     
     // ★ 關鍵防呆：判斷目前使用者是否在座位上（排除已轉觀戰的幽靈狀態）
     const isPlayer = me && typeof me.seatIndex === 'number';
-    const isMyTurn = !!(me && ((room.status === 'playing' && String(room.currentTurnPlayerId || '') === String(me.id || '')) || (room.status === 'discussion' && String(room.currentSpeakerId || '') === String(me.id || ''))));
+    const ownBeastVotePending = !!(isPlayer && room.status === 'voting' &&
+      !(rd && rd.votes && rd.votes[me.id] !== undefined) &&
+      !(typeof Net.ownVoteStatus === 'function' && Net.ownVoteStatus(room, 'beast') === 'submitted'));
+    const ownPersonVotePending = !!(isPlayer && room.status === 'person_voting' &&
+      !(room.personVotes && room.personVotes[me.id] !== undefined) &&
+      !(typeof Net.ownVoteStatus === 'function' && Net.ownVoteStatus(room, 'person') === 'submitted'));
+    const isMyTurn = !!(isPlayer && (
+      (room.status === 'playing' && String(room.currentTurnPlayerId || '') === String(me.id || '')) ||
+      (room.status === 'discussion' && String(room.currentSpeakerId || '') === String(me.id || '')) ||
+      ownBeastVotePending || ownPersonVotePending
+    ));
     UI.byId('board').dataset.myTurn = isMyTurn ? '1' : '0';
 
     if (S.lastGame !== room.gameId) { S.lastGame = room.gameId; S.ballot = {}; }
