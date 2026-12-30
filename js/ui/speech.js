@@ -252,8 +252,11 @@
   async function executeSendSpeech() {
     cancelPendingSend();
     const room = Net.room(), me = UI.me(), ta = UI.byId('draft');
-    const gateReason = speechGateReason(room, me);
-    if (gateReason) return UI.toast(gateReason, 'warn');
+    if (!myTurn || !me || !room) return UI.toast('還沒輪到您發言', 'warn');
+    if (document.body.classList.contains('muse-mode')) {
+      const gateReason = speechGateReason(room, me);
+      if (gateReason) return UI.toast(gateReason, 'warn');
+    }
     if (Voice.isListening()) {
       if (activeVoiceMode === 'draft') { Voice.stop(); return UI.toast('先等語音辨識完成，再按一次送出。', 'warn'); }
       Voice.abort(); activeVoiceMode = null;
@@ -274,8 +277,11 @@
 
   function startDelayedSend() {
     const room = Net.room(), me = UI.me(), ta = UI.byId('draft');
-    const gateReason = speechGateReason(room, me);
-    if (gateReason) return UI.toast(gateReason + '，草稿已保留', 'warn');
+    if (!myTurn || !me || !room) return UI.toast('還沒輪到您發言，草稿已保留', 'warn');
+    if (document.body.classList.contains('muse-mode')) {
+      const gateReason = speechGateReason(room, me);
+      if (gateReason) return UI.toast(gateReason + '，草稿已保留', 'warn');
+    }
     if (Voice.isListening()) {
       if (activeVoiceMode === 'draft') { Voice.stop(); return UI.toast('先等語音辨識完成，再按一次送出。', 'warn'); }
       Voice.abort(); activeVoiceMode = null;
@@ -310,8 +316,11 @@
   UI.on('speakPass', () => {
     cancelPendingSend();
     const me = UI.me();
-    const gateReason = speechGateReason(Net.room(), me);
-    if (gateReason) return UI.toast(gateReason, 'warn');
+    if (!myTurn || !me) return UI.toast('還沒輪到您發言', 'warn');
+    if (document.body.classList.contains('muse-mode')) {
+      const gateReason = speechGateReason(Net.room(), me);
+      if (gateReason) return UI.toast(gateReason, 'warn');
+    }
     if (Voice.isListening()) Voice.abort();
     activeVoiceMode = null;
     Net.act(r => Engine.speak(r, me.id, { text: '', pass: true, source: 'human' }));
