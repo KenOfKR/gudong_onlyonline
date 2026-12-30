@@ -501,6 +501,10 @@
     GD.store.set(C.STORAGE.name, n);
     if (/^\d{4}$/.test(roomCode)) GD.store.set(ROOM_CODE_STORAGE_KEY, roomCode);
     try {
+      if (document.body.classList.contains('muse-mode')) {
+        const confirmed = await UI.confirm(`確認進房？\\n暱稱：${n}\\n房號：${roomCode}\\n版本：${C.VERSION}`);
+        if (!confirmed) return;
+      }
       stopAllLobbyMedia();
       const joined = await Net.join({ code: roomCode, name: n, asMode, fillBots, requireExistingRoom });
       if (asMode === 'online' && Net.mode() === 'solo') UI.toast('無法連線至雲端，已改用單人本機模式', 'warn');
