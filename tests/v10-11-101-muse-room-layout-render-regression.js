@@ -86,6 +86,10 @@ async function snapshot(page) {
     result.__grid = getComputedStyle(document.querySelector('#board > .cols')).gridTemplateColumns;
     result.__photoFit = getComputedStyle(document.querySelector('#oval .zodiac-art')).objectFit;
     result.__museConsoleInsideSpeechLog = document.querySelector('#speechLogPanel > #museConsole') !== null;
+    result.__museConsoleRect = rect(document.querySelector('#museConsole'));
+    const speechPanel = document.querySelector('#speechLogPanel');
+    const speechStyle = getComputedStyle(speechPanel);
+    result.__speechPanelBorders = { left:parseFloat(speechStyle.borderLeftWidth), right:parseFloat(speechStyle.borderRightWidth), top:parseFloat(speechStyle.borderTopWidth), bottom:parseFloat(speechStyle.borderBottomWidth) };
     result.__notebookInsideConsole = document.querySelector('#museConsole #museNotebook') !== null;
     result.__museSeatCount = document.querySelectorAll('#museConsole .muse-seat-card').length;
     result.__selfBadge = document.querySelector('#museConsole .muse-me-badge')?.textContent || '';
@@ -148,6 +152,14 @@ function assertSameGeometry(human, muse, label) {
         assertSameGeometry(human, muse, label);
         assert.equal(muse.__photoFit, 'contain', label + ': MUSE character artwork must use full-image contain rendering');
         assert.equal(muse.__museConsoleInsideSpeechLog, true, label + ': MUSE terminal must overlay the existing human speech-log panel');
+        const speechBox = muse['#speechLogPanel'].rect;
+        const consoleBox = muse.__museConsoleRect;
+        if (speechBox.width > 0 && speechBox.height > 0) {
+          assert.ok(Math.abs(consoleBox.x - (speechBox.x + muse.__speechPanelBorders.left)) <= 1, label + ': MUSE terminal left edge must align with the human panel content box');
+          assert.ok(Math.abs(consoleBox.y - (speechBox.y + muse.__speechPanelBorders.top)) <= 1, label + ': MUSE terminal top edge must align with the human panel content box');
+          assert.ok(Math.abs(consoleBox.width - (speechBox.width - muse.__speechPanelBorders.left - muse.__speechPanelBorders.right)) <= 1, label + ': MUSE terminal width must equal the human panel content width');
+          assert.ok(Math.abs(consoleBox.height - (speechBox.height - muse.__speechPanelBorders.top - muse.__speechPanelBorders.bottom)) <= 1, label + ': MUSE terminal height must equal the human panel content height');
+        }
         assert.equal(muse.__notebookInsideConsole, true, label + ': MUSE notebook must not add a new room column panel');
         assert.equal(muse.__museSeatCount, 8, label + ': all eight MUSE seats must render');
         assert.equal(muse.__selfBadge, '我', label + ': own seat badge must remain visible');
@@ -161,7 +173,8 @@ function assertSameGeometry(human, muse, label) {
           museColumnRatios:muse.__columnRatios,
           boardRect:human['#board'].rect,
           colsRect:human['#board > .cols'].rect,
-          speechLogRect:human['#speechLogPanel'].rect
+          speechLogRect:human['#speechLogPanel'].rect,
+          museConsoleRect:muse.__museConsoleRect
         });
       }
     }
