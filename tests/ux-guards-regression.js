@@ -133,7 +133,7 @@ assert(/if \(!document\.body\.classList\.contains\('muse-mode'\)\) return/.test(
 assert(/gudong:muse-note:/.test(homeMuse) && /gudong:muse-speech-note:v1:/.test(homeMuse), 'MUSE-only notes and speech annotations must persist locally');
 assert(/body\.muse-mode/.test(css) && !/body:not\(\.muse-mode\)\s+#board/.test(css), 'MUSE theme must not restyle the human board');
 assert(/我是 MUSE/.test(idx) && /我是人類/.test(homeMuse), 'MUSE mode must have both entry and human return controls');
-assert(/document\.title = enabled \? `古董局中局 v\$\{C\.VERSION\}｜MUSE 終端`/.test(homeMuse), 'MUSE browser title must use MUSE branding instead of Gemini');
+assert(homeMuse.includes("document.title = enabled ? `古董局中局 v${GD.CONFIG.VERSION}｜MUSE 終端`"), 'MUSE browser title must use MUSE branding instead of Gemini');
 assert(/id="museGalleryToggle"[^>]*hidden/.test(idx) && /UI\.setGalleryAutoPlayPaused/.test(ui) && /UI\.on\('museGalleryToggle'/.test(home) && /galleryToggle\.hidden = !enabled/.test(home), 'MUSE lobby must offer a pause/resume control without changing the human gallery');
 assert(/museConsole/.test(idx) && /renderMuseTerminal\(room, me, rd\)/.test(board), 'MUSE drawer must render current room state');
 assert(/(?:function syncMusePlayerMode|const syncMusePlayerMode\s*=\s*enabled\s*=>)/.test(homeMuse) && /museCollapsedByMode/.test(homeMuse), 'MUSE lobby player must collapse without permanently changing human player state');
