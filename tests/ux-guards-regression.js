@@ -125,7 +125,7 @@ assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: 
 
 assert.strictEqual(version, '10.11.101', 'VERSION.txt must match the integrated MUSE release');
 assert(/VERSION:\s*'10\.11\.101'/.test(read('js/config.js')), 'configured version must match the release');
-assert(/body\.muse-mode #museConsole \{ display:flex/.test(css), 'MUSE terminal must remain visible with seats and beasts');
+assert(/body\.muse-mode #museConsole \{ display:block/.test(css), 'MUSE terminal must remain visible with seats and beasts');
 assert(/#museNotebook \{ display:none !important; \}/.test(css), 'MUSE vote notebook must be hidden in human mode');
 assert(/if \(!document\.body\.classList\.contains\('muse-mode'\)\) return/.test(homeMuse), 'MUSE notes must not write when human mode is active');
 assert(/gudong:muse-note:/.test(homeMuse) && /gudong:muse-speech-note:v1:/.test(homeMuse), 'MUSE-only notes and speech annotations must persist locally');
