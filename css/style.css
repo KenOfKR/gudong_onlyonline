@@ -1962,7 +1962,7 @@ body.muse-mode #board:not([hidden]) {
 body.muse-mode #board > .cols {
   display:grid !important;
   grid-template-columns:1fr 1.15fr 1fr !important;
-  grid-template-rows:auto !important;
+  grid-template-rows:none !important;
   gap:14px !important;
   min-height:0 !important;
   height:auto !important;
@@ -2000,13 +2000,6 @@ body.muse-mode #museNotebook {
   background:transparent !important;
   border:0 !important;
   box-shadow:none !important;
-}
-body.muse-mode #museConsole .muse-grid {
-  grid-template-columns:repeat(3,minmax(0,1fr)) !important;
-  grid-template-rows:auto !important;
-  height:auto !important;
-  max-height:none !important;
-  overflow:visible !important;
 }
 body.muse-mode #museConsole .muse-cell {
   min-height:0 !important;
