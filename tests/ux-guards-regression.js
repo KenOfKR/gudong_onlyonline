@@ -155,7 +155,7 @@ assert(/focus-visible/.test(css) && /outline:3px solid #fff1a8/.test(css), 'MUSE
 const boardStart = idx.indexOf('<section id="board"');
 const frameStart = idx.indexOf('class="muse-frame"');
 assert(frameStart >= 0 && boardStart > frameStart, 'MUSE perimeter frame must be a body-level overlay, not a child of the scrolling board');
-assert(css.includes('body.muse-mode .muse-frame {') && css.includes('position:fixed !important;'), 'MUSE frame must be anchored to the viewport, not a panel');
+assert(css.includes('.muse-frame { display:none; }') && css.includes('body.muse-mode .muse-frame {') && css.includes('position:fixed !important;'), 'MUSE frame must be hidden outside MUSE mode and anchored to the viewport when active');
 assert(css.includes('pointer-events:none !important;'), 'MUSE frame and its edge labels must never intercept clicks');
 assert(!css.includes('body.muse-mode #board .muse-frame {'), 'MUSE frame must not be fixed inside the board stacking/scroll context');
 assert(idx.includes('class="muse-frame-edge muse-frame-top"') && idx.includes('class="muse-frame-edge muse-frame-right"') && idx.includes('class="muse-frame-edge muse-frame-bottom"') && idx.includes('class="muse-frame-edge muse-frame-left"'), 'all four perimeter labels must use the positioned edge class');
