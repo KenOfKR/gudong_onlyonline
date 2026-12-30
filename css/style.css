@@ -1666,8 +1666,8 @@ body.muse-mode #museNotebook { display:block !important; }
 body:not(.muse-mode) #museNotebook { display:none !important; }
 body.muse-mode #museNotebook { display:flex !important; }
 
-body.muse-mode #museClaims { max-height:none !important; overflow:hidden !important; }
-body.muse-mode #museEvents { max-height:none !important; overflow:hidden !important; }
+body.muse-mode #museClaims { max-height:none !important; overflow:visible !important; }
+body.muse-mode #museEvents { max-height:none !important; overflow:visible !important; }
 
 /* v10.11.95 — MUSE-only deduction dashboard. Human mode has no matching selectors. */
 body.muse-mode .muse-seat-card { display:block; min-width:0; border:1px solid #398f8e; border-radius:4px; background:rgba(5,27,37,.88); }
