@@ -8,11 +8,11 @@ const board = read('js/ui/board.js');
 const html = read('index.html');
 const config = read('js/config.js');
 const sw = read('sw.js');
-assert.equal(read('VERSION.txt').trim(), '10.11.99');
+assert.equal(read('VERSION.txt').trim(), '10.11.100');
 assert.match(config, /VERSION:\s*'10\.11\.99'/);
 assert.match(html, /css\/style\.css\?v=10\.11\.99/);
 assert.match(sw, /gudong-v10\.11\.99-shell/);
-const muse = css.slice(css.indexOf('/* v10.11.99 — MUSE readability'));
+const muse = css.slice(css.indexOf('/* v10.11.100 — MUSE readability'));
 assert(muse.length > 0, 'v99 MUSE-only visual rules must exist');
 assert(!/(^|\n)\s*(?!body\.muse-mode)(?:#muse|\.muse-seat|\.muse-beast|\.muse-claim|\.muse-vote|\.muse-effect)/.test(muse),
   'new dashboard selectors must remain MUSE-only');
