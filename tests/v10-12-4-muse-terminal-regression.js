@@ -30,7 +30,7 @@ assert.ok(css.includes('grid-template-columns:minmax(0,45fr) minmax(0,30fr) minm
 assert.ok(css.includes('min-height:48px'), 'MUSE status row must reserve 48px');
 assert.ok(css.includes('max-height:none; overflow:visible'), '1366x650 terminal must fit without an inner scroll area');
 assert.ok(css.includes('data-phase="waiting"') && css.includes('height:8px'), 'decorative frame edge may shrink by one row only before game start');
-assert.ok(css.includes('#chainMarkerCard { display:none !important; }'), 'legacy marker panel must not duplicate the always-visible MUSE seat marker controls');
+assert.ok(!css.includes('#chainMarkerCard { display:none !important; }'), 'MUSE must preserve the original marker panel layout while adding the always-visible terminal marker control');
 assert.ok(/<div id="museTerminalPrivateContent"[^>]*\shidden(?:\s|>)/.test(html), 'private note content must start masked regardless of HTML attribute order');
 assert.ok(board.includes('UI.renderMuseTopTerminal(room, me, rd)'), 'board render must refresh terminal from current room state');
 assert.ok(!board.includes(String.fromCharCode(92) + 'n    if (UI.renderMuseTopTerminal)'), 'board integration must contain a real line break, not an escaped newline token');
