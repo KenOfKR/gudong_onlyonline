@@ -6,7 +6,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 const root = path.resolve(__dirname, '..');
-const outDir = path.join(__dirname, 'artifacts', 'v10-12-1-muse-rendered-evidence');
+const outDir = path.join(__dirname, 'artifacts', 'v10-12-2-muse-rendered-evidence');
 const viewports = [
   { name:'desktop-1440x900', width:1440, height:900 },
   { name:'desktop-1280x800', width:1280, height:800 },
@@ -33,13 +33,13 @@ async function setup(page,mode,place){
   await page.evaluate(async ({mode,place})=>{
     const home=document.getElementById('home'),board=document.getElementById('board');
     home.hidden=place!=='lobby'; board.hidden=place!=='room';
-    board.dataset.tab='table'; board.dataset.myTurn='0';
+    board.dataset.tab=(place==='room'&&window.innerWidth<=960)?'speech':'table'; board.dataset.myTurn='0';
     document.body.classList.toggle('muse-mode',mode==='muse');
     const drawer=document.getElementById('museConsole'); if(drawer)drawer.hidden=true;
     let drawerButton=document.getElementById('museConsoleToggle');
     if(mode==='muse'&&place==='room'&&!drawerButton){drawerButton=document.createElement('button');drawerButton.id='museConsoleToggle';drawerButton.className='btn muse-console-toggle';drawerButton.dataset.act='museConsoleToggle';board.querySelector('.bar').appendChild(drawerButton);}
     else if(!(mode==='muse'&&place==='room')&&drawerButton){drawerButton.remove();drawerButton=null;}
-    if(drawerButton){drawerButton.innerHTML='MUSE｜v10.12.1｜紅色【測試玩家】第1座・我・真人｜獸首查驗／暗技｜輪到：測試玩家｜<span class="muse-status-todo">待辦：完成查驗</span>';drawerButton.setAttribute('aria-pressed','false');}
+    if(drawerButton){drawerButton.innerHTML='MUSE｜v10.12.2｜紅色【測試玩家】第1座・我・真人｜獸首查驗／暗技｜輪到：測試玩家｜<span class="muse-status-todo">待辦：完成查驗</span>';drawerButton.setAttribute('aria-pressed','false');}
     let galleryToggle=document.getElementById('museGalleryToggle');
     if(mode==='muse'&&place==='lobby'&&!galleryToggle){galleryToggle=document.createElement('button');galleryToggle.id='museGalleryToggle';galleryToggle.className='btn muse-gallery-toggle';galleryToggle.textContent='暫停輪播';galleryToggle.setAttribute('aria-pressed','false');galleryToggle.dataset.act='museGalleryToggle';document.getElementById('gPortrait').appendChild(galleryToggle);}
     else if(!(mode==='muse'&&place==='lobby')&&galleryToggle){galleryToggle.remove();galleryToggle=null;}
@@ -106,7 +106,7 @@ function compare(a,b,label){
 (async()=>{
   fs.mkdirSync(outDir,{recursive:true});
   const server=await startServer(),port=server.address().port,browser=await chromium.launch({headless:true});
-  const evidence={version:'10.12.1',engine:'Playwright Chromium',liveFirebase:false,viewports:[],frame:{},turnBlink:'CSS trigger PASS; live player turn UNTESTED'};
+  const evidence={version:'10.12.2',engine:'Playwright Chromium',liveFirebase:false,viewports:[],frame:{},turnBlink:'CSS trigger PASS; live player turn UNTESTED'};
   try{
     for(const vp of viewports){
       const page=await browser.newPage({viewport:{width:vp.width,height:vp.height},deviceScaleFactor:1});
@@ -203,13 +203,17 @@ function compare(a,b,label){
         requiredElement('#museVote',root).innerHTML='<div class="muse-vote-summary">已結算公開票型摘要</div>';
         requiredElement('#museEffects',root).textContent='封鎖／偷襲／擾亂狀態';
         requiredElement('#museMarkers',root).textContent='個人標記';
-        const r=root.getBoundingClientRect(),cs=getComputedStyle(root);
-        return {position:cs.position,x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height),maxHeight:cs.maxHeight,scrollable:root.scrollHeight>=root.clientHeight};
+        const r=root.getBoundingClientRect(),cs=getComputedStyle(root),panel=requiredElement('#speechLogPanel');
+        const pr=panel.getBoundingClientRect(),ps=getComputedStyle(panel);
+        const borders={left:parseFloat(ps.borderLeftWidth),right:parseFloat(ps.borderRightWidth),top:parseFloat(ps.borderTopWidth),bottom:parseFloat(ps.borderBottomWidth)};
+        return {position:cs.position,x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height),maxHeight:cs.maxHeight,scrollable:root.scrollHeight>=root.clientHeight,
+          panel:{x:Math.round(pr.x),y:Math.round(pr.y),width:Math.round(pr.width),height:Math.round(pr.height)},
+          expected:{x:Math.round(pr.x+borders.left),y:Math.round(pr.y+borders.top),width:Math.round(pr.width-borders.left-borders.right),height:Math.round(pr.height-borders.top-borders.bottom)}};
       });
       const roomAfterDrawer=await measure(page,roomSelectors);
       failures.push(...compare(roomBeforeDrawer,roomAfterDrawer,vp.name+' drawer-open'));
-      if(drawer.position!=='fixed')failures.push(vp.name+' MUSE drawer must be fixed overlay, not a room grid row');
-      if(drawer.width>vp.width-20||drawer.height>vp.height)failures.push(vp.name+' MUSE drawer exceeds viewport bounds');
+      if(drawer.position!=='absolute')failures.push(vp.name+' MUSE terminal must be an absolute overlay inside the human speech-log panel');
+      for(const key of ['x','y','width','height'])if(Math.abs(drawer[key]-drawer.expected[key])>2)failures.push(vp.name+' MUSE terminal '+key+' must match the human speech-log panel content box: '+drawer[key]+' vs '+drawer.expected[key]);
       const seatCount=await page.locator('#museSeats .muse-seat-card').count();
       const beastCount=await page.locator('#museBeasts .muse-beast-card').count();
       if(seatCount!==8)failures.push(vp.name+' MUSE drawer does not show eight seat cards');
@@ -223,8 +227,57 @@ function compare(a,b,label){
       assert.equal(failures.length,0,failures.join('\n'));
       await page.close();
     }
+    const roomBreakpoints = [
+      {name:'room-961x768',width:961,height:768},
+      {name:'room-960x800',width:960,height:800},
+      {name:'room-900x800',width:900,height:800},
+      {name:'room-768x1024',width:768,height:1024},
+      {name:'room-700x900',width:700,height:900},
+      {name:'room-521x844',width:521,height:844},
+      {name:'room-520x844',width:520,height:844},
+      {name:'room-390x844',width:390,height:844},
+      {name:'room-320x720',width:320,height:720}
+    ];
+    evidence.roomBreakpoints=[];
+    for(const vp of roomBreakpoints){
+      const page=await browser.newPage({viewport:{width:vp.width,height:vp.height},deviceScaleFactor:1});
+      await page.route('https://**/*',r=>r.abort());
+      await page.route('**/*.js*',r=>r.abort());
+      await page.goto('http://127.0.0.1:'+port+'/index.html',{waitUntil:'domcontentloaded'});
+      await page.evaluate(()=>document.fonts.ready);
+      await setup(page,'human','room');
+      const human=await measure(page,roomSelectors);
+      await setup(page,'muse','room');
+      const muse=await measure(page,roomSelectors);
+      const failures=compare(human,muse,vp.name+' human-vs-MUSE room');
+      const before=await measure(page,roomSelectors);
+      const drawer=await page.evaluate(()=>{
+        const root=document.getElementById('museConsole'),panel=document.getElementById('speechLogPanel');
+        root.hidden=false;document.body.classList.add('muse-console-open');
+        const r=root.getBoundingClientRect(),p=panel.getBoundingClientRect(),ps=getComputedStyle(panel),cs=getComputedStyle(root);
+        const borders={left:parseFloat(ps.borderLeftWidth),right:parseFloat(ps.borderRightWidth),top:parseFloat(ps.borderTopWidth),bottom:parseFloat(ps.borderBottomWidth)};
+        return {position:cs.position,x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height),
+          expected:{x:Math.round(p.x+borders.left),y:Math.round(p.y+borders.top),width:Math.round(p.width-borders.left-borders.right),height:Math.round(p.height-borders.top-borders.bottom)}};
+      });
+      const after=await measure(page,roomSelectors);
+      failures.push(...compare(before,after,vp.name+' MUSE console open'));
+      if(drawer.position!=='absolute')failures.push(vp.name+' MUSE console must overlay the human speech-log panel');
+      for(const key of ['x','y','width','height'])if(Math.abs(drawer[key]-drawer.expected[key])>2)failures.push(vp.name+' MUSE console '+key+' differs from human panel content box');
+      const seats=await page.locator('#museSeats .muse-seat-card').count();
+      const beasts=await page.locator('#museBeasts .muse-beast-card').count();
+      if(seats!==8)failures.push(vp.name+' MUSE console must retain all eight seats');
+      if(beasts!==4)failures.push(vp.name+' MUSE console must retain all four beasts');
+      await page.screenshot({path:path.join(outDir,vp.name+'-human-room.png'),fullPage:true});
+      await page.screenshot({path:path.join(outDir,vp.name+'-muse-room-console.png'),fullPage:true});
+      evidence.roomBreakpoints.push({viewport:vp,human,muse,drawer,seats,beasts,failures});
+      fs.writeFileSync(path.join(outDir,'measurements.json'),JSON.stringify(evidence,null,2));
+      console.log('\n'+vp.name+' '+(failures.length?'FAIL':'PASS'));
+      console.log(JSON.stringify({human,muse,drawer,failures},null,2));
+      assert.equal(failures.length,0,failures.join('\n'));
+      await page.close();
+    }
     evidence.layoutParity='PASS'; evidence.frameEdges='PASS'; evidence.turnBlink='CSS trigger PASS; live player turn UNTESTED';
     fs.writeFileSync(path.join(outDir,'measurements.json'),JSON.stringify(evidence,null,2));
-    console.log('v10.12.1 MUSE rendered parity PASS; screenshots and measurements saved.');
+    console.log('v10.12.2 MUSE rendered parity PASS; screenshots and measurements saved.');
   }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);process.exitCode=1;});
