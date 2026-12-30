@@ -6,17 +6,28 @@ const source=fs.readFileSync(require('node:path').join(__dirname,'../js/ui/muse-
 const window={GD:{}};
 vm.runInNewContext(source,{window,Date,Set,Array,Object,Number,String,RegExp});
 const C=window.GD.MuseTerminalContract;
-const speechSource=fs.readFileSync(require('node:path').join(__dirname,'../js/ui/speech.js'),'utf8');
+const speechSource=fs.readFileSync(require('node:path').join(__dirname,'../js/ui/muse-speech.js'),'utf8');
+const sharedSpeechSource=fs.readFileSync(require('node:path').join(__dirname,'../js/ui/speech.js'),'utf8');
 const consoleSource=fs.readFileSync(require('node:path').join(__dirname,'../js/ui/console.js'),'utf8');
 const htmlSource=fs.readFileSync(require('node:path').join(__dirname,'../index.html'),'utf8');
 for (const id of ['museR3Pan1R1','museR3Pan1R2','museR3Pan2','museR3Pan3','museR3Pan4Budget','museR3Pan4Target']) assert.match(htmlSource,new RegExp('id="' + id + '"'),'R3 form must render every required field');
 const r3GatePosition=consoleSource.indexOf('MuseContract.r3Gate(');
 const voteSubmitPosition=consoleSource.indexOf('Net.submitVote(ballot)');
 assert.ok(r3GatePosition>=0 && r3GatePosition<voteSubmitPosition,'real MUSE R3 vote path must gate before Net.submitVote');
+assert.match(consoleSource,/if \(document\.body\.classList\.contains\('muse-mode'\) && Number\(round\.roundNum\) === 3\)/,'R3 gate must only run in MUSE mode');
+assert.match(consoleSource,/gate\.message/,'R3 rejection must display explicit missing-item message');
 assert.match(consoleSource,/if \(!gate \|\| !gate\.ok\)[\s\S]*?return;/,'failed R3 inventory must stop the actual vote submit');
 
 assert.match(speechSource,/const fields = \['museSpeechStep1','museSpeechStep2','museSpeechStep3','museSpeechStep4'\]/,'actual speech submit must read all four MUSE stages');
-assert.match(speechSource,/if \(missing\.length\) return UI\.toast\('MUSE 陳詞不能送出，缺少：'/,'actual speech submit must hard-block missing stages and name them');
+assert.match(speechSource,/if \(form\.missing\.length\)/,'MUSE speech must hard-block missing four fields');
+assert.match(speechSource,/缺項：' \+ form\.missing\.join/,'MUSE speech must name every missing field');
+assert.match(speechSource,/slice\(0,3\)\.join\('。'\)/,'fourth field must remain internal and public speech is three natural sentences');
+assert.match(speechSource,/window\.confirm/,'important MUSE speech action requires second confirmation');
+assert.match(speechSource,/Contract\.frameKey/,'MUSE speech action must reject stale frame keys');
+assert.match(speechSource,/Net\.act\(r => Engine\.speak/,'MUSE speech must use server-confirmed existing action path');
+assert.match(sharedSpeechSource,/UI\.renderSpeechPanel/,'shared human speech module must remain intact');
+assert.doesNotMatch(sharedSpeechSource,/muse-mode|museSpeech|MuseTerminalContract/,'shared human speech module must contain zero MUSE-specific branches');
+assert.match(htmlSource,/js\/ui\/speech\.js[\s\S]*js\/ui\/muse-speech\.js/,'MUSE speech module must load after the restored shared speech module');
 assert.match(speechSource,/scanSpeech\(\{/,'actual speech submit must run the MUSE private/instruction scan');
 
 const room={roomId:'4536',gameId:'g1',version:'10.12.4',status:'playing',currentRoundIdx:0,currentTurnPlayerId:'p1',players:[
