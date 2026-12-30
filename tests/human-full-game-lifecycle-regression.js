@@ -77,4 +77,4 @@ for (let i = 0; i < 8; i++) {
 }
 assert.strictEqual(room.status, 'gameover', 'eight final votes must complete the human game');
 assert.ok(room.gameOver, 'final score must be calculated');
-console.log('human full-game lifecycle (start → inspect → speech → vote → settlement): PASS');
+console.log('Engine harness human full-game lifecycle (start → inspect → speech → vote → settlement): PASS');
