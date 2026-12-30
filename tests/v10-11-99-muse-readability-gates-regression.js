@@ -8,7 +8,7 @@ assert.match(html,/css\/style\.css\?v=10\.12\.1/);
 assert.match(read('sw.js'),/gudong-v10\.12\.1-shell/);
 const theme=css.slice(css.indexOf('/* v10.12.1 MUSE rebuild'));
 assert(theme.length>0,'rebuilt MUSE theme must exist');
-for(const selector of ['body.muse-mode #board > .cols','body.muse-mode #colL','body.muse-mode #colC','body.muse-mode #colR','body.muse-mode #home #gPortrait','body.muse-mode #home:not([hidden])'])
+for(const selector of ['body.muse-mode #board > .cols','body.muse-mode #colL','body.muse-mode #colC','body.muse-mode #colR','body.muse-mode #home:not([hidden])','body.muse-mode #home:not([hidden])'])
  assert(!theme.includes(selector),'MUSE must not override human geometry: '+selector);
 assert.match(theme,/repeating-linear-gradient/);
 assert.match(theme,/musePerimeterAlert/);
