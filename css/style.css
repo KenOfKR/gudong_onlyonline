@@ -1280,56 +1280,73 @@ body.muse-mode #gdLyricsDetails summary { color:#70f5df !important; }
 body.muse-mode #gdLyricsDetails > div {
   color:#e2fbf7 !important; background:#0b202b !important; border-color:#287f80 !important;
 }
-body.muse-mode #museConsole:not([hidden]) {
-  display:block !important; position:fixed !important; z-index:80 !important;
-  top:92px !important; right:18px !important;
-  width:min(560px,calc(100vw - 36px)) !important;
-  max-width:calc(100vw - 36px) !important;
-  max-height:calc(100dvh - 100px) !important; overflow:auto !important;
-  box-sizing:border-box; padding:14px;
-  color:#e2fbf7 !important; background:rgba(3,13,21,.98) !important;
-  border:2px solid #2acbb9 !important; border-radius:10px;
-  box-shadow:0 12px 36px rgba(0,0,0,.7),0 0 22px rgba(25,214,192,.22) !important;
+/* MUSE console is the existing human speech-log panel, not a separate fixed-size drawer. */
+body.muse-mode #speechLogPanel { position:relative !important; }
+body.muse-mode #speechLogPanel > #museConsole:not([hidden]) {
+  display:block !important;
+  position:absolute !important;
+  inset:0 !important;
+  width:100% !important;
+  height:100% !important;
+  max-width:none !important;
+  max-height:none !important;
+  overflow:auto !important;
+  box-sizing:border-box !important;
+  padding:14px !important;
+  color:#e2fbf7 !important;
+  background:rgba(3,13,21,.98) !important;
+  border:0 !important;
+  border-radius:0 !important;
+  box-shadow:none !important;
+  z-index:90 !important;
   font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
 }
+body.muse-mode.muse-console-open #speechLogPanel > .panel-h,
+body.muse-mode.muse-console-open #speechLogPanel > #speechBody { visibility:hidden !important; }
 body.muse-mode #museConsole[hidden] { display:none !important; }
-body.muse-mode .muse-console-head { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; color:#70f5df; }
-body.muse-mode .muse-action-strip { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
-body.muse-mode .muse-action-strip > div { min-width:0; overflow-wrap:anywhere; }
+body.muse-mode .muse-console-head { display:flex; flex-wrap:wrap; justify-content:space-between; color:#70f5df; font-size:14px; }
+body.muse-mode .muse-action-strip { display:flex; flex-wrap:wrap; }
+body.muse-mode .muse-action-strip > div { min-width:0; flex:1 1 200px; overflow-wrap:anywhere; }
 body.muse-mode .muse-action-strip b,
 body.muse-mode .muse-cell h3 { color:#9fffee !important; }
 body.muse-mode .muse-action-strip strong,
 body.muse-mode .muse-cell { color:#e2fbf7 !important; overflow-wrap:anywhere; }
-body.muse-mode .muse-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
-body.muse-mode .muse-cell { min-width:0; padding:8px; border:1px solid #287f80; background:#0b202c; }
+body.muse-mode .muse-grid { display:flex; flex-wrap:wrap; }
+body.muse-mode .muse-cell { min-width:0; flex:1 1 220px; border:1px solid #287f80; background:#0b202c; }
 body.muse-mode .muse-cell :is(div,span,b,strong,small) { overflow-wrap:anywhere; }
-body.muse-mode .muse-note { box-sizing:border-box; width:100%; color:#effffb; background:#061923; border:1px solid #429b94; }
+body.muse-mode .muse-note { box-sizing:border-box; width:100%; color:#effffb; background:#061923; border-color:#429b94; font-size:14px; }
 body.muse-mode .muse-seat-card {
-  display:flex; align-items:center; gap:8px; min-width:0;
-  padding:7px 8px; color:#e2fbf7; background:#102a35; border:1px solid #287f80; border-radius:6px;
+  display:flex; flex:1 1 200px; flex-wrap:wrap; align-items:center; min-width:0;
+  color:#e2fbf7; background:#102a35; border:1px solid #287f80; border-radius:6px;
 }
-body.muse-mode .muse-seat-color { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; min-width:30px; padding:3px; border-radius:4px; font-weight:900; }
+body.muse-mode .muse-seat-color { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; border-radius:4px; font-size:12px; font-weight:900; }
 body.muse-mode .muse-seat-name { display:flex; flex:1 1 auto; flex-direction:column; min-width:0; overflow-wrap:anywhere; }
-body.muse-mode .muse-seat-name small { color:#b8d8d2; }
-body.muse-mode .muse-suspect-toggle { flex:0 0 auto; color:#dffcf7; background:#123743; border:1px solid #429b94; }
+body.muse-mode .muse-seat-name b { font-size:15px; line-height:1.35; overflow-wrap:anywhere; }
+body.muse-mode .muse-seat-name small { color:#b8d8d2; font-size:12px; }
+body.muse-mode .muse-suspect-toggle { color:#dffcf7; background:#123743; border-color:#429b94; font-size:12px; }
 body.muse-mode .muse-seat-card.is-me { outline:2px solid #ffe36e; outline-offset:1px; }
 body.muse-mode .muse-me-badge { display:inline-flex; margin-inline:5px; padding:1px 6px; color:#07131a !important; background:#ffe36e !important; font-weight:1000; }
-body.muse-mode .muse-seat-card.is-current { border:2px solid #ff3434 !important; animation:musePerimeterAlert .48s steps(2,end) infinite; }
-body.muse-mode .muse-private-bar { display:flex; flex-wrap:wrap; gap:8px; color:#b8d8d2; }
+body.muse-mode .muse-seat-card.is-current { border-color:#ff3434 !important; outline:2px solid #ff3434; outline-offset:1px; animation:musePerimeterAlert .48s steps(2,end) infinite; }
+body.muse-mode .muse-private-bar { display:flex; flex-wrap:wrap; color:#b8d8d2; font-size:13px; }
 body.muse-mode .muse-claim-entry,
 body.muse-mode .muse-beast-card,
 body.muse-mode .muse-speech-annotation { color:#e2fbf7; border-color:#287f80; background:#0b202c; }
+body.muse-mode .muse-claim-entry { display:flex; flex-wrap:wrap; margin:0; padding:0; border:0; background:transparent; font-size:14px; }
+body.muse-mode .muse-beast-card { flex:1 1 180px; }
+body.muse-mode .muse-vote-summary, body.muse-mode .muse-vote-counts { display:flex; flex-wrap:wrap; }
+body.muse-mode .muse-vote-summary strong, body.muse-mode .muse-vote-counts strong { font-size:16px; }
+body.muse-mode .muse-effect-row { display:flex; flex-wrap:wrap; font-size:13px; }
+body.muse-mode .muse-notebook { flex:1 1 220px; min-width:0; }
 body.muse-mode .muse-vote-summary strong,
 body.muse-mode .muse-vote-counts strong { color:#fff4c9; }
 body.muse-mode .muse-gate strong.is-blocked { color:#fff; background:#74191e; animation:musePerimeterAlert .8s steps(2,end) infinite; }
 body.muse-mode #board:not([hidden]) > .bar { position:relative !important; }
 body.muse-mode #museConsoleToggle .muse-status-todo { display:inline-block; max-width:180px; overflow:hidden; text-overflow:ellipsis; vertical-align:bottom; color:#ff5757 !important; font-weight:900 !important; text-shadow:0 0 8px rgba(255,87,87,.42) !important; }
 body.muse-mode:has(#board[data-my-turn="1"]) #museConsoleToggle .muse-status-todo { animation:musePerimeterAlert 1s ease-in-out infinite; }
-body.muse-mode #museConsoleToggle:not([hidden]) { display:inline-flex; position:absolute !important; z-index:80 !important; left:50% !important; top:50% !important; right:auto !important; transform:translate(-50%,-50%) !important;
-  width:min(620px,50%) !important; max-width:620px !important; white-space:nowrap !important; overflow:hidden !important; text-overflow:ellipsis !important; font-size:12px !important; line-height:1.35 !important; padding:4px 8px !important; }
+body.muse-mode #museConsoleToggle:not([hidden]) { display:inline-flex; position:fixed !important; z-index:81 !important; right:18px !important; top:82px !important; left:auto !important; transform:none !important;
+  width:auto !important; max-width:min(620px,calc(100vw - 36px)) !important; white-space:nowrap !important; overflow:hidden !important; text-overflow:ellipsis !important; font-size:12px !important; line-height:1.35 !important; padding:4px 8px !important; }
 body.muse-mode #museConsoleToggle[hidden], body.muse-mode.muse-console-open #museConsoleToggle { display:none !important; }
 @media (max-width:900px) {
-  body.muse-mode #museConsole:not([hidden]) { display:none !important; }
-  body.muse-mode #museConsoleToggle { display:none !important; }
+  body.muse-mode #museConsoleToggle:not([hidden]) { top:72px !important; right:12px !important; max-width:calc(100vw - 24px) !important; }
   body.muse-mode .muse-frame { display:none !important; }
 }
