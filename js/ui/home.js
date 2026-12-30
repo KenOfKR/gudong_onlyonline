@@ -640,6 +640,7 @@
     const button = UI.byId('btnMuseMode');
     if (button) { button.textContent = enabled ? '我是人類  ' : '我是 MUSE'; button.setAttribute('aria-pressed', enabled ? 'true' : 'false'); }
     const terminal = UI.byId('museConsole'); if (terminal) terminal.hidden = true;
+    const featureGuide = UI.byId('museFeatureGuide'); if (featureGuide) featureGuide.hidden = !enabled;
     let galleryToggle = UI.byId('museGalleryToggle');
     const lobby = UI.byId('home'), portrait = UI.byId('gPortrait');
     if (enabled && !galleryToggle && lobby && lobby.hidden === false && portrait) {
@@ -676,6 +677,10 @@
       button.type = 'button'; button.className = 'btn muse-console-toggle';
       button.id = 'museConsoleToggle'; button.dataset.act = 'museConsoleToggle';
       button.textContent = 'MUSE 資訊'; bar.appendChild(button);
+      // Open the MUSE dashboard on first room entry; pre-game panels are part of the default view.
+      const terminal = UI.byId('museConsole');
+      if (terminal) terminal.hidden = false;
+      document.body.classList.add('muse-console-open');
       if (typeof UI.render === 'function') UI.render();
     } else if (!active && button) button.remove();
   };
