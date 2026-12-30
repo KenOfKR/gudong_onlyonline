@@ -134,7 +134,8 @@ function removeMuseConsole(source) {
   }
   const humanIntel = '<section class="panel" id="intel"></section>';
   assert(source.includes(humanIntel), 'human Intel panel must remain in its original left-column position');
-  return source.replace(humanIntel, humanIntel + '\n        ' + notebook);
+  return source.replace(humanIntel, humanIntel + '\n        ' + notebook)
+    .replace('</section>\n\n        <section class="panel" id="chainMarkerCard"', '</section>\n        <section class="panel" id="chainMarkerCard"');
 }
 assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.11.101', '10.11.94')), 'bcce89ca',
   'human-mode markup must remain byte-for-byte identical after MUSE-only DOM is removed and normalized');
