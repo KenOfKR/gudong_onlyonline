@@ -242,10 +242,21 @@
   };
   UI.on('quick', t => UI.insertDraft(t));
 
+  function speechGateReason(room, me) {
+    if (!room || !me) return '尚未取得有效房間或玩家身分';
+    if (room.status !== 'discussion') return '目前不是公開陳詞階段，禁止送出陳詞';
+    if (String(room.currentSpeakerId || '') !== String(me.id || '')) return '目前尚未輪到你發言，禁止送出陳詞';
+    return '';
+  }
+
   async function executeSendSpeech() {
     cancelPendingSend();
     const room = Net.room(), me = UI.me(), ta = UI.byId('draft');
     if (!myTurn || !me || !room) return UI.toast('還沒輪到您發言', 'warn');
+    if (document.body.classList.contains('muse-mode')) {
+      const gateReason = speechGateReason(room, me);
+      if (gateReason) return UI.toast(gateReason, 'warn');
+    }
     if (Voice.isListening()) {
       if (activeVoiceMode === 'draft') { Voice.stop(); return UI.toast('先等語音辨識完成，再按一次送出。', 'warn'); }
       Voice.abort(); activeVoiceMode = null;
@@ -267,6 +278,10 @@
   function startDelayedSend() {
     const room = Net.room(), me = UI.me(), ta = UI.byId('draft');
     if (!myTurn || !me || !room) return UI.toast('還沒輪到您發言，草稿已保留', 'warn');
+    if (document.body.classList.contains('muse-mode')) {
+      const gateReason = speechGateReason(room, me);
+      if (gateReason) return UI.toast(gateReason + '，草稿已保留', 'warn');
+    }
     if (Voice.isListening()) {
       if (activeVoiceMode === 'draft') { Voice.stop(); return UI.toast('先等語音辨識完成，再按一次送出。', 'warn'); }
       Voice.abort(); activeVoiceMode = null;
@@ -302,6 +317,10 @@
     cancelPendingSend();
     const me = UI.me();
     if (!myTurn || !me) return UI.toast('還沒輪到您發言', 'warn');
+    if (document.body.classList.contains('muse-mode')) {
+      const gateReason = speechGateReason(Net.room(), me);
+      if (gateReason) return UI.toast(gateReason, 'warn');
+    }
     if (Voice.isListening()) Voice.abort();
     activeVoiceMode = null;
     Net.act(r => Engine.speak(r, me.id, { text: '', pass: true, source: 'human' }));

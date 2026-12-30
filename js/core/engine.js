@@ -120,7 +120,7 @@
   Engine.newRoom = function (code, hostId) {
     const now = Date.now();
     return {
-      v: 9, roomId: code, hostId: hostId || null,
+      v: 9, appVersion: GD.CONFIG && GD.CONFIG.VERSION || '', roomId: code, hostId: hostId || null,
       gameId: null, status: 'waiting', closed: false,
       currentRoundIdx: 0, currentTurnPlayerId: null, currentSpeakerId: null,
       turnStartTime: now, deck: [...GD.ZODIAC], players: [], spectators: [], rounds: [], personVotes: {}, voteSealRound: 0, personVoteSealGameId: '',

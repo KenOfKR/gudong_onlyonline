@@ -3,53 +3,119 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const css = read('css/style.css');
 const html = read('index.html');
-const homeSource = read('js/ui/home.js');
-const boardSource = read('js/ui/board.js');
+const home = read('js/ui/home.js');
+const board = read('js/ui/board.js');
 
-assert.match(css, /body\.muse-mode #home:not\(\[hidden\]\)\s*\{[^}]*display:grid !important;/s,
-  'MUSE lobby grid must apply only while the lobby is not hidden');
-assert.doesNotMatch(css, /body\.muse-mode #home\s*\{[^}]*display:grid !important;/s,
-  'unconditional !important grid must not override the hidden attribute');
 assert.match(html, /<main id="home">/);
 assert.match(html, /<section id="board" hidden/);
+assert.match(html, /id="museConsole"[^>]*hidden/);
+assert(!html.includes('id="museConsoleToggle"'), 'MUSE drawer control must not exist in the human DOM');
 
-// Reproduce the real transition: enter the board, then toggle MUSE on.
-const boardStart = boardSource.indexOf('UI.showBoard = () => {');
-const boardEnd = boardSource.indexOf('UI.showHome = () => {', boardStart);
-assert(boardStart >= 0 && boardEnd > boardStart, 'board transition implementation must exist');
-const boardTransition = boardSource.slice(boardStart, boardEnd);
-const nodes = { home:{hidden:false}, board:{hidden:true} };
-const fakeUI = {
-  show(id, visible) { nodes[id].hidden = !visible; },
-  render() {}
+const start = home.indexOf('const applyMuseMode = enabled => {');
+const end = home.indexOf("\n  const syncMuseDrawerButton", start);
+assert(start >= 0 && end > start, 'mode applier must exist');
+
+const names = new Set();
+const body = {
+  classList: {
+    toggle(name, enabled) { enabled ? names.add(name) : names.delete(name); },
+    remove(name) { names.delete(name); },
+    contains(name) { return names.has(name); }
+  }
 };
-vm.runInNewContext(boardTransition + '\nUI.showBoard();', { UI:fakeUI, S:{lastGame:null} });
-assert.equal(nodes.home.hidden, true, 'entering a room must hide the lobby');
-assert.equal(nodes.board.hidden, false, 'entering a room must show the board');
 
-const applyStart = homeSource.indexOf('const applyMuseMode = enabled => {');
-const applyEnd = homeSource.indexOf("\n  UI.on('museMode'", applyStart);
-assert(applyStart >= 0 && applyEnd > applyStart, 'actual MUSE mode applier must exist');
-const classNames = new Set();
-const body = { classList:{
-  toggle(name, enabled){ if(enabled) classNames.add(name); else classNames.delete(name); },
-  remove(name){ classNames.delete(name); },
-  contains(name){ return classNames.has(name); }
-}};
-const terminal = {hidden:true};
-const button = {textContent:'',setAttribute(){}};
-const fakeDocument = {body,querySelectorAll(){return [];}};
-const applyCode = homeSource.slice(applyStart,applyEnd) + '\napplyMuseMode(true);';
-vm.runInNewContext(applyCode, {
-  document:fakeDocument,
-  GD:{store:{get(){return '';}}},
-  UI:{byId(id){return id==='museConsole'?terminal:id==='btnMuseMode'?button:null;}}
-});
-assert.equal(body.classList.contains('muse-mode'), true, 'MUSE mode must activate');
-assert.equal(nodes.home.hidden, true, 'MUSE mode switch must not unhide the lobby');
-assert.equal(nodes.board.hidden, false, 'MUSE mode switch must leave the player in the room');
-assert.equal(terminal.hidden, false, 'MUSE terminal must appear on the board');
-console.log('v10-11-98-muse-board-visibility-regression: passed');
+// Keep every DOM stub used by the MUSE VM in one fixture. The VM probe
+// reads portraitNode directly, so it must also be an explicit context global.
+const museFixture = {
+  terminal: { hidden: true },
+  modeButton: { textContent: '', setAttribute() {} },
+  drawerButton: { hidden: true },
+  homeNode: { hidden: false },
+  portraitNode: {
+    child: null,
+    appendChild(node) {
+      this.child = node;
+      museFixture.galleryToggle = node;
+    }
+  },
+  galleryToggle: null
+};
+const document = {
+  title: '古董局中局',
+  documentElement: { dataset: {} },
+  body,
+  querySelectorAll() { return []; },
+  createElement() {
+    return {
+      dataset: {},
+      setAttribute() {},
+      remove() { this.removed = true; }
+    };
+  }
+};
+const result = {};
+const GD = {
+  CONFIG: { VERSION: '10.12.1' },
+  store: { get() { return ''; } }
+};
+const UI = {
+  on() {},
+  setGalleryAutoPlayPaused() { return false; },
+  isGalleryAutoPlayPaused() { return false; },
+  byId(id) {
+    if (id === 'museConsole') return museFixture.terminal;
+    if (id === 'btnMuseMode') return museFixture.modeButton;
+    if (id === 'museConsoleToggle') return museFixture.drawerButton;
+    if (id === 'museGalleryToggle') return museFixture.galleryToggle;
+    if (id === 'home') return museFixture.homeNode;
+    if (id === 'gPortrait') return museFixture.portraitNode;
+    return null;
+  }
+};
+const museContext = {
+  document,
+  GD,
+  UI,
+  names,
+  result,
+  portraitNode: museFixture.portraitNode,
+  syncMusePlayerMode() {}
+};
+const museProbe = [
+  'applyMuseMode(true);',
+  "result.enabled = names.has('muse-mode');",
+  'result.galleryText = portraitNode.child && portraitNode.child.textContent;',
+  'applyMuseMode(false);',
+  'result.removed = portraitNode.child && portraitNode.child.removed;'
+].join('\n');
+vm.runInNewContext(home.slice(start, end) + '\n' + museProbe, museContext);
+
+assert.equal(result.enabled, true);
+assert.equal(museFixture.terminal.hidden, true, 'MUSE drawer starts closed and cannot insert a room row');
+assert.ok(museFixture.galleryToggle, 'MUSE lobby pause control is created only when MUSE mode is enabled');
+assert.equal(result.galleryText, '暫停輪播');
+assert.equal(result.removed, true, 'MUSE-only gallery control is removed in human mode');
+assert.match(css, /body\.muse-mode #museConsole:not\(\[hidden\]\)\s*\{[\s\S]*?position:fixed/);
+assert.match(home, /UI\.on\('museConsoleToggle'/);
+assert.match(home, /GD\.bus\.on\('room', syncMuseDrawerButton\)/);
+
+const boardStart = board.indexOf('UI.showBoard = () => {');
+const boardEnd = board.indexOf('UI.showHome = () => {', boardStart);
+assert(boardStart >= 0 && boardEnd > boardStart);
+const nodes = { home: { hidden: false }, board: { hidden: true } };
+const boardContext = {
+  UI: {
+    show(id, visible) { nodes[id].hidden = !visible; },
+    render() {}
+  },
+  S: { lastGame: null }
+};
+vm.runInNewContext(board.slice(boardStart, boardEnd) + '\nUI.showBoard();', boardContext);
+assert.equal(nodes.home.hidden, true);
+assert.equal(nodes.board.hidden, false);
+
+console.log('v10-11-98 MUSE in-room toggle and non-layout drawer: PASS');

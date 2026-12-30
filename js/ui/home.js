@@ -501,6 +501,10 @@
     GD.store.set(C.STORAGE.name, n);
     if (/^\d{4}$/.test(roomCode)) GD.store.set(ROOM_CODE_STORAGE_KEY, roomCode);
     try {
+      if (document.body.classList.contains('muse-mode')) {
+        const confirmed = await UI.confirm(`確認進房？\n暱稱：${n}\n房號：${roomCode}\n版本：${C.VERSION}`);
+        if (!confirmed) return;
+      }
       stopAllLobbyMedia();
       const joined = await Net.join({ code: roomCode, name: n, asMode, fillBots, requireExistingRoom });
       if (asMode === 'online' && Net.mode() === 'solo') UI.toast('無法連線至雲端，已改用單人本機模式', 'warn');
@@ -534,7 +538,23 @@
         }
       }
     } catch (e) {
-      UI.toast('加入失敗：' + String(e && e.message || e || '未知錯誤'), 'warn');
+      const raw = String(e && (e.message || e.code) || e || '未知錯誤');
+      if (document.body.classList.contains('muse-mode')) {
+        const code = String(e && e.code || raw).toLowerCase();
+        let category = '其他驗證錯誤', next = '確認房號與房間狀態後重新加入';
+        if (/version|版本不一致|未標示/.test(code + ' ' + raw.toLowerCase())) {
+          category = '版本不一致'; next = '確認房間版本與本機版本皆為 10.12.1，請房主更新並重建舊版房間';
+        } else if (/permission-denied|missing or insufficient permissions|unauthenticated/.test(code)) {
+          category = 'Firebase 權限'; next = '重新登入 Google 帳號，並確認 Firebase Rules 與座位授權';
+        } else if (/resource-exhausted|quota|billing/.test(code)) {
+          category = 'Firebase 額度'; next = '檢查 Firebase 用量與帳單額度，額度恢復後再試';
+        } else if (/unavailable|deadline-exceeded|network|timeout|failed to fetch|連線|網路/.test(code + ' ' + raw.toLowerCase())) {
+          category = 'Firebase 連線'; next = '檢查網路、Firebase SDK 與服務狀態後重新加入';
+        }
+        UI.toast(`MUSE 加入失敗（${category}）：${raw}。下一步：${next}。`, 'warn');
+      } else {
+        UI.toast('加入失敗：' + raw, 'warn');
+      }
     } finally {
       enterInFlight = false;
     }
@@ -597,15 +617,77 @@
 
   // Private MUSE notes and speech annotations use only GD.store (browser-local); never Net/Engine room payloads.
   const MUSE_MODE_KEY = 'gudong:muse-mode:v1';
+  const syncMusePlayerMode = enabled => {
+    const player = UI.byId('gdFloatPlayer'), body = UI.byId('gdFloatBody'), min = UI.byId('bgmMinBtn');
+    if (!player || !body || !min) return;
+    if (enabled) {
+      if (!player.dataset.museCollapsedByMode) {
+        player.dataset.museCollapsedByMode = '1'; player.dataset.musePrevTop = player.style.top; player.dataset.musePrevBottom = player.style.bottom; player.dataset.musePrevTransform = player.style.transform; player.dataset.musePrevLeft = player.style.left;
+      }
+      body.style.display = 'none'; min.textContent = '+';
+      player.style.width = '185px'; player.style.top = 'auto'; player.style.bottom = '28px'; player.style.transform = 'none'; player.style.left = '24px';
+    } else if (player.dataset.museCollapsedByMode === '1') {
+      body.style.display = 'flex'; min.textContent = '−';
+      player.style.width = '270px'; player.style.top = player.dataset.musePrevTop || '50%'; player.style.bottom = player.dataset.musePrevBottom || ''; player.style.transform = player.dataset.musePrevTransform || 'translateY(-50%)'; player.style.left = player.dataset.musePrevLeft || '14px'; delete player.dataset.museCollapsedByMode; delete player.dataset.musePrevTop; delete player.dataset.musePrevBottom; delete player.dataset.musePrevTransform; delete player.dataset.musePrevLeft;
+    }
+  };
   const applyMuseMode = enabled => {
+    if (!document.documentElement.dataset.humanTitle) document.documentElement.dataset.humanTitle = document.title;
+    document.title = enabled ? `古董局中局 v${GD.CONFIG.VERSION}｜MUSE 終端` : document.documentElement.dataset.humanTitle;
     document.body.classList.toggle('muse-mode', !!enabled);
+    syncMusePlayerMode(!!enabled);
     document.body.classList.remove('muse-private-open');
     const button = UI.byId('btnMuseMode');
-    if (button) { button.textContent = enabled ? '我是人類' : '我是 MUSE'; button.setAttribute('aria-pressed', enabled ? 'true' : 'false'); }
-    const terminal = UI.byId('museConsole'); if (terminal) terminal.hidden = !enabled;
+    if (button) { button.textContent = enabled ? '我是人類  ' : '我是 MUSE'; button.setAttribute('aria-pressed', enabled ? 'true' : 'false'); }
+    const terminal = UI.byId('museConsole'); if (terminal) terminal.hidden = true;
+    let galleryToggle = UI.byId('museGalleryToggle');
+    const lobby = UI.byId('home'), portrait = UI.byId('gPortrait');
+    if (enabled && !galleryToggle && lobby && lobby.hidden === false && portrait) {
+      galleryToggle = document.createElement('button');
+      galleryToggle.type = 'button'; galleryToggle.className = 'btn muse-gallery-toggle';
+      galleryToggle.id = 'museGalleryToggle'; galleryToggle.dataset.act = 'museGalleryToggle';
+      portrait.appendChild(galleryToggle);
+    }
+    if (!enabled && galleryToggle) { galleryToggle.remove(); galleryToggle = null; }
+    if (!enabled && typeof UI.setGalleryAutoPlayPaused === 'function') UI.setGalleryAutoPlayPaused(false);
+    else if (enabled && typeof UI.isGalleryAutoPlayPaused === 'function' && galleryToggle) {
+      galleryToggle.textContent = UI.isGalleryAutoPlayPaused() ? '繼續輪播' : '暫停輪播';
+      galleryToggle.setAttribute('aria-pressed', UI.isGalleryAutoPlayPaused() ? 'true' : 'false');
+    }
+    document.body.classList.remove('muse-console-open');
     if (enabled) document.querySelectorAll('[data-muse-note]').forEach(node => { node.value = GD.store.get('gudong:muse-note:'+node.dataset.museNote, '') || ''; });
+    if (UI.byId('board')?.hidden === false && typeof UI.render === 'function') UI.render();
   };
-  UI.on('museMode', () => { const enabled = !document.body.classList.contains('muse-mode'); GD.store.set(MUSE_MODE_KEY, enabled); applyMuseMode(enabled); });
+  UI.on('museMode', () => { const enabled = !document.body.classList.contains('muse-mode'); GD.store.set(MUSE_MODE_KEY, enabled); applyMuseMode(enabled); syncMuseDrawerButton(); });
+  UI.on('museGalleryToggle', () => {
+    if (!document.body.classList.contains('muse-mode') || typeof UI.setGalleryAutoPlayPaused !== 'function') return;
+    const paused = UI.setGalleryAutoPlayPaused(!UI.isGalleryAutoPlayPaused());
+    const button = UI.byId('museGalleryToggle');
+    if (button) { button.textContent = paused ? '繼續輪播' : '暫停輪播'; button.setAttribute('aria-pressed', paused ? 'true' : 'false'); }
+  });
+  const syncMuseDrawerButton = () => {
+    const board = UI.byId('board');
+    const active = document.body.classList.contains('muse-mode') && board && board.hidden === false;
+    let button = UI.byId('museConsoleToggle');
+    if (active && !button) {
+      const bar = board.querySelector('.bar');
+      if (!bar) return;
+      button = document.createElement('button');
+      button.type = 'button'; button.className = 'btn muse-console-toggle';
+      button.id = 'museConsoleToggle'; button.dataset.act = 'museConsoleToggle';
+      button.textContent = 'MUSE 資訊'; bar.appendChild(button);
+      if (typeof UI.render === 'function') UI.render();
+    } else if (!active && button) button.remove();
+  };
+  if (GD.bus && typeof GD.bus.on === 'function') { GD.bus.on('room', syncMuseDrawerButton); GD.bus.on('left', syncMuseDrawerButton); }
+  UI.on('museConsoleToggle', () => {
+    if (!document.body.classList.contains('muse-mode')) return;
+    const terminal = UI.byId('museConsole');
+    if (!terminal) return;
+    terminal.hidden = !terminal.hidden;
+    document.body.classList.toggle('muse-console-open', !terminal.hidden);
+    if (!terminal.hidden && typeof UI.render === 'function') UI.render();
+  });
   UI.on('musePrivate', () => { document.body.classList.toggle('muse-private-open'); const button = document.querySelector('[data-act="musePrivate"]'); if (button) button.textContent = document.body.classList.contains('muse-private-open') ? '▾ 收起私密資料' : '▸ 私密資料（僅本機顯示）'; });
   document.querySelectorAll('[data-muse-note]').forEach(node => {
     const key = 'gudong:muse-note:' + node.dataset.museNote;

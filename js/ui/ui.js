@@ -139,19 +139,37 @@
   /* ---------------- 角色圖鑑自動輪播 ---------------- */
   const portraitArea = document.getElementById('gPortrait');
   let autoPlayInterval;
+  let userPausedAutoPlay = false;
+
+  function syncGalleryPauseButton() {
+    const button = document.getElementById('museGalleryToggle');
+    if (!button) return;
+    button.textContent = userPausedAutoPlay ? '繼續輪播' : '暫停輪播';
+    button.setAttribute('aria-pressed', userPausedAutoPlay ? 'true' : 'false');
+  }
 
   function startAutoPlay() {
+    if (userPausedAutoPlay) return;
+    clearInterval(autoPlayInterval);
     autoPlayInterval = setInterval(() => {
       const nextGalBtn = document.querySelector('button[data-act="gal"][data-arg="1"]');
-      if (nextGalBtn && !document.hidden) {
-        nextGalBtn.click();
-      }
-    }, 3500); 
+      if (nextGalBtn && !document.hidden) nextGalBtn.click();
+    }, 3500);
   }
 
   function stopAutoPlay() {
     clearInterval(autoPlayInterval);
+    autoPlayInterval = null;
   }
+
+  UI.setGalleryAutoPlayPaused = paused => {
+    userPausedAutoPlay = !!paused;
+    if (userPausedAutoPlay) stopAutoPlay();
+    else startAutoPlay();
+    syncGalleryPauseButton();
+    return userPausedAutoPlay;
+  };
+  UI.isGalleryAutoPlayPaused = () => userPausedAutoPlay;
 
   if (portraitArea) {
     setTimeout(startAutoPlay, 500);

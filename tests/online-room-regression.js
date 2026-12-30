@@ -10,6 +10,9 @@ const security = fs.readFileSync(path.join(root, 'js/room-security.js'), 'utf8')
 const engine = fs.readFileSync(path.join(root, 'js/core/engine.js'), 'utf8');
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const config = fs.readFileSync(path.join(root, 'js/config.js'), 'utf8');
+const fixtureVersionMatch = config.match(/VERSION:\s*'([^']+)'/);
+assert(fixtureVersionMatch, 'cloud-room fixtures must use the configured application version');
+const fixtureAppVersion = fixtureVersionMatch[1];
 const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
 const board = fs.readFileSync(path.join(root, 'js/ui/board.js'), 'utf8');
 const consoleUi = fs.readFileSync(path.join(root, 'js/ui/console.js'), 'utf8');
@@ -307,8 +310,13 @@ assert.match(net, /joinFailureReason \|\|/,
   'join callback failures must expose a specific reason instead of a silent generic failure');
 assert.match(net, /catch \(error\) \{\s*room = null;\s*throw error;/,
   'a failed join must clear the local room reference before showing the error');
-assert.match(home, /catch \(e\) \{[\s\S]{0,180}加入失敗：/,
-  'the join UI must display the original error message to the user');
+const joinErrorHandler = body(home, '    } catch (e) {', '    } finally {');
+assert.match(joinErrorHandler, /const raw = String\(e && \(e\.message \|\| e\.code\) \|\| e \|\| '未知錯誤'\)/,
+  'the join UI must preserve the original exception message/code before categorizing it');
+assert.match(joinErrorHandler, /MUSE 加入失敗（\$\{category\}）：\$\{raw\}/,
+  'the MUSE join error notice must include the original error message');
+assert.match(joinErrorHandler, /UI\.toast\('加入失敗：' \+ raw/,
+  'the human join error notice must include the original error message');
 assert.match(home, /enter\(el\.dataset\.mode === 'solo' \? 'solo' : 'online', false, el\.dataset\.mode !== 'solo'\)/,
   'joining from the lobby must require the existing room instead of silently creating a new host room');
 assert.match(board, /else if \(room\.status === 'waiting'\)[\s\S]*?seat-state-label is-empty[^>]*>空/,
@@ -450,6 +458,7 @@ function makeCloudRoom(options) {
   const spectators = cloneJson(options.spectators || []);
   const room = {
     roomId: '8888',
+    appVersion: options.appVersion === undefined ? fixtureAppVersion : String(options.appVersion),
     gameId: options.gameId || null,
     status: options.status || 'waiting',
     mode: 'online',

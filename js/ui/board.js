@@ -200,6 +200,12 @@
     // Returning to the lobby always restores the human interface. MUSE is a board-only
     // presentation mode; its persisted preference must never hide the human lobby.
     document.body.classList.remove('muse-mode', 'muse-private-open');
+    if (document.documentElement.dataset.humanTitle) document.title = document.documentElement.dataset.humanTitle;
+    const museDrawerButton = UI.byId('museConsoleToggle'); if (museDrawerButton) museDrawerButton.hidden = true;
+    const museGalleryToggle = UI.byId('museGalleryToggle'); if (museGalleryToggle) museGalleryToggle.remove();
+    const museDrawer = UI.byId('museConsole'); if (museDrawer) museDrawer.hidden = true;
+    const musePlayer = UI.byId('gdFloatPlayer'), musePlayerBody = UI.byId('gdFloatBody'), musePlayerMin = UI.byId('bgmMinBtn');
+    if (musePlayer && musePlayer.dataset.museCollapsedByMode === '1' && musePlayerBody && musePlayerMin) { musePlayerBody.style.display = 'flex'; musePlayerMin.textContent = '−'; musePlayer.style.width = '270px'; musePlayer.style.top = musePlayer.dataset.musePrevTop || '50%'; musePlayer.style.bottom = musePlayer.dataset.musePrevBottom || ''; musePlayer.style.transform = musePlayer.dataset.musePrevTransform || 'translateY(-50%)'; musePlayer.style.left = musePlayer.dataset.musePrevLeft || '14px'; delete musePlayer.dataset.museCollapsedByMode; delete musePlayer.dataset.musePrevTop; delete musePlayer.dataset.musePrevBottom; delete musePlayer.dataset.musePrevTransform; delete musePlayer.dataset.musePrevLeft; }
     GD.store.set('gudong:muse-mode:v1', false);
     const museButton = UI.byId('btnMuseMode');
     if (museButton) {
@@ -228,7 +234,12 @@
   });
   let mobileActionFocusKey = '';
   UI.on('peek', () => { S.peek = !S.peek; UI.render(); });
-  UI.on('shift', d => Net.act(r => Engine.shiftSeat(r, Net.myId, +d)));
+  UI.on('shift', async d => {
+    const museMode = document.body.classList.contains('muse-mode');
+    const delta = museMode ? (Number(d) >= 0 ? 2 : -2) : +d;
+    const moved = await Net.act(r => Engine.shiftSeat(r, Net.myId, delta));
+    if (museMode && !moved) UI.toast('目前無法移至非相鄰座位，請確認空位與房間狀態。', 'warn');
+  });
   UI.on('color', id => Net.act(r => Engine.setColor(r, Net.myId, id)));
 
   // 獸首前的籌碼堆：一票一枚，票越多疊越高（高度被壓縮在固定範圍內，票數太多時每枚變薄）。
@@ -580,7 +591,17 @@
     
     // ★ 關鍵防呆：判斷目前使用者是否在座位上（排除已轉觀戰的幽靈狀態）
     const isPlayer = me && typeof me.seatIndex === 'number';
-    const isMyTurn = !!(me && ((room.status === 'playing' && String(room.currentTurnPlayerId || '') === String(me.id || '')) || (room.status === 'discussion' && String(room.currentSpeakerId || '') === String(me.id || ''))));
+    const ownBeastVotePending = !!(isPlayer && room.status === 'voting' &&
+      !(rd && rd.votes && rd.votes[me.id] !== undefined) &&
+      !(typeof Net.ownVoteStatus === 'function' && Net.ownVoteStatus(room, 'beast') === 'submitted'));
+    const ownPersonVotePending = !!(isPlayer && room.status === 'person_voting' &&
+      !(room.personVotes && room.personVotes[me.id] !== undefined) &&
+      !(typeof Net.ownVoteStatus === 'function' && Net.ownVoteStatus(room, 'person') === 'submitted'));
+    const isMyTurn = !!(isPlayer && (
+      (room.status === 'playing' && String(room.currentTurnPlayerId || '') === String(me.id || '')) ||
+      (room.status === 'discussion' && String(room.currentSpeakerId || '') === String(me.id || '')) ||
+      ownBeastVotePending || ownPersonVotePending
+    ));
     UI.byId('board').dataset.myTurn = isMyTurn ? '1' : '0';
 
     if (S.lastGame !== room.gameId) { S.lastGame = room.gameId; S.ballot = {}; }
@@ -712,15 +733,57 @@
     if (UI.renderConsole) UI.renderConsole(room, me, rd);
     if (UI.renderSpeechPanel) UI.renderSpeechPanel(room, me, rd);
     if (UI.renderGameOver) UI.renderGameOver(room, me);
+    renderMuseStatusBar(room, me, rd, isPlayer);
     renderMuseTerminal(room, me, rd);
   };
   GD.bus.on('room', () => UI.render());
 
+  function renderMuseStatusBar(room, me, rd, isPlayer) {
+    if (!document.body.classList.contains('muse-mode')) return;
+    const phaseNames = { waiting:'等待入座', playing:'獸首查驗／暗技', discussion:'公開陳詞', voting:'獸首投票', person_voting:'終局鑑人', gameover:'結算覆盤' };
+    const phase = phaseNames[room.status] || '未知階段';
+    const players = Array.isArray(room.players) ? room.players : [];
+    const turnId = room.status === 'playing' ? room.currentTurnPlayerId : room.status === 'discussion' ? room.currentSpeakerId : '';
+    const turnPlayer = players.find(player => player && String(player.id) === String(turnId));
+    const turnLabel = turnPlayer
+      ? `#${Number(turnPlayer.seatIndex)+1} ${turnPlayer.name || '未命名'}`
+      : room.status === 'voting' || room.status === 'person_voting' ? '全員提交中'
+      : room.status === 'waiting' ? '等待開局' : room.status === 'gameover' ? '結算完成' : '尚未指定';
+    const ownColor = isPlayer && me ? U.colorOf(me) : null;
+    const ownLabel = isPlayer && me
+      ? `${ownColor && ownColor.name || '顏色未同步'}【${me.name || '未命名'}】我｜真人座位`
+      : '觀戰中｜非玩家座位';
+    const roundLabel = rd && rd.roundNum ? `第 ${rd.roundNum} 回合` : '等待首回合';
+    UI.text('bRound', `v${C.VERSION}｜${roundLabel}｜${ownLabel}`);
+    UI.text('bPhase', `${phase}｜輪到：${turnLabel}`);
+
+    let todo = '目前沒有待辦';
+    if (room.status === 'waiting') {
+      const occupied = new Set(players.filter(player => player && !player.isBot && player.seatStatus !== 'away' && player.seatStatus !== 'vacant').map(player => Number(player.seatIndex))).size;
+      todo = `開局待辦：缺 ${Math.max(0,8-occupied)} 位真人入座`;
+    } else if (room.status === 'playing') {
+      if (isPlayer && String(room.currentTurnPlayerId || '') === String(me && me.id || '')) {
+        const log = rd && rd.turnLogs && rd.turnLogs[me.id] || { step:'a' };
+        todo = log.step === 'a' ? '你的待辦：完成查驗' : log.step === 'b' ? '你的待辦：暗技或跳過' : '你的待辦：選下一位並交棒';
+      } else todo = turnPlayer ? `等待 #${Number(turnPlayer.seatIndex)+1} 操作` : '待辦：確認目前操作人';
+    } else if (room.status === 'discussion') {
+      todo = isPlayer && String(room.currentSpeakerId || '') === String(me && me.id || '')
+        ? '你的待辦：提交陳詞或直接過' : '待辦：等待目前發言者';
+    } else if (room.status === 'voting' || room.status === 'person_voting') {
+      const progress = room.voteProgress || {};
+      todo = Number(progress.pendingCount) > 0
+        ? `待辦：尚缺 ${Number(progress.pendingCount)} 人提交`
+        : progress.phase ? '待辦：等待可信主持端結算' : '待辦：確認提交進度';
+    } else if (room.status === 'gameover') todo = '待辦：檢視公開結算';
+    const chips = UI.byId('bChips');
+    if (chips) { chips.hidden = false; chips.textContent = todo; }
+  }
+
   function renderMuseTerminal(room, me, rd) {
     const root = UI.byId('museConsole');
-    if (!root || root.hidden || !document.body.classList.contains('muse-mode')) return;
+    if (!root || !document.body.classList.contains('muse-mode')) return;
     const phaseNames = { waiting:'等待入座', playing:'獸首查驗／暗技', discussion:'公開陳詞', voting:'獸首投票', person_voting:'終局鑑人', gameover:'結算覆盤' };
-    const phase = ({ waiting:'WAITING / SEAT ASSIGNMENT', playing:'ACTIVE / INSPECTION', discussion:'ACTIVE / DISCUSSION', voting:'ACTIVE / VOTING', person_voting:'ACTIVE / FINAL IDENTIFICATION', gameover:'CLOSED / REVIEW' })[room.status] || String(room.status || 'UNKNOWN').toUpperCase();
+    const phase = ({ waiting:'等待入座', playing:'獸首查驗／暗技', discussion:'公開陳詞', voting:'獸首投票', person_voting:'終局鑑人', gameover:'結算覆盤' })[room.status] || '未知階段';
     const players = Array.isArray(room.players) ? room.players : [];
     const turnId = room.status === 'playing' ? room.currentTurnPlayerId : room.status === 'discussion' ? room.currentSpeakerId : '';
     const turnPlayer = players.find(p => p && String(p.id) === String(turnId));
@@ -770,8 +833,17 @@
         todo = `缺提交進度：尚未取得本階段有效的全員提交狀態；個別票單仍保密`;
       }
     } else if (room.status === 'gameover') todo = '檢視已公開的結算與推理紀錄';
+    const ownColor = me ? U.colorOf(me) : null;
+    const ownStatus = me ? `${ownColor && (ownColor.short || ownColor.name) || '色未同步'}【${me.name || '未命名'}】第${Number(me.seatIndex)+1}座・我・真人` : '觀戰／未入座';
+    const compactTodo = todo.length > 14 ? todo.slice(0,14) + '…' : todo;
+    const statusPrefix = `MUSE｜v${GD.CONFIG.VERSION}｜${ownStatus}｜${phase}｜輪到：${turnLabel}｜`;
+    const statusLine = `${statusPrefix}待辦：${compactTodo}`;
+    const statusButton = UI.byId('museConsoleToggle');
+    if (statusButton) { statusButton.innerHTML = `${U.esc(statusPrefix)}<span class="muse-status-todo">待辦：${U.esc(compactTodo)}</span>`; statusButton.title = statusLine + '（點擊開啟 MUSE 資訊）'; statusButton.setAttribute('aria-label', statusLine); }
+    if (root.hidden) return;
     UI.text('musePhase', phase);
-    UI.text('museStatus', `ROOM ${room.roomId || 'LOCAL'} · R${rd ? rd.roundNum : '—'}/3 · ${phaseNames[room.status] || phase}`);
+    UI.text('museStatus', `房間 ${room.roomId || '本機'} · 第 ${rd ? rd.roundNum : '—'}／3 輪 · ${phaseNames[room.status] || phase}`);
+    UI.text('museSeatStatus', me ? `第 ${Number(me.seatIndex)+1} 座 · ${ownColor && ownColor.name || '顏色未同步'} · 真人` : '觀戰中／未入座');
     UI.text('museTurnWho', turnLabel);
     UI.text('museTurnPhase', phaseNames[room.status] || phase);
     UI.text('museTodoGate', todo);
