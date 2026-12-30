@@ -47,6 +47,9 @@ global.sessionStorage = {
 const originalInitializeApp = firebase.initializeApp.bind(firebase);
 firebase.initializeApp = function (config, name) {
   const app = originalInitializeApp(config, name);
+  // rules-unit-testing creates its own fake-key app. Only attach the Auth and
+  // Firestore emulators to the production Net app using the real app config.
+  if (!config || !config.apiKey || config.apiKey === 'fake-api-key') return app;
   const db = app.firestore();
   db.useEmulator('127.0.0.1', 8080);
   // The Node compat Auth resolver expects browser popup classes. Keep the
