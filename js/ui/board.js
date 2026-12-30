@@ -739,7 +739,7 @@
     if (room.status === 'waiting') {
       gateBlocked = missingSeatLabels.length > 0 || activeHumanCount < 8;
       todo = gateBlocked
-        ? `不能開始：缺 ${missingSeatLabels.length ? missingSeatLabels.join('、') : '真人玩家'}；目前 ${activeHumanCount}/8 位真人`
+        ? `不能開始：缺 ${missingSeatLabels.length ? missingSeatLabels.join('、') : '真人玩家'}；目前 ${activeHumanCount}/8 位真人；開局條件：8 位真人入座`
         : '入座條件已滿：8 位真人就位，待房主啟動開局';
     } else if (room.status === 'playing') {
       if (me && String(room.currentTurnPlayerId) === String(me.id)) {
