@@ -254,6 +254,10 @@ function compare(a,b,label){
       const drawer=await page.evaluate(()=>{
         const root=document.getElementById('museConsole'),panel=document.getElementById('speechLogPanel');
         root.hidden=false;document.body.classList.add('muse-console-open');
+        document.getElementById('museSeats').innerHTML=Array.from({length:8},(_,i)=>'<div class="muse-seat-card '+(i===0?'is-me':'')+'"><span class="muse-seat-color">紅</span><span class="muse-seat-name"><b>'+(i+1)+'號玩家'+(i===0?'<em class="muse-me-badge">我</em>':'')+'</b><small>真人</small></span><button class="muse-suspect-toggle">＋ 嫌疑</button></div>').join('');
+        document.getElementById('museBeasts').innerHTML=Array.from({length:4},(_,i)=>'<article class="muse-beast-card"><header><b>第'+(i+1)+'尊獸首</b><span>公開宣稱</span></header><div>完整宣稱資訊</div></article>').join('');
+        document.getElementById('museClaims').textContent='公開陳詞與私人註解';
+        document.getElementById('museVote').innerHTML='<div class="muse-vote-summary"><strong>票型統計摘要</strong></div>';
         const r=root.getBoundingClientRect(),p=panel.getBoundingClientRect(),ps=getComputedStyle(panel),cs=getComputedStyle(root);
         const borders={left:parseFloat(ps.borderLeftWidth),right:parseFloat(ps.borderRightWidth),top:parseFloat(ps.borderTopWidth),bottom:parseFloat(ps.borderBottomWidth)};
         return {position:cs.position,x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height),
@@ -266,6 +270,7 @@ function compare(a,b,label){
       const seats=await page.locator('#museSeats .muse-seat-card').count();
       const beasts=await page.locator('#museBeasts .muse-beast-card').count();
       if(seats!==8)failures.push(vp.name+' MUSE console must retain all eight seats');
+      if(muse['#intel img']?.objectFit!=='contain')failures.push(vp.name+' MUSE role photo must fully contain the original image');
       if(beasts!==4)failures.push(vp.name+' MUSE console must retain all four beasts');
       await page.screenshot({path:path.join(outDir,vp.name+'-human-room.png'),fullPage:true});
       await page.screenshot({path:path.join(outDir,vp.name+'-muse-room-console.png'),fullPage:true});
