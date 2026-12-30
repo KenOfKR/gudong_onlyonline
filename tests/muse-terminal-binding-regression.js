@@ -126,7 +126,7 @@ assert.equal(previewResult.publicText,'立場。證據。推論。','public prev
 assert.equal(previewResult.publicText.includes('XYZ'),false,'fourth field must never enter public preview');
 fields.museSpeechStep1.value='   ';
 fields.museSpeechStep2.value='';
-fields.museSpeechStep3.value='\\n';
+fields.museSpeechStep3.value='   ';
 const emptyPreview=speechWindow.GD.MuseSpeech.previewSpeech();
 assert.equal(emptyPreview.publicText,'','whitespace-only input must not create punctuation-only public speech');
 assert.deepEqual(Array.from(emptyPreview.missing),['立場','證據','推論'],'empty input must report each missing public field');
