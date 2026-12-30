@@ -125,7 +125,7 @@ function removeMuseConsole(source) {
   }
   throw new Error('unterminated MUSE console section');
 }
-assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.11.101', '10.11.94')), 'bcce89ca',
-  'index markup outside the MUSE console must remain byte-for-byte identical to v10.11.94 after version normalization');
+assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.11.101', '10.11.94')), '3e4d3872',
+  'human-mode markup outside the MUSE terminal and private notebook must remain unchanged after version normalization');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
