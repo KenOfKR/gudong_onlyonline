@@ -152,31 +152,10 @@
       <button class="btn" data-act="tab" data-arg="speech"><svg class="icon"><use href="#icon-speech"/></svg>陳詞</button>
     </div>
 
-    <section id="museConsole" class="muse-console" aria-label="MUSE 終端機" hidden>
-      <div class="muse-console-head"><span>MUSE // LIVE DEDUCTION TERMINAL</span><span id="musePhase">SYSTEM STANDBY</span><span id="museStatus">等待房間資料</span></div>
-      <section class="muse-action-strip" aria-live="polite" aria-label="MUSE 操作提示"><div><b>輪到誰</b><strong id="museTurnWho">—</strong></div><div><b>階段</b><strong id="museTurnPhase">—</strong></div><div class="muse-gate"><b>待辦閘門</b><strong id="museTodoGate">等待房間資料</strong></div><div class="muse-rules"><b>策略邊界</b><strong>宣稱／票型／標記分開記錄；已知贗品：零票；沒把握：一票；R3：留意跳邊。</strong></div></section><div class="muse-grid">
-        <section class="muse-cell muse-seats-cell"><h3>02 / EIGHT SEATS · 本機嫌疑標記</h3><div id="museSeats">—</div></section>
-        <section class="muse-cell muse-beasts-cell"><h3>03 / FOUR RELICS · 宣稱置位</h3><div id="museBeasts">—</div></section>
-        <section class="muse-cell muse-claims-cell"><h3>04 / CLAIM LOG · 公開宣稱／私人註解</h3><div id="museClaims">尚無本輪宣稱</div></section>
-        <section class="muse-cell muse-vote-cell"><h3>05 / VOTE COUNTS · 第二名／邊際</h3><div id="museVote">票向保密</div></section>
-        <section class="muse-cell muse-effects-cell"><h3>06 / EFFECT BOUNDARIES</h3><div id="museEffects">封鎖／偷襲／擾亂狀態</div></section>
-        <section class="muse-cell muse-markers-cell"><h3>07 / PERSONAL MARKERS</h3><div id="museMarkers">標記仍由「順序」面板管理</div></section>
-        <section class="muse-cell muse-notes-cell"><h3>08 / PRIVATE SUSPICION NOTES</h3><textarea class="muse-note" data-muse-note="suspicion" rows="2" placeholder="自己的推理與嫌疑理由（僅本機保存）"></textarea></section>
-      </div>
-      <div class="muse-private-bar"><button class="btn muse-private-toggle" data-act="musePrivate">▸ 私密資料（僅本機顯示）</button><span>角色底牌／個人情報預設隱藏，不進入公開終端機</span></div>
-    </section>
     <div class="cols">
       <div class="col" id="colL">
         <section class="panel" id="intel"></section>
-        <section class="panel muse-notebook" id="museNotebook" aria-label="MUSE 私人票型筆記">
-          <div class="panel-h"><span>左上／私人票型筆記</span><span class="xs">僅本機</span></div>
-          <label class="sm b" for="museVoteType">本回合票型</label>
-          <select class="input" id="museVoteType" data-muse-note="vote-type" aria-label="私人票型標記">
-            <option value="">尚未標記</option><option value="已知贗品：零票">已知贗品：零票</option><option value="沒把握：一票">沒把握：一票</option><option value="觀察跳邊">觀察跳邊</option><option value="集中票">集中票</option><option value="分散票">分散票</option><option value="待核對">待核對</option>
-          </select>
-          <label class="sm b" for="museVoteMemo">票型觀察／宣稱邊界</label>
-          <textarea class="input muse-note" id="museVoteMemo" data-muse-note="vote-memo" rows="2" maxlength="600" placeholder="記錄自己的票型觀察；不會公開給其他玩家。"></textarea>
-        </section>
+
         <section class="panel" id="chainMarkerCard"><div class="panel-h"><span>個人標記</span></div><div class="col" id="chainMarkerPanel"><div class="col" id="chains"></div><div id="chainMarkerTools" aria-label="個人標記工具，最多同時保留 24 個"><div class="chain-marker-tools"><span class="xs b">選一枚標記</span><button type="button" class="chain-marker-tool" data-chain-marker-pick="⭕" draggable="true" title="拖曳到玩家或先選取，再點玩家">⭕</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="❌" draggable="true" title="拖曳到玩家或先選取，再點玩家">❌</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="❓" draggable="true" title="拖曳到玩家或先選取，再點玩家">❓</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="老" draggable="true">老</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="藥" draggable="true">藥</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="鄭" draggable="true">鄭</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="許" draggable="true">許</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="方" draggable="true">方</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="姬" draggable="true">姬</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="木" draggable="true">木</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="黃" draggable="true">黃</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="壞" draggable="true">壞</button><button type="button" class="chain-marker-tool" data-chain-marker-pick="好" draggable="true">好</button><button type="button" class="chain-marker-cancel" data-chain-marker-pick="" title="取消選取">取消</button><span class="xs b chain-marker-count" data-chain-marker-count>0/24</span></div></div></div></section>
         <section class="panel" id="voteCard"><div class="panel-h"><span>獸首票型</span><span id="votePager"></span></div><div id="voteBody"></div></section>
 
@@ -233,6 +212,29 @@
       </section>
     </div>
 
+    <section id="museConsole" class="muse-console" aria-label="MUSE 終端機" hidden>
+      <div class="muse-console-head"><span>MUSE // LIVE DEDUCTION TERMINAL</span><span id="musePhase">SYSTEM STANDBY</span><span id="museStatus">等待房間資料</span></div>
+      <section class="muse-action-strip" aria-live="polite" aria-label="MUSE 操作提示"><div><b>輪到誰</b><strong id="museTurnWho">—</strong></div><div><b>階段</b><strong id="museTurnPhase">—</strong></div><div class="muse-gate"><b>待辦閘門</b><strong id="museTodoGate">等待房間資料</strong></div><div class="muse-rules"><b>策略邊界</b><strong>宣稱／票型／標記分開記錄；已知贗品：零票；沒把握：一票；R3：留意跳邊。</strong></div></section><div class="muse-grid">
+        <section class="muse-cell muse-seats-cell"><h3>02 / EIGHT SEATS · 本機嫌疑標記</h3><div id="museSeats">—</div></section>
+        <section class="muse-cell muse-beasts-cell"><h3>03 / FOUR RELICS · 宣稱置位</h3><div id="museBeasts">—</div></section>
+        <section class="muse-cell muse-claims-cell"><h3>04 / CLAIM LOG · 公開宣稱／私人註解</h3><div id="museClaims">尚無本輪宣稱</div></section>
+        <section class="muse-cell muse-vote-cell"><h3>05 / VOTE COUNTS · 第二名／邊際</h3><div id="museVote">票向保密</div></section>
+        <section class="muse-cell muse-effects-cell"><h3>06 / EFFECT BOUNDARIES</h3><div id="museEffects">封鎖／偷襲／擾亂狀態</div></section>
+        <section class="muse-cell muse-markers-cell"><h3>07 / PERSONAL MARKERS</h3><div id="museMarkers">標記仍由「順序」面板管理</div></section>
+        <section class="muse-cell muse-notes-cell"><h3>08 / PRIVATE SUSPICION NOTES</h3><textarea class="muse-note" data-muse-note="suspicion" rows="2" placeholder="自己的推理與嫌疑理由（僅本機保存）"></textarea>
+        <section class="panel muse-notebook" id="museNotebook" aria-label="MUSE 私人票型筆記">
+          <div class="panel-h"><span>左上／私人票型筆記</span><span class="xs">僅本機</span></div>
+          <label class="sm b" for="museVoteType">本回合票型</label>
+          <select class="input" id="museVoteType" data-muse-note="vote-type" aria-label="私人票型標記">
+            <option value="">尚未標記</option><option value="已知贗品：零票">已知贗品：零票</option><option value="沒把握：一票">沒把握：一票</option><option value="觀察跳邊">觀察跳邊</option><option value="集中票">集中票</option><option value="分散票">分散票</option><option value="待核對">待核對</option>
+          </select>
+          <label class="sm b" for="museVoteMemo">票型觀察／宣稱邊界</label>
+          <textarea class="input muse-note" id="museVoteMemo" data-muse-note="vote-memo" rows="2" maxlength="600" placeholder="記錄自己的票型觀察；不會公開給其他玩家。"></textarea>
+        </section>
+      </section>
+      </div>
+      <div class="muse-private-bar"><button class="btn muse-private-toggle" data-act="musePrivate">▸ 私密資料（僅本機顯示）</button><span>角色底牌／個人情報預設隱藏，不進入公開終端機</span></div>
+    </section>
     <div id="gameover" class="col" hidden style="margin-top:14px"></div>
   </section>
 
