@@ -8,7 +8,7 @@ const board = read('js/ui/board.js');
 const terminal = read('js/ui/muse-terminal.js');
 const css = read('css/style.css');
 const sw = read('sw.js');
-assert.match(html, /<title>古董局中局 v10\\.12\\.3｜Gemini 自主玩家系統<\\/title>/, 'human page title must remain at the main baseline; MUSE branding stays inside MUSE-only UI');
+assert.ok(html.includes('<title>古董局中局 v10.12.3｜Gemini 自主玩家系統</title>'), 'human page title must remain at the main baseline; MUSE branding stays inside MUSE-only UI');
 assert.doesNotMatch(html, /<title>[^<]*MUSE/, 'MUSE branding must not change the human page title');
 const htmlScripts = html.indexOf('js/ui/muse-terminal-contract.js') < html.indexOf('js/ui/muse-terminal.js');
 assert.ok(htmlScripts, 'seat projection contract must load before terminal renderer');
