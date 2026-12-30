@@ -1531,13 +1531,7 @@ body.muse-mode #board::after { content:none !important; display:none !important;
 body.muse-mode .muse-console,
 body.muse-mode .muse-grid,
 body.muse-mode .muse-cell { min-width:0; max-width:100%; }
-body.muse-mode .muse-action-strip {
-  position:relative !important;
-  top:auto !important;
-  z-index:auto !important;
-  grid-template-columns:repeat(2,minmax(0,1fr));
-  align-items:stretch;
-}
+body.muse-mode .muse-action-strip { position:relative !important; top:auto !important; z-index:auto !important; align-items:stretch; }
 body.muse-mode .muse-action-strip > div { min-width:0; overflow-wrap:anywhere; }
 body.muse-mode #museClaims {
   box-sizing:border-box;
@@ -1552,11 +1546,6 @@ body.muse-mode #museEvents {
   overscroll-behavior:contain;
   scrollbar-gutter:stable;
 }
-  body.muse-mode .muse-frame-top,
-  body.muse-mode .muse-frame-bottom { left:17px; right:17px; letter-spacing:1px; }
-  body.muse-mode .muse-frame-left,
-  body.muse-mode .muse-frame-right { width:11px; }
-    }
 @media (prefers-reduced-motion:reduce) {
   body.muse-mode #board[data-my-turn="1"] .muse-frame,
   body.muse-mode #board[data-my-turn="1"] .muse-frame-edge,
@@ -1588,7 +1577,7 @@ body.muse-mode #museEvents { overscroll-behavior-y:contain; scrollbar-gutter:sta
 
 /* v10.11.94 MUSE-only viewport workspace and local-only vote notebook. */
 #museNotebook { display:none !important; }
-body.muse-mode #museNotebook { display:flex !important; }
+body.muse-mode #museNotebook { display:block !important; }
 body.muse-mode header.top h1 { font-size:18px !important; margin:0 !important; }
 /* MUSE lobby: the mode is a presentation layer, not a board-only gate. Keep the full lobby interactive. */
 body.muse-mode #home:not([hidden]) {
@@ -1644,15 +1633,15 @@ body.muse-mode #home .input { min-width:0 !important; }
 
 /* MUSE-only guards: the notebook never changes human mode and notes never leave local storage. */
 body:not(.muse-mode) #museNotebook { display:none !important; }
-body.muse-mode #museNotebook { display:flex !important; }
+body.muse-mode #museNotebook { display:block !important; }
 
 
 /* v10.11.95 — MUSE-only deduction dashboard. Human mode has no matching selectors. */
 body.muse-mode #museConsole .muse-cell:nth-child(7) { display:flex !important; }
 body.muse-mode #museConsole .muse-cell:nth-child(8) { display:none !important; }
-body.muse-mode #museSeats { display:grid !important; grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr)) !important; }
-body.muse-mode .muse-seat-card { display:flex; flex-wrap:wrap; align-items:center; min-width:0; border:1px solid #398f8e; border-radius:4px; background:rgba(5,27,37,.88); }
-body.muse-mode .muse-seat-card.is-current { border:2px solid #ff5858; box-shadow:0 0 7px rgba(255,52,52,.55); }
+body.muse-mode #museSeats { display:flex !important; flex-wrap:wrap !important; }
+body.muse-mode .muse-seat-card { display:flex; flex:1 1 200px; flex-wrap:wrap; align-items:center; min-width:0; border:1px solid #398f8e; border-radius:4px; background:rgba(5,27,37,.88); }
+body.muse-mode .muse-seat-card.is-current { border-color:#ff5858; outline:2px solid #ff5858; outline-offset:1px; box-shadow:0 0 7px rgba(255,52,52,.55); }
 body.muse-mode .muse-seat-card.is-empty { opacity:.62; }
 body.muse-mode .muse-seat-color { display:inline-grid; place-items:center; border:1px solid rgba(255,255,255,.7); border-radius:50%; font-size:8px; font-weight:900; overflow:hidden; }
 body.muse-mode .muse-seat-name { min-width:0; display:flex; flex:1 1 auto; flex-direction:column; overflow:visible; }
@@ -1660,8 +1649,8 @@ body.muse-mode .muse-seat-name b { overflow-wrap:anywhere; white-space:normal; f
 body.muse-mode .muse-seat-name small { color:#9dd9d3; font-size:12px; white-space:normal; }
 body.muse-mode .muse-suspect-toggle { font-size:12px !important; line-height:1.3; border-color:#69cfc1 !important; color:#bafff1 !important; background:#092631 !important; white-space:normal; }
 body.muse-mode .muse-suspect-toggle.is-suspect { color:#fff1a8 !important; background:#74320d !important; border-color:#ffbd69 !important; }
-body.muse-mode #museBeasts { display:grid !important; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)) !important; }
-body.muse-mode .muse-beast-card { min-width:0; border:1px solid #55cbbd; border-radius:5px; background:rgba(5,27,37,.9); }
+body.muse-mode #museBeasts { display:flex !important; flex-wrap:wrap !important; }
+body.muse-mode .muse-beast-card { min-width:0; flex:1 1 180px; border:1px solid #55cbbd; border-radius:5px; background:rgba(5,27,37,.9); }
 body.muse-mode .muse-beast-card header { display:flex; align-items:center; justify-content:space-between; color:#bafff1; font-size:14px; }
 body.muse-mode .muse-beast-card header span { color:#91bdb8; font-size:12px; }
 body.muse-mode .muse-beast-claims { display:flex; flex-direction:column; }
@@ -1676,7 +1665,7 @@ body.muse-mode .muse-claim-summary { color:#effffb; font-size:12px; overflow-wra
 body.muse-mode .muse-private-annotation { min-width:0; color:#ffe6a3; font-size:12px; }
 body.muse-mode .muse-private-annotation summary { cursor:pointer; white-space:nowrap; }
 body.muse-mode .muse-private-annotation textarea { display:block; width:100%; font-size:13px; }
-body.muse-mode .muse-speech-tools { display:flex; flex-wrap:wrap; gap:3px; align-items:center; }
+body.muse-mode .muse-speech-tools { display:flex; flex-wrap:wrap; align-items:center; }
 body.muse-mode .muse-speech-tools label { font-size:12px; }
 body.muse-mode .muse-speech-tools select { font-size:12px; }
 body.muse-mode #museVote { display:flex; flex-direction:column; }
@@ -1685,7 +1674,7 @@ body.muse-mode .muse-vote-summary b { color:#9edbd2; font-size:13px; }
 body.muse-mode .muse-vote-summary strong { color:#fff4c9; font-size:16px; }
 body.muse-mode .muse-vote-margin { color:#ffce85 !important; }
 body.muse-mode .muse-vote-counts { display:flex; flex-wrap:wrap; }
-body.muse-mode .muse-vote-counts > div { display:flex; justify-content:space-between; border:1px solid #398f8e; border-radius:3px; font-size:14px; }
+body.muse-mode .muse-vote-counts > div { display:flex; flex:1 1 auto; justify-content:space-between; border:1px solid #398f8e; border-radius:3px; font-size:14px; }
 body.muse-mode .muse-vote-locked { color:#ffdf9b; font-size:14px; line-height:1.5; }
 body.muse-mode .muse-effect-row { display:flex; flex-wrap:wrap; border-left:3px solid; border-radius:3px; background:rgba(5,27,37,.88); font-size:13px; line-height:1.4; }
 body.muse-mode .muse-effect-row.effect-block { border-color:#69cfff; }
@@ -1863,14 +1852,10 @@ body.muse-mode #speechLogPanel > #museConsole {
   overflow:auto !important;
   z-index:2 !important;
 }
-body.muse-mode #museConsole .muse-grid {
-  grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)) !important;
-  grid-auto-rows:auto !important;
-  overflow:visible !important;
-}
-body.muse-mode .muse-action-strip {
-  grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)) !important;
-}
+body.muse-mode #museConsole .muse-grid { display:flex !important; flex-wrap:wrap !important; overflow:visible !important; }
+body.muse-mode #museConsole .muse-cell { flex:1 1 220px !important; }
+body.muse-mode .muse-action-strip { display:flex !important; flex-wrap:wrap !important; }
+body.muse-mode .muse-action-strip > div { flex:1 1 200px !important; }
 body.muse-mode #museConsole .muse-cell,
 body.muse-mode #museNotebook { min-width:0 !important; overflow-wrap:anywhere !important; }
 
