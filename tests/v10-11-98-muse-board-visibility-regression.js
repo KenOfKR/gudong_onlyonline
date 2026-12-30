@@ -12,7 +12,8 @@ const board = read('js/ui/board.js');
 
 assert.match(html, /<main id="home">/);
 assert.match(html, /<section id="board" hidden/);
-assert.match(html, /id="museConsole"[^>]*hidden/);
+assert.match(html, /id="museConsole"/);
+assert.doesNotMatch(html, /id="museConsole"[^>]*hidden/, 'retained MUSE panels must not be hard-hidden in the document');
 assert(!html.includes('id="museConsoleToggle"'), 'MUSE drawer control must not exist in the human DOM');
 
 const start = home.indexOf('const applyMuseMode = enabled => {');
@@ -95,7 +96,8 @@ const museProbe = [
 vm.runInNewContext(home.slice(start, end) + '\n' + museProbe, museContext);
 
 assert.equal(result.enabled, true);
-assert.equal(museFixture.terminal.hidden, true, 'MUSE drawer starts closed and cannot insert a room row');
+assert.equal(result.panelVisible, true, 'MUSE mode must show retained panels in normal document flow');
+assert.equal(museFixture.terminal.hidden, true, 'retained panels are hidden again when returning to human mode');
 assert.ok(museFixture.galleryToggle, 'MUSE lobby pause control is created only when MUSE mode is enabled');
 assert.equal(result.galleryText, '暫停輪播');
 assert.equal(result.removed, true, 'MUSE-only gallery control is removed in human mode');
@@ -118,4 +120,4 @@ vm.runInNewContext(board.slice(boardStart, boardEnd) + '\nUI.showBoard();', boar
 assert.equal(nodes.home.hidden, true);
 assert.equal(nodes.board.hidden, false);
 
-console.log('v10-11-98 MUSE in-room toggle and non-layout drawer: PASS');
+console.log('v10-11-98 MUSE retained panels normal-flow visibility and human-mode isolation: PASS');
