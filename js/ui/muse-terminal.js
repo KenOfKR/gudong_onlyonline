@@ -81,7 +81,7 @@
           if (Array.from(select.options || []).some(option => option.value === previous)) select.value = previous;
         }
       };
-      setOptions(seatSelect, ['<option value="">請選擇</option>','<option value="無">無</option>', ...view.seats.filter(player => player.id && String(player.id) !== myId).map(player => '<option value="' + esc(player.id) + '">' + esc(player.seat + '座 ' + player.name) + '</option>')]);
+      setOptions(seatSelect, ['<option value="">請選擇</option>','<option value="無">無</option>', ...view.seats.filter(player => player.id && String(player.id) !== myId).map(player => '<option value="' + esc(player.seat) + '">' + esc(player.seat + '座 ' + player.name) + '</option>')]);
       setOptions(targetSelect, ['<option value="">請選擇</option>', ...beasts.map(beast => '<option value="' + esc(beast.name) + '">' + esc(beast.name) + '</option>')]);
       const gateStatus = UI.byId('museR3GateStatus');
       if (gateStatus) gateStatus.textContent = activeR3 ? '請填完六項；正式投票送出時會再次驗證。' : '等待第三回合投票。';
