@@ -1263,7 +1263,7 @@ body.muse-mode #gdLyricsDetails > div {
   color:#e2fbf7 !important; background:#0b202b !important; border-color:#287f80 !important;
 }
 body.muse-mode #museConsole:not([hidden]) {
-  display:block !important; position:fixed !important; z-index:1100 !important;
+  display:block !important; position:fixed !important; z-index:80 !important;
   top:92px !important; right:18px !important;
   width:min(560px,calc(100vw - 36px)) !important;
   max-width:calc(100vw - 36px) !important;
