@@ -1,15 +1,15 @@
-name: v10.12.2 full CI
+name: v10.12.3 full CI
 
 on:
   push:
     branches:
-      - fix/v10.12.2-muse-c-join-panels
+      - fix/v10.12.3-single-letter-scope-guard
   pull_request:
     branches:
       - main
 
 concurrency:
-  group: v10-12-2-full-ci-${{ github.event.pull_request.number || github.ref }}
+  group: v10-12-3-full-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -47,6 +47,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: muse-v10.12.2-rendered-evidence
-          path: tests/artifacts/v10-12-2-muse-rendered-evidence/
+          name: muse-v10.12.3-rendered-evidence
+          path: tests/artifacts/v10-12-3-muse-rendered-evidence/
           if-no-files-found: ignore
