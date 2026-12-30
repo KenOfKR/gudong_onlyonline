@@ -152,7 +152,11 @@
     </div>
 
     <section id="museConsole" class="muse-console" aria-label="MUSE 詳細面板">
-    <section id="museTerminalTop" class="muse-terminal" aria-label="MUSE 終端機"><div class="muse-terminal-head"><strong>⌘ MUSE TERMINAL</strong><span id="museTerminalTurnAlert" class="muse-terminal-turn">終端機待命</span></div><div id="museTerminalStatus" class="muse-terminal-status"></div><div class="muse-terminal-grid"><section class="muse-terminal-cell"><h3>PUBLIC SEATS／八座</h3><ol id="museTerminalSeats" class="muse-terminal-seat-list"></ol></section>
+    <section id="museTerminalTop" class="muse-terminal" aria-label="MUSE 終端機"><div class="muse-terminal-head"><strong>⌘ MUSE TERMINAL</strong><span id="museTerminalTurnAlert" class="muse-terminal-turn">終端機待命</span></div><div id="museTerminalStatus" class="muse-terminal-status"></div><div class="muse-terminal-grid"><section class="muse-terminal-cell muse-terminal-seats-cell"><h3>PUBLIC SEATS／八座</h3><ol id="museTerminalSeats" class="muse-terminal-seat-list"></ol>
+<div class="muse-terminal-marker-tools"><b>個人標記／先選標記，再點座位</b><div id="museTerminalMarkerTools" class="muse-terminal-marker-buttons">
+<button type="button" class="btn xs" data-muse-marker-pick="⭕" aria-pressed="false">⭕</button><button type="button" class="btn xs" data-muse-marker-pick="❌" aria-pressed="false">❌</button><button type="button" class="btn xs" data-muse-marker-pick="❓" aria-pressed="false">❓</button><button type="button" class="btn xs" data-muse-marker-pick="老" aria-pressed="false">老</button><button type="button" class="btn xs" data-muse-marker-pick="藥" aria-pressed="false">藥</button><button type="button" class="btn xs" data-muse-marker-pick="鄭" aria-pressed="false">鄭</button><button type="button" class="btn xs" data-muse-marker-pick="許" aria-pressed="false">許</button><button type="button" class="btn xs" data-muse-marker-pick="方" aria-pressed="false">方</button><button type="button" class="btn xs" data-muse-marker-pick="" aria-pressed="false">清除</button>
+</div><div class="xs" id="museTerminalMarkerStatus" aria-live="polite">尚未選取標記</div></div>
+<div class="muse-terminal-handoff"><b>交棒／獨立操作</b><div id="museTerminalHandoff">只有本人回合步驟 3 可交棒</div></div></section>
 
     <!-- MUSE 原有詳細面板保留，改為終端機下方的正常文件流 -->
     
