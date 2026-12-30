@@ -12,7 +12,7 @@ const config = read('js/config.js');
 const sw = read('sw.js');
 const version = read('VERSION.txt').trim();
 
-assert.equal(version, '10.12.3');
+assert.equal(version, '10.12.4');
 assert.match(config, /VERSION:\s*'10\.12\.3'/);
 assert.match(html, /js\/ui\/board\.js\?v=10\.12\.3/);
 assert.match(sw, /gudong-v10\.12\.3-shell/);
@@ -115,6 +115,19 @@ const humanRendererHashes = {
 for (const [name, [start, end, expected]] of Object.entries(humanRendererHashes)) {
   assert.equal(fnv1a(between(board, start, end)), expected, name + ' human renderer must remain byte-for-byte identical to v10.11.94');
 }
+function removeSectionById(source, id) {
+  const start = source.indexOf('<section id="' + id + '"');
+  assert(start >= 0, 'MUSE section must exist: ' + id);
+  let cursor = start, depth = 0;
+  while (cursor < source.length) {
+    const open = source.indexOf('<section', cursor);
+    const close = source.indexOf('</section>', cursor);
+    assert(close >= 0, 'MUSE section closing tag must exist: ' + id);
+    if (open >= 0 && open < close) { depth++; cursor = open + '<section'.length; }
+    else { depth--; cursor = close + '</section>'.length; if (depth === 0) return source.slice(0, start) + source.slice(cursor); }
+  }
+  throw new Error('Unbalanced MUSE section: ' + id);
+}
 function removeMuseConsole(source) {
   const guideStart = source.indexOf('<section class="panel muse-feature-guide" id="museFeatureGuide"');
   if (guideStart >= 0) {
@@ -148,6 +161,7 @@ function removeMuseConsole(source) {
     if (open >= 0 && open < close) { depth++; cursor = open + '<section'.length; }
     else { depth--; cursor = close + '</section>'.length; if (depth === 0) { source = source.slice(0, consoleStart) + source.slice(cursor); break; } }
   }
+  source = removeSectionById(source, 'museTerminalTop');
   const humanIntel = '<section class="panel" id="intel"></section>';
   assert(source.includes(humanIntel), 'human Intel panel must remain in its original left-column position');
   return source.replace(humanIntel, humanIntel + '\n        ' + notebook)
@@ -155,7 +169,7 @@ function removeMuseConsole(source) {
     .replace(/<div class="muse-frame"[^>]*>[\s\S]*?<\/div>/, '')
     .replace(/\n[ \t]+\n/g, '\n');
 }
-assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.3', '10.11.94').replace(/\n[ \t]+\n/g, '\n')), 'f9190f40',
+assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.4', '10.11.94').replace(/\n[ \t]+\n/g, '\n')), 'f9190f40',
   'human index markup must remain byte-for-byte identical to v10.11.94 after excluding MUSE-only console and room frame');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
