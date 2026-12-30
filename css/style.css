@@ -1266,8 +1266,8 @@ body.muse-mode .muse-speech-annotation { color:#e2fbf7; border-color:#287f80; ba
 body.muse-mode .muse-vote-summary strong,
 body.muse-mode .muse-vote-counts strong { color:#fff4c9; }
 body.muse-mode .muse-gate strong.is-blocked { color:#fff; background:#74191e; animation:musePerimeterAlert .8s steps(2,end) infinite; }
-body.muse-mode #museConsoleToggle:not([hidden]) { display:inline-flex; }
-body.muse-mode #museConsoleToggle[hidden] { display:none !important; }
+body.muse-mode #museConsoleToggle:not([hidden]) { display:inline-flex; position:fixed !important; z-index:1250 !important; top:72px !important; right:18px !important; }
+body.muse-mode #museConsoleToggle[hidden], body.muse-mode.muse-console-open #museConsoleToggle { display:none !important; }
 @media (max-width:900px) {
   body.muse-mode #museConsole:not([hidden]) { display:none !important; }
   body.muse-mode #museConsoleToggle { display:none !important; }
