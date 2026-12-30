@@ -622,6 +622,18 @@
 
   // Private MUSE notes and speech annotations use only GD.store (browser-local); never Net/Engine room payloads.
   const MUSE_MODE_KEY = 'gudong:muse-mode:v1';
+  let museSpeechModuleLoading = false;
+  let museSpeechModuleLoaded = false;
+  function loadMuseSpeechModule() {
+    if (museSpeechModuleLoaded || museSpeechModuleLoading) return;
+    museSpeechModuleLoading = true;
+    const script = document.createElement('script');
+    script.src = 'js/ui/muse-speech.js?v=' + String(GD.CONFIG.VERSION || '10.12.4');
+    script.async = false;
+    script.onload = () => { museSpeechModuleLoaded = true; museSpeechModuleLoading = false; };
+    script.onerror = () => { museSpeechModuleLoading = false; UI.toast('MUSE 陳詞模組載入失敗，請重新整理後再試。', 'warn'); };
+    document.head.appendChild(script);
+  }
   const syncMusePlayerMode = enabled => {
     const player = UI.byId('gdFloatPlayer'), body = UI.byId('gdFloatBody'), min = UI.byId('bgmMinBtn');
     if (!player || !body || !min) return;
@@ -640,6 +652,7 @@
     if (!document.documentElement.dataset.humanTitle) document.documentElement.dataset.humanTitle = document.title;
     document.title = enabled ? `古董局中局 v${GD.CONFIG.VERSION}｜MUSE 終端` : document.documentElement.dataset.humanTitle;
     document.body.classList.toggle('muse-mode', !!enabled);
+    if (enabled) loadMuseSpeechModule();
     syncMusePlayerMode(!!enabled);
     document.body.classList.remove('muse-private-open');
     const button = UI.byId('btnMuseMode');
