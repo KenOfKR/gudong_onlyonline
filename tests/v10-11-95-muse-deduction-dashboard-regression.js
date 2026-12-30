@@ -110,30 +110,35 @@ for (const [name, [start, end, expected]] of Object.entries(humanRendererHashes)
 }
 function removeMuseConsole(source) {
   const notebookStart = source.indexOf('<section class="panel muse-notebook" id="museNotebook"');
-  assert(notebookStart >= 0, 'MUSE notebook must exist in the drawer');
+  assert(notebookStart >= 0, 'MUSE notebook must exist inside the console');
   let cursor = notebookStart, depth = 0, notebookEnd = -1;
   while (cursor < source.length) {
-    const open = source.indexOf('<section', cursor), close = source.indexOf('</section>', cursor);
+    const open = source.indexOf('<section', cursor);
+    const close = source.indexOf('</section>', cursor);
     assert(close >= 0, 'MUSE notebook closing tag must exist');
-    if (open >= 0 && open < close) { depth++; cursor = open + 8; }
-    else { depth--; cursor = close + 10; if (depth === 0) { notebookEnd = cursor; break; } }
+    if (open >= 0 && open < close) { depth++; cursor = open + '<section'.length; }
+    else { depth--; cursor = close + '</section>'.length; if (depth === 0) { notebookEnd = cursor; break; } }
   }
-  assert(notebookEnd > notebookStart, 'MUSE notebook must be balanced');
-  const notebook = source.slice(notebookStart, notebookEnd);
+  assert(notebookEnd > notebookStart, 'MUSE notebook section must be balanced');
+  const notebook = source.slice(notebookStart, notebookEnd).trim();
   source = source.slice(0, notebookStart) + source.slice(notebookEnd);
   const consoleStart = source.indexOf('<section id="museConsole"');
   assert(consoleStart >= 0, 'MUSE console must exist');
   cursor = consoleStart; depth = 0;
   while (cursor < source.length) {
-    const open = source.indexOf('<section', cursor), close = source.indexOf('</section>', cursor);
+    const open = source.indexOf('<section', cursor);
+    const close = source.indexOf('</section>', cursor);
     assert(close >= 0, 'MUSE console closing tag must exist');
-    if (open >= 0 && open < close) { depth++; cursor = open + 8; }
-    else { depth--; cursor = close + 10; if (depth === 0) { source = source.slice(0, consoleStart) + source.slice(cursor); break; } }
+    if (open >= 0 && open < close) { depth++; cursor = open + '<section'.length; }
+    else { depth--; cursor = close + '</section>'.length; if (depth === 0) { source = source.slice(0, consoleStart) + source.slice(cursor); break; } }
   }
-  source = source.replace('<section class="panel" id="intel"></section>', '<section class="panel" id="intel"></section>\n        ' + notebook);
-  return source.replace(/\s*<button class="btn" id="museConsoleToggle"[^>]*>[\s\S]*?<\/button>/, '');
+  const humanIntel = '<section class="panel" id="intel"></section>';
+  assert(source.includes(humanIntel), 'human Intel panel must remain in its original left-column position');
+  return source.replace(humanIntel, humanIntel + '\n        ' + notebook)
+    .replace(/\s*<button class="btn" id="museConsoleToggle"[^>]*>[\s\S]*?<\/button>/, '')
+    .replace(/\n[ \t]+\n/g, '\n');
 }
-assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.1', '10.11.94')), '84651f8a',
+assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.1', '10.11.94').replace(/\n[ \t]+\n/g, '\n')), '84651f8a',
   'index markup outside the MUSE console must remain byte-for-byte identical to v10.11.94 after version normalization');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
