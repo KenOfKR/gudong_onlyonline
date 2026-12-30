@@ -617,10 +617,23 @@
 
   // Private MUSE notes and speech annotations use only GD.store (browser-local); never Net/Engine room payloads.
   const MUSE_MODE_KEY = 'gudong:muse-mode:v1';
+  const syncMusePlayerMode = enabled => {
+    const player = UI.byId('gdFloatPlayer'), body = UI.byId('gdFloatBody'), min = UI.byId('bgmMinBtn');
+    if (!player || !body || !min) return;
+    if (enabled) {
+      if (!player.dataset.museCollapsedByMode && body.style.display !== 'none') player.dataset.museCollapsedByMode = '1';
+      body.style.display = 'none'; min.textContent = '+';
+      player.style.width = '185px';
+    } else if (player.dataset.museCollapsedByMode === '1') {
+      body.style.display = 'flex'; min.textContent = '−';
+      player.style.width = '270px'; delete player.dataset.museCollapsedByMode;
+    }
+  };
   const applyMuseMode = enabled => {
     if (!document.documentElement.dataset.humanTitle) document.documentElement.dataset.humanTitle = document.title;
     document.title = enabled ? `古董局中局 v${C.VERSION}｜MUSE 終端` : document.documentElement.dataset.humanTitle;
     document.body.classList.toggle('muse-mode', !!enabled);
+    syncMusePlayerMode(!!enabled);
     document.body.classList.remove('muse-private-open');
     const button = UI.byId('btnMuseMode');
     if (button) { button.textContent = enabled ? '我是人類' : '我是 MUSE'; button.setAttribute('aria-pressed', enabled ? 'true' : 'false'); }
