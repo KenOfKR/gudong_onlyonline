@@ -13,7 +13,7 @@ const viewports = [
   { name:'desktop-1024x768', width:1024, height:768 }
 ];
 const lobbySelectors = ['#home','#gPortrait','#gTitle','#gDesc','#gDots','#home > .panel','#home > .col','#inName','#inRoom','#btnOnline','#lobbyList'];
-const roomSelectors = ['#board > .bar','#board > .mtabs','#board > .cols','#colL','#colC','#colR','#intel','#chainMarkerCard','#voteCard','#colC > .panel:first-child','#oval','#colorBar','#console','#speechPanel','#speechLogPanel'];
+const roomSelectors = ['#board > .bar','#board > .mtabs','#board > .cols','#colL','#colC','#colR','#intel','#intel img','#chainMarkerCard','#voteCard','#colC > .panel:first-child','#oval','#colorBar','#console','#speechPanel','#speechLogPanel'];
 const round = n => Math.round(n*100)/100;
 
 function startServer(){
@@ -37,7 +37,7 @@ async function setup(page,mode,place){
     document.body.classList.toggle('muse-mode',mode==='muse');
     const drawer=document.getElementById('museConsole'); if(drawer)drawer.hidden=true;
     const drawerButton=document.getElementById('museConsoleToggle'); if(drawerButton)drawerButton.hidden=mode!=='muse'||place!=='room';
-    document.getElementById('intel').innerHTML='<div class="panel-h">玩家情報</div><div>紅色座位　真人在線</div><div>藍色座位　等待查驗</div>';
+    document.getElementById('intel').innerHTML='<div class="panel-h">玩家情報</div><img src="data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'52\' height=\'56\'%3E%3Crect width=\'52\' height=\'56\' fill=\'%232b6870\'/%3E%3C/svg%3E" style="width:52px;height:56px;object-fit:cover"><div>紅色座位　真人在線</div><div>藍色座位　等待查驗</div>';
     document.getElementById('chains').innerHTML='<div>R1 → R2 → R3</div><div>順序標記資訊</div>';
     document.getElementById('voteBody').innerHTML='<div>獸首票型</div><div>公開統計摘要</div>';
     document.getElementById('console').innerHTML='<div class="panel-h">操作資訊</div><div>目前階段與玩家狀態</div>';
@@ -52,7 +52,7 @@ async function measure(page,selectors){
       const el=document.querySelector(selector);
       if(!el){out[selector]=null;continue;}
       const r=el.getBoundingClientRect(),cs=getComputedStyle(el);
-      out[selector]={visible:cs.display!=='none'&&r.width>0&&r.height>0,x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)};
+      out[selector]={visible:cs.display!=='none'&&r.width>0&&r.height>0,x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height),objectFit:cs.objectFit||'',backgroundSize:cs.backgroundSize||''};
     }
     const cols=document.querySelector('#board > .cols');
     if(cols){const s=getComputedStyle(cols);out.__grid={columns:s.gridTemplateColumns,rows:s.gridTemplateRows,gap:s.gap};}
@@ -101,6 +101,8 @@ function compare(a,b,label){
         ...compare(states['human-lobby'],states['muse-lobby'],vp.name+' lobby'),
         ...compare(states['human-room'],states['muse-room'],vp.name+' room')
       ];
+      if(states['muse-lobby']['#gPortrait']?.backgroundSize!=='contain')failures.push(vp.name+' MUSE lobby portrait must fully contain the original image');
+      if(states['muse-room']['#intel img']?.objectFit!=='contain')failures.push(vp.name+' MUSE role portrait must use object-fit:contain');
       const frame=await page.evaluate(()=>{
         document.getElementById('board').dataset.myTurn='1';
         const root=document.querySelector('.muse-frame'),names=['top','bottom','left','right'];
