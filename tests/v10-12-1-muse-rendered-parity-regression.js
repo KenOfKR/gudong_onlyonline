@@ -51,6 +51,7 @@ async function setup(page,mode,place){
       home.appendChild(lyrics);
     }
     const playerBody=document.getElementById('gdFloatBody'),minButton=document.getElementById('bgmMinBtn'),player=document.getElementById('gdFloatPlayer');
+    player.style.display=place==='lobby'?'flex':'none';
     if(mode==='muse'){playerBody.style.display='none';minButton.textContent='+';player.style.width='185px';}
     else{playerBody.style.display='flex';minButton.textContent='−';player.style.width='270px';}
   },{mode,place});
