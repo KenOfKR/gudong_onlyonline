@@ -3,7 +3,7 @@ name: v10.12.3 full CI
 on:
   push:
     branches:
-      - fix/v10.12.3-muse-c-join-panels
+      - fix/v10.12.3-single-letter-scope-guard
   pull_request:
     branches:
       - main
