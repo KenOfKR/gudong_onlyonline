@@ -638,6 +638,13 @@
     const button = UI.byId('btnMuseMode');
     if (button) { button.textContent = enabled ? '我是人類  ' : '我是 MUSE'; button.setAttribute('aria-pressed', enabled ? 'true' : 'false'); }
     const terminal = UI.byId('museConsole'); if (terminal) terminal.hidden = true;
+    const galleryToggle = UI.byId('museGalleryToggle');
+    if (galleryToggle) galleryToggle.hidden = !enabled;
+    if (!enabled && typeof UI.setGalleryAutoPlayPaused === 'function') UI.setGalleryAutoPlayPaused(false);
+    else if (enabled && typeof UI.isGalleryAutoPlayPaused === 'function' && galleryToggle) {
+      galleryToggle.textContent = UI.isGalleryAutoPlayPaused() ? '繼續輪播' : '暫停輪播';
+      galleryToggle.setAttribute('aria-pressed', UI.isGalleryAutoPlayPaused() ? 'true' : 'false');
+    }
     document.body.classList.remove('muse-console-open');
     const drawerButton = UI.byId('museConsoleToggle');
     if (drawerButton) drawerButton.hidden = !enabled || UI.byId('board')?.hidden !== false;
@@ -646,6 +653,12 @@
     if (UI.byId('board')?.hidden === false && typeof UI.render === 'function') UI.render();
   };
   UI.on('museMode', () => { const enabled = !document.body.classList.contains('muse-mode'); GD.store.set(MUSE_MODE_KEY, enabled); applyMuseMode(enabled); });
+  UI.on('museGalleryToggle', () => {
+    if (!document.body.classList.contains('muse-mode') || typeof UI.setGalleryAutoPlayPaused !== 'function') return;
+    const paused = UI.setGalleryAutoPlayPaused(!UI.isGalleryAutoPlayPaused());
+    const button = UI.byId('museGalleryToggle');
+    if (button) { button.textContent = paused ? '繼續輪播' : '暫停輪播'; button.setAttribute('aria-pressed', paused ? 'true' : 'false'); }
+  });
   const syncMuseDrawerButton = () => { const button = UI.byId('museConsoleToggle'); if (button) button.hidden = !document.body.classList.contains('muse-mode') || UI.byId('board')?.hidden !== false; };
   if (GD.bus && typeof GD.bus.on === 'function') GD.bus.on('room', syncMuseDrawerButton);
   UI.on('museConsoleToggle', () => {
