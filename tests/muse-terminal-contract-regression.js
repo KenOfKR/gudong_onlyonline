@@ -11,13 +11,14 @@ const room={roomId:'4536',gameId:'g1',version:'10.12.4',status:'playing',current
  {id:'p2',name:'小華',seatIndex:1,color:'紅',role:'老朝奉',isAmbushed:true}
 ],rounds:[{roundNum:1,beasts:[{name:'虎',isReal:false},{name:'馬',isReal:true}],turnLogs:{p1:{step:'a',inspect:[{beastName:'虎',result:'真'}]},p2:{step:'b',inspect:[{beastName:'馬',result:'假'}]}},speeches:[{playerId:'p2',speakerName:'小華',text:'我認為虎是真',p:{speakerClaims:[{beast:'虎',real:true}]}}]}]};
 const view=C.seatView(room,'p1');
-assert.equal(view.viewer.role,'方震');
+assert.equal(Object.hasOwn(view.viewer,'role'),false,'public seat projection must not expose private role');
 assert.equal(view.seats[1].name,'小華');
 assert.equal(Object.hasOwn(view.seats[1],'role'),false);
 assert.equal(JSON.stringify(view).includes('isAmbushed'),false);
 assert.equal(JSON.stringify(view).includes('"isReal":false'),false);
 assert.equal(view.beasts[0].opened,false);
-assert.equal(view.viewer.privateIntel.length,2);
+assert.equal(Object.hasOwn(view.viewer,'privateIntel'),false,'private inspection history must not come from the public room projection');
+assert.equal(Object.hasOwn(view,'ally'),false,'secret teammate identity must never be projected from the public room');
 const f1=C.frameKey(room,'p1');
 room.voteProgress={pendingCount:3};
 assert.equal(C.frameKey(room,'p1'),f1,'other players vote progress must not stale the current frame');
