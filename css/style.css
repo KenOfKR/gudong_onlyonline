@@ -1127,20 +1127,20 @@ body.muse-mode .muse-toggle { border-color:#49e4cf; color:#70ffe9; font-weight:9
 .muse-console { position:relative; margin:0; padding:14px; border:1px solid #2acbb9; border-radius:10px; background:rgba(3,13,21,.96); color:#c7fff5; box-shadow:0 0 22px rgba(25,214,192,.13); font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
 .muse-console[hidden] { display:none; }
 .muse-console-head { display:flex; justify-content:space-between; flex-wrap:wrap; color:#5fffe6; font-size:11px; letter-spacing:1.2px; border-bottom:1px dashed #237e79; }
-.muse-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:0; padding-top:0; }
-.muse-cell { min-width:0; min-height:72px; padding:9px; border:1px solid rgba(53,204,187,.45); border-radius:6px; background:linear-gradient(135deg,rgba(13,49,58,.68),rgba(4,17,27,.9)); overflow-wrap:anywhere; }
-.muse-cell h3 { margin:0 0 7px; color:#50e7d1; font:700 10px/1.2 ui-monospace,monospace; letter-spacing:1px; }
-.muse-cell > div { font-size:12px; line-height:1.55; }
+.muse-grid { display:flex; flex-wrap:wrap; }
+.muse-cell { min-width:0; flex:1 1 220px; border:1px solid rgba(53,204,187,.45); border-radius:6px; background:linear-gradient(135deg,rgba(13,49,58,.68),rgba(4,17,27,.9)); overflow-wrap:anywhere; }
+.muse-cell h3 { margin:0; color:#50e7d1; font:700 14px/1.35 ui-monospace,monospace; letter-spacing:0; }
+.muse-cell > div { font-size:14px; line-height:1.45; }
 .muse-events { grid-column:1/-1; }
-.muse-note { box-sizing:border-box; width:100%; resize:vertical; padding:6px; border:1px solid #237e79; border-radius:4px; background:#071923; color:#d8fff8; font:12px/1.5 ui-monospace,monospace; }
-.muse-private-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:10px; padding-top:9px; border-top:1px dashed #237e79; color:#7fc9c1; font-size:10px; }
+.muse-note { box-sizing:border-box; width:100%; resize:vertical; border:1px solid #237e79; border-radius:4px; background:#071923; color:#d8fff8; font:14px/1.5 ui-monospace,monospace; }
+.muse-private-bar { display:flex; align-items:center; flex-wrap:wrap; border-top:1px dashed #237e79; color:#7fc9c1; font-size:13px; }
 .muse-private-toggle { font-size:11px; }
 body.muse-mode:not(.muse-private-open) #intel { visibility:hidden !important; }
 body.muse-mode.muse-private-open #intel { visibility:visible !important; border-color:#d5a84c; }
 body.muse-mode .oval, body.muse-mode .note { background-color:#0b202b; color:#d6f8f4; border-color:#246c6b; }
 body.muse-mode #board[data-my-turn="1"] #console, body.muse-mode #board[data-my-turn="1"] #speechPanel { animation:museTurnPulse 1.1s ease-in-out infinite; }
 @keyframes museTurnPulse { 0%,100% { outline:1px solid rgba(58,229,207,.4); box-shadow:0 0 8px rgba(58,229,207,.12); } 50% { outline:3px solid #4fffe4; box-shadow:0 0 22px rgba(58,229,207,.55); } }
-@media (max-width:700px) { .muse-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); } .muse-events { grid-column:1/-1; } }
+
 @media (prefers-reduced-motion:reduce) { body.muse-mode #board[data-status="playing"] #console, body.muse-mode #board[data-status="discussion"] #speechPanel { animation:none !important; } }
 
 
@@ -1348,10 +1348,10 @@ body.muse-mode .muse-claim-entry {
 body.muse-mode .muse-claim-entry.is-bot { opacity:.78; border-left-color:#82949b; }
 body.muse-mode .muse-claim-message { color:#f2fffc; font-size:13px; line-height:1.55; overflow-wrap:anywhere; }
 body.muse-mode .muse-claim-message b { color:#9effed; }
-body.muse-mode .muse-speech-annotation { margin-top:7px; padding:7px; border:1px solid rgba(121,245,223,.28); border-radius:6px; background:#071923; }
-body.muse-mode .muse-speech-tools { display:flex; flex-wrap:wrap; align-items:center; gap:7px 12px; margin-bottom:6px; }
-body.muse-mode .muse-speech-tools label { display:inline-flex; align-items:center; gap:4px; color:#dffef8; font-size:11px; font-weight:800; }
-body.muse-mode .muse-speech-tools select { min-width:82px; padding:4px 7px; color:#fff; background:#12313b; border:1px solid #79f5df; border-radius:5px; }
+body.muse-mode .muse-speech-annotation { border:1px solid rgba(121,245,223,.28); border-radius:6px; background:#071923; }
+body.muse-mode .muse-speech-tools { display:flex; flex-wrap:wrap; align-items:center; }
+body.muse-mode .muse-speech-tools label { display:inline-flex; align-items:center; color:#dffef8; font-size:13px; font-weight:800; }
+body.muse-mode .muse-speech-tools select { color:#fff; background:#12313b; border-color:#79f5df; border-radius:5px; font-size:13px; }
 body.muse-mode .muse-speech-tag input { accent-color:#79f5df; }
 body.muse-mode .muse-speech-annotation textarea {
   display:block; width:100%; min-height:48px; resize:vertical; padding:7px 8px;
@@ -1359,14 +1359,13 @@ body.muse-mode .muse-speech-annotation textarea {
   font-family:inherit; font-size:12px; line-height:1.5;
 }
 body.muse-mode .muse-speech-annotation textarea::placeholder { color:#a9c5c7; }
-body.muse-mode .muse-speech-annotation small { display:block; margin-top:4px; color:#9ab9bd; font-size:10px; }
-body.muse-mode .muse-speech-bot { margin-top:4px; color:#9ab0b5; font-size:10px; }
+body.muse-mode .muse-speech-annotation small { display:block; color:#9ab9bd; font-size:12px; }
+body.muse-mode .muse-speech-bot { color:#9ab0b5; font-size:12px; }
 @media (max-width:520px) {
   body.muse-mode .muse-speech-tools { gap:7px; }
   body.muse-mode .muse-speech-annotation { padding:6px; }
 }
 
-body.muse-mode #museClaims { max-height: min(62vh, 720px); overflow-y:auto; padding-right:4px; }
 
 
 /* v10.11.93 MUSE complete high-contrast skin: every hint, card, table and overlay. */
@@ -1557,9 +1556,7 @@ body.muse-mode #museEvents {
   body.muse-mode .muse-frame-bottom { left:17px; right:17px; letter-spacing:1px; }
   body.muse-mode .muse-frame-left,
   body.muse-mode .muse-frame-right { width:11px; }
-  body.muse-mode #museClaims { max-height:48vh; }
-  body.muse-mode #museEvents { max-height:28vh; }
-}
+    }
 @media (prefers-reduced-motion:reduce) {
   body.muse-mode #board[data-my-turn="1"] .muse-frame,
   body.muse-mode #board[data-my-turn="1"] .muse-frame-edge,
@@ -1667,13 +1664,13 @@ body.muse-mode #museBeasts { display:grid !important; grid-template-columns:repe
 body.muse-mode .muse-beast-card { min-width:0; border:1px solid #55cbbd; border-radius:5px; background:rgba(5,27,37,.9); }
 body.muse-mode .muse-beast-card header { display:flex; align-items:center; justify-content:space-between; color:#bafff1; font-size:14px; }
 body.muse-mode .muse-beast-card header span { color:#91bdb8; font-size:12px; }
-body.muse-mode .muse-beast-claims { display:flex; flex-direction:column; gap:2px; margin-top:3px; }
+body.muse-mode .muse-beast-claims { display:flex; flex-direction:column; }
 body.muse-mode .muse-beast-claim { display:block; border-radius:3px; font-size:12px; line-height:1.35; white-space:normal; overflow-wrap:anywhere; }
 body.muse-mode .muse-beast-claim.claim-real { color:#baffd5; background:rgba(18,110,72,.38); }
 body.muse-mode .muse-beast-claim.claim-fake { color:#ffd0d0; background:rgba(143,35,48,.42); }
 body.muse-mode .muse-no-claim { color:#91bdb8; font-size:12px; }
-body.muse-mode #museClaims { display:flex; flex-direction:column; gap:3px; min-height:0; overflow:hidden !important; }
-body.muse-mode .muse-claim-entry { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); align-items:start; min-width:0; border-bottom:1px dashed rgba(91,239,218,.25); }
+body.muse-mode #museClaims { display:flex; flex-direction:column; overflow:visible !important; }
+body.muse-mode .muse-claim-entry { display:flex; flex-wrap:wrap; align-items:start; min-width:0; border-bottom:1px dashed rgba(91,239,218,.25); }
 body.muse-mode .muse-claim-speaker { color:#bafff1; font-size:12px; font-weight:900; overflow-wrap:anywhere; }
 body.muse-mode .muse-claim-summary { color:#effffb; font-size:12px; overflow-wrap:anywhere; }
 body.muse-mode .muse-private-annotation { min-width:0; color:#ffe6a3; font-size:12px; }
@@ -1682,15 +1679,15 @@ body.muse-mode .muse-private-annotation textarea { display:block; width:100%; fo
 body.muse-mode .muse-speech-tools { display:flex; flex-wrap:wrap; gap:3px; align-items:center; }
 body.muse-mode .muse-speech-tools label { font-size:12px; }
 body.muse-mode .muse-speech-tools select { font-size:12px; }
-body.muse-mode #museVote { display:flex; flex-direction:column; gap:4px; min-height:0; }
-body.muse-mode .muse-vote-summary { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; font-size:14px; }
+body.muse-mode #museVote { display:flex; flex-direction:column; }
+body.muse-mode .muse-vote-summary { display:flex; flex-wrap:wrap; align-items:center; font-size:14px; }
 body.muse-mode .muse-vote-summary b { color:#9edbd2; font-size:13px; }
 body.muse-mode .muse-vote-summary strong { color:#fff4c9; font-size:16px; }
 body.muse-mode .muse-vote-margin { color:#ffce85 !important; }
-body.muse-mode .muse-vote-counts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); }
+body.muse-mode .muse-vote-counts { display:flex; flex-wrap:wrap; }
 body.muse-mode .muse-vote-counts > div { display:flex; justify-content:space-between; border:1px solid #398f8e; border-radius:3px; font-size:14px; }
 body.muse-mode .muse-vote-locked { color:#ffdf9b; font-size:14px; line-height:1.5; }
-body.muse-mode .muse-effect-row { display:grid; grid-template-columns:auto minmax(0,1fr); border-left:3px solid; border-radius:3px; background:rgba(5,27,37,.88); font-size:13px; line-height:1.4; }
+body.muse-mode .muse-effect-row { display:flex; flex-wrap:wrap; border-left:3px solid; border-radius:3px; background:rgba(5,27,37,.88); font-size:13px; line-height:1.4; }
 body.muse-mode .muse-effect-row.effect-block { border-color:#69cfff; }
 body.muse-mode .muse-effect-row.effect-ambush { border-color:#ff7777; }
 body.muse-mode .muse-effect-row.effect-disrupt { border-color:#d3a4ff; }
@@ -1732,20 +1729,20 @@ body.muse-mode #museConsole .muse-cell h3 { font-size:14px !important; line-heig
 body.muse-mode #museConsole .muse-cell > div { font-size:14px !important; line-height:1.45 !important; }
 body.muse-mode #museConsole .muse-beast-card header { font-size:14px !important; line-height:1.4 !important; flex-wrap:wrap !important; }
 body.muse-mode #museConsole .muse-beast-card header span { font-size:12px !important; }
-body.muse-mode #museConsole .muse-beast-claim { white-space:normal !important; overflow:visible !important; text-overflow:clip !important; font-size:12px !important; line-height:1.35 !important; padding:3px 5px !important; }
+body.muse-mode #museConsole .muse-beast-claim { white-space:normal !important; overflow:visible !important; text-overflow:clip !important; font-size:12px !important; line-height:1.35 !important; }
 body.muse-mode #museConsole .muse-no-claim { font-size:12px !important; }
-body.muse-mode #museConsole .muse-claim-entry { grid-template-columns:minmax(58px,.35fr) minmax(0,1fr) !important; align-items:start !important; gap:5px !important; padding:5px !important; }
+body.muse-mode #museConsole .muse-claim-entry { align-items:start !important; }
 body.muse-mode #museConsole .muse-claim-speaker,
 body.muse-mode #museConsole .muse-claim-summary { font-size:12px !important; line-height:1.4 !important; white-space:normal !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere !important; }
 body.muse-mode #museConsole .muse-private-annotation { grid-column:1/-1 !important; font-size:12px !important; }
-body.muse-mode #museConsole .muse-private-annotation textarea { min-height:46px !important; max-height:90px !important; font-size:13px !important; }
-body.muse-mode #museConsole .muse-effect-row { grid-template-columns:minmax(52px,auto) minmax(0,1fr) !important; gap:7px !important; padding:5px 6px !important; font-size:13px !important; line-height:1.4 !important; }
+body.muse-mode #museConsole .muse-private-annotation textarea { font-size:13px !important; }
+body.muse-mode #museConsole .muse-effect-row { font-size:13px !important; line-height:1.4 !important; }
 body.muse-mode #museConsole .muse-effect-row b { white-space:normal !important; }
 body.muse-mode #museConsole #museMarkers { font-size:13px !important; line-height:1.45 !important; }
 body.muse-mode #museConsole #museMarkers > div { white-space:normal !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere !important; }
 
 /* 2. Eight readable seats, with an unmistakable local-player badge. */
-body.muse-mode #museConsole #museSeats { gap:6px !important; align-content:start !important; overflow-y:auto !important; }
+body.muse-mode #museConsole #museSeats { align-content:start !important; }
 body.muse-mode #museConsole .muse-seat-card {
   grid-template-columns:28px minmax(0,1fr) auto !important;
   gap:7px !important;
@@ -1759,7 +1756,7 @@ body.muse-mode #museConsole .muse-seat-card {
 }
 body.muse-mode #museConsole .muse-seat-color { font-size:12px !important; }
 body.muse-mode #museConsole .muse-seat-name { min-width:0 !important; overflow:visible !important; }
-body.muse-mode #museConsole .muse-seat-name b { display:flex !important; align-items:center !important; flex-wrap:wrap !important; gap:5px !important; white-space:normal !important; overflow:visible !important; text-overflow:clip !important; font-size:15px !important; line-height:1.35 !important; }
+body.muse-mode #museConsole .muse-seat-name b { display:flex !important; align-items:center !important; flex-wrap:wrap !important; white-space:normal !important; overflow:visible !important; text-overflow:clip !important; font-size:15px !important; line-height:1.35 !important; }
 body.muse-mode #museConsole .muse-seat-name small { white-space:normal !important; font-size:12px !important; line-height:1.3 !important; }
 body.muse-mode #museConsole .muse-me-badge {
   display:inline-flex !important; align-items:center; justify-content:center;
