@@ -2061,3 +2061,18 @@ body.muse-mode:has(#home:not([hidden])) header.top {
 body.muse-mode:has(#home:not([hidden])) header.top h1 { font-size:clamp(14px,1.35vw,19px) !important; margin:0 !important; }
 body.muse-mode:has(#home:not([hidden])) header.top .sub { display:none !important; }
 body.muse-mode:has(#home:not([hidden])) header.top .btn { min-height:30px !important; padding:4px 8px !important; font-size:clamp(10px,.8vw,12px) !important; }
+
+/* Match the human room's actual panel border box and central-column offset. */
+body.muse-mode #board:not([hidden]) > .bar {
+  border-width:3px !important;
+  font-size:14px !important;
+  line-height:22.4px !important;
+}
+body.muse-mode #board:not([hidden]) > .bar .row {
+  font-size:14px !important;
+  line-height:22.4px !important;
+}
+body.muse-mode #board:not([hidden]) > .cols .panel { border-width:3px !important; }
+@media (min-width:961px) {
+  body.muse-mode #board:not([hidden]) #colC { transform:translateY(6px) !important; }
+}
