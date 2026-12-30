@@ -6,6 +6,11 @@ const source=fs.readFileSync(require('node:path').join(__dirname,'../js/ui/muse-
 const window={GD:{}};
 vm.runInNewContext(source,{window,Date,Set,Array,Object,Number,String,RegExp});
 const C=window.GD.MuseTerminalContract;
+const speechSource=fs.readFileSync(require('node:path').join(__dirname,'../js/ui/speech.js'),'utf8');
+assert.match(speechSource,/const fields = \['museSpeechStep1','museSpeechStep2','museSpeechStep3','museSpeechStep4'\]/,'actual speech submit must read all four MUSE stages');
+assert.match(speechSource,/if \(missing\.length\) return UI\.toast\('MUSE 陳詞不能送出，缺少：'/,'actual speech submit must hard-block missing stages and name them');
+assert.match(speechSource,/scanSpeech\(\{/,'actual speech submit must run the MUSE private/instruction scan');
+
 const room={roomId:'4536',gameId:'g1',version:'10.12.4',status:'playing',currentRoundIdx:0,currentTurnPlayerId:'p1',players:[
  {id:'p1',name:'MUSE甲',seatIndex:0,color:'藍',role:'方震',inspectionHistory:[{beastName:'虎',result:'真'}]},
  {id:'p2',name:'小華',seatIndex:1,color:'紅',role:'老朝奉',isAmbushed:true}
