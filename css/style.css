@@ -1120,7 +1120,8 @@ header.top .font-btn { white-space:nowrap; }
 body.muse-mode { background: #07111a; color: #d6f8f4; }
 body.muse-mode::before { content:""; position:fixed; inset:0; pointer-events:none; z-index:0; opacity:.16; background-image:linear-gradient(90deg,transparent 49%,#28d7c2 50%,transparent 51%),linear-gradient(0deg,transparent 49%,#28d7c2 50%,transparent 51%); background-size:42px 42px; mask-image:radial-gradient(ellipse at center,#000,transparent 85%); }
 body.muse-mode .top, body.muse-mode #home, body.muse-mode #board { position:relative; z-index:1; }
-body.muse-mode .top, body.muse-mode .panel { background:rgba(7,20,29,.94); color:#d6f8f4; border:1px solid #1e807b; box-shadow:0 0 0 1px rgba(41,224,201,.12),0 0 18px rgba(22,201,181,.08); }
+body.muse-mode .top { background:rgba(7,20,29,.94); color:#d6f8f4; box-shadow:0 0 0 1px rgba(41,224,201,.12),0 0 18px rgba(22,201,181,.08); }
+body.muse-mode .panel { background:rgba(7,20,29,.94); color:#d6f8f4; border:3px solid #1e807b; box-shadow:0 0 0 1px rgba(41,224,201,.12),0 0 18px rgba(22,201,181,.08); }
 body.muse-mode .top::after, body.muse-mode #board::after { content:"MUSE!@#$MUSE%^&*MUSE!@#$MUSE%^&*"; display:block; position:absolute; left:0; right:0; bottom:-11px; overflow:hidden; white-space:nowrap; color:#41dcca; font:700 9px/1 monospace; letter-spacing:3px; opacity:.8; text-align:center; pointer-events:none; }
 body.muse-mode .btn { background:#102a35; color:#bdfaf1; border:1px solid #268e86; }
 body.muse-mode .btn.red, body.muse-mode .btn.gold { background:#123d42; color:#e5fffb; border-color:#3bdac5; }
@@ -1172,7 +1173,7 @@ body.muse-mode header.top { isolation:isolate; }
 body.muse-mode header.top {
   background:linear-gradient(100deg,#071923,#0c2935 55%,#071923) !important;
   color:var(--muse-text) !important;
-  border-bottom:2px solid var(--muse-line-bright) !important;
+  border-bottom:4px solid var(--muse-line-bright) !important;
   box-shadow:0 5px 24px rgba(0,0,0,.45),0 1px 14px rgba(48,220,200,.16) !important;
 }
 body.muse-mode header.top h1,
@@ -1370,7 +1371,7 @@ body.muse-mode .muse-speech-bot { margin-top:4px; color:#9ab0b5; font-size:10px;
   body.muse-mode .muse-speech-annotation { padding:6px; }
 }
 
-body.muse-mode #museClaims { max-height: min(62vh, 720px); overflow-y:auto; padding-right:4px; }
+body.muse-mode #museClaims { overflow:visible; }
 
 
 /* v10.11.93 MUSE complete high-contrast skin: every hint, card, table and overlay. */
@@ -1533,36 +1534,25 @@ body.muse-mode .muse-frame-right {
 body.muse-mode .muse-frame-left { left:4px; transform:rotate(180deg); }
 body.muse-mode .muse-frame-right { right:4px; }
 body.muse-mode #board::after { content:none !important; display:none !important; }
-body.muse-mode header.top { padding-top:22px; }
-body.muse-mode #board { padding-inline:24px; padding-bottom:34px; }
+body.muse-mode header.top { padding-top:8px; }
+body.muse-mode #board { padding-inline:24px; padding-bottom:30px; }
 body.muse-mode .muse-console,
 body.muse-mode .muse-grid,
 body.muse-mode .muse-cell { min-width:0; max-width:100%; }
-body.muse-mode .muse-action-strip {
-  position:relative !important;
-  top:auto !important;
-  z-index:auto !important;
-  grid-template-columns:repeat(2,minmax(0,1fr));
-  align-items:stretch;
-}
+body.muse-mode .muse-action-strip { align-items:stretch; }
 body.muse-mode .muse-action-strip > div { min-width:0; overflow-wrap:anywhere; }
 body.muse-mode #museClaims {
   box-sizing:border-box;
   width:100%;
-  max-height:clamp(220px,56vh,560px);
-  overflow-x:hidden;
-  overflow-y:auto;
-  overscroll-behavior:contain;
-  scrollbar-gutter:stable;
+  max-height:none;
+  overflow:visible;
   -webkit-overflow-scrolling:touch;
 }
 body.muse-mode #museClaims .muse-claim-entry { min-width:0; overflow-wrap:anywhere; }
 body.muse-mode #museClaims textarea { min-width:0; max-width:100%; }
 body.muse-mode #museEvents {
-  max-height:min(32vh,260px);
-  overflow-y:auto;
-  overscroll-behavior:contain;
-  scrollbar-gutter:stable;
+  max-height:none;
+  overflow:visible;
 }
 body.muse-mode #board .cols,
 body.muse-mode #board .col,
@@ -1572,18 +1562,15 @@ body.muse-mode #board input,
 body.muse-mode #board select,
 body.muse-mode #board textarea { max-width:100%; }
 @media (max-width:900px) {
-  body.muse-mode .muse-action-strip { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 @media (max-width:700px) {
-  body.muse-mode header.top { padding-top:22px; }
-  body.muse-mode #board { padding-inline:22px; padding-bottom:34px; }
+  body.muse-mode header.top { padding-top:8px; }
+  body.muse-mode #board { padding-inline:24px; padding-bottom:30px; }
   body.muse-mode .muse-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
   body.muse-mode .muse-action-strip { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 @media (max-width:520px) {
   body.muse-mode .muse-grid { grid-template-columns:minmax(0,1fr); }
-  body.muse-mode .muse-action-strip { grid-template-columns:minmax(0,1fr); }
-  body.muse-mode .muse-action-strip .muse-rules { grid-column:auto; }
   body.muse-mode .muse-action-strip > div { border-right:0; border-bottom:1px solid rgba(153,255,237,.25); }
   body.muse-mode .muse-action-strip > div:last-child { border-bottom:0; }
   body.muse-mode .muse-frame-top,
@@ -1691,13 +1678,13 @@ body.muse-mode .muse-seat-color { width:18px; height:18px; display:grid; place-i
 body.muse-mode .muse-seat-name { min-width:0; display:flex; flex-direction:column; line-height:1.12; overflow:hidden; }
 body.muse-mode .muse-seat-name b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; }
 body.muse-mode .muse-seat-name small { color:#9dd9d3; font-size:8px; white-space:nowrap; }
-body.muse-mode .muse-suspect-toggle { min-height:20px !important; padding:1px 3px !important; font-size:8px !important; line-height:1.1; border:1px solid #69cfc1 !important; color:#bafff1 !important; background:#092631 !important; white-space:nowrap; }
+body.muse-mode .muse-suspect-toggle { font-size:8px !important; line-height:1.1; border:1px solid #69cfc1 !important; color:#bafff1 !important; background:#092631 !important; white-space:nowrap; }
 body.muse-mode .muse-suspect-toggle.is-suspect { color:#fff1a8 !important; background:#74320d !important; border-color:#ffbd69 !important; }
-body.muse-mode .muse-beast-card { min-width:0; padding:4px; border:1px solid #55cbbd; border-radius:5px; background:rgba(5,27,37,.9); }
+body.muse-mode .muse-beast-card { min-width:0; border:1px solid #55cbbd; border-radius:5px; background:rgba(5,27,37,.9); }
 body.muse-mode .muse-beast-card header { display:flex; align-items:center; justify-content:space-between; gap:3px; color:#bafff1; font-size:10px; }
 body.muse-mode .muse-beast-card header span { color:#91bdb8; font-size:8px; }
-body.muse-mode .muse-beast-claims { display:flex; flex-direction:column; gap:2px; margin-top:3px; }
-body.muse-mode .muse-beast-claim { display:block; padding:2px 3px; border-radius:3px; font-size:9px; line-height:1.15; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+body.muse-mode .muse-beast-claims { display:block; }
+body.muse-mode .muse-beast-claim { display:block; border-radius:3px; font-size:9px; line-height:1.15; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 body.muse-mode .muse-beast-claim.claim-real { color:#baffd5; background:rgba(18,110,72,.38); }
 body.muse-mode .muse-beast-claim.claim-fake { color:#ffd0d0; background:rgba(143,35,48,.42); }
 body.muse-mode .muse-no-claim { color:#91bdb8; font-size:8px; }
@@ -1707,19 +1694,19 @@ body.muse-mode .muse-claim-speaker { overflow:hidden; text-overflow:ellipsis; wh
 body.muse-mode .muse-claim-summary { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#effffb; font-size:9px; }
 body.muse-mode .muse-private-annotation { min-width:0; color:#ffe6a3; font-size:8px; }
 body.muse-mode .muse-private-annotation summary { cursor:pointer; white-space:nowrap; }
-body.muse-mode .muse-private-annotation textarea { display:block; width:100%; min-height:28px; max-height:42px; padding:3px; font-size:9px; }
-body.muse-mode .muse-speech-tools { display:flex; flex-wrap:wrap; gap:3px; align-items:center; }
+body.muse-mode .muse-private-annotation textarea { display:block; width:100%; font-size:13px; }
+body.muse-mode .muse-speech-tools { display:flex; flex-wrap:wrap; align-items:center; }
 body.muse-mode .muse-speech-tools label { font-size:8px; }
-body.muse-mode .muse-speech-tools select { min-height:20px; padding:1px 3px; font-size:8px; }
+body.muse-mode .muse-speech-tools select { font-size:12px; }
 body.muse-mode #museVote { display:block; }
 body.muse-mode .muse-vote-summary { display:block; font-size:9px; }
 body.muse-mode .muse-vote-summary b { color:#9edbd2; font-size:8px; }
 body.muse-mode .muse-vote-summary strong { color:#fff4c9; font-size:10px; }
 body.muse-mode .muse-vote-margin { color:#ffce85 !important; }
 body.muse-mode .muse-vote-counts { display:block; }
-body.muse-mode .muse-vote-counts > div { display:flex; justify-content:space-between; gap:3px; padding:2px 3px; border:1px solid #398f8e; border-radius:3px; font-size:9px; }
+body.muse-mode .muse-vote-counts > div { display:flex; justify-content:space-between; border:1px solid #398f8e; border-radius:3px; font-size:9px; }
 body.muse-mode .muse-vote-locked { color:#ffdf9b; font-size:10px; line-height:1.3; }
-body.muse-mode .muse-effect-row { display:block; margin-bottom:3px; border-left:3px solid; border-radius:3px; background:rgba(5,27,37,.88); font-size:9px; line-height:1.2; }
+body.muse-mode .muse-effect-row { display:block; border-left:3px solid; border-radius:3px; background:rgba(5,27,37,.88); font-size:9px; line-height:1.2; }
 body.muse-mode .muse-effect-row.effect-block { border-color:#69cfff; }
 body.muse-mode .muse-effect-row.effect-ambush { border-color:#ff7777; }
 body.muse-mode .muse-effect-row.effect-disrupt { border-color:#d3a4ff; }
@@ -1767,13 +1754,13 @@ body.muse-mode #museConsole .muse-cell h3 { font-size:14px !important; line-heig
 body.muse-mode #museConsole .muse-cell > div { font-size:14px !important; line-height:1.45 !important; }
 body.muse-mode #museConsole .muse-beast-card header { font-size:14px !important; line-height:1.4 !important; flex-wrap:wrap !important; }
 body.muse-mode #museConsole .muse-beast-card header span { font-size:12px !important; }
-body.muse-mode #museConsole .muse-beast-claim { white-space:normal !important; overflow:visible !important; text-overflow:clip !important; font-size:12px !important; line-height:1.35 !important; padding:3px 5px !important; }
+body.muse-mode #museConsole .muse-beast-claim { white-space:normal !important; overflow:visible !important; text-overflow:clip !important; font-size:12px !important; line-height:1.35 !important; }
 body.muse-mode #museConsole .muse-no-claim { font-size:12px !important; }
 body.muse-mode #museConsole .muse-claim-entry { align-items:start !important; }
 body.muse-mode #museConsole .muse-claim-speaker,
 body.muse-mode #museConsole .muse-claim-summary { font-size:12px !important; line-height:1.4 !important; white-space:normal !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere !important; }
 body.muse-mode #museConsole .muse-private-annotation { grid-column:1/-1 !important; font-size:12px !important; }
-body.muse-mode #museConsole .muse-private-annotation textarea { min-height:46px !important; max-height:90px !important; font-size:13px !important; }
+body.muse-mode #museConsole .muse-private-annotation textarea { font-size:13px !important; }
 body.muse-mode #museConsole .muse-effect-row { font-size:13px !important; line-height:1.4 !important; }
 body.muse-mode #museConsole .muse-effect-row b { white-space:normal !important; }
 body.muse-mode #museConsole #museMarkers { font-size:13px !important; line-height:1.45 !important; }
@@ -1781,10 +1768,6 @@ body.muse-mode #museConsole #museMarkers > div { white-space:normal !important; 
 
 /* 2. Eight readable seats, with an unmistakable local-player badge. */
 body.muse-mode #museConsole .muse-seat-card {
-  grid-template-columns:28px minmax(0,1fr) auto !important;
-  gap:7px !important;
-  min-height:48px !important;
-  padding:6px 7px !important;
   border:1px solid rgba(150,190,190,.34) !important;
   border-radius:6px !important;
   background:#0a202a !important;
@@ -2053,4 +2036,16 @@ body.muse-mode #museConsole .muse-cell {
     grid-template-rows:auto !important;
     gap:6px !important;
   }
+}
+
+/* MUSE room parity: retain human panel border thickness and responsive room padding. */
+body.muse-mode #board:not([hidden]) { padding:16px 24px 30px !important; }
+body.muse-mode header.top { padding:8px 14px !important; }
+body.muse-mode .panel { border-width:3px !important; }
+@media (max-width:700px) {
+  body.muse-mode #board:not([hidden]) { padding:16px 24px 30px !important; }
+  body.muse-mode header.top { padding:8px 14px !important; }
+}
+@media (max-width:520px) {
+  body.muse-mode #board:not([hidden]) { padding:6px 8px 132px !important; }
 }
