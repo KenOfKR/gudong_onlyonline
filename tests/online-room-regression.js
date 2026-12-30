@@ -307,8 +307,13 @@ assert.match(net, /joinFailureReason \|\|/,
   'join callback failures must expose a specific reason instead of a silent generic failure');
 assert.match(net, /catch \(error\) \{\s*room = null;\s*throw error;/,
   'a failed join must clear the local room reference before showing the error');
-assert.match(home, /catch \(e\) \{[\s\S]{0,180}加入失敗：/,
-  'the join UI must display the original error message to the user');
+const joinErrorHandler = body(home, '    } catch (e) {', '    } finally {');
+assert.match(joinErrorHandler, /const raw = String\(e && \(e\.message \|\| e\.code\) \|\| e \|\| '未知錯誤'\)/,
+  'the join UI must preserve the original exception message/code before categorizing it');
+assert.match(joinErrorHandler, /MUSE 加入失敗（\$\{category\}）：\$\{raw\}/,
+  'the MUSE join error notice must include the original error message');
+assert.match(joinErrorHandler, /UI\.toast\('加入失敗：' \+ raw/,
+  'the human join error notice must include the original error message');
 assert.match(home, /enter\(el\.dataset\.mode === 'solo' \? 'solo' : 'online', false, el\.dataset\.mode !== 'solo'\)/,
   'joining from the lobby must require the existing room instead of silently creating a new host room');
 assert.match(board, /else if \(room\.status === 'waiting'\)[\s\S]*?seat-state-label is-empty[^>]*>空/,
