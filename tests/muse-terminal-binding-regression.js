@@ -57,10 +57,12 @@ const GD = {
   MuseTerminalContract:{seatView:()=>view,frameKey:()=> 'frame-1'},
   store:{get:(key,fallback)=>store.has(key)?store.get(key):fallback,set:(key,value)=>store.set(key,value)}
 };
-const document = {body:{classList:{contains:name=>name==='muse-mode'}},title:'test',activeElement:null};
+let museMode = true;
+const document = {body:{classList:{contains:name=>name==='muse-mode' && museMode}},documentElement:{dataset:{humanTitle:'Human Title'}},title:'Human Title',activeElement:null};
 const window = {GD};
 vm.runInNewContext(terminalSource,{window,document,setInterval:()=>1,clearInterval(){}});
 for (let i=0;i<5;i++) window.GD.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{}});
+assert.equal(document.title,'古董局中局 v10.12.4｜MUSE 終端','MUSE mode must retain its own title when no turn alert is active');
 assert.equal((preview.listeners.click || []).length,1,'preview handler must be bound exactly once across repeated renders');
 assert.equal((send.listeners.click || []).length,1,'send handler must be bound exactly once across repeated renders');
 assert.equal(send.disabled,true,'send must be disabled until the dedicated MUSE speech module is available');
@@ -98,6 +100,9 @@ view.identifications=[{voterName:'玩家甲',targetName:'老朝奉',targetRole:'
 window.GD.renderMuseTopTerminal(room,me,{roundNum:3,turnLogs:{}});
 assert.match(identifications.innerHTML,/玩家甲.*老朝奉/,'gameover terminal must show public final identification');
 assert.match(scoreNode.textContent,/總分 7 分.*6 分門檻：已達成/,'gameover terminal must show total score and the six-point threshold');
+museMode = false;
+window.GD.renderMuseTopTerminal(room,me,{roundNum:3,turnLogs:{}});
+assert.equal(document.title,'Human Title','leaving MUSE mode must restore the original human page title');
 
 
 assert.match(previewText.textContent,/阻擋：無/,'empty blocker list must render 無, not an empty concatenation');
