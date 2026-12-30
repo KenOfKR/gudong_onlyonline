@@ -141,6 +141,7 @@ function compare(a,b,label){
       if(media.lyricsBackground!=='rgb(11, 32, 43)'||media.lyricsColor!=='rgb(226, 251, 247)')failures.push(vp.name+' MUSE lyrics did not adopt the circuit palette');
       if(states['muse-lobby'].__homePanelColors.some(color=>!color.includes('7, 20, 29')))failures.push(vp.name+' MUSE lobby still has a beige/legacy panel background');
       const mp=states['muse-lobby'].__player, portraitBox=states['muse-lobby']['#gPortrait'];
+      if(mp?.bodyDisplay!=='none')failures.push(vp.name+' MUSE lobby player must be collapsed');
       if(mp && !(mp.x+mp.width<=portraitBox.x || mp.x>=portraitBox.x+portraitBox.width || mp.y+mp.height<=portraitBox.y || mp.y>=portraitBox.y+portraitBox.height))failures.push(vp.name+' collapsed MUSE player still obscures the character portrait');
       if(states['muse-room']['#intel img']?.objectFit!=='contain')failures.push(vp.name+' MUSE role portrait must use object-fit:contain');
       if(!states['muse-room'].__photo?.complete||states['muse-room'].__photo.naturalWidth<1||states['muse-room'].__photo.naturalHeight<1)failures.push(vp.name+' real role photo asset failed to load');
