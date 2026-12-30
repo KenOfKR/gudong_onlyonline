@@ -196,7 +196,20 @@
   UI.me = () => { const r = Net.room(); return r ? (U.byId(r, Net.myId) || null) : null; };
 
   UI.showBoard = () => { UI.show('home', false); UI.show('board', true); S.lastGame = null; UI.render(); };
-  UI.showHome = () => { UI.show('board', false); UI.show('home', true); UI.initHome(); };
+  UI.showHome = () => {
+    // Returning to the lobby always restores the human interface. MUSE is a board-only
+    // presentation mode; its persisted preference must never hide the human lobby.
+    document.body.classList.remove('muse-mode', 'muse-private-open');
+    GD.store.set('gudong:muse-mode:v1', false);
+    const museButton = UI.byId('btnMuseMode');
+    if (museButton) {
+      museButton.textContent = '我是 MUSE';
+      museButton.setAttribute('aria-pressed', 'false');
+    }
+    UI.show('board', false);
+    UI.show('home', true);
+    UI.initHome();
+  };
   UI.on('home', () => { GD.Voice.abort(); Net.leave(); UI.showHome(); });
   GD.bus.on('session-superseded', event => {
     UI.toast('此分頁已被較新的登入工作階段取代，正在切換唯讀觀戰。', 'warn');
