@@ -118,9 +118,12 @@ for (const [name, [start, end, expected]] of Object.entries(humanRendererHashes)
 function removeMuseConsole(source) {
   const guideStart = source.indexOf('<section class="panel muse-feature-guide" id="museFeatureGuide"');
   if (guideStart >= 0) {
+    const lineStart = source.lastIndexOf('\n', guideStart) + 1;
     const guideEnd = source.indexOf('</section>', guideStart);
     assert(guideEnd >= 0, 'MUSE lobby guide closing tag must exist');
-    source = source.slice(0, guideStart) + source.slice(guideEnd + '</section>'.length);
+    const nextLine = source.indexOf('\n', guideEnd);
+    assert(nextLine >= 0, 'MUSE lobby guide must end on its own line');
+    source = source.slice(0, lineStart) + source.slice(nextLine + 1);
   }
   const notebookStart = source.indexOf('<section class="panel muse-notebook" id="museNotebook"');
   assert(notebookStart >= 0, 'MUSE notebook must exist inside the console');
