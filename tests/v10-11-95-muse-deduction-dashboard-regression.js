@@ -155,7 +155,7 @@ function removeMuseConsole(source) {
     .replace(/<div class="muse-frame"[^>]*>[\s\S]*?<\/div>/, '')
     .replace(/\n[ \t]+\n/g, '\n');
 }
-assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.2', '10.11.94').replace(/\n[ \t]+\n/g, '\n')), 'f9190f40',
+assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.3', '10.11.94').replace(/\n[ \t]+\n/g, '\n')), 'f9190f40',
   'human index markup must remain byte-for-byte identical to v10.11.94 after excluding MUSE-only console and room frame');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
