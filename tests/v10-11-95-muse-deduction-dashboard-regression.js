@@ -18,7 +18,7 @@ assert.match(html, /js\/ui\/board\.js\?v=10\.11\.95/);
 assert.match(sw, /gudong-v10\.11\.95-shell/);
 
 // All new dashboard selectors are MUSE-scoped; human selectors and layout remain untouched.
-const v95Css = css.slice(css.indexOf('/* v10.11.96 — MUSE-only deduction dashboard.'));
+const v95Css = css.slice(css.indexOf('/* v10.11.95 — MUSE-only deduction dashboard.'));
 assert(v95Css.length > 0, 'MUSE v95 CSS block must exist');
 assert(!/(^|\n)\s*(?!body\.muse-mode)(?:#muse|\.muse-seat|\.muse-beast|\.muse-claim|\.muse-vote|\.muse-effect)/.test(v95Css),
   'new dashboard CSS must be scoped to MUSE mode');
