@@ -360,6 +360,18 @@
     }).join(''));
   }
 
+  function maskMusePrivateSubtitle(value, me) {
+    let output = String(value || '');
+    const privateTerms = [me && me.role, me && me.secretTeammateName, me && me.knownTeammateName]
+      .filter(term => typeof term === 'string' && term.trim().length >= 2)
+      .sort((a,b) => b.length-a.length);
+    privateTerms.forEach(term => {
+      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\  async function publishPublicSubtitle() {');
+      output = output.replace(new RegExp(escaped, 'gi'), '〔私密資訊已遮蔽〕');
+    });
+    return output;
+  }
+
   async function publishPublicSubtitle() {
     const room = Net.room(), me = UI.me();
     const input = UI.byId('publicSubtitleInput');
@@ -368,7 +380,13 @@
     if (!activeRoom || !me || me.isBot) return UI.toast('請先加入正在進行的遊戲房間。', 'warn');
     if (publishingSubtitle) return;
 
-    const text = String(input && input.value || '').trim();
+    let text = String(input && input.value || '').trim();
+    if (document.body.classList.contains('muse-mode')) {
+      const safeText = maskMusePrivateSubtitle(text, me);
+      if (safeText !== text) UI.toast('公開前已自動遮蔽可辨識的本人私密字詞。', 'warn');
+      text = safeText;
+      if (input) input.value = text;
+    }
     if (text.length < 2) return UI.toast('請先輸入至少 2 個字的公開字幕。', 'warn');
     if (text.length > 260) return UI.toast('公開字幕最多 260 字，請縮短內容後再發布。', 'warn');
 
