@@ -167,7 +167,7 @@ assert(!css.includes('body.muse-mode #board .muse-frame {'), 'MUSE frame must no
 assert(idx.includes('class="muse-frame-edge muse-frame-top"') && idx.includes('class="muse-frame-edge muse-frame-right"') && idx.includes('class="muse-frame-edge muse-frame-bottom"') && idx.includes('class="muse-frame-edge muse-frame-left"'), 'all four perimeter labels must use the positioned edge class');
 assert(css.includes('body.muse-mode .muse-action-strip {') && css.includes('position:relative !important;'), 'MUSE operator strip must stay in normal flow and not jump as a sticky layer');
 assert(css.includes('body.muse-mode #speechLogPanel > #museConsole {') &&
-  css.includes('position:absolute !important;') && css.includes('inset:0 !important;'),
+  css.includes('display:block !important;') && css.includes('position:absolute !important;') && css.includes('inset:0 !important;'),
   'MUSE terminal must overlay the existing human speech-log panel without changing board flow');
 assert(!css.includes('body.muse-mode #board:not([hidden])'),
   'MUSE must not impose a fixed viewport-height board or custom grid rows');
