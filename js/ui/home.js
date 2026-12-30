@@ -631,7 +631,7 @@
       typeof GD.MuseSpeech.submitSpeech === 'function');
   }
   function setMuseLegacySpeechControlsBlocked(blocked) {
-    if (!document.body.classList.contains('muse-mode')) return;
+    if (blocked && !document.body.classList.contains('muse-mode')) return;
     ['btnSpeakType','btnSpeakPass'].forEach(id => {
       const button = UI.byId(id);
       if (!button) return;
