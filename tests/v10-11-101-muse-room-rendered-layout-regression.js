@@ -123,6 +123,9 @@ async function measure(page) {
         return {id:el.id, className:el.className, x:round(r.x-boardRect.x), y:round(r.y-boardRect.y), width:round(r.width), height:round(r.height), fontSize:cs.fontSize, lineHeight:cs.lineHeight, padding:cs.padding, margin:cs.margin};
       })
     };
+    result.roomScopeMatched = document.body.matches('body.muse-mode:has(#board:not([hidden]))');
+    result.boardHidden = document.getElementById('board').hidden;
+    result.bodyOverflow = {x:getComputedStyle(document.body).overflowX,y:getComputedStyle(document.body).overflowY,height:getComputedStyle(document.body).height};
     result.gridColumnsText = getComputedStyle(cols).gridTemplateColumns;
     result.gridRowsText = getComputedStyle(cols).gridTemplateRows;
     result.museConsoleAfterRoom = museConsole.top >= colsRect.bottom - 1;
