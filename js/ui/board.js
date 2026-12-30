@@ -713,7 +713,7 @@
     const turnPlayer = players.find(p => p && String(p.id) === String(turnId));
     const turnLabel = turnPlayer ? `#${Number(turnPlayer.seatIndex)+1} ${turnPlayer.name || '未命名'}` : room.status === 'voting' || room.status === 'person_voting' ? '全員提交中' : room.status === 'waiting' ? '等待開局' : '無指定操作人';
     let todo = '等待下一階段';
-    if (room.status === 'waiting') todo = '等待八位真人入座後開始';
+    if (room.status === 'waiting') todo = '閘門：8 位真人入座後才能開始';
     else if (room.status === 'playing' && me) {
       const log = rd && rd.turnLogs && rd.turnLogs[me.id] || { step:'a', inspect:[] };
       todo = String(room.currentTurnPlayerId) === String(me.id)
