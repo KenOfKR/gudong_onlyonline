@@ -1192,7 +1192,7 @@ body.muse-mode :is(.jade,.success,.good) { color:#a5ffcf !important; }
 /* The MUSE frame exists only in a room. Four full-length text rails meet at all corners. */
 .muse-frame { display:none !important; }
 body.muse-mode:has(#board:not([hidden])) .muse-frame {
-  display:block !important; position:fixed !important; inset:2px !important;
+  display:block !important; position:fixed !important; inset:2px !important; top:60px !important;
   z-index:1200 !important; pointer-events:none !important; user-select:none;
   color:#79f7e5; font:900 11px/1 ui-monospace,Consolas,monospace;
   letter-spacing:2px; text-shadow:0 0 7px rgba(64,235,213,.75);
