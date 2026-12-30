@@ -27,7 +27,9 @@ assert.match(parity, /body\\.muse-mode #board > \\.cols \\{[^}]*grid-template-co
 assert.match(parity, /@media \\(max-width:900px\\)[\\s\\S]*?grid-template-columns:minmax\\(0,3fr\\) minmax\\(0,5fr\\) minmax\\(0,4fr\\)/);
 assert.match(parity, /@media \\(max-width:520px\\)[\\s\\S]*?grid-template-columns:minmax\\(0,1fr\\)/);
 
-// 2. Mobile follows the human panel's one-column tab layout, rather than a MUSE-only 2-column grid.
+// 2. The MUSE lobby and board follow the human panel's responsive column geometry.
+assert.match(parity, /@media \\(max-width:1023px\\)[\\s\\S]*?#home:not\\(\\[hidden\\]\\)[\\s\\S]*?grid-template-columns:minmax\\(0,1fr\\)/);
+// Mobile board follows the human panel's one-column tab layout, rather than a MUSE-only 2-column grid.
 assert.match(parity, /#board\\[data-tab="table"\\] #colL,[\\s\\S]*?#board\\[data-tab="speech"\\] #colC \\{ display:none !important; \\}/);
 
 // 3. Character gallery uses the human portrait's exact 960:1050 source ratio and contain, never cover.
