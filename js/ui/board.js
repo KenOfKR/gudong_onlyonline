@@ -202,6 +202,7 @@
     // Returning to the lobby always restores the human interface. MUSE is a board-only
     // presentation mode; its persisted preference must never hide the human lobby.
     document.body.classList.remove('muse-mode', 'muse-private-open');
+    const featureGuide = UI.byId('museFeatureGuide'); if (featureGuide) featureGuide.hidden = true;
     if (document.documentElement.dataset.humanTitle) document.title = document.documentElement.dataset.humanTitle;
     const museDrawerButton = UI.byId('museConsoleToggle'); if (museDrawerButton) museDrawerButton.hidden = true;
     const museGalleryToggle = UI.byId('museGalleryToggle'); if (museGalleryToggle) museGalleryToggle.remove();
