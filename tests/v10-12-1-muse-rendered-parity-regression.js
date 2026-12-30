@@ -88,7 +88,7 @@ async function measure(page,selectors){
 function compare(a,b,label){
   const errors=[];
   for(const selector of Object.keys(a)){
-    if(selector==='__grid')continue;
+    if(selector.startsWith('__'))continue;
     const x=a[selector],y=b[selector];
     if(!x||!y){errors.push(label+' '+selector+' missing');continue;}
     if(x.visible!==y.visible){errors.push(label+' '+selector+' visibility '+x.visible+' vs '+y.visible);continue;}
