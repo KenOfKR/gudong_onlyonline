@@ -77,6 +77,7 @@ async function measure(page,selectors){
     out.__panels=Array.from(document.querySelectorAll('#board .cols .panel')).map(el=>{const r=el.getBoundingClientRect();return {x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)}});
     const photo=document.querySelector('#intel img');out.__photo=photo?{complete:photo.complete,naturalWidth:photo.naturalWidth,naturalHeight:photo.naturalHeight,objectFit:getComputedStyle(photo).objectFit}:null;
     out.__homePanelColors=Array.from(document.querySelectorAll('#home .panel')).map(el=>getComputedStyle(el).backgroundColor);
+    out.__homePanelRects=Array.from(document.querySelectorAll('#home .panel')).map(el=>{const r=el.getBoundingClientRect();return {x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)}});
     const status=document.getElementById('museConsoleToggle');out.__statusLine=status?{visible:!status.hidden,text:status.textContent,todoColor:status.querySelector('.muse-status-todo')?getComputedStyle(status.querySelector('.muse-status-todo')).color:null,rect:(()=>{const r=status.getBoundingClientRect();return {x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)}})()}:null;
     const player=document.getElementById('gdFloatPlayer');if(player){const r=player.getBoundingClientRect();out.__player={x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height),bodyDisplay:getComputedStyle(document.getElementById('gdFloatBody')).display};}
     return out;
@@ -145,7 +146,7 @@ function compare(a,b,label){
       if(states['muse-lobby'].__homePanelColors.some(color=>!color.includes('7, 20, 29')))failures.push(vp.name+' MUSE lobby still has a beige/legacy panel background');
       const mp=states['muse-lobby'].__player, portraitBox=states['muse-lobby']['#gPortrait'];
       if(mp?.bodyDisplay!=='none')failures.push(vp.name+' MUSE lobby player must be collapsed');
-      if(mp && !(mp.x+mp.width<=portraitBox.x || mp.x>=portraitBox.x+portraitBox.width || mp.y+mp.height<=portraitBox.y || mp.y>=portraitBox.y+portraitBox.height))failures.push(vp.name+' collapsed MUSE player still obscures the character portrait');
+      if(mp && states['muse-lobby'].__homePanelRects.some(r=>!(mp.x+mp.width<=r.x||mp.x>=r.x+r.width||mp.y+mp.height<=r.y||mp.y>=r.y+r.height)))failures.push(vp.name+' collapsed MUSE player overlaps a lobby panel');
       if(states['muse-room']['#intel img']?.objectFit!=='contain')failures.push(vp.name+' MUSE role portrait must use object-fit:contain');
       if(!states['muse-room'].__photo?.complete||states['muse-room'].__photo.naturalWidth<1||states['muse-room'].__photo.naturalHeight<1)failures.push(vp.name+' real role photo asset failed to load');
       const frame=await page.evaluate(()=>{
