@@ -1,5 +1,5 @@
 {
-  "name": "gudong_v10.12.1",
+  "name": "gudong_v10.12.2",
   "version": "1.0.0",
   "description": "移除在線心跳與 AFK 自動接管，改為真人手動座位管理及 Bot 可回收接管。",
   "main": "sw.js",
