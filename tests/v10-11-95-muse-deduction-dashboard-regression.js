@@ -12,7 +12,7 @@ const config = read('js/config.js');
 const sw = read('sw.js');
 const version = read('VERSION.txt').trim();
 
-assert.equal(version, '10.11.99');
+assert.equal(version, '10.11.100');
 assert.match(config, /VERSION:\s*'10\.11\.99'/);
 assert.match(html, /js\/ui\/board\.js\?v=10\.11\.99/);
 assert.match(sw, /gudong-v10\.11\.99-shell/);
@@ -125,7 +125,7 @@ function removeMuseConsole(source) {
   }
   throw new Error('unterminated MUSE console section');
 }
-assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.11.99', '10.11.94')), 'bcce89ca',
+assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.11.100', '10.11.94')), 'bcce89ca',
   'index markup outside the MUSE console must remain byte-for-byte identical to v10.11.94 after version normalization');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
