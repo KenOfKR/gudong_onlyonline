@@ -1,0 +1,91 @@
+/* MUSE one-screen terminal. Public data only; private values remain local and masked. */
+(function (GD) {
+  'use strict';
+  const { UI, Net, U } = GD;
+  let frame = 0;
+  const esc = value => U.esc(String(value == null ? '' : value));
+  const currentFrame = () => String(frame);
+  const phaseLabel = status => ({waiting:'等待入座',playing:'獸首查驗／暗技',discussion:'公開陳詞',voting:'獸首投票',person_voting:'終局鑑人',gameover:'結算覆盤'})[status] || '未知階段';
+  const getTurnId = room => room.status === 'playing' ? room.currentTurnPlayerId : room.status === 'discussion' ? room.currentSpeakerId : '';
+  const safePublicClaims = rd => (Array.isArray(rd && rd.speeches) ? rd.speeches : []).flatMap(speech => {
+    const claims = speech && speech.p && (Array.isArray(speech.p.speakerClaims) ? speech.p.speakerClaims : Array.isArray(speech.p.claims) ? speech.p.claims : []);
+    return claims.filter(claim => claim && typeof claim.beast === 'string' && typeof claim.real === 'boolean')
+      .map(claim => ({ speaker: speech.actorNameAtTime || speech.speakerName || '玩家', beast: claim.beast, claim: claim.real ? '宣稱真' : '宣稱假' }));
+  });
+  function render(room, me, rd) {
+    const root = UI.byId('museTerminalTop');
+    if (!root || !document.body.classList.contains('muse-mode')) return;
+    frame += 1;
+    const myId = String(me && me.id || Net.myId || '');
+    const turnId = getTurnId(room);
+    const turnPlayer = (room.players || []).find(player => player && String(player.id) === String(turnId));
+    const mine = !!(me && (String(turnId) === myId));
+    const ownColor = me ? U.colorOf(me) : null;
+    const ownSeat = me && Number.isInteger(Number(me.seatIndex)) ? Number(me.seatIndex) + 1 : null;
+    const ownText = me ? (ownColor.short || ownColor.name || '色未同步') + '／' + (me.name || '未命名') + '／' + ownSeat + '座／我' : '觀戰／未入座';
+    const round = rd && rd.roundNum ? 'R' + rd.roundNum + '/3' : '等待首回合';
+    const connection = Net.mode() === 'online' ? 'ONLINE' : 'LOCAL';
+    const screen = 'F' + currentFrame();
+    const turnText = turnPlayer ? '#' + (Number(turnPlayer.seatIndex) + 1) + ' ' + (turnPlayer.name || '未命名') : room.status === 'voting' || room.status === 'person_voting' ? '全員提交中' : room.status === 'waiting' ? '等待開局' : '尚未指定';
+    root.classList.toggle('is-my-turn', mine);
+    root.dataset.frame = currentFrame();
+    UI.html('museTerminalStatus', '<b>房 ' + esc(room.roomId || '本機') + '</b><b>v' + esc(GD.CONFIG.VERSION) + '</b><b class="muse-terminal-lamp">' + connection + '</b><b>' + esc(ownText) + '</b><b>' + esc(round) + '</b><b>' + esc(phaseLabel(room.status)) + '</b><b>輪到 ' + esc(turnText) + '</b><b>' + screen + '</b>');
+    UI.text('museTerminalTurnAlert', mine ? '輪到你了' : '目前操作：' + turnText);
+    const seats = Array.from({length:8}, (_, index) => {
+      const player = (room.players || []).find(item => item && Number(item.seatIndex) === index);
+      if (!player) return '<li class="is-empty"><b>' + (index + 1) + '</b><span>空席</span></li>';
+      const color = U.colorOf(player);
+      const isMe = String(player.id) === myId;
+      const active = String(player.id) === String(turnId);
+      const status = player.seatStatus === 'away' ? '暫離' : player.isBot ? '電腦' : '真人';
+      return '<li class="' + (active ? 'is-active' : '') + (isMe ? ' is-me' : '') + '"><b>' + (index + 1) + '</b><i style="--seat-color:' + esc(color.hex) + '"></i><span>' + esc(player.name || '未命名') + (isMe ? '（我）' : '') + '</span><small>' + status + '</small></li>';
+    }).join('');
+    UI.html('museTerminalSeats', seats);
+    const beasts = Array.isArray(rd && rd.beasts) ? rd.beasts : [];
+    UI.html('museTerminalBeasts', beasts.length ? beasts.map((beast,index) => '<span>' + (index+1) + '. ' + esc(beast.name || '未命名獸首') + '</span>').join('') : '<span>本輪獸首資料尚未公開</span>');
+    const claims = safePublicClaims(rd);
+    UI.html('museTerminalClaims', claims.length ? claims.map(item => '<li><b>' + esc(item.speaker) + '</b>／' + esc(item.beast) + '：' + esc(item.claim) + '</li>').join('') : '<li>尚無可顯示的公開宣稱</li>');
+    const results = rd && rd.voteResults;
+    const margin = results && results.rank1 && results.rank2
+      ? Math.max(0, Number(results.rank1.votes || 0) - Number(results.rank2.votes || 0)) : null;
+    const score = room.gameOver && Number.isFinite(Number(room.gameOver.totalScore)) ? Number(room.gameOver.totalScore) : null;
+    UI.text('museTerminalMargin', margin == null ? '未開票：票數保密' : '公開第一／第二差 ' + margin + ' 票');
+    UI.text('museTerminalScore', score == null ? '尚無公開終局分數' : '距 6 分門檻 ' + Math.max(0, 6 - score) + ' 分');
+    const log = me && rd && rd.turnLogs && rd.turnLogs[me.id] || null;
+    const actions = [];
+    if (room.status === 'playing' && mine && log) {
+      if (log.step === 'a') actions.push('查驗：選擇尚未查驗獸首');
+      else if (log.step === 'b') actions.push('暗技：依角色權限使用或跳過');
+      else actions.push('交棒：選擇下一位非相鄰限制內玩家');
+    } else if (room.status === 'discussion' && mine) actions.push('陳詞：完成公開陳詞或直接過');
+    else if (room.status === 'voting') actions.push('投票：提交本人的密封票單');
+    else if (room.status === 'person_voting') actions.push('終局：提交本人的密封指認');
+    else if (room.status === 'waiting') actions.push('入座：確認暱稱、座位與版本後等待開局');
+    else actions.push('目前沒有輪到本人的可操作指令');
+    UI.html('museTerminalCommands', actions.map(item => '<li>' + esc(item) + '</li>').join(''));
+    const note = UI.byId('museTerminalNote');
+    if (note && document.activeElement !== note) note.value = GD.store.get('gudong:muse-terminal-note:' + String(room.roomId || 'local') + ':' + String(room.gameId || 'game'), '') || '';
+    UI.text('museTerminalMachine', 'MUSE/1 | room=' + String(room.roomId || 'local') + ' | game=' + String(room.gameId || 'none') + ' | round=' + String(rd && rd.roundNum || 0) + ' | phase=' + String(room.status || 'unknown') + ' | frame=' + screen + ' | privacy=public-whitelist');
+  }
+  function bind() {
+    const root = UI.byId('museTerminalTop');
+    if (!root || root.dataset.bound === '1') return;
+    root.dataset.bound = '1';
+    root.addEventListener('click', event => {
+      const toggle = event.target.closest('[data-muse-terminal-private]');
+      if (!toggle) return;
+      const content = UI.byId('museTerminalPrivateContent');
+      if (!content) return;
+      content.hidden = !content.hidden;
+      toggle.setAttribute('aria-expanded', content.hidden ? 'false' : 'true');
+      toggle.textContent = content.hidden ? '顯示本機私密筆記' : '遮蔽本機私密筆記';
+    });
+    const note = UI.byId('museTerminalNote');
+    if (note) note.addEventListener('input', () => {
+      if (!document.body.classList.contains('muse-mode')) return;
+      const room = Net.room();
+      GD.store.set('gudong:muse-terminal-note:' + String(room && room.roomId || 'local') + ':' + String(room && room.gameId || 'game'), note.value);
+    });
+  }
+  UI.renderMuseTopTerminal = (room, me, rd) => { bind(); render(room, me, rd); };
+})(window.GD);
