@@ -27,6 +27,6 @@ const versionMatch = config.match(/VERSION:\s*'([^']+)'/);
 assert.ok(versionMatch, 'application version must be declared in config.js');
 const version = versionMatch[1];
 assert.ok(index.includes('v' + version), 'index.html must display and load the configured version');
-assert.strictEqual(version, '10.11.98', 'configured version must match the current MUSE-only release');
+assert.strictEqual(version, '10.11.99', 'configured version must match the current MUSE-only release');
 assert.ok(sw.includes('gudong-v' + version + '-shell'), 'service worker cache must use the configured version');
 console.log('PASS borderless seat label typography and mobile copy regression for ' + version + '.');

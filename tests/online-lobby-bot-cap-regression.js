@@ -19,8 +19,10 @@ assert.match(board, /const lobbyHumans = onlineLobby \? readySeatIndexes\.size/,
   'the online lobby must count unique ready human seats, not raw player rows');
 assert.match(board, /const lobbyVacancies = onlineLobby\s*\? Math\.max\(0, 8 - onlineSeatIndexes\.size\)/,
   'the online lobby must count missing and released physical seat indexes as vacancies');
-assert.match(board, /8 位真人入座後才能開始/,
-  'the MUSE todo gate must retain the eight-human start requirement without a player-count row');
+assert.match(board, /不能開始：缺/,
+  'the MUSE todo gate must identify the exact missing seat or condition');
+assert.match(board, /開局條件：8 位真人入座/,
+  'the MUSE todo gate must retain the explicit eight-human start requirement without a player-count row');
 assert.doesNotMatch(board, /真人 \$\{lobbyHumans\}\/8/,
   'the board header must not render a player-count row');
 

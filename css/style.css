@@ -1831,3 +1831,158 @@ body.muse-mode .muse-beast-card::after { content:"玩家宣稱不等於系統驗
  body.muse-mode #museConsole .muse-console-head { grid-template-columns:minmax(0,1fr) auto !important; }
  body.muse-mode #museConsole .muse-console-head #museStatus { grid-column:1/-1; text-align:left; }
 }
+
+
+/* v10.11.99 — MUSE readability, seat identity, action alerts, and quiet framing.
+   Every selector is MUSE-scoped; the human interface keeps its existing typography and layout. */
+body.muse-mode #board,
+body.muse-mode #home,
+body.muse-mode #museConsole {
+  font-size:16px !important;
+  line-height:1.5 !important;
+  letter-spacing:normal !important;
+}
+body.muse-mode #board :is(p,li,label,span,b,strong,small),
+body.muse-mode #museConsole :is(p,li,label,span,b,strong,small),
+body.muse-mode #home :is(p,li,label,span,b,strong,small) {
+  overflow-wrap:anywhere;
+  word-break:normal;
+  text-shadow:none !important;
+}
+body.muse-mode header.top::after,
+body.muse-mode #board::after { content:none !important; display:none !important; }
+
+/* 1. Chinese-first type scale: no 7–10px body copy in the live console. */
+body.muse-mode #museConsole .muse-console-head { font-size:13px !important; line-height:1.4 !important; letter-spacing:.2px !important; }
+body.muse-mode #museConsole .muse-console-head #museStatus { font-size:12px !important; white-space:normal !important; overflow-wrap:anywhere !important; }
+body.muse-mode #museConsole .muse-action-strip { gap:8px !important; }
+body.muse-mode #museConsole .muse-action-strip b { font-size:14px !important; line-height:1.35 !important; letter-spacing:0 !important; }
+body.muse-mode #museConsole .muse-action-strip strong { font-size:16px !important; line-height:1.45 !important; white-space:normal !important; overflow-wrap:anywhere !important; }
+body.muse-mode #museConsole .muse-cell { min-width:0 !important; padding:8px !important; overflow:auto !important; overflow-wrap:anywhere !important; }
+body.muse-mode #museConsole .muse-cell h3 { font-size:14px !important; line-height:1.35 !important; letter-spacing:0 !important; white-space:normal !important; }
+body.muse-mode #museConsole .muse-cell > div { font-size:14px !important; line-height:1.45 !important; }
+body.muse-mode #museConsole .muse-beast-card header { font-size:14px !important; line-height:1.4 !important; flex-wrap:wrap !important; }
+body.muse-mode #museConsole .muse-beast-card header span { font-size:12px !important; }
+body.muse-mode #museConsole .muse-beast-claim { white-space:normal !important; overflow:visible !important; text-overflow:clip !important; font-size:12px !important; line-height:1.35 !important; padding:3px 5px !important; }
+body.muse-mode #museConsole .muse-no-claim { font-size:12px !important; }
+body.muse-mode #museConsole .muse-claim-entry { grid-template-columns:minmax(58px,.35fr) minmax(0,1fr) !important; align-items:start !important; gap:5px !important; padding:5px !important; }
+body.muse-mode #museConsole .muse-claim-speaker,
+body.muse-mode #museConsole .muse-claim-summary { font-size:12px !important; line-height:1.4 !important; white-space:normal !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere !important; }
+body.muse-mode #museConsole .muse-private-annotation { grid-column:1/-1 !important; font-size:12px !important; }
+body.muse-mode #museConsole .muse-private-annotation textarea { min-height:46px !important; max-height:90px !important; font-size:13px !important; }
+body.muse-mode #museConsole .muse-effect-row { grid-template-columns:minmax(52px,auto) minmax(0,1fr) !important; gap:7px !important; padding:5px 6px !important; font-size:13px !important; line-height:1.4 !important; }
+body.muse-mode #museConsole .muse-effect-row b { white-space:normal !important; }
+body.muse-mode #museConsole #museMarkers { font-size:13px !important; line-height:1.45 !important; }
+body.muse-mode #museConsole #museMarkers > div { white-space:normal !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere !important; }
+
+/* 2. Eight readable seats, with an unmistakable local-player badge. */
+body.muse-mode #museConsole #museSeats { gap:6px !important; align-content:start !important; overflow-y:auto !important; }
+body.muse-mode #museConsole .muse-seat-card {
+  grid-template-columns:28px minmax(0,1fr) auto !important;
+  gap:7px !important;
+  min-height:48px !important;
+  padding:6px 7px !important;
+  border:1px solid rgba(150,190,190,.34) !important;
+  border-radius:6px !important;
+  background:#0a202a !important;
+  box-shadow:none !important;
+  overflow:visible !important;
+}
+body.muse-mode #museConsole .muse-seat-color { width:27px !important; height:27px !important; font-size:12px !important; }
+body.muse-mode #museConsole .muse-seat-name { min-width:0 !important; overflow:visible !important; }
+body.muse-mode #museConsole .muse-seat-name b { display:flex !important; align-items:center !important; flex-wrap:wrap !important; gap:5px !important; white-space:normal !important; overflow:visible !important; text-overflow:clip !important; font-size:15px !important; line-height:1.35 !important; }
+body.muse-mode #museConsole .muse-seat-name small { white-space:normal !important; font-size:12px !important; line-height:1.3 !important; }
+body.muse-mode #museConsole .muse-me-badge {
+  display:inline-flex !important; align-items:center; justify-content:center;
+  min-width:24px; padding:1px 6px; border-radius:5px;
+  color:#07131a !important; background:#ffe36e !important;
+  font-size:14px !important; font-style:normal; font-weight:1000 !important;
+  line-height:1.35 !important; box-shadow:0 0 0 2px rgba(255,227,110,.22);
+}
+body.muse-mode #museConsole .muse-seat-card.is-me { outline:2px solid #ffe36e !important; outline-offset:1px !important; background:#26301f !important; }
+body.muse-mode #museConsole .muse-suspect-toggle { min-height:32px !important; padding:4px 7px !important; font-size:12px !important; line-height:1.2 !important; }
+
+/* 3. Wrap text inside panels and make the acting seat/action unmistakably red. */
+body.muse-mode #museConsole .muse-seat-card.is-current {
+  border:2px solid #ff3434 !important;
+  background:#35191d !important;
+  animation:museActingSeatBlink .65s steps(2,end) infinite !important;
+}
+body.muse-mode #museConsole .muse-seat-card.is-current .muse-seat-name b { color:#fff !important; }
+body.muse-mode #board[data-my-turn="1"] #museConsole .muse-action-strip .muse-gate,
+body.muse-mode #board[data-my-turn="1"] #museConsole .muse-action-strip > div:first-child {
+  border-color:#ff3b3b !important;
+  animation:museActingSeatBlink .65s steps(2,end) infinite !important;
+}
+body.muse-mode #museConsole .muse-action-strip > div { min-width:0 !important; white-space:normal !important; overflow-wrap:anywhere !important; }
+body.muse-mode #museConsole .muse-action-strip strong { overflow:visible !important; text-overflow:clip !important; }
+body.muse-mode #museConsole .muse-gate strong.is-blocked { color:#fff !important; background:#6f171d !important; border-radius:4px; padding:3px 5px; animation:museGateBlink .8s steps(2,end) infinite; }
+@keyframes museActingSeatBlink { 0%,100% { border-color:#ff3434; box-shadow:0 0 0 1px rgba(255,52,52,.35); } 50% { border-color:#ffb0b0; box-shadow:0 0 0 3px rgba(255,52,52,.75); } }
+@keyframes museGateBlink { 0%,100% { color:#fff; background:#74191e; } 50% { color:#fff; background:#b91c1c; } }
+
+/* 4. Enlarge private notebook, vote-type control, and published vote totals. */
+body.muse-mode #museNotebook { padding:12px !important; gap:8px !important; }
+body.muse-mode #museNotebook .panel-h { font-size:17px !important; line-height:1.4 !important; }
+body.muse-mode #museNotebook label { display:block !important; font-size:15px !important; line-height:1.4 !important; }
+body.muse-mode #museNotebook #museVoteType { min-height:44px !important; padding:7px 9px !important; font-size:16px !important; font-weight:900 !important; border:2px solid #f3cf65 !important; background:#2c291b !important; color:#fff3bd !important; }
+body.muse-mode #museNotebook #museVoteMemo { min-height:76px !important; padding:8px !important; font-size:15px !important; line-height:1.5 !important; }
+body.muse-mode #museConsole .muse-vote-summary { gap:5px 8px !important; font-size:14px !important; line-height:1.45 !important; }
+body.muse-mode #museConsole .muse-vote-summary b { font-size:13px !important; }
+body.muse-mode #museConsole .muse-vote-summary strong { font-size:16px !important; }
+body.muse-mode #museConsole .muse-vote-counts { gap:5px !important; }
+body.muse-mode #museConsole .muse-vote-counts > div { padding:5px 7px !important; font-size:14px !important; }
+body.muse-mode #museConsole .muse-vote-counts strong { font-size:16px !important; }
+body.muse-mode #museConsole .muse-vote-locked { font-size:14px !important; line-height:1.5 !important; }
+
+/* 5. Quiet the frame and ornamental traces; contrast belongs to information, not trim. */
+body.muse-mode { background-image:linear-gradient(145deg,#07151d,#091923 65%,#07131a) !important; }
+body.muse-mode::before { opacity:.035 !important; }
+body.muse-mode .muse-frame::before { border:1px solid rgba(150,190,190,.22) !important; box-shadow:none !important; }
+body.muse-mode .muse-frame-edge { color:rgba(174,205,202,.28) !important; text-shadow:none !important; opacity:.3 !important; }
+body.muse-mode .muse-console,
+body.muse-mode .muse-cell,
+body.muse-mode .panel {
+  box-shadow:0 2px 8px rgba(0,0,0,.16) !important;
+}
+body.muse-mode .muse-console { border:1px solid rgba(150,190,190,.42) !important; }
+body.muse-mode .muse-cell { border:1px solid rgba(150,190,190,.28) !important; }
+body.muse-mode .muse-action-strip { border:1px solid rgba(150,190,190,.34) !important; border-left:3px solid rgba(150,190,190,.5) !important; box-shadow:none !important; }
+body.muse-mode #board :is(.panel-h,.panel-title) { border-color:rgba(150,190,190,.28) !important; }
+
+/* 6. Gate copy wraps and remains legible at all supported widths. */
+body.muse-mode #museTodoGate { white-space:normal !important; overflow-wrap:anywhere !important; }
+body.muse-mode #museConsole .muse-action-strip .muse-gate { padding:5px 7px !important; }
+@media (max-width:900px) {
+  body.muse-mode #museConsole .muse-seat-name b { font-size:14px !important; }
+  body.muse-mode #museConsole .muse-seat-name small { font-size:11px !important; }
+  body.muse-mode #museConsole .muse-cell h3 { font-size:13px !important; }
+  body.muse-mode #museNotebook #museVoteType { font-size:15px !important; }
+}
+@media (max-width:520px) {
+  body.muse-mode #museConsole .muse-seat-card { grid-template-columns:24px minmax(0,1fr) !important; min-height:48px !important; }
+  body.muse-mode #museConsole .muse-seat-color { width:23px !important; height:23px !important; }
+  body.muse-mode #museConsole .muse-seat-name b { font-size:13px !important; }
+  body.muse-mode #museConsole .muse-seat-name small { font-size:11px !important; }
+  body.muse-mode #museConsole .muse-suspect-toggle { grid-column:2; justify-self:start; min-height:28px !important; font-size:11px !important; }
+  body.muse-mode #museConsole .muse-cell { padding:6px !important; }
+  body.muse-mode #museConsole .muse-cell h3 { font-size:12px !important; }
+  body.muse-mode #museConsole .muse-action-strip strong { font-size:14px !important; }
+}
+@media (prefers-reduced-motion:reduce) {
+  body.muse-mode #museConsole .muse-seat-card.is-current,
+  body.muse-mode #museConsole .muse-gate strong.is-blocked { animation:none !important; }
+}
+
+
+/* MUSE lobby typography follows the same readable Chinese scale as the board. */
+body.muse-mode #home .panel-h { font-size:15px !important; line-height:1.4 !important; }
+body.muse-mode #home .panel-h :is(.xs,.sm,.mute) { font-size:12px !important; }
+body.muse-mode #home .btn { min-height:34px !important; padding:5px 8px !important; font-size:13px !important; line-height:1.35 !important; }
+body.muse-mode #home .input { min-height:38px !important; padding:6px 8px !important; font-size:14px !important; line-height:1.4 !important; }
+body.muse-mode #home :is(.stamp,.mute,.xs,.sm,.desc,.hint) { font-size:12px !important; line-height:1.4 !important; }
+@media (max-width:700px) {
+  body.muse-mode #home .panel-h { font-size:13px !important; }
+  body.muse-mode #home .btn { min-height:30px !important; font-size:12px !important; }
+  body.muse-mode #home .input { min-height:34px !important; font-size:13px !important; }
+  body.muse-mode #home :is(.stamp,.mute,.xs,.sm,.desc,.hint) { font-size:11px !important; }
+}
