@@ -1701,6 +1701,13 @@
           const cause = String(e && e.message || e || '未知錯誤');
           throw new Error(`無法讀取雲端房間：${cause}；為避免誤開本機房間，線上加入已取消。請檢查網路後重試。`);
         }
+        if (existing && !isClosedOrStaleRoom(existing)) {
+          const roomVersion = String(existing.appVersion || '').trim();
+          const localVersion = String(C.VERSION || '').trim();
+          if (!roomVersion || (localVersion && roomVersion !== localVersion)) {
+            throw new Error(`版本不一致：房間版本 ${roomVersion || '未標示'}；你的版本 ${localVersion || '未知'}。請房主更新並建立同版本房間，再重新加入。`);
+          }
+        }
         if (existing && existing.forcedClosed === true) {
           throw new Error(`房間 ${String(code)} 已被伺服器強制關閉，不能重新加入或恢復。請建立新房間。`);
         }
@@ -1725,6 +1732,7 @@
       try {
         ok = await Net.act(r => {
         joinFailureReason = '';
+        if (!r.appVersion) r.appVersion = C.VERSION;
         if (!r.spectators) r.spectators = [];
         if (mode === 'online' && Engine.normalizeOnlineSeats) Engine.normalizeOnlineSeats(r);
         // v10.11.65 could mark a quiet active match closed. v10.11.66 prevents
