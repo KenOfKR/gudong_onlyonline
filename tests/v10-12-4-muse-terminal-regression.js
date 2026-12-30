@@ -23,6 +23,11 @@ assert.ok(css.includes('#museConsole { display:none; }'), 'MUSE panel must remai
 const museConsoleCss = css.slice(css.indexOf('body.muse-mode #museConsole:not([hidden])'), css.indexOf('body.muse-mode .muse-console-head'));
 assert.ok(museConsoleCss.includes('position:relative') && !museConsoleCss.includes('position:fixed'), 'MUSE panels must flow below terminal, never float');
 assert.ok(html.includes('id="museTerminalSeats"') && html.includes('id="museTerminalBeasts"'), 'terminal must expose eight-seat and beast-flow regions');
+assert.ok(html.indexOf('id="museTerminalSeats"') < html.indexOf('data-muse-marker-pick') && html.indexOf('data-muse-marker-pick') < html.indexOf('id="museTerminalHandoff"'), 'personal markers must sit directly below the eight-seat list, with handoff in a separate control');
+assert.ok(css.includes('grid-template-columns:minmax(0,45fr) minmax(0,30fr) minmax(0,25fr)'), 'MUSE terminal desktop layout must retain the 45/30/25 column allocation');
+assert.ok(css.includes('min-height:48px'), 'MUSE status row must reserve 48px');
+assert.ok(css.includes('data-phase="waiting"') && css.includes('height:8px'), 'decorative frame edge may shrink by one row only before game start');
+assert.ok(css.includes('#chainMarkerCard { display:none !important; }'), 'legacy marker panel must not duplicate the always-visible MUSE seat marker controls');
 assert.ok(/<div id="museTerminalPrivateContent"[^>]*\shidden(?:\s|>)/.test(html), 'private note content must start masked regardless of HTML attribute order');
 assert.ok(board.includes('UI.renderMuseTopTerminal(room, me, rd)'), 'board render must refresh terminal from current room state');
 assert.ok(!board.includes(String.fromCharCode(92) + 'n    if (UI.renderMuseTopTerminal)'), 'board integration must contain a real line break, not an escaped newline token');
