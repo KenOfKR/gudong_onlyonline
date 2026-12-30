@@ -1303,6 +1303,26 @@ body.muse-mode #speechLogPanel > #museConsole:not([hidden]) {
 }
 body.muse-mode.muse-console-open #speechLogPanel > .panel-h,
 body.muse-mode.muse-console-open #speechLogPanel > #speechBody { visibility:hidden !important; }
+@media (max-width:1023px) {
+  body.muse-mode #speechLogPanel > #museConsole:not([hidden]) {
+    position:fixed !important;
+    top:auto !important;
+    left:8px !important;
+    right:8px !important;
+    bottom:calc(56px + env(safe-area-inset-bottom)) !important;
+    width:auto !important;
+    height:auto !important;
+    max-width:none !important;
+    max-height:54dvh !important;
+    padding:12px !important;
+    border:3px solid #2acbb9 !important;
+    border-radius:10px !important;
+    box-shadow:0 10px 28px rgba(0,0,0,.38) !important;
+    overflow:auto !important;
+    animation:panel-enter 180ms ease-out both;
+  }
+  body.muse-mode.muse-console-open #speechPanel { visibility:hidden !important; }
+}
 body.muse-mode #museConsole[hidden] { display:none !important; }
 body.muse-mode .muse-console-head { display:flex; flex-wrap:wrap; justify-content:space-between; color:#70f5df; font-size:14px; }
 body.muse-mode .muse-action-strip { display:flex; flex-wrap:wrap; }
