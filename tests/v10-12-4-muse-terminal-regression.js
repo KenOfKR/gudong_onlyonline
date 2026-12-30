@@ -23,6 +23,8 @@ assert.ok(css.includes('#museConsole { display:none; }'), 'MUSE panel must remai
 const museConsoleCss = css.slice(css.indexOf('body.muse-mode #museConsole:not([hidden])'), css.indexOf('body.muse-mode .muse-console-head'));
 assert.ok(museConsoleCss.includes('position:relative') && !museConsoleCss.includes('position:fixed'), 'MUSE panels must flow below terminal, never float');
 assert.ok(html.includes('id="museTerminalSeats"') && html.includes('id="museTerminalBeasts"'), 'terminal must expose eight-seat and beast-flow regions');
+assert.ok(html.includes('id="museTerminalIdentifications"'), 'terminal must expose public final identification results');
+assert.ok(terminal.includes('view.identifications') && terminal.includes('總分 '), 'terminal must render final identifications and total score');
 assert.ok(html.indexOf('id="museTerminalSeats"') < html.indexOf('data-muse-marker-pick') && html.indexOf('data-muse-marker-pick') < html.indexOf('id="museTerminalHandoff"'), 'personal markers must sit directly below the eight-seat list, with handoff in a separate control');
 assert.ok(css.includes('grid-template-columns:minmax(0,45fr) minmax(0,30fr) minmax(0,25fr)'), 'MUSE terminal desktop layout must retain the 45/30/25 column allocation');
 assert.ok(css.includes('min-height:48px'), 'MUSE status row must reserve 48px');
