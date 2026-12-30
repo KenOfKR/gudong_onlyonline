@@ -151,19 +151,11 @@
       </div>
     </div>
 
-    <section id="museTerminalTop" class="muse-terminal" aria-label="MUSE 終端機"><div class="muse-terminal-head"><strong>⌘ MUSE TERMINAL</strong><span id="museTerminalTurnAlert" class="muse-terminal-turn">終端機待命</span></div><div id="museTerminalStatus" class="muse-terminal-status"></div><div class="muse-terminal-grid"><section class="muse-terminal-cell"><h3>PUBLIC SEATS／八座</h3><ol id="museTerminalSeats" class="muse-terminal-seat-list"></ol></section><section class="muse-terminal-cell"><h3>BEAST FLOW／獸首流水</h3><div id="museTerminalBeasts" class="muse-terminal-beasts"></div><h3 style="margin-top:7px">LEGAL COMMANDS／合法指令</h3><ul id="museTerminalCommands" class="muse-terminal-list"></ul></section><section class="muse-terminal-cell"><h3>PUBLIC CLAIMS／言行對照</h3><ul id="museTerminalClaims" class="muse-terminal-list"></ul></section><section class="muse-terminal-cell"><h3>VOTE MARGIN／公開邊際</h3><b id="museTerminalMargin">尚未開票</b><p id="museTerminalScore" class="xs" style="margin:4px 0">尚無公開終局分數</p><div class="muse-terminal-private"><button type="button" class="btn" data-muse-terminal-private aria-expanded="false">顯示本機私密筆記</button><span class="xs">內容預設遮蔽</span></div><div id="museTerminalPrivateContent" class="muse-terminal-private-content" hidden><p id="museTerminalPrivateFacts">本人私密資料尚未讀取</p><textarea id="museTerminalNote" aria-label="本機私人筆記" placeholder="只存在本機，不會同步到房間。"></textarea></div></section></div><div id="museTerminalMachine" class="muse-terminal-machine">MUSE/1 | waiting</div></section>
+    <section id="museTerminalTop" class="muse-terminal" aria-label="MUSE 終端機"><div class="muse-terminal-head"><strong>⌘ MUSE TERMINAL</strong><span id="museTerminalTurnAlert" class="muse-terminal-turn">終端機待命</span></div><div id="museTerminalStatus" class="muse-terminal-status"></div><div class="muse-terminal-grid"><section class="muse-terminal-cell"><h3>PUBLIC SEATS／八座</h3><ol id="museTerminalSeats" class="muse-terminal-seat-list"></ol></section>
 
-    <div class="mtabs">
-      <button class="btn red" data-act="tab" data-arg="table"><svg class="icon"><use href="#icon-table"/></svg>牌桌</button>
-      <button class="btn" data-act="tab" data-arg="markers"><svg class="icon"><use href="#icon-dice"/></svg>順序</button>
-      <button class="btn" data-act="tab" data-arg="votes"><svg class="icon"><use href="#icon-book"/></svg>票型</button>
-      <button class="btn" data-act="tab" data-arg="intel"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.2-6 9-6 9 6 9 6-3.2 6-9 6-9-6-9-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>情報</button>
-      <button class="btn" data-act="tab" data-arg="speech"><svg class="icon"><use href="#icon-speech"/></svg>陳詞</button>
-      
-    </div>
-
-    <section id="museConsole" class="muse-console" aria-label="MUSE 詳細面板" hidden>
-      <div class="muse-console-head"><strong>MUSE｜版本 10.12.4</strong><span id="musePhase">待命</span><span id="museStatus">等待房間資料</span><button type="button" class="btn" data-act="museConsoleToggle" aria-label="關閉 MUSE 資訊抽屜">關閉</button></div>
+    <!-- MUSE 原有詳細面板保留，改為終端機下方的正常文件流 -->
+    <section id="museConsole" class="muse-console" aria-label="MUSE 詳細面板">
+      <div class="muse-console-head"><strong>MUSE｜版本 10.12.4</strong><span id="musePhase">待命</span><span id="museStatus">等待房間資料</span></div>
       <section class="muse-action-strip" aria-live="polite" aria-label="MUSE 操作提示"><div><b>本人座位</b><strong id="museSeatStatus">觀戰中／未入座</strong></div><div><b>輪到誰</b><strong id="museTurnWho">—</strong></div><div><b>階段</b><strong id="museTurnPhase">—</strong></div><div class="muse-gate"><b>待辦閘門</b><strong id="museTodoGate">等待房間資料</strong></div><div class="muse-rules"><b>策略邊界</b><strong>宣稱／票型／標記分開記錄；已知贗品：零票；沒把握：一票；R3：留意跳邊。</strong></div></section><div class="muse-grid">
         <section class="muse-cell muse-seats-cell"><h3>02／八座與本機嫌疑標記</h3><div id="museSeats">—</div></section>
         <section class="muse-cell muse-beasts-cell"><h3>03／獸首流水</h3><div id="museBeasts">開局後填入獸首、查驗與公開宣稱資料。</div></section>
@@ -184,6 +176,17 @@
       </div>
       <div class="muse-private-bar"><button class="btn muse-private-toggle" data-act="musePrivate">▸ 私密資料（僅本機顯示）</button><span>角色底牌／個人情報預設隱藏，不進入公開終端機</span></div>
     </section>
+<section class="muse-terminal-cell"><h3>BEAST FLOW／獸首流水</h3><div id="museTerminalBeasts" class="muse-terminal-beasts"></div><h3 style="margin-top:7px">LEGAL COMMANDS／合法指令</h3><ul id="museTerminalCommands" class="muse-terminal-list"></ul></section><section class="muse-terminal-cell"><h3>PUBLIC CLAIMS／言行對照</h3><ul id="museTerminalClaims" class="muse-terminal-list"></ul></section><section class="muse-terminal-cell"><h3>VOTE MARGIN／公開邊際</h3><b id="museTerminalMargin">尚未開票</b><p id="museTerminalScore" class="xs" style="margin:4px 0">尚無公開終局分數</p><div class="muse-terminal-private"><button type="button" class="btn" data-muse-terminal-private aria-expanded="false">顯示本機私密筆記</button><span class="xs">內容預設遮蔽</span></div><div id="museTerminalPrivateContent" class="muse-terminal-private-content" hidden><p id="museTerminalPrivateFacts">本人私密資料尚未讀取</p><textarea id="museTerminalNote" aria-label="本機私人筆記" placeholder="只存在本機，不會同步到房間。"></textarea></div></section></div><div id="museTerminalMachine" class="muse-terminal-machine">MUSE/1 | waiting</div></section>
+
+    <div class="mtabs">
+      <button class="btn red" data-act="tab" data-arg="table"><svg class="icon"><use href="#icon-table"/></svg>牌桌</button>
+      <button class="btn" data-act="tab" data-arg="markers"><svg class="icon"><use href="#icon-dice"/></svg>順序</button>
+      <button class="btn" data-act="tab" data-arg="votes"><svg class="icon"><use href="#icon-book"/></svg>票型</button>
+      <button class="btn" data-act="tab" data-arg="intel"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.2-6 9-6 9 6 9 6-3.2 6-9 6-9-6-9-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>情報</button>
+      <button class="btn" data-act="tab" data-arg="speech"><svg class="icon"><use href="#icon-speech"/></svg>陳詞</button>
+      
+    </div>
+
     <div class="cols">
       <div class="col" id="colL">
         <section class="panel" id="intel"></section>
