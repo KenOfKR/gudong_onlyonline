@@ -1973,7 +1973,6 @@ body.muse-mode #board > .cols {
 body.muse-mode #colL,
 body.muse-mode #colC,
 body.muse-mode #colR {
-  display:flex !important;
   flex-direction:column !important;
   min-width:0 !important;
   min-height:0 !important;
@@ -1982,8 +1981,6 @@ body.muse-mode #colR {
   overflow:visible !important;
   gap:10px !important;
 }
-body.muse-mode #intel { display:block !important; }
-body.muse-mode #speechLogPanel { display:block !important; }
 body.muse-mode #museConsole {
   display:block !important;
   height:auto !important;
