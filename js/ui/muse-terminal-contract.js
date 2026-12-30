@@ -105,6 +105,20 @@
     if (!text(v.pan4Target).trim()) missing.push('盤4 投放目標');
     return {ok:missing.length===0, missing, message:missing.length ? '不能送：缺 ' + missing.join('、') : '盤點完成'};
   }
+  function maskPrivateText(value, terms) {
+    let output=text(value);
+    const secrets=(Array.isArray(terms)?terms:[]).map(text).filter(term=>term.trim().length>=2).sort((a,b)=>b.length-a.length);
+    secrets.forEach(secret=>{
+      const needle=secret.toLocaleLowerCase();
+      let lower=output.toLocaleLowerCase(), at=lower.indexOf(needle);
+      while(at>=0){
+        output=output.slice(0,at)+'〔私密資訊已遮蔽〕'+output.slice(at+secret.length);
+        lower=output.toLocaleLowerCase();
+        at=lower.indexOf(needle,at+'〔私密資訊已遮蔽〕'.length);
+      }
+    });
+    return output;
+  }
   function classifyFirebaseError(error) {
     const code=text(error && (error.code || error.message)).toLowerCase();
     if (/unavailable|deadline-exceeded|aborted/.test(code)) return {kind:'uncertain',message:'連線不穩，不確定有沒有送到',next:'先讀回紀錄，沒有才重送'};
@@ -121,5 +135,5 @@
     if (expected && expected!==actual) return {ok:false,kind:'version',message:'版本不一致：房主 '+expected+'，你 '+actual+'，請強制重新整理'};
     return {ok:true,seat:Number(player.seatIndex)+1};
   }
-  GD.MuseTerminalContract = {seatView,frameKey,createActionGate,scanSpeech,r3Gate,classifyFirebaseError,entryGate};
+  GD.MuseTerminalContract = {seatView,frameKey,createActionGate,scanSpeech,r3Gate,classifyFirebaseError,entryGate,maskPrivateText};
 })(window.GD);
