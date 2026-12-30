@@ -14,12 +14,12 @@ assert(muse.length>0);
 for(const forbidden of ['body.muse-mode #board > .cols','body.muse-mode #colL','body.muse-mode #colC','body.muse-mode #colR','body.muse-mode #home #gPortrait','body.muse-mode #home:not([hidden])'])
  assert(!muse.includes(forbidden),'MUSE theme must not customize room/lobby geometry: '+forbidden);
 assert.match(muse,/background-image:[\s\S]*repeating-linear-gradient/);
-assert.doesNotMatch(muse,/body\\.muse-mode #home #gPortrait/);
+assert.doesNotMatch(muse,/body\.muse-mode #home #gPortrait/);
 assert.match(html,/class="muse-frame-edge muse-frame-top"/);
 assert.match(html,/class="muse-frame-edge muse-frame-bottom"/);
 assert.match(html,/class="muse-frame-edge muse-frame-left"/);
 assert.match(html,/class="muse-frame-edge muse-frame-right"/);
-assert.match(muse,/body\.muse-mode:has\(#board:not\(\[hidden\]\)\) \.muse-frame/);
+assert(muse.includes('body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge'));
 assert.match(muse,/border-radius:8px/);
 assert.match(muse,/body\.muse-mode #board\[data-my-turn="1"\] \.muse-frame-edge/);
 assert.match(muse,/musePerimeterAlert/);
