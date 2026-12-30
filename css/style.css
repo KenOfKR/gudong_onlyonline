@@ -1280,6 +1280,9 @@ body.muse-mode #gdLyricsDetails summary { color:#70f5df !important; }
 body.muse-mode #gdLyricsDetails > div {
   color:#e2fbf7 !important; background:#0b202b !important; border-color:#287f80 !important;
 }
+.muse-feature-guide-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.muse-feature-guide-list span { padding:5px 8px; color:#dffff9; background:#102a35; border:1px solid #287f80; border-radius:5px; font-weight:800; }
+.muse-panel-placeholder { padding:8px; color:#b8d8d2; border:1px dashed #429b94; background:rgba(6,25,35,.65); }
 body.muse-mode #museConsole:not([hidden]) {
   display:block !important; position:fixed !important; z-index:80 !important;
   top:92px !important; right:18px !important;

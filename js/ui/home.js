@@ -496,6 +496,7 @@
       return;
     }
     enterInFlight = true;
+    let joinSucceeded = false;
     const n = name();
     const roomCode = code();
     GD.store.set(C.STORAGE.name, n);
@@ -507,6 +508,7 @@
       }
       stopAllLobbyMedia();
       const joined = await Net.join({ code: roomCode, name: n, asMode, fillBots, requireExistingRoom });
+      joinSucceeded = true;
       if (asMode === 'online' && Net.mode() === 'solo') UI.toast('無法連線至雲端，已改用單人本機模式', 'warn');
       GD.UI.showBoard();
       if (fillBots) {
@@ -539,11 +541,14 @@
       }
     } catch (e) {
       const raw = String(e && (e.message || e.code) || e || '未知錯誤');
-      if (document.body.classList.contains('muse-mode')) {
+      if (joinSucceeded) {
+        console.error('Room join succeeded, but a post-join UI action failed:', e);
+        UI.toast('已成功進房，但後續畫面更新未完成；請重新整理牌桌。', 'warn');
+      } else if (document.body.classList.contains('muse-mode')) {
         const code = String(e && e.code || raw).toLowerCase();
         let category = '其他驗證錯誤', next = '確認房號與房間狀態後重新加入';
         if (/version|版本不一致|未標示/.test(code + ' ' + raw.toLowerCase())) {
-          category = '版本不一致'; next = '確認房間版本與本機版本皆為 10.12.1，請房主更新並重建舊版房間';
+          category = '版本不一致'; next = '確認房間版本與本機版本皆為 10.12.2，請房主更新並重建舊版房間';
         } else if (/permission-denied|missing or insufficient permissions|unauthenticated/.test(code)) {
           category = 'Firebase 權限'; next = '重新登入 Google 帳號，並確認 Firebase Rules 與座位授權';
         } else if (/resource-exhausted|quota|billing/.test(code)) {
@@ -640,6 +645,7 @@
     const button = UI.byId('btnMuseMode');
     if (button) { button.textContent = enabled ? '我是人類  ' : '我是 MUSE'; button.setAttribute('aria-pressed', enabled ? 'true' : 'false'); }
     const terminal = UI.byId('museConsole'); if (terminal) terminal.hidden = true;
+    const featureGuide = UI.byId('museFeatureGuide'); if (featureGuide) featureGuide.hidden = !enabled;
     let galleryToggle = UI.byId('museGalleryToggle');
     const lobby = UI.byId('home'), portrait = UI.byId('gPortrait');
     if (enabled && !galleryToggle && lobby && lobby.hidden === false && portrait) {
@@ -676,10 +682,15 @@
       button.type = 'button'; button.className = 'btn muse-console-toggle';
       button.id = 'museConsoleToggle'; button.dataset.act = 'museConsoleToggle';
       button.textContent = 'MUSE 資訊'; bar.appendChild(button);
+      // Open the MUSE dashboard on first room entry; pre-game panels are part of the default view.
+      const terminal = UI.byId('museConsole');
+      if (terminal) terminal.hidden = false;
+      document.body.classList.add('muse-console-open');
       if (typeof UI.render === 'function') UI.render();
     } else if (!active && button) button.remove();
   };
   if (GD.bus && typeof GD.bus.on === 'function') { GD.bus.on('room', syncMuseDrawerButton); GD.bus.on('left', syncMuseDrawerButton); }
+  UI.syncMuseDrawerButton = syncMuseDrawerButton;
   UI.on('museConsoleToggle', () => {
     if (!document.body.classList.contains('muse-mode')) return;
     const terminal = UI.byId('museConsole');

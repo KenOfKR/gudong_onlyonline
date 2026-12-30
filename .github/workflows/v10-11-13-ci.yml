@@ -1,15 +1,15 @@
-name: v10.12.1 full CI
+name: v10.12.2 full CI
 
 on:
   push:
     branches:
-      - feat/v10.12.1-muse-unified-rebuild
+      - fix/v10.12.2-muse-c-join-panels
   pull_request:
     branches:
       - main
 
 concurrency:
-  group: v10-12-1-full-ci-${{ github.event.pull_request.number || github.ref }}
+  group: v10-12-2-full-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -47,6 +47,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: muse-v10.12.1-rendered-evidence
-          path: tests/artifacts/v10-12-1-muse-rendered-evidence/
+          name: muse-v10.12.2-rendered-evidence
+          path: tests/artifacts/v10-12-2-muse-rendered-evidence/
           if-no-files-found: ignore

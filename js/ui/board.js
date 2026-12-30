@@ -4,6 +4,8 @@
 (function (GD) {
   'use strict';
   const { U, UI, Net, Engine, Rules } = GD;
+  // Module-scope config binding used by board rendering and identity peek.
+  const C = GD.CONFIG;
   const S = UI.state;
   const seatTakenFlashTimers = new Map();
   const seatRequestCooldowns = new Map();
@@ -195,11 +197,12 @@
 
   UI.me = () => { const r = Net.room(); return r ? (U.byId(r, Net.myId) || null) : null; };
 
-  UI.showBoard = () => { UI.show('home', false); UI.show('board', true); S.lastGame = null; UI.render(); };
+  UI.showBoard = () => { UI.show('home', false); UI.show('board', true); S.lastGame = null; UI.render(); if (typeof UI.syncMuseDrawerButton === 'function') UI.syncMuseDrawerButton(); };
   UI.showHome = () => {
     // Returning to the lobby always restores the human interface. MUSE is a board-only
     // presentation mode; its persisted preference must never hide the human lobby.
     document.body.classList.remove('muse-mode', 'muse-private-open');
+    const featureGuide = UI.byId('museFeatureGuide'); if (featureGuide) featureGuide.hidden = true;
     if (document.documentElement.dataset.humanTitle) document.title = document.documentElement.dataset.humanTitle;
     const museDrawerButton = UI.byId('museConsoleToggle'); if (museDrawerButton) museDrawerButton.hidden = true;
     const museGalleryToggle = UI.byId('museGalleryToggle'); if (museGalleryToggle) museGalleryToggle.remove();
@@ -907,11 +910,11 @@
         </div><textarea rows="2" maxlength="1200" placeholder="只記錄在自己的瀏覽器，不會公開給其他玩家…" data-muse-speech-note data-muse-speech-key="${U.esc(annotationKey)}">${U.esc(annotation.note || '')}</textarea></details>` : '';
       return `<article class="muse-claim-entry ${actorIsBot?'is-bot':'is-human'}"><span class="muse-claim-speaker">${U.esc(speakerName)}</span><span class="muse-claim-summary">${U.esc(summary || '未提出獸首真假宣稱')}</span>${controls}</article>`;
     });
-    UI.html('museBeasts', rd && Array.isArray(rd.beasts) ? rd.beasts.map((beast, index) => {
+    UI.html('museBeasts', rd && Array.isArray(rd.beasts) && rd.beasts.length ? rd.beasts.map((beast, index) => {
       const claims = claimByBeast[beast.name] || [];
       const claimHtml = claims.length ? claims.map(claim => `<span class="muse-beast-claim ${claim.real ? 'claim-real' : 'claim-fake'}"><b>${U.esc(claim.speakerName)}</b> 宣稱${claim.real ? '真' : '假'}</span>`).join('') : '<span class="muse-no-claim">尚無公開宣稱</span>';
       return `<article class="muse-beast-card"><header><b>${index+1}. ${U.esc(beast.name)}</b><span>公開宣稱</span></header><div class="muse-beast-claims">${claimHtml}</div></article>`;
-    }).join('') : '<span>尚未抽出獸首</span>');
+    }).join('') : '<div class="muse-panel-placeholder">開局後填入獸首、查驗與公開宣稱資料。</div>');
     UI.html('museClaims', claimSummaries.length ? claimSummaries.join('') : '<div class="muse-claim-empty">尚無本輪宣稱</div>');
 
     const results = rd && rd.voteResults;
@@ -921,7 +924,7 @@
       const margin = Math.max(0, firstVotes - secondVotes);
       UI.html('museVote', `<div class="muse-vote-summary"><b>第一名（封存）</b><strong>${U.esc(results.rank1.name)} · ${firstVotes} 票</strong><b>第二名</b><strong>${U.esc(results.rank2.name)} · ${secondVotes} 票</strong><b>第一與第二差距</b><strong class="muse-vote-margin">${margin} 票</strong></div><div class="muse-vote-counts">${(rd.beasts || []).map(beast => `<div><b>${U.esc(beast.name)}</b><strong>${Number(results.totals && results.totals[beast.name] || 0)} 票</strong></div>`).join('')}</div>`);
     } else {
-      UI.html('museVote', `<div class="muse-vote-locked">${room.status === 'voting' ? '投票進行中' : '尚未開票'} · 個人票單與即時票數保密</div>`);
+      UI.html('museVote', room.status === 'waiting' ? '<div class="muse-panel-placeholder">開局後填入票型統計、第一與第二名差距；個人票單仍保密。</div>' : `<div class="muse-vote-locked">${room.status === 'voting' ? '投票進行中' : '尚未開票'} · 個人票單與即時票數保密</div>`);
     }
 
     const myLog = me && rd && rd.turnLogs && rd.turnLogs[me.id] || null;
@@ -933,7 +936,7 @@
     const disruption = rd && rd.laoActive
       ? '擾亂已發動：好人查驗結果反轉；姬雲浮免疫'
       : '本輪尚未顯示擾亂效果';
-    UI.html('museEffects', `<div class="muse-effect-row effect-block"><b>⛓ 封鎖</b><span>${blocked}</span></div><div class="muse-effect-row effect-ambush"><b>🗡 偷襲</b><span>${ambush}</span></div><div class="muse-effect-row effect-disrupt"><b>🎭 擾亂</b><span>${disruption}</span></div>`);
+    UI.html('museEffects', room.status === 'waiting' ? '<div class="muse-panel-placeholder">開局後填入封鎖、偷襲與擾亂的可見效果邊界。</div>' : `<div class="muse-effect-row effect-block"><b>⛓ 封鎖</b><span>${blocked}</span></div><div class="muse-effect-row effect-ambush"><b>🗡 偷襲</b><span>${ambush}</span></div><div class="muse-effect-row effect-disrupt"><b>🎭 擾亂</b><span>${disruption}</span></div>`);
 
     const markerOwner = me && me.id || Net.myId || 'local';
     const markerData = GD.store.get(chainMarkKey(room, markerOwner), {}) || {};

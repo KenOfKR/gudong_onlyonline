@@ -6,7 +6,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 const root = path.resolve(__dirname, '..');
-const outDir = path.join(__dirname, 'artifacts', 'v10-12-1-muse-rendered-evidence');
+const outDir = path.join(__dirname, 'artifacts', 'v10-12-2-muse-rendered-evidence');
 const viewports = [
   { name:'desktop-1440x900', width:1440, height:900 },
   { name:'desktop-1280x800', width:1280, height:800 },
@@ -39,7 +39,7 @@ async function setup(page,mode,place){
     let drawerButton=document.getElementById('museConsoleToggle');
     if(mode==='muse'&&place==='room'&&!drawerButton){drawerButton=document.createElement('button');drawerButton.id='museConsoleToggle';drawerButton.className='btn muse-console-toggle';drawerButton.dataset.act='museConsoleToggle';board.querySelector('.bar').appendChild(drawerButton);}
     else if(!(mode==='muse'&&place==='room')&&drawerButton){drawerButton.remove();drawerButton=null;}
-    if(drawerButton){drawerButton.innerHTML='MUSE｜v10.12.1｜紅色【測試玩家】第1座・我・真人｜獸首查驗／暗技｜輪到：測試玩家｜<span class="muse-status-todo">待辦：完成查驗</span>';drawerButton.setAttribute('aria-pressed','false');}
+    if(drawerButton){drawerButton.innerHTML='MUSE｜v10.12.2｜紅色【測試玩家】第1座・我・真人｜獸首查驗／暗技｜輪到：測試玩家｜<span class="muse-status-todo">待辦：完成查驗</span>';drawerButton.setAttribute('aria-pressed','false');}
     let galleryToggle=document.getElementById('museGalleryToggle');
     if(mode==='muse'&&place==='lobby'&&!galleryToggle){galleryToggle=document.createElement('button');galleryToggle.id='museGalleryToggle';galleryToggle.className='btn muse-gallery-toggle';galleryToggle.textContent='暫停輪播';galleryToggle.setAttribute('aria-pressed','false');galleryToggle.dataset.act='museGalleryToggle';document.getElementById('gPortrait').appendChild(galleryToggle);}
     else if(!(mode==='muse'&&place==='lobby')&&galleryToggle){galleryToggle.remove();galleryToggle=null;}
@@ -106,7 +106,7 @@ function compare(a,b,label){
 (async()=>{
   fs.mkdirSync(outDir,{recursive:true});
   const server=await startServer(),port=server.address().port,browser=await chromium.launch({headless:true});
-  const evidence={version:'10.12.1',engine:'Playwright Chromium',liveFirebase:false,viewports:[],frame:{},turnBlink:'CSS trigger PASS; live player turn UNTESTED'};
+  const evidence={version:'10.12.2',engine:'Playwright Chromium',liveFirebase:false,viewports:[],frame:{},turnBlink:'CSS trigger PASS; live player turn UNTESTED'};
   try{
     for(const vp of viewports){
       const page=await browser.newPage({viewport:{width:vp.width,height:vp.height},deviceScaleFactor:1});
@@ -225,6 +225,6 @@ function compare(a,b,label){
     }
     evidence.layoutParity='PASS'; evidence.frameEdges='PASS'; evidence.turnBlink='CSS trigger PASS; live player turn UNTESTED';
     fs.writeFileSync(path.join(outDir,'measurements.json'),JSON.stringify(evidence,null,2));
-    console.log('v10.12.1 MUSE rendered parity PASS; screenshots and measurements saved.');
+    console.log('v10.12.2 MUSE rendered parity PASS; screenshots and measurements saved.');
   }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);process.exitCode=1;});
