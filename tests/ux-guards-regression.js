@@ -151,17 +151,21 @@ assert(/#board\[data-my-turn="1"\] \.muse-frame-edge/.test(css), 'MUSE perimeter
 assert(/focus-visible/.test(css) && /outline:3px solid #fff1a8/.test(css), 'MUSE controls must retain visible high-contrast keyboard focus');
 
 
+
 const boardStart = idx.indexOf('<section id="board"');
 const frameStart = idx.indexOf('class="muse-frame"');
 assert(frameStart >= 0 && boardStart > frameStart, 'MUSE perimeter frame must be a body-level overlay, not a child of the scrolling board');
-assert(/body\\.muse-mode \\.muse-frame \\{[\\s\\S]*?position:fixed !important/.test(css), 'MUSE frame must be anchored to the viewport, not a panel');
-assert(/pointer-events:none !important/.test(css), 'MUSE frame and its edge labels must never intercept clicks');
-assert(!/body\\.muse-mode #board \\.muse-frame \\{[\\s\\S]*?position:fixed/.test(css), 'MUSE frame must not be fixed inside the board stacking/scroll context');
-assert(/body\\.muse-mode \\.muse-action-strip \\{[\\s\\S]*?position:relative !important/.test(css), 'MUSE operator strip must not use sticky positioning that can jump during scroll');
-assert(/#museClaims \\{[\\s\\S]*?overflow-y:auto[\\s\\S]*?overscroll-behavior:contain/.test(css), 'MUSE claims must scroll independently without chaining the page scroll');
-assert(/#museEvents \\{[\\s\\S]*?overflow-y:auto[\\s\\S]*?overscroll-behavior:contain/.test(css), 'MUSE event stream must scroll independently and keep its own boundary');
-assert(/@media \\(max-width:520px\\) \\{[\\s\\S]*?muse-grid \\{ grid-template-columns:minmax\\(0,1fr\\)/.test(css), 'MUSE panels must switch to one readable column on narrow phones');
-assert(/@media \\(max-width:520px\\) \\{[\\s\\S]*?muse-action-strip \\{ grid-template-columns:minmax\\(0,1fr\\)/.test(css), 'MUSE operator controls must fit narrow phones without horizontal overflow');
-assert(/body\\.muse-mode #board \\{ padding-inline:22px; padding-bottom:34px; \}/.test(css), 'MUSE content must keep a safe inset from the fixed viewport frame on mobile');
+assert(css.includes('body.muse-mode .muse-frame {') && css.includes('position:fixed !important;'), 'MUSE frame must be anchored to the viewport, not a panel');
+assert(css.includes('pointer-events:none !important;'), 'MUSE frame and its edge labels must never intercept clicks');
+assert(!css.includes('body.muse-mode #board .muse-frame {'), 'MUSE frame must not be fixed inside the board stacking/scroll context');
+assert(idx.includes('class="muse-frame-edge muse-frame-top"') && idx.includes('class="muse-frame-edge muse-frame-right"') && idx.includes('class="muse-frame-edge muse-frame-bottom"') && idx.includes('class="muse-frame-edge muse-frame-left"'), 'all four perimeter labels must use the positioned edge class');
+assert(css.includes('body.muse-mode .muse-action-strip {') && css.includes('position:relative !important;'), 'MUSE operator strip must stay in normal flow and not jump as a sticky layer');
+const museClaimsRule = css.slice(css.lastIndexOf('body.muse-mode #museClaims {'));
+assert(/overflow-y:auto/.test(museClaimsRule) && /overscroll-behavior:contain/.test(museClaimsRule), 'MUSE claims must scroll independently without chaining the page scroll');
+const museEventsRule = css.slice(css.lastIndexOf('body.muse-mode #museEvents {'));
+assert(/overflow-y:auto/.test(museEventsRule) && /overscroll-behavior:contain/.test(museEventsRule), 'MUSE event stream must scroll independently and keep its own boundary');
+assert(css.includes('@media (max-width:520px) {\n  body.muse-mode .muse-grid { grid-template-columns:minmax(0,1fr); }'), 'MUSE panels must switch to one readable column on narrow phones');
+assert(css.includes('body.muse-mode .muse-action-strip { grid-template-columns:minmax(0,1fr); }'), 'MUSE operator controls must fit narrow phones without horizontal overflow');
+assert(css.includes('body.muse-mode #board { padding-inline:22px; padding-bottom:34px; }'), 'MUSE content must keep a safe inset from the fixed viewport frame on mobile');
 
 console.log('ux-guards-regression: all checks passed');
