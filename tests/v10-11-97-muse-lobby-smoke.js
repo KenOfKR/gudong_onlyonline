@@ -69,7 +69,7 @@ if (document.body.classList.contains('muse-mode')) throw new Error('human mode d
 if (button.textContent !== '我是 MUSE' || button.attrs['aria-pressed'] !== 'false') throw new Error('human toggle state incorrect');
 if (terminal.hidden !== true) throw new Error('MUSE terminal should be hidden in human mode');
 `;
-vm.runInNewContext(modeCode, { document:fakeDocument, GD:fakeGD, UI:fakeUI });
+vm.runInNewContext(modeCode, { document:fakeDocument, GD:fakeGD, UI:fakeUI, button, terminal });
 
 // Returning to the lobby clears the mode; the home node is never hidden by the mode switch.
 const showHomeStart = boardSource.indexOf('UI.showHome = () => {');
