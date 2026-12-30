@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 const css=read('css/style.css'),board=read('js/ui/board.js'),html=read('index.html'),home=read('js/ui/home.js');
-assert.equal(read('VERSION.txt').trim(),'10.12.1');
+assert.equal(read('VERSION.txt').trim(),'10.12.2');
 assert.match(read('js/config.js'),/VERSION:\s*'10\.12\.1'/);
 assert.match(html,/css\/style\.css\?v=10\.12\.1/);
 assert.match(read('sw.js'),/gudong-v10\.12\.1-shell/);
@@ -41,4 +41,4 @@ assert.match(html,/id="museEffects"/);
 assert.match(html,/id="museMarkers"/);
 assert.match(html,/id="museNotebook"/);
 assert(!html.slice(html.indexOf('id="colL"'),html.indexOf('id="chainMarkerCard"')).includes('id="museNotebook"'),'MUSE notebook must not consume a human room column');
-console.log('v10.12.1 MUSE theme, gate and shared-layout guards: PASS');
+console.log('v10.12.2 MUSE theme, gate and shared-layout guards: PASS');
