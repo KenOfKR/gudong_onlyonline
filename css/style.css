@@ -1917,7 +1917,8 @@ body.muse-mode .zodiac-art {
     aspect-ratio:960 / 1050 !important;
     background-size:contain !important;
   }
-  
+}
+
 @media (max-width:1023px) {
   body.muse-mode #home:not([hidden]) {
     grid-template-columns:minmax(0,1fr) !important;
