@@ -502,7 +502,7 @@
     if (/^\d{4}$/.test(roomCode)) GD.store.set(ROOM_CODE_STORAGE_KEY, roomCode);
     try {
       if (document.body.classList.contains('muse-mode')) {
-        const confirmed = await UI.confirm(`確認進房？\\n暱稱：${n}\\n房號：${roomCode}\\n版本：${C.VERSION}`);
+        const confirmed = await UI.confirm(`確認進房？\n暱稱：${n}\n房號：${roomCode}\n版本：${C.VERSION}`);
         if (!confirmed) return;
       }
       stopAllLobbyMedia();
