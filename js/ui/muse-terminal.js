@@ -17,7 +17,14 @@
   ) : [];
   function render(room, me, rd) {
     const root = UI.byId('museTerminalTop');
-    if (!root || !document.body.classList.contains('muse-mode')) return;
+    if (!root) return;
+    if (!document.body.classList.contains('muse-mode')) {
+      if (titleTimer) clearInterval(titleTimer);
+      titleTimer = null;
+      titleFlash = false;
+      document.title = originalTitle;
+      return;
+    }
     const myId = String(me && me.id || Net.myId || '');
     const view = Contract && Contract.seatView(room, myId);
     if (!view) return;
