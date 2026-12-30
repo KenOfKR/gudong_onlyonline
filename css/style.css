@@ -1972,3 +1972,17 @@ body.muse-mode #museConsole .muse-action-strip .muse-gate { padding:5px 7px !imp
   body.muse-mode #museConsole .muse-seat-card.is-current,
   body.muse-mode #museConsole .muse-gate strong.is-blocked { animation:none !important; }
 }
+
+
+/* MUSE lobby typography follows the same readable Chinese scale as the board. */
+body.muse-mode #home .panel-h { font-size:15px !important; line-height:1.4 !important; }
+body.muse-mode #home .panel-h :is(.xs,.sm,.mute) { font-size:12px !important; }
+body.muse-mode #home .btn { min-height:34px !important; padding:5px 8px !important; font-size:13px !important; line-height:1.35 !important; }
+body.muse-mode #home .input { min-height:38px !important; padding:6px 8px !important; font-size:14px !important; line-height:1.4 !important; }
+body.muse-mode #home :is(.stamp,.mute,.xs,.sm,.desc,.hint) { font-size:12px !important; line-height:1.4 !important; }
+@media (max-width:700px) {
+  body.muse-mode #home .panel-h { font-size:13px !important; }
+  body.muse-mode #home .btn { min-height:30px !important; font-size:12px !important; }
+  body.muse-mode #home .input { min-height:34px !important; font-size:13px !important; }
+  body.muse-mode #home :is(.stamp,.mute,.xs,.sm,.desc,.hint) { font-size:11px !important; }
+}
