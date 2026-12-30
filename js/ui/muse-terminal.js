@@ -1,12 +1,14 @@
 /* MUSE one-screen terminal. Public data only; private values remain local and masked. */
 (function (GD) {
   'use strict';
-  const { UI, Net, U } = GD;
+  const { UI, Net, U, Engine } = GD;
   const Contract = GD.MuseTerminalContract;
   let frame = 0;
   let lastFrameKey = '';
   let titleTimer = null;
   let titleFlash = false;
+  let selectedMarker = null;
+  let lastRenderArgs = null;
   const originalTitle = document.title;
   const esc = value => U.esc(String(value == null ? '' : value));
   const currentFrame = () => String(frame);
@@ -18,6 +20,8 @@
   function render(room, me, rd) {
     const root = UI.byId('museTerminalTop');
     if (!root) return;
+    lastRenderArgs = { room, me, rd };
+    root.dataset.phase = String(room && room.status || 'waiting');
     if (!document.body.classList.contains('muse-mode')) {
       if (titleTimer) clearInterval(titleTimer);
       titleTimer = null;
@@ -31,6 +35,8 @@
     const nextFrameKey = Contract.frameKey(room, myId);
     if (nextFrameKey !== lastFrameKey) { frame += 1; lastFrameKey = nextFrameKey; }
     const turnId = getTurnId(room);
+    const markerKey = 'gudong:muse-terminal-markers:v1:' + String(room.roomId || 'local') + ':' + String(room.gameId || 'game') + ':' + myId;
+    const markerData = GD.store.get(markerKey, {}) || {};
     const turnPlayer = view.seats.find(player => String(player.id) === String(turnId));
     const mine = !!(me && (String(turnId) === myId));
     const ownColor = me ? U.colorOf(me) : null;
@@ -61,7 +67,8 @@
       const isMe = String(player.id) === myId;
       const active = String(player.id) === String(turnId);
       const status = player.away ? '暫離' : player.bot ? '電腦' : '真人';
-      return '<li class="' + (active ? 'is-active' : '') + (isMe ? ' is-me' : '') + '"><b>' + player.seat + '</b><i></i><span>' + esc(player.name) + (isMe ? '（我）' : '') + '</span><small>' + status + '</small></li>';
+      const marker = markerData[String(player.id)] || '';
+      return '<li class="' + (active ? 'is-active' : '') + (isMe ? ' is-me' : '') + '" data-muse-seat="' + esc(player.id) + '"><b>' + player.seat + '</b><i></i><span>' + esc(player.name) + (isMe ? '（我）' : '') + (marker ? ' <em class="muse-terminal-personal-marker">' + esc(marker) + '</em>' : '') + '</span><small>' + status + '</small></li>';
     }).join('');
     UI.html('museTerminalSeats', seats);
     const beasts = view.beasts;
@@ -96,6 +103,17 @@
     UI.text('museTerminalMargin', margin == null ? '未開票：票數保密' : '公開第一／第二差 ' + margin + ' 票');
     UI.text('museTerminalScore', score == null ? '尚無公開終局分數' : '距 6 分門檻 ' + Math.max(0, 6 - score) + ' 分');
     const log = me && rd && rd.turnLogs && rd.turnLogs[me.id] || null;
+    const handoffRoot = UI.byId('museTerminalHandoff');
+    if (handoffRoot) {
+      if (room.status === 'playing' && mine && log && log.step === 'c' && Engine && typeof Engine.remainingToAct === 'function') {
+        const remaining = Engine.remainingToAct(room) || [];
+        handoffRoot.innerHTML = remaining.length
+          ? remaining.map(player => '<button type="button" class="btn xs red" data-act="pass" data-arg="' + esc(player.id) + '">交棒給 #' + esc(Number(player.seatIndex) + 1) + ' ' + esc(player.name || '玩家') + '</button>').join('')
+          : '<button type="button" class="btn xs red" data-act="pass" data-arg="">全員查驗完畢，進入陳詞</button>';
+      } else {
+        handoffRoot.textContent = '交棒僅在本人回合步驟 3 可用；此按鈕與個人標記分開。';
+      }
+    }
     const actions = [];
     if (room.status === 'playing' && mine && log) {
       if (log.step === 'a') actions.push('查驗：選擇尚未查驗獸首');
@@ -118,6 +136,32 @@
     if (!root || root.dataset.bound === '1') return;
     root.dataset.bound = '1';
     root.addEventListener('click', event => {
+      const markerButton = event.target && event.target.closest ? event.target.closest('[data-muse-marker-pick]') : null;
+      if (markerButton) {
+        selectedMarker = markerButton.dataset.museMarkerPick;
+        root.querySelectorAll('[data-muse-marker-pick]').forEach(button => {
+          button.setAttribute('aria-pressed', button === markerButton ? 'true' : 'false');
+        });
+        const markerStatus = UI.byId('museTerminalMarkerStatus');
+        if (markerStatus) markerStatus.textContent = selectedMarker ? '已選標記：' + selectedMarker + '；請點選上方八座' : '已選清除；請點選要移除標記的座位';
+        event.preventDefault();
+        return;
+      }
+      const seatTarget = event.target && event.target.closest ? event.target.closest('[data-muse-seat]') : null;
+      if (seatTarget && selectedMarker !== null && document.body.classList.contains('muse-mode')) {
+        const latest = Net.room(), viewer = UI.me();
+        if (!latest || !viewer) return;
+        const key = 'gudong:muse-terminal-markers:v1:' + String(latest.roomId || 'local') + ':' + String(latest.gameId || 'game') + ':' + String(viewer.id || Net.myId || '');
+        const marks = GD.store.get(key, {}) || {};
+        const playerId = String(seatTarget.dataset.museSeat || '');
+        if (!playerId) return;
+        if (selectedMarker) marks[playerId] = selectedMarker;
+        else delete marks[playerId];
+        GD.store.set(key, marks);
+        if (lastRenderArgs) render(lastRenderArgs.room, lastRenderArgs.me, lastRenderArgs.rd);
+        event.preventDefault();
+        return;
+      }
       const toggle = event.target.closest('[data-muse-terminal-private]');
       if (!toggle) return;
       const content = UI.byId('museTerminalPrivateContent');
