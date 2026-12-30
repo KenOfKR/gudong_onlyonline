@@ -13,6 +13,7 @@
   let activeVoiceMode = null;
   let pendingVoiceCommand = null;
   let publishingSubtitle = false;
+  let pendingSpeechFrameKey = '';
 
   const mic = () => UI.byId('mic');
 
@@ -263,6 +264,23 @@
     }
     const raw = (ta ? ta.value.trim() : '');
     if (!raw) return UI.toast('請先輸入或語音說出您的發言內容，再按送出（若不發言請按「直接過」）', 'warn');
+    if (document.body.classList.contains('muse-mode') && GD.MuseTerminalContract) {
+      const currentKey = GD.MuseTerminalContract.frameKey(room, me.id);
+      if (pendingSpeechFrameKey && pendingSpeechFrameKey !== currentKey) {
+        pendingSpeechFrameKey = '';
+        return UI.toast('畫面號已過期，房間狀態已改變；請重新確認陳詞。', 'warn');
+      }
+      const scan = GD.MuseTerminalContract.scanSpeech({
+        ownTurn: room.status === 'discussion' && String(room.currentSpeakerId || '') === String(me.id),
+        frameValid: !pendingSpeechFrameKey || pendingSpeechFrameKey === currentKey,
+        text: raw,
+        privateTerms: [me.role, me.secretTeammateName, me.knownTeammateName].filter(Boolean),
+        resultMismatch: false, identityReveal: false, contradiction: false
+      });
+      pendingSpeechFrameKey = '';
+      if (!scan.ok) return UI.toast('陳詞被硬性擋下：' + scan.blockers.join('、'), 'warn');
+      if (scan.warnings.length) UI.toast('陳詞提醒：' + scan.warnings.join('、') + '（仍可自行決定是否送出）', 'warn');
+    }
     const { text } = Voice.prepare(raw, room);
     const ok = await Net.act(r => Engine.speak(r, me.id, { text, source: 'human' }));
     if (ok) {
@@ -289,6 +307,8 @@
     const raw = (ta ? ta.value.trim() : '');
     if (!raw) return UI.toast('請先輸入或語音說出您的發言內容，再按送出（若不發言請按「直接過」）', 'warn');
 
+    pendingSpeechFrameKey = document.body.classList.contains('muse-mode') && GD.MuseTerminalContract
+      ? GD.MuseTerminalContract.frameKey(room, me.id) : '';
     cancelPendingSend();
     const sendBar = UI.byId('sendBar');
     if (sendBar) {
