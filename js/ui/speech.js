@@ -250,6 +250,18 @@
     return '';
   }
 
+  function museSpeechResultMismatch(raw, room, me) {
+    const rd = room && U.curRound(room);
+    const log = rd && rd.turnLogs && rd.turnLogs[me && me.id];
+    const body = String(raw || '');
+    return !!(log && Array.isArray(log.inspect) && log.inspect.some(item => {
+      if (!item || item.displayedReal == null || !item.beastName || !body.includes(String(item.beastName))) return false;
+      const saysReal = /真品|是真的|為真|是真/.test(body);
+      const saysFake = /贗品|假的|為假|是假/.test(body);
+      return item.displayedReal ? saysFake : saysReal;
+    }));
+  }
+
   async function executeSendSpeech() {
     cancelPendingSend();
     const room = Net.room(), me = UI.me(), ta = UI.byId('draft');
@@ -275,7 +287,7 @@
         frameValid: !pendingSpeechFrameKey || pendingSpeechFrameKey === currentKey,
         text: raw,
         privateTerms: [me.role, me.secretTeammateName, me.knownTeammateName].filter(Boolean),
-        resultMismatch: false, identityReveal: false, contradiction: false
+        resultMismatch: museSpeechResultMismatch(raw, room, me), identityReveal: false, contradiction: false
       });
       pendingSpeechFrameKey = '';
       if (!scan.ok) return UI.toast('陳詞被硬性擋下：' + scan.blockers.join('、'), 'warn');
