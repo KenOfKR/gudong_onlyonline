@@ -30,5 +30,7 @@ assert.ok(speech.includes('pendingSpeechFrameKey') && speech.includes('畫面號
 assert.ok(speech.includes('GD.MuseTerminalContract.scanSpeech') && speech.includes('陳詞被硬性擋下'), 'MUSE speech must run scanner before Engine.speak');
 assert.ok(terminal.includes("data-muse-terminal-private"), 'private note reveal must be explicit');
 assert.ok(css.includes('.muse-terminal.is-my-turn'), 'active turn must have a distinct red alert state');
+assert.ok(terminal.includes('setInterval') && terminal.includes('document.title'), 'active turn must flash the browser title');
+assert.ok(terminal.includes('root.dataset.frameKey = nextFrameKey'), 'terminal must expose the authoritative frame key for stale-submit checks');
 assert.ok(css.includes('.muse-terminal-seat-list'), 'terminal seat rows must have dedicated compact styling');
 console.log('v10.12.4 MUSE top terminal structure/privacy/turn-alert regression: PASS');
