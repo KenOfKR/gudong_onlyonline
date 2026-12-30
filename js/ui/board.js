@@ -650,6 +650,24 @@
 
     const onlineLobby = Net.mode() === 'online' || String(room.mode || '').toLowerCase() === 'online';
     UI.byId('board').dataset.onlineLobby = onlineLobby ? '1' : '0';
+    const onlineOccupiedPlayers = (room.players || []).filter(player =>
+      player && !player.isBot && player.seatStatus !== 'vacant');
+    const onlineSeatIndexes = new Set(onlineOccupiedPlayers.map(player => Number(player.seatIndex))
+      .filter(index => Number.isInteger(index) && index >= 0 && index < 8));
+    const readySeatIndexes = new Set(onlineOccupiedPlayers
+      .filter(player => String(player.seatStatus || 'active') === 'active')
+      .map(player => Number(player.seatIndex))
+      .filter(index => Number.isInteger(index) && index >= 0 && index < 8));
+    const lobbyVacancies = onlineLobby
+      ? Math.max(0, 8 - onlineSeatIndexes.size)
+      : (room.players || []).filter(player => player && player.seatStatus === 'vacant').length;
+    const lobbyHumans = onlineLobby ? readySeatIndexes.size :
+      (room.players || []).filter(player => player && !player.isBot).length;
+    const lobbyAway = onlineLobby
+      ? new Set(onlineOccupiedPlayers.filter(player => player.seatStatus === 'away')
+        .map(player => Number(player.seatIndex))).size
+      : 0;
+    const lobbyBots = (room.players || []).filter(player => player && player.isBot).length;
     const vacancyPaused = !!(Engine.hasVacantOnlineSeats && Engine.hasVacantOnlineSeats(room));
     UI.text('bRound', onlineLobby && room.status === 'waiting'
       ? '等待真人入座'
