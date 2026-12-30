@@ -87,7 +87,8 @@
     if (typeBox) UI.show(typeBox, true);
 
     const curRd = rd || U.curRound(room);
-    // Quick phrases preserve the exact current-round beasts array order.\n    // 獸首真假快捷詞只在正式開局後顯示，名稱與順序完全依當回合四尊資料。
+    // Quick phrases preserve the exact current-round beasts array order.
+    // 獸首真假快捷詞只在正式開局後顯示，名稱與順序完全依當回合四尊資料。
     // 不硬編「牛」，也不按生肖表重排；保留牌桌陣列順序並去除異常重複值。
     const gameHasStarted = ['playing', 'discussion', 'voting', 'person_voting', 'gameover'].includes(room.status);
     const seenBeastNames = new Set();
