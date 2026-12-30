@@ -1365,3 +1365,9 @@ body.muse-mode #museTerminalTop { display:block; }
 .muse-terminal.is-my-turn .muse-terminal-turn { color:#ff3434; animation:musePerimeterAlert 1s infinite; }
 @media (min-width:961px) { body.muse-mode #museTerminalTop { max-height:300px; overflow:auto; } }
 @media (max-width:960px) { body.muse-mode #museTerminalTop { display:none !important; } }
+
+/* MUSE-only four-step public speech composer */
+body.muse-mode .muse-speech-composer{display:flex;flex-direction:column;gap:5px}
+body.muse-mode .muse-speech-composer label{font-size:11px;font-weight:800;color:var(--ink)}
+body.muse-mode .muse-speech-composer textarea{width:100%;min-height:34px;resize:vertical;border:1px solid var(--edge);border-radius:6px;padding:6px;background:var(--paper);color:var(--ink);font:inherit}
+body.muse-mode .muse-speech-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto;padding:7px;border:1px dashed var(--edge);border-radius:6px;background:rgba(0,0,0,.04);font:11px/1.45 ui-monospace,monospace}
