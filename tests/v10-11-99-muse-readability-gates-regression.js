@@ -3,9 +3,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 const css=read('css/style.css'),board=read('js/ui/board.js'),html=read('index.html'),home=read('js/ui/home.js');
 assert.equal(read('VERSION.txt').trim(),'10.12.4');
-assert.match(read('js/config.js'),/VERSION:\s*'10\.12\.3'/);
-assert.match(html,/css\/style\.css\?v=10\.12\.3/);
-assert.match(read('sw.js'),/gudong-v10\.12\.3-shell/);
+assert.match(read('js/config.js'),/VERSION:\s*'10\.12\.4'/);
+assert.match(html,/css\/style\.css\?v=10\.12\.4/);
+assert.match(read('sw.js'),/gudong-v10\.12\.4-shell/);
 const theme=css.slice(css.indexOf('/* v10.12.1 MUSE rebuild'));
 assert(theme.length>0,'rebuilt MUSE theme must exist');
 for(const selector of ['body.muse-mode #board > .cols','body.muse-mode #colL','body.muse-mode #colC','body.muse-mode #colR','body.muse-mode #home:not([hidden])'])
@@ -16,7 +16,7 @@ assert(theme.includes('body.muse-mode #home #gPortrait { background-size:contain
 assert(theme.includes('body.muse-mode #intel img { object-fit:contain'));
 assert.match(theme,/body\.muse-mode:has\(#board:not\(\[hidden\]\)\) \.muse-frame/);
 assert.match(theme,/body\.muse-mode #museConsole:not\(\[hidden\]\)/);
-assert.match(theme,/body\\.muse-mode #museConsole:not\\(\\[hidden\\]\\)/);
+assert.match(theme,/body\.muse-mode #museConsole:not\(\[hidden\]\)/);
 assert.match(theme,/position:relative !important/);
 assert.match(board,/Array\.from\(\{length:8\}/);
 assert.match(board,/const isMe = String\(player\.id\) === viewerId/);
@@ -31,7 +31,7 @@ assert.match(css,/\.muse-seat-card\.is-current/);
 assert.match(board,/const missingSeatLabels = Array\.from\(\{length:8\}/);
 assert.match(board,/尚缺 \$\{Number\(progress\.pendingCount\)\} 位玩家提交/);
 assert.match(home,/GD\.store\.set\(key, node\.value\)/);
-assert.match(home,/legacyDrawerButton\\.remove\\(\\)/);
+assert.match(home,/legacyDrawerButton\.remove\(\)/);
 assert(!html.includes('id="museConsoleToggle"'),'MUSE drawer control must be dynamically created only in MUSE rooms');
 assert(!home.includes("button.id = 'museConsoleToggle';"),'MUSE detail panels must not require a drawer toggle');
 assert(home.includes('terminal.hidden = !active'),'MUSE detail panels must show in normal flow only while MUSE room is active');
