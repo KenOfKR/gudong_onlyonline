@@ -89,6 +89,7 @@ const museContext = {
 const museProbe = [
   'applyMuseMode(true);',
   "result.enabled = names.has('muse-mode');",
+  'result.panelVisible = museFixture.terminal.hidden === false;',
   'result.galleryText = portraitNode.child && portraitNode.child.textContent;',
   'applyMuseMode(false);',
   'result.removed = portraitNode.child && portraitNode.child.removed;'
@@ -101,8 +102,11 @@ assert.equal(museFixture.terminal.hidden, true, 'retained panels are hidden agai
 assert.ok(museFixture.galleryToggle, 'MUSE lobby pause control is created only when MUSE mode is enabled');
 assert.equal(result.galleryText, '暫停輪播');
 assert.equal(result.removed, true, 'MUSE-only gallery control is removed in human mode');
-assert.match(css, /body\.muse-mode #museConsole:not\(\[hidden\]\)\s*\{[\s\S]*?position:fixed/);
-assert.match(home, /UI\.on\('museConsoleToggle'/);
+assert.match(css, /body\.muse-mode #museConsole:not\(\[hidden\]\)\s*\{[\s\S]*?position:relative/);
+assert.doesNotMatch(css, /body\.muse-mode #museConsole:not\(\[hidden\]\)\s*\{[^}]*position:fixed/);
+assert.doesNotMatch(home, /UI\.on\('museConsoleToggle'/, 'drawer toggle action must be removed');
+assert.match(home, /terminal\.hidden = !active/);
+assert.match(home, /legacyDrawerButton\.remove\(\)/);
 assert.match(home, /GD\.bus\.on\('room', syncMuseDrawerButton\)/);
 
 const boardStart = board.indexOf('UI.showBoard = () => {');
