@@ -1182,6 +1182,10 @@ body.muse-mode .sendbar {
 }
 body.muse-mode .modal { background:rgba(0,8,13,.92) !important; }
 body.muse-mode #home #gPortrait { background-size:contain !important; background-position:center center !important; background-repeat:no-repeat !important; }
+body.muse-mode #gPortrait #museGalleryToggle:not([hidden]) {
+  position:absolute !important; top:8px !important; right:8px !important; z-index:6 !important;
+  padding:5px 8px !important; font-size:11px !important;
+}
 body.muse-mode #intel img { object-fit:contain !important; object-position:center center !important; }
 body.muse-mode .toast { color:#effffb !important; background:#103b43 !important; border-color:#55cfc0 !important; }
 body.muse-mode .toast.warn { background:#642a2b !important; border-color:#ff9a9a !important; }
