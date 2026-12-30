@@ -737,7 +737,7 @@
     if (UI.renderSpeechPanel) UI.renderSpeechPanel(room, me, rd);
     if (UI.renderGameOver) UI.renderGameOver(room, me);
     renderMuseStatusBar(room, me, rd, isPlayer);
-    renderMuseTerminal(room, me, rd);
+    renderMuseTerminal(room, me, rd);\n    if (UI.renderMuseTopTerminal) UI.renderMuseTopTerminal(room, me, rd);
   };
   GD.bus.on('room', () => UI.render());
 
