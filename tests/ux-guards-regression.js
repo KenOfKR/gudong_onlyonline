@@ -140,7 +140,7 @@ assert(/已知贗品：零票；沒把握：一票；R3：留意跳邊/.test(idx
 assert(/museTurnWho/.test(board) && /museTodoGate/.test(board) && /currentSpeakerId/.test(board), 'MUSE operator drawer must resolve live turn owner and action gate');
 assert(/class="muse-frame"/.test(idx) && /muse-frame-top/.test(idx) && /muse-frame-right/.test(idx) && /muse-frame-bottom/.test(idx) && /muse-frame-left/.test(idx), 'MUSE frame must have all four edge rails');
 assert(css.includes('body.muse-mode:has(#board:not([hidden])) .muse-frame'), 'MUSE frame must be room-only, not lobby decoration');
-assert(css.includes('body.muse-mode #board[data-my-turn="1"] .muse-frame-edge') && css.includes('musePerimeterAlert'), 'MUSE perimeter rails must flash red on the current player's turn');
+assert(css.includes('body.muse-mode:has(#board[data-my-turn="1"]) .muse-frame-edge') && css.includes('musePerimeterAlert'), 'MUSE perimeter rails must flash red on the current player's turn');
 assert(/roundSpeeches = rd && Array\.isArray\(rd\.speeches\)/.test(board) && /muse-speech-note:v1/.test(board) && /actorIsBot/.test(board) && /const controls = !actorIsBot \?/.test(board) && /data-muse-speech-stance/.test(board), 'MUSE must render annotations for human speech entries and exclude bots');
 assert(/data-muse-speech-tag/.test(board) && /data-muse-speech-note/.test(board) && /宣稱/.test(board) && /嫌疑/.test(board) && /待核/.test(board), 'human speech annotations must support stance, claim, suspicion, pending-check tags and notes');
 assert(/saveSpeechAnnotation/.test(homeMuse) && /gudong:muse-speech-note:v1:/.test(homeMuse) && /updatedAt: Date\.now\(\)/.test(homeMuse), 'speech annotations must persist locally by stable speech key');
