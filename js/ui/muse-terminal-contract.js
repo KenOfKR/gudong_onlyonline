@@ -37,6 +37,16 @@
       first: round.voteResults.rank1 ? {name:text(round.voteResults.rank1.name), votes:Number(round.voteResults.rank1.votes || 0)} : null,
       second: round.voteResults.rank2 ? {name:text(round.voteResults.rank2.name), votes:Number(round.voteResults.rank2.votes || 0)} : null
     } : null;
+    // Person-identification details become public only after the game is over.
+    const identifications = room && room.status === 'gameover' && room.personVotes
+      ? players.flatMap(voter => {
+        const targetId = room.personVotes[voter.id];
+        const target = players.find(player => player && text(player.id) === text(targetId));
+        return target ? [{
+          voterName:text(voter.name), targetName:text(target.name), targetRole:text(target.role)
+        }] : [];
+      })
+      : [];
     return Object.freeze({
       roomId:text(room && room.roomId), gameId:text(room && room.gameId),
       version:text(room && room.version), status:text(room && room.status),
@@ -44,7 +54,7 @@
         id:text(viewer.id), name:text(viewer.name), seat:Number(viewer.seatIndex) + 1,
         color:text(viewer.color || viewer.colorName)
       } : null,
-      seats, beasts, speeches, results
+      seats, beasts, speeches, results, identifications
     });
   }
   function frameKey(room, viewerId) {
