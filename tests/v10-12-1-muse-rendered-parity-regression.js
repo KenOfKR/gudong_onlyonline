@@ -235,7 +235,7 @@ function compare(a,b,label){
         assert.equal(geometry.inGameHeight,16,'perimeter edge must return to full size after game start');
         await page.evaluate(()=>{
           const board=document.getElementById('board'),terminal=document.getElementById('museTerminalTop');
-          board.dataset.myTurn='1';terminal.hidden=false;terminal.classList.add('is-my-turn');
+          board.dataset.myTurn='1';terminal.hidden=false;terminal.classList.add('is-my-turn');document.getElementById('museR3Checklist').hidden=true;
           document.getElementById('museTerminalTurnAlert').textContent='輪到你了！請完成陳詞';
           document.getElementById('museTerminalStatus').innerHTML='<b>房 4536</b><b>v10.12.4</b><b>ONLINE</b><b>藍／MUSE甲／1座</b><b>R3/3</b><b>公開陳詞</b><b>輪到 #1 MUSE甲</b>';
           document.getElementById('museTerminalSeats').innerHTML=Array.from({length:8},(_,i)=>'<li class="'+(i===0?'is-active is-me':'')+'"><b>'+(i+1)+'</b><i></i><span>'+(i===0?'MUSE甲':'玩家'+(i+1))+'</span><small>真人</small></li>').join('');
