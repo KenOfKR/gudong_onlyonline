@@ -11,6 +11,7 @@ assert.ok(html.indexOf('id="museTerminalTop"') < html.indexOf('<div class="mtabs
 assert.ok(html.includes('id="museTerminalSeats"') && html.includes('id="museTerminalBeasts"'), 'terminal must expose eight-seat and beast-flow regions');
 assert.ok(html.includes('id="museTerminalPrivateContent" hidden'), 'private note content must start masked');
 assert.ok(board.includes('UI.renderMuseTopTerminal(room, me, rd)'), 'board render must refresh terminal from current room state');
+assert.ok(!board.includes(String.fromCharCode(92) + 'n    if (UI.renderMuseTopTerminal)'), 'board integration must contain a real line break, not an escaped newline token');
 assert.ok(terminal.includes('safePublicClaims') && terminal.includes('privacy=public-whitelist'), 'terminal must use an explicit public-claims whitelist');
 assert.ok(terminal.includes("results.rank1") && terminal.includes("results.rank2"), 'vote margin must be sourced only from published results');
 assert.ok(terminal.includes("data-muse-terminal-private"), 'private note reveal must be explicit');
