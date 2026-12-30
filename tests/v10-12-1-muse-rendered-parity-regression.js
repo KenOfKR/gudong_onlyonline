@@ -166,6 +166,7 @@ function compare(a,b,label){
       const frame=await page.evaluate(()=>{
         const requiredElement=(selector,scope=document)=>{const el=scope.querySelector(selector);if(!(el instanceof Element))throw new Error('Rendered parity frame fixture missing Element: '+selector);return el;};
         requiredElement('#board').dataset.myTurn='1';
+        const terminal=requiredElement('#museTerminalTop');terminal.classList.add('is-my-turn');
         const root=requiredElement('.muse-frame'),names=['top','bottom','left','right'];
         const edgeElements=Object.fromEntries(names.map(n=>[n,requiredElement('.muse-frame-'+n,root)]));
         const cornerNames=names;
