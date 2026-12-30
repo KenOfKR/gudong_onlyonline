@@ -9,10 +9,10 @@ const start=home.indexOf('const applyMuseMode = enabled => {'),end=home.indexOf(
 assert(start>=0&&end>start,'mode applier must exist');
 const names=new Set(),body={classList:{toggle(n,v){v?names.add(n):names.delete(n)},remove(n){names.delete(n)},contains(n){return names.has(n)}}};
 const terminal={hidden:true},modeButton={textContent:'',setAttribute(){}},drawerButton={hidden:true};let galleryToggle=null;
-const homeNode={hidden:false},portraitNode={appendChild(node){galleryToggle=node;}};
+const homeNode={hidden:false},portraitNode={child:null,appendChild(node){this.child=node;galleryToggle=node;}};
 const document={title:'古董局中局',documentElement:{dataset:{}},body,querySelectorAll(){return []},createElement(){return {dataset:{},setAttribute(){},remove(){this.removed=true;}}}};
 const result={};
-vm.runInNewContext(home.slice(start,end)+'\napplyMuseMode(true); result.enabled=names.has(\'muse-mode\'); result.galleryText=galleryToggle && galleryToggle.textContent; applyMuseMode(false); result.removed=galleryToggle && galleryToggle.removed;',{document,GD:{CONFIG:{VERSION:'10.12.1'},store:{get(){return ''}}},syncMusePlayerMode(){},names,result,UI:{on(){},setGalleryAutoPlayPaused(){return false},isGalleryAutoPlayPaused(){return false},byId(id){return id==='museConsole'?terminal:id==='btnMuseMode'?modeButton:id==='museConsoleToggle'?drawerButton:id==='museGalleryToggle'?galleryToggle:id==='home'?homeNode:id==='gPortrait'?portraitNode:null}}});
+vm.runInNewContext(home.slice(start,end)+'\napplyMuseMode(true); result.enabled=names.has(\'muse-mode\'); result.galleryText=portraitNode.child && portraitNode.child.textContent; applyMuseMode(false); result.removed=portraitNode.child && portraitNode.child.removed;',{document,GD:{CONFIG:{VERSION:'10.12.1'},store:{get(){return ''}}},syncMusePlayerMode(){},names,result,UI:{on(){},setGalleryAutoPlayPaused(){return false},isGalleryAutoPlayPaused(){return false},byId(id){return id==='museConsole'?terminal:id==='btnMuseMode'?modeButton:id==='museConsoleToggle'?drawerButton:id==='museGalleryToggle'?galleryToggle:id==='home'?homeNode:id==='gPortrait'?portraitNode:null}}});
 assert.equal(result.enabled,true);assert.equal(terminal.hidden,true,'MUSE drawer starts closed and cannot insert a room row');
 assert.ok(galleryToggle,'MUSE lobby pause control is created only when MUSE mode is enabled');assert.equal(result.galleryText,'暫停輪播');
 assert.equal(result.removed,true,'MUSE-only gallery control is removed in human mode');
