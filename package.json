@@ -12,7 +12,7 @@
     "test:legacy-voting": "node tests/v10-10-4-concurrent-voting-regression.js",
     "test:legacy-speech": "node tests/v10-10-3-gemini-required-speech-regression.js",
     "check:single-letter-undefined": "npx --yes eslint@10 --no-config-lookup --config scripts/single-letter-undef-eslint.config.cjs \"js/**/*.js\" sw.js workers/room-auth/src/index.js",
-    "check:no-undef": "npx --yes eslint@10 --no-config-lookup --config scripts/release-no-undef-eslint.config.cjs js/ui/board.js js/ui/console.js js/ui/home.js js/ui/muse-speech.js js/ui/muse-terminal.js js/ui/muse-terminal-contract.js tests/firebase-emulator-net-human-full-game.js tests/human-full-game-lifecycle-regression.js tests/v10-12-2-muse-join-render-regression.js tests/v10-12-3-muse-scope-chain-regression.js tests/v10-12-4-muse-terminal-regression.js tests/v10-11-95-muse-deduction-dashboard-regression.js"
+    "check:no-undef": "npx --yes eslint@10 --no-config-lookup --config scripts/release-no-undef-eslint.config.cjs js/ui/board.js js/ui/console.js js/ui/home.js js/ui/muse-speech.js js/ui/muse-terminal.js js/ui/muse-terminal-contract.js tests/firebase-emulator-net-human-full-game.js tests/human-full-game-lifecycle-regression.js tests/v10-12-2-muse-join-render-regression.js tests/v10-12-3-muse-scope-chain-regression.js tests/v10-12-4-muse-terminal-regression.js tests/v10-11-95-muse-deduction-dashboard-regression.js tests/muse-speech-isolation-regression.js"
   },
   "keywords": [],
   "author": "",
