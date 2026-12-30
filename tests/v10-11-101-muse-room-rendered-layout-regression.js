@@ -147,7 +147,7 @@ function compare(human, muse) {
       await page.route('https://**/*', route => route.abort());
       await page.route('**/*.js*', route => route.abort());
       await page.goto('http://127.0.0.1:' + port + '/index.html', { waitUntil:'domcontentloaded' });
-      await page.waitForSelector('#board');
+      await page.waitForSelector('#board', { state:'attached' });
       await page.evaluate(() => document.fonts.ready);
       await prepare(page, false);
       const human = await measure(page);
