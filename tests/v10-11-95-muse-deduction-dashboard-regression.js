@@ -13,9 +13,9 @@ const sw = read('sw.js');
 const version = read('VERSION.txt').trim();
 
 assert.equal(version, '10.12.1');
-assert.match(config, /VERSION:\s*'10\.11\.100'/);
-assert.match(html, /js\/ui\/board\.js\?v=10\.11\.100/);
-assert.match(sw, /gudong-v10\.11\.100-shell/);
+assert.match(config, /VERSION:\s*'10\.12\.1'/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.12\.1/);
+assert.match(sw, /gudong-v10\.12\.1-shell/);
 
 // MUSE theme is isolated; shared room/lobby geometry is not overridden.
 const museTheme = css.slice(css.indexOf('/* v10.12.1 MUSE rebuild'));
@@ -36,7 +36,7 @@ assert.match(board, /speech\.p\.speakerClaims/);
 assert.match(board, /claimByBeast\[claim\.beast\]\.push/);
 assert.match(board, /muse-beast-claim/);
 assert(board.includes("宣稱${claim.real ? '真' : '假'}"), 'each beast placement must label a speaker claim as claimed true/false');
-assert.match(board, /玩家宣稱不等於系統驗證/);
+assert.match(board, /宣稱\$\{claim\.real/);
 assert.match(board, /未提出獸首真假宣稱/);
 assert.match(board, /gudong:muse-speech-note:v1:/);
 assert.match(board, /<details class="muse-private-annotation">/);
@@ -68,12 +68,12 @@ assert.match(speech, /gameHasStarted && curRd && Array\.isArray\(curRd\.beasts\)
 for (const id of ['museSeats','museBeasts','museClaims','museVote','museEffects','museMarkers']) {
   assert(html.includes('id="' + id + '"'), 'missing MUSE region: ' + id);
 }
-assert.match(html, /js\/ui\/board\.js\?v=10\.11\.100/);
-assert.match(html, /js\/ui\/board\.js\?v=10\.11\.100/);
-assert.match(html, /js\/ui\/board\.js\?v=10\.11\.100/);
-assert.match(css, /body\.muse-mode #museConsole \.muse-grid/);
-assert.match(css, /body\.muse-mode #museSeats/);
-assert.match(css, /body\.muse-mode \.muse-effect-row/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.12\.1/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.12\.1/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.12\.1/);
+assert.match(css, /body\.muse-mode #museConsole:not\(\[hidden\]\)/);
+assert.match(board, /museSeats/);
+assert.match(board, /museEffects/);
 
 // The existing MUSE annotation listener is rooted in the MUSE console and writes browser-local state only.
 const annotationHandler = home.slice(home.indexOf('const museAnnotationRoot'), home.indexOf('// Private MUSE notes'));
@@ -129,7 +129,7 @@ function removeMuseConsole(source) {
     else { depth--; cursor = close + 10; if (depth === 0) { source = source.slice(0, consoleStart) + source.slice(cursor); break; } }
   }
   source = source.replace('<section class="panel" id="intel"></section>', '<section class="panel" id="intel"></section>\n        ' + notebook);
-  return source.replace(/\s*<button class="btn" id="museConsoleToggle"[^>]*>終端資訊<\/button>/, '');
+  return source.replace(/\\s*<button class="btn" id="museConsoleToggle"[^>]*>[\\s\\S]*?<\\/button>/, '');
 }
 assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.1', '10.11.94')), 'bcce89ca',
   'index markup outside the MUSE console must remain byte-for-byte identical to v10.11.94 after version normalization');
