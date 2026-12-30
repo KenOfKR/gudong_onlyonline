@@ -173,8 +173,8 @@ assert(!css.includes('body.muse-mode #board:not([hidden])'),
   'MUSE must not impose a fixed viewport-height board or custom grid rows');
 assert(!/body\.muse-mode #museConsole[^}]*grid-template-columns:repeat\(4/.test(css),
   'MUSE dashboard must not impose a fixed four-column ratio');
-assert(!/body\\.muse-mode #museClaims \\{[^}]*max-height/.test(css) &&
-  !/body\\.muse-mode #museEvents \\{[^}]*max-height/.test(css),
+assert(!/body\.muse-mode #museClaims \{[^}]*max-height/.test(css) &&
+  !/body\.muse-mode #museEvents \{[^}]*max-height/.test(css),
   'MUSE information panels must not be clipped to custom viewport heights');
 assert(css.includes('grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))'),
   'MUSE dashboard content must wrap fluidly instead of forcing a fixed panel ratio');
