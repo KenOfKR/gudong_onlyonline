@@ -13,7 +13,6 @@
   let activeVoiceMode = null;
   let pendingVoiceCommand = null;
   let publishingSubtitle = false;
-  let pendingSpeechFrameKey = '';
 
   const mic = () => UI.byId('mic');
 
@@ -250,18 +249,6 @@
     return '';
   }
 
-  function museSpeechResultMismatch(raw, room, me) {
-    const rd = room && U.curRound(room);
-    const log = rd && rd.turnLogs && rd.turnLogs[me && me.id];
-    const body = String(raw || '');
-    return !!(log && Array.isArray(log.inspect) && log.inspect.some(item => {
-      if (!item || item.displayedReal == null || !item.beastName || !body.includes(String(item.beastName))) return false;
-      const saysReal = /真品|是真的|為真|是真/.test(body);
-      const saysFake = /贗品|假的|為假|是假/.test(body);
-      return item.displayedReal ? saysFake : saysReal;
-    }));
-  }
-
   async function executeSendSpeech() {
     cancelPendingSend();
     const room = Net.room(), me = UI.me(), ta = UI.byId('draft');
@@ -274,34 +261,8 @@
       if (activeVoiceMode === 'draft') { Voice.stop(); return UI.toast('先等語音辨識完成，再按一次送出。', 'warn'); }
       Voice.abort(); activeVoiceMode = null;
     }
-    let raw = (ta ? ta.value.trim() : '');
-    if (document.body.classList.contains('muse-mode')) {
-      const fields = ['museSpeechStep1','museSpeechStep2','museSpeechStep3','museSpeechStep4'];
-      const values = fields.map(id => String(UI.byId(id)?.value || '').trim());
-      const labels = ['立場','證據','推論','保留'];
-      const missing = labels.filter((label,index) => !values[index]);
-      if (missing.length) return UI.toast('MUSE 陳詞不能送出，缺少：' + missing.join('、'), 'warn');
-      raw = values.join('。');
-      if (ta) ta.value = raw;
-    }
+    const raw = (ta ? ta.value.trim() : '');
     if (!raw) return UI.toast('請先輸入或語音說出您的發言內容，再按送出（若不發言請按「直接過」）', 'warn');
-    if (document.body.classList.contains('muse-mode') && GD.MuseTerminalContract) {
-      const currentKey = GD.MuseTerminalContract.frameKey(room, me.id);
-      if (pendingSpeechFrameKey && pendingSpeechFrameKey !== currentKey) {
-        pendingSpeechFrameKey = '';
-        return UI.toast('畫面號已過期，房間狀態已改變；請重新確認陳詞。', 'warn');
-      }
-      const scan = GD.MuseTerminalContract.scanSpeech({
-        ownTurn: room.status === 'discussion' && String(room.currentSpeakerId || '') === String(me.id),
-        frameValid: !pendingSpeechFrameKey || pendingSpeechFrameKey === currentKey,
-        text: raw,
-        privateTerms: [me.role, me.secretTeammateName, me.knownTeammateName].filter(Boolean),
-        resultMismatch: museSpeechResultMismatch(raw, room, me), identityReveal: false, contradiction: false
-      });
-      pendingSpeechFrameKey = '';
-      if (!scan.ok) return UI.toast('陳詞被硬性擋下：' + scan.blockers.join('、'), 'warn');
-      if (scan.warnings.length) UI.toast('陳詞提醒：' + scan.warnings.join('、') + '（仍可自行決定是否送出）', 'warn');
-    }
     const { text } = Voice.prepare(raw, room);
     const ok = await Net.act(r => Engine.speak(r, me.id, { text, source: 'human' }));
     if (ok) {
@@ -328,8 +289,6 @@
     const raw = (ta ? ta.value.trim() : '');
     if (!raw) return UI.toast('請先輸入或語音說出您的發言內容，再按送出（若不發言請按「直接過」）', 'warn');
 
-    pendingSpeechFrameKey = document.body.classList.contains('muse-mode') && GD.MuseTerminalContract
-      ? GD.MuseTerminalContract.frameKey(room, me.id) : '';
     cancelPendingSend();
     const sendBar = UI.byId('sendBar');
     if (sendBar) {
@@ -381,13 +340,6 @@
     }).join(''));
   }
 
-  function maskMusePrivateSubtitle(value, me) {
-    const terms = [me && me.role, me && me.secretTeammateName, me && me.knownTeammateName];
-    return GD.MuseTerminalContract
-      ? GD.MuseTerminalContract.maskPrivateText(value, terms)
-      : String(value || '');
-  }
-
   async function publishPublicSubtitle() {
     const room = Net.room(), me = UI.me();
     const input = UI.byId('publicSubtitleInput');
@@ -396,13 +348,7 @@
     if (!activeRoom || !me || me.isBot) return UI.toast('請先加入正在進行的遊戲房間。', 'warn');
     if (publishingSubtitle) return;
 
-    let text = String(input && input.value || '').trim();
-    if (typeof document !== 'undefined' && document.body && document.body.classList.contains('muse-mode')) {
-      const safeText = maskMusePrivateSubtitle(text, me);
-      if (safeText !== text) UI.toast('公開前已自動遮蔽可辨識的本人私密字詞。', 'warn');
-      text = safeText;
-      if (input) input.value = text;
-    }
+    const text = String(input && input.value || '').trim();
     if (text.length < 2) return UI.toast('請先輸入至少 2 個字的公開字幕。', 'warn');
     if (text.length > 260) return UI.toast('公開字幕最多 260 字，請縮短內容後再發布。', 'warn');
 
