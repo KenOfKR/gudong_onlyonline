@@ -10,6 +10,8 @@
   let selectedMarker = null;
   let lastRenderArgs = null;
   const originalTitle = document.title;
+  const humanTitle = () => document.documentElement.dataset.humanTitle || originalTitle;
+  const museTitle = () => `古董局中局 v${GD.CONFIG.VERSION}｜MUSE 終端`;
   const esc = value => U.esc(String(value == null ? '' : value));
   const currentFrame = () => String(frame);
   const phaseLabel = status => ({waiting:'等待入座',playing:'獸首查驗／暗技',discussion:'公開陳詞',voting:'獸首投票',person_voting:'終局鑑人',gameover:'結算覆盤'})[status] || '未知階段';
@@ -26,7 +28,7 @@
       if (titleTimer) clearInterval(titleTimer);
       titleTimer = null;
       titleFlash = false;
-      document.title = originalTitle;
+      document.title = humanTitle();
       return;
     }
     const myId = String(me && me.id || Net.myId || '');
@@ -50,13 +52,13 @@
     if (mine && !titleTimer) {
       titleTimer = setInterval(() => {
         titleFlash = !titleFlash;
-        document.title = titleFlash ? '🔴 輪到你了！' : originalTitle;
+        document.title = titleFlash ? '🔴 輪到你了！' : museTitle();
       }, 650);
     } else if (!mine && titleTimer) {
       clearInterval(titleTimer);
       titleTimer = null;
       titleFlash = false;
-      document.title = originalTitle;
+      document.title = museTitle();
     }
     root.dataset.frame = currentFrame();
     root.dataset.frameKey = nextFrameKey;
