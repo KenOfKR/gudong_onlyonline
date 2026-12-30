@@ -12,7 +12,7 @@ const config = read('js/config.js');
 const sw = read('sw.js');
 const version = read('VERSION.txt').trim();
 
-assert.equal(version, '10.12.1');
+assert.equal(version, '10.12.2');
 assert.match(config, /VERSION:\s*'10\.12\.1'/);
 assert.match(html, /js\/ui\/board\.js\?v=10\.12\.1/);
 assert.match(sw, /gudong-v10\.12\.1-shell/);
@@ -116,6 +116,12 @@ for (const [name, [start, end, expected]] of Object.entries(humanRendererHashes)
   assert.equal(fnv1a(between(board, start, end)), expected, name + ' human renderer must remain byte-for-byte identical to v10.11.94');
 }
 function removeMuseConsole(source) {
+  const guideStart = source.indexOf('<section class="panel muse-feature-guide" id="museFeatureGuide"');
+  if (guideStart >= 0) {
+    const guideEnd = source.indexOf('</section>', guideStart);
+    assert(guideEnd >= 0, 'MUSE lobby guide closing tag must exist');
+    source = source.slice(0, guideStart) + source.slice(guideEnd + '</section>'.length);
+  }
   const notebookStart = source.indexOf('<section class="panel muse-notebook" id="museNotebook"');
   assert(notebookStart >= 0, 'MUSE notebook must exist inside the console');
   let cursor = notebookStart, depth = 0, notebookEnd = -1;
@@ -146,7 +152,7 @@ function removeMuseConsole(source) {
     .replace(/<div class="muse-frame"[^>]*>[\s\S]*?<\/div>/, '')
     .replace(/\n[ \t]+\n/g, '\n');
 }
-assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.1', '10.11.94').replace(/\n[ \t]+\n/g, '\n')), 'f9190f40',
+assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.2', '10.11.94').replace(/\n[ \t]+\n/g, '\n')), 'f9190f40',
   'human index markup must remain byte-for-byte identical to v10.11.94 after excluding MUSE-only console and room frame');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
