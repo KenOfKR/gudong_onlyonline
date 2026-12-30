@@ -76,7 +76,7 @@ function compare(a,b,label){
 (async()=>{
   fs.mkdirSync(outDir,{recursive:true});
   const server=await startServer(),port=server.address().port,browser=await chromium.launch({headless:true});
-  const evidence={version:'10.12.1',engine:'Playwright Chromium',liveFirebase:false,viewports:[],frame:{},turnBlink:'UNTESTED: no live player turn was generated'};
+  const evidence={version:'10.12.1',engine:'Playwright Chromium',liveFirebase:false,viewports:[],frame:{},turnBlink:'CSS trigger PASS; live player turn UNTESTED'};
   try{
     for(const vp of viewports){
       const page=await browser.newPage({viewport:{width:vp.width,height:vp.height},deviceScaleFactor:1});
@@ -90,6 +90,10 @@ function compare(a,b,label){
         states['human-'+place]=await measure(page,place==='lobby'?lobbySelectors:roomSelectors);
         await page.screenshot({path:path.join(outDir,vp.name+'-human-'+place+'.png'),fullPage:true});
         await setup(page,'muse',place);
+        if(place==='lobby'){
+          const lobbyFrame=await page.locator('.muse-frame').evaluate(el=>getComputedStyle(el).display);
+          assert.equal(lobbyFrame,'none','MUSE perimeter must not appear in the lobby');
+        }
         states['muse-'+place]=await measure(page,place==='lobby'?lobbySelectors:roomSelectors);
         await page.screenshot({path:path.join(outDir,vp.name+'-muse-'+place+'.png'),fullPage:true});
       }
@@ -98,8 +102,9 @@ function compare(a,b,label){
         ...compare(states['human-room'],states['muse-room'],vp.name+' room')
       ];
       const frame=await page.evaluate(()=>{
+        document.getElementById('board').dataset.myTurn='1';
         const root=document.querySelector('.muse-frame'),names=['top','bottom','left','right'];
-        return {visible:getComputedStyle(root).display!=='none',edges:Object.fromEntries(names.map(n=>{
+        return {visible:getComputedStyle(root).display!=='none',turnAnimation:getComputedStyle(root.querySelector('.muse-frame-top')).animationName,corners:[getComputedStyle(root.querySelector('.muse-frame-top'),'::before').content,getComputedStyle(root.querySelector('.muse-frame-top'),'::after').content,getComputedStyle(root.querySelector('.muse-frame-bottom'),'::before').content,getComputedStyle(root.querySelector('.muse-frame-bottom'),'::after').content],edges:Object.fromEntries(names.map(n=>{
           const el=root.querySelector('.muse-frame-'+n),r=el.getBoundingClientRect(),cs=getComputedStyle(el);
           return [n,{visible:cs.display!=='none'&&r.width>0&&r.height>0,width:Math.round(r.width),height:Math.round(r.height),text:el.textContent.trim().startsWith('MUSE!@#$MUSE%^&*')}];
         })),border:getComputedStyle(root,'::before').borderTopWidth,borderRadius:getComputedStyle(root,'::before').borderRadius};
@@ -107,6 +112,8 @@ function compare(a,b,label){
       if(!frame.visible)failures.push(vp.name+' MUSE room frame not visible');
       for(const edge of ['top','bottom','left','right'])if(!frame.edges[edge].visible||!frame.edges[edge].text)failures.push(vp.name+' frame '+edge+' edge missing/empty');
       if(frame.border!=='2px'||frame.borderRadius==='0px')failures.push(vp.name+' frame border/corner connection missing');
+      if(frame.turnAnimation!=='musePerimeterAlert')failures.push(vp.name+' turn state does not trigger red perimeter animation');
+      if(frame.corners.some(value=>!value||value==='none'))failures.push(vp.name+' one or more corner glyphs are missing');
       evidence.viewports.push({viewport:vp,states,frame,failures});
       evidence.frame[vp.name]=frame;
       fs.writeFileSync(path.join(outDir,'measurements.json'),JSON.stringify(evidence,null,2));
@@ -115,7 +122,7 @@ function compare(a,b,label){
       assert.equal(failures.length,0,failures.join('\n'));
       await page.close();
     }
-    evidence.layoutParity='PASS'; evidence.frameEdges='PASS'; evidence.turnBlink='UNTESTED';
+    evidence.layoutParity='PASS'; evidence.frameEdges='PASS'; evidence.turnBlink='CSS trigger PASS; live player turn UNTESTED';
     fs.writeFileSync(path.join(outDir,'measurements.json'),JSON.stringify(evidence,null,2));
     console.log('v10.12.1 MUSE rendered parity PASS; screenshots and measurements saved.');
   }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
