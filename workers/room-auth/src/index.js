@@ -1877,6 +1877,132 @@ async function syncGame(env, token, uid, code, requestedGameId) {
 }
 
 
+function musePublicProjection(room, viewerId) {
+  const players = Array.isArray(room && room.players) ? room.players : [];
+  const viewer = players.find(player => player && String(player.id || '') === String(viewerId || ''));
+  if (!viewer || viewer.isBot === true || String(viewer.seatStatus || 'active') !== 'active') {
+    throw new HttpError(403, 'MUSE 只允許已啟用的本人真人座位讀取投影。', false, 'MUSE_SEAT_NOT_ACTIVE');
+  }
+  const round = Array.isArray(room.rounds) ? room.rounds[Number(room.currentRoundIdx || 0)] : null;
+  const rank2 = round && round.voteResults && round.voteResults.rank2;
+  const seats = Array.from({ length: 8 }, (_, index) => {
+    const player = players.find(item => item && Number(item.seatIndex) === index);
+    if (!player) return { id: '', seat: index + 1, name: '', color: '', bot: false, away: false };
+    return {
+      id: String(player.id || ''), seat: index + 1, name: String(player.name || '').slice(0, 48),
+      color: String(player.color || player.colorName || '').slice(0, 24),
+      bot: player.isBot === true, away: String(player.seatStatus || 'active') === 'away'
+    };
+  });
+  const beasts = (round && Array.isArray(round.beasts) ? round.beasts : []).map(beast => ({
+    name: String(beast && beast.name || '').slice(0, 40),
+    opened: !!(rank2 && String(rank2.name || '') === String(beast && beast.name || ''))
+  }));
+  const speeches = (round && Array.isArray(round.speeches) ? round.speeches : []).map(speech => ({
+    speakerId: String(speech && speech.playerId || ''),
+    speakerName: String(speech && (speech.actorNameAtTime || speech.speakerName) || '').slice(0, 48),
+    text: String(speech && (speech.text || speech.content) || '').slice(0, 4000),
+    claims: (speech && speech.p && Array.isArray(speech.p.speakerClaims) ? speech.p.speakerClaims : [])
+      .filter(claim => claim && typeof claim.beast === 'string' && typeof claim.real === 'boolean')
+      .map(claim => ({ beast: String(claim.beast).slice(0, 40), claim: claim.real ? '宣稱真' : '宣稱假' }))
+  }));
+  const results = round && round.voteResults ? {
+    first: round.voteResults.rank1 ? { name: String(round.voteResults.rank1.name || ''), votes: Number(round.voteResults.rank1.votes || 0) } : null,
+    second: rank2 ? { name: String(rank2.name || ''), votes: Number(rank2.votes || 0) } : null
+  } : null;
+  return {
+    roomId: String(room.roomId || ''), gameId: String(room.gameId || ''),
+    appVersion: String(room.appVersion || ''), status: String(room.status || ''),
+    currentRoundIdx: Number(room.currentRoundIdx || 0),
+    currentTurnPlayerId: String(room.currentTurnPlayerId || ''),
+    currentSpeakerId: String(room.currentSpeakerId || ''),
+    round: Number(round && round.roundNum || 0),
+    viewer: { id: String(viewer.id), name: String(viewer.name || ''), seat: Number(viewer.seatIndex) + 1,
+      color: String(viewer.color || viewer.colorName || '') },
+    seats, beasts, speeches, results
+  };
+}
+
+function museR3ServerGate(input, context) {
+  const values = input && typeof input === 'object' ? input : {};
+  const ctx = context && typeof context === 'object' ? context : {};
+  const missing = [];
+  if (!['真', '贗'].includes(String(values.pan1R1 || ''))) missing.push('盤1-R1 真偽');
+  if (!['真', '贗'].includes(String(values.pan1R2 || ''))) missing.push('盤1-R2 真偽');
+  const seatIds = Array.isArray(ctx.seatIds) ? ctx.seatIds.map(String) : [];
+  if (!(String(values.pan2 || '') === '無' ||
+      (seatIds.includes(String(values.pan2 || '')) && String(values.pan2) !== String(ctx.viewerId || '')))) {
+    missing.push('盤2 對象');
+  }
+  if (!String(values.pan3 || '').trim()) missing.push('盤3 查驗記錄');
+  const budget = Number(values.pan4Budget);
+  const available = Number(ctx.availableChips);
+  if (!String(values.pan4Budget == null ? '' : values.pan4Budget).trim() ||
+      !Number.isInteger(budget) || budget < 0 || !Number.isFinite(available) || budget > available) {
+    missing.push('盤4 籌碼預算');
+  }
+  const ballotUsed = Number(ctx.ballotUsed || 0);
+  if (Number.isFinite(budget) && ballotUsed > budget) missing.push('盤4 籌碼預算（低於已配置籌碼）');
+  const beastNames = Array.isArray(ctx.beastNames) ? ctx.beastNames.map(String) : [];
+  if (!String(values.pan4Target || '').trim() || !beastNames.includes(String(values.pan4Target || ''))) {
+    missing.push('盤4 投放目標');
+  }
+  return { ok: missing.length === 0, missing };
+}
+
+async function loadMuseSeatContext(env, token, uid, code, requestedGameId) {
+  const [roomSnap, rootSnap] = await Promise.all([
+    firestoreGet(env, token, roomDocPath(code)), firestoreGet(env, token, rootDocPath(code))
+  ]);
+  if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到 MUSE 房間或可信座位授權。', false, 'MUSE_ROOM_MISSING');
+  const raw = roomSnap.data || {}, root = rootSnap.data || {};
+  assertRoomJoinable(raw, root);
+  if (isRoomIdle(raw, root, Date.now())) throw new HttpError(409, 'MUSE 房間已逾時，請重新整理大廳。', false, 'MUSE_ROOM_IDLE');
+  const room = decodeRoomDocument(raw);
+  const gameId = requireActiveGame(room, root, requestedGameId);
+  const generation = rootGeneration(root);
+  const uidSnap = await firestoreGet(env, token, uidDocPath(code, uid, generation));
+  if (!uidSnap || !generationMatches(uidSnap.data, generation) || uidSnap.data.active !== true ||
+      String(uidSnap.data.authUid || '') !== uid || String(uidSnap.data.roomId || '') !== code) {
+    throw new HttpError(403, 'MUSE 帳號沒有有效的本人座位授權。', false, 'MUSE_UID_NOT_ACTIVE');
+  }
+  const playerId = String(uidSnap.data.playerId || '');
+  const seatSnap = await firestoreGet(env, token, seatDocPath(code, playerId, generation));
+  const player = (room.players || []).find(item => item && String(item.id || '') === playerId);
+  const activeIds = Array.isArray(root.activePlayerIds) ? root.activePlayerIds.map(String) : [];
+  if (!seatSnap || !generationMatches(seatSnap.data, generation) || seatSnap.data.active !== true ||
+      String(seatSnap.data.authUid || '') !== uid || String(seatSnap.data.playerId || '') !== playerId ||
+      !activeIds.includes(playerId) || !root.activeBindings || String(root.activeBindings[playerId] || '') !== uid ||
+      !player || player.isBot === true || String(player.seatStatus || 'active') !== 'active') {
+    throw new HttpError(403, 'MUSE 本人座位未啟用或已撤銷。', false, 'MUSE_SEAT_NOT_ACTIVE');
+  }
+  return { roomSnap, rootSnap, room, root, gameId, generation, playerId };
+}
+
+async function getMuseProjection(env, token, uid, code, requestedGameId) {
+  const ctx = await loadMuseSeatContext(env, token, uid, code, requestedGameId);
+  const projection = musePublicProjection(ctx.room, ctx.playerId);
+  const privateSnap = await firestoreGet(env, token,
+    roomDocPath(code) + '/musePrivate/' + pathSegment(ctx.gameId) + '/players/' + pathSegment(ctx.playerId));
+  let privateData = null;
+  if (privateSnap) {
+    const data = privateSnap.data || {};
+    if (String(data.gameId || '') !== ctx.gameId || String(data.playerId || '') !== ctx.playerId ||
+        String(data.authUid || '') !== uid || String(data.roomId || '') !== code) {
+      throw new HttpError(403, 'MUSE 私密資料與本人座位不一致。', false, 'MUSE_PRIVATE_BINDING_MISMATCH');
+    }
+    privateData = {
+      role: String(data.role || ''),
+      knownTeammate: data.knownTeammate == null ? null : String(data.knownTeammate),
+      inspectionHistory: Array.isArray(data.inspectionHistory) ? data.inspectionHistory.slice(0, 24).map(item => ({
+        beastName: String(item && item.beastName || '').slice(0, 40),
+        result: String(item && item.result || '').slice(0, 40)
+      })) : []
+    };
+  }
+  return { public: projection, private: privateData, confirmed: true, serverReadback: true };
+}
+
 function publicLobbyPlayer(player) {
   return {
     id: player.id,
@@ -2594,6 +2720,8 @@ async function handleRequest(request, env) {
       result = await transferAuthority(env, token, uid, code, String(body.newHostPlayerId || ''));
     } else if (route === '/v1/authority/reject-transfer') {
       result = await rejectAuthorityTransfer(env, token, uid, code, String(body.requestId || ''));
+    } else if (route === '/v1/muse/projection') {
+      result = await getMuseProjection(env, token, uid, code, body.gameId);
     } else if (route === '/v1/authority/sync-game') {
       result = await syncGame(env, token, uid, code, body.gameId);
     } else {
@@ -2674,7 +2802,11 @@ export const __test = Object.freeze({
   requestSeatTakeoverWithRetry,
   approveSeatTakeoverWithRetry,
   rejectSeatTakeoverWithRetry,
-  rejectAuthorityTransfer
+  rejectAuthorityTransfer,
+  musePublicProjection,
+  museR3ServerGate,
+  loadMuseSeatContext,
+  getMuseProjection
 });
 
 export default {
