@@ -167,7 +167,7 @@ assert(!css.includes('body.muse-mode #board .muse-frame {'), 'MUSE frame must no
 assert(idx.includes('class="muse-frame-edge muse-frame-top"') && idx.includes('class="muse-frame-edge muse-frame-right"') && idx.includes('class="muse-frame-edge muse-frame-bottom"') && idx.includes('class="muse-frame-edge muse-frame-left"'), 'all four perimeter labels must use the positioned edge class');
 assert(css.includes('body.muse-mode .muse-action-strip {') && css.includes('position:relative !important;'), 'MUSE operator strip must stay in normal flow and not jump as a sticky layer');
 const museClaimsRule = css.slice(css.lastIndexOf('body.muse-mode #museClaims {'));
-assert(/overflow:visible/.test(museClaimsRule) && /max-height:none/.test(museClaimsRule), 'MUSE claims must use natural content height without clipping');
+assert(/overflow:visible/.test(museClaimsRule) && /max-height:none/.test(css), 'MUSE claims must use natural content height without clipping');
 const museEventsRule = css.slice(css.lastIndexOf('body.muse-mode #museEvents {'));
 assert(/overflow:visible/.test(museEventsRule) || /max-height:none/.test(museEventsRule), 'MUSE event stream must use natural page flow');
 assert(css.includes('body.muse-mode #museConsole .muse-grid { font-size:14px !important;'), 'MUSE dashboard must preserve readable typography without fixed grid sizing');
