@@ -20,6 +20,8 @@ const requiredIds = ['home','gPortrait','gTitle','inName','inRoom','btnOnline','
 for (const id of requiredIds) {
   assert(new RegExp('id="' + id + '"').test(html), 'lobby must contain #' + id);
 }
+const lobbyMarkup = html.slice(html.indexOf('<main id="home">'), html.indexOf('</main>', html.indexOf('<main id="home">')) + 7);
+assert(!/補滿電腦|需要五位真人|代房主/.test(lobbyMarkup), 'MUSE lobby must not show computer-fill, player-count or deputy-host controls');
 for (const action of ['roll','online','lobby','gal']) {
   assert(new RegExp('data-act="' + action + '"').test(html), 'lobby action ' + action + ' must remain operable');
 }
@@ -63,6 +65,7 @@ const fakeUI = { byId(id){ return id==='btnMuseMode' ? button : id==='museConsol
 const modeCode = homeSource.slice(start,end) + `
 applyMuseMode(true);
 if (!document.body.classList.contains('muse-mode')) throw new Error('MUSE mode did not activate');
+if (terminal.hidden !== false) throw new Error('MUSE terminal should be visible in MUSE mode');
 if (button.textContent !== '我是人類' || button.attrs['aria-pressed'] !== 'true') throw new Error('MUSE toggle state incorrect');
 applyMuseMode(false);
 if (document.body.classList.contains('muse-mode')) throw new Error('human mode did not restore');
