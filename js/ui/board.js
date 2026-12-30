@@ -836,9 +836,10 @@
     const ownColor = me ? U.colorOf(me) : null;
     const ownStatus = me ? `${ownColor && (ownColor.short || ownColor.name) || '色未同步'}【${me.name || '未命名'}】第${Number(me.seatIndex)+1}座・我・真人` : '觀戰／未入座';
     const compactTodo = todo.length > 14 ? todo.slice(0,14) + '…' : todo;
-    const statusLine = `MUSE｜v${GD.CONFIG.VERSION}｜${ownStatus}｜${phase}｜輪到：${turnLabel}｜待辦：${compactTodo}`;
+    const statusPrefix = `MUSE｜v${GD.CONFIG.VERSION}｜${ownStatus}｜${phase}｜輪到：${turnLabel}｜`;
+    const statusLine = `${statusPrefix}待辦：${compactTodo}`;
     const statusButton = UI.byId('museConsoleToggle');
-    if (statusButton) { statusButton.textContent = statusLine; statusButton.title = statusLine + '（點擊開啟 MUSE 資訊）'; statusButton.setAttribute('aria-label', statusLine); }
+    if (statusButton) { statusButton.innerHTML = `${U.esc(statusPrefix)}<span class="muse-status-todo">待辦：${U.esc(compactTodo)}</span>`; statusButton.title = statusLine + '（點擊開啟 MUSE 資訊）'; statusButton.setAttribute('aria-label', statusLine); }
     if (root.hidden) return;
     UI.text('musePhase', phase);
     UI.text('museStatus', `房間 ${room.roomId || '本機'} · 第 ${rd ? rd.roundNum : '—'}／3 輪 · ${phaseNames[room.status] || phase}`);
