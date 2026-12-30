@@ -75,6 +75,13 @@ const GD = require('./harness')();
 GD.FIREBASE_CONFIG.projectId = projectId;
 GD.FIREBASE_CONFIG.authDomain = projectId + '.firebaseapp.com';
 
+async function signInSeat(auth, identity, password) {
+  await auth.signInWithEmailAndPassword(identity.email, password);
+  GD.Net.setMyId(identity.playerId);
+  assert.equal(String(auth.currentUser && auth.currentUser.uid || ''), identity.uid,
+    'active Net action must use the matching human seat Auth UID');
+}
+
 function waitForAuthUser(auth, previousUid = '') {
   if (auth.currentUser && String(auth.currentUser.uid) !== previousUid) {
     return Promise.resolve(auth.currentUser);
@@ -206,6 +213,7 @@ async function main() {
       }
     });
 
+    await signInSeat(auth, host, password);
     const started = await GD.Net.act(draft => GD.Engine.start(draft));
     assert.equal(started, true, 'Net transaction must start the eight-human Firestore room');
     assert.equal(GD.Net.room().status, 'playing');
@@ -219,6 +227,8 @@ async function main() {
         const currentRound = GD.U.curRound(current);
         const player = GD.U.byId(current, playerId);
         const quota = GD.Rules.inspectQuota(player);
+        const actingIdentity = identities.find(identity => identity.playerId === playerId);
+        await signInSeat(auth, actingIdentity, password);
         const committed = await GD.Net.act(draft => {
           const rd = GD.U.curRound(draft);
           const log = GD.Engine.log(draft, playerId);
@@ -239,6 +249,8 @@ async function main() {
       assert.equal(GD.Net.room().status, 'discussion');
       assert.equal(roundState.speechOrder.length, 8);
       for (const playerId of [...roundState.speechOrder]) {
+        const speakerIdentity = identities.find(identity => identity.playerId === playerId);
+        await signInSeat(auth, speakerIdentity, password);
         const spoken = await GD.Net.act(draft => GD.Engine.speak(draft, playerId, {
           text: 'Firebase Emulator 真人完整一局：公開查驗觀察與推論。',
           source: 'human'
@@ -249,6 +261,8 @@ async function main() {
       assert.equal(GD.Net.room().status, 'voting');
       const beasts = GD.U.curRound(GD.Net.room()).beasts;
       for (const player of GD.Net.room().players) {
+        const voterIdentity = identities.find(identity => identity.playerId === player.id);
+        await signInSeat(auth, voterIdentity, password);
         const voted = await GD.Net.act(draft => GD.Engine.vote(draft, player.id, {
           [beasts[0].name]: 1
         }));
@@ -259,6 +273,7 @@ async function main() {
       assert.equal(Object.keys(settledRound.votes).length, 8);
       assert.equal(settledRound.votePhaseAudit.status, 'tallied');
 
+      await signInSeat(auth, host, password);
       assert.equal(await GD.Net.act(draft => GD.Engine.advance(draft)), true,
         'settled round must advance through Net/Firestore');
       if (round < 3) {
@@ -270,8 +285,10 @@ async function main() {
     }
 
     for (let index = 0; index < 8; index++) {
-      const voter = identities[index].playerId;
+      const voterIdentity = identities[index];
+      const voter = voterIdentity.playerId;
       const target = identities[(index + 1) % 8].playerId;
+      await signInSeat(auth, voterIdentity, password);
       assert.equal(await GD.Net.act(draft => GD.Engine.personVote(draft, voter, target)), true,
         'final human person vote must commit through Net/Firestore');
     }
