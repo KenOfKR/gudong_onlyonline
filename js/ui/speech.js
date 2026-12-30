@@ -274,7 +274,16 @@
       if (activeVoiceMode === 'draft') { Voice.stop(); return UI.toast('先等語音辨識完成，再按一次送出。', 'warn'); }
       Voice.abort(); activeVoiceMode = null;
     }
-    const raw = (ta ? ta.value.trim() : '');
+    let raw = (ta ? ta.value.trim() : '');
+    if (document.body.classList.contains('muse-mode')) {
+      const fields = ['museSpeechStep1','museSpeechStep2','museSpeechStep3','museSpeechStep4'];
+      const values = fields.map(id => String(UI.byId(id)?.value || '').trim());
+      const labels = ['立場','證據','推論','保留'];
+      const missing = labels.filter((label,index) => !values[index]);
+      if (missing.length) return UI.toast('MUSE 陳詞不能送出，缺少：' + missing.join('、'), 'warn');
+      raw = values.join('。');
+      if (ta) ta.value = raw;
+    }
     if (!raw) return UI.toast('請先輸入或語音說出您的發言內容，再按送出（若不發言請按「直接過」）', 'warn');
     if (document.body.classList.contains('muse-mode') && GD.MuseTerminalContract) {
       const currentKey = GD.MuseTerminalContract.frameKey(room, me.id);
