@@ -24,5 +24,5 @@ const drawerBlock = home.slice(drawerAt, drawerEnd);
 assert.ok(drawerBlock.includes("if (typeof UI.render === 'function') UI.render();"), 'opening the drawer after room entry must re-render the board');
 assert.ok(home.slice(drawerAt).includes("GD.bus.on('room', syncMuseDrawerButton)"), 'successful room event must sync the MUSE drawer');
 assert.ok(home.slice(drawerAt).includes("GD.bus.on('left', syncMuseDrawerButton)"), 'leaving a room must sync the MUSE drawer');
-assert.ok(config.includes("VERSION: '10.12.3'"), 'release version must be v10.12.3');
-console.log('v10.12.3 MUSE C scope, identity peek, applyMuseMode and syncMuseDrawerButton regression: PASS');
+assert.ok(config.includes("VERSION: '10.12.4'"), 'release version must be v10.12.4');
+console.log('v10.12.4 MUSE C scope, identity peek, applyMuseMode and syncMuseDrawerButton regression: PASS');
