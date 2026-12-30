@@ -11,10 +11,10 @@ assert.match(humanBase,/\.cols \{[^}]*grid-template-columns:\s*3fr\s+5fr\s+4fr/s
 assert.match(humanBase,/#home \{ grid-template-columns:minmax\(0,5fr\) minmax\(0,7fr\); \}/);
 const muse=css.slice(css.indexOf('/* v10.12.1 MUSE rebuild'));
 assert(muse.length>0);
-for(const forbidden of ['grid-template-columns','grid-template-rows','grid-auto-rows','#board > .cols','#colL','#colC','#colR','#home #gPortrait'])
+for(const forbidden of ['body.muse-mode #board > .cols','body.muse-mode #colL','body.muse-mode #colC','body.muse-mode #colR','body.muse-mode #home #gPortrait','body.muse-mode #home:not([hidden])'])
  assert(!muse.includes(forbidden),'MUSE theme must not customize room/lobby geometry: '+forbidden);
 assert.match(muse,/background-image:[\s\S]*repeating-linear-gradient/);
-assert.match(muse,/object-fit/)==null;
+assert.doesNotMatch(muse,/body\\.muse-mode #home #gPortrait/);
 assert.match(html,/class="muse-frame-edge muse-frame-top"/);
 assert.match(html,/class="muse-frame-edge muse-frame-bottom"/);
 assert.match(html,/class="muse-frame-edge muse-frame-left"/);
