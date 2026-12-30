@@ -1631,7 +1631,7 @@ body.muse-mode header.top h1 { font-size:clamp(14px,1.35vw,19px) !important; mar
 body.muse-mode header.top .sub { display:none !important; }
 body.muse-mode header.top .btn { min-height:30px !important; padding:4px 8px !important; font-size:clamp(10px,.8vw,12px) !important; }
 /* MUSE lobby: the mode is a presentation layer, not a board-only gate. Keep the full lobby interactive. */
-body.muse-mode #home {
+body.muse-mode #home:not([hidden]) {
  display:grid !important;
  box-sizing:border-box !important;
  width:100% !important;
