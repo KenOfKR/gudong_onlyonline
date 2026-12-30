@@ -19,6 +19,7 @@ const gateBlockStart=consoleSource.indexOf("if (document.body.classList.contains
 const gateBlockEnd=consoleSource.indexOf('\n    S.voteSubmitting = true;',gateBlockStart);
 assert.ok(gateBlockStart>=0 && gateBlockEnd>gateBlockStart && consoleSource.slice(gateBlockStart,gateBlockEnd).includes('MuseContract.r3Gate('),'human vote path must remain outside the MUSE-only R3 gate');
 assert.match(consoleSource,/gate\.message/,'R3 rejection must display explicit missing-item message');
+assert.ok(consoleSource.includes("status.dataset.blocked = '1'"), 'R3 rejection must persist its blocked state through terminal re-renders');
 assert.match(consoleSource,/if \(!gate \|\| !gate\.ok\)[\s\S]*?return;/,'failed R3 inventory must stop the actual vote submit');
 
 assert.match(speechSource,/const ids = \['museSpeechStep1','museSpeechStep2','museSpeechStep3','museSpeechStep4'\]/,'MUSE speech module must read all four stages');
@@ -51,11 +52,13 @@ assert.equal(JSON.stringify(view).includes('"isReal":false'),false);
 assert.equal(view.beasts[0].opened,false);
 assert.equal(Object.hasOwn(view.beasts[0],'openedTruth'),false,'public MUSE projection must not include sealed beast truth');
 assert.equal(view.results,null,'no vote results should exist before public reveal');
+assert.deepEqual(Array.from(view.identifications),[],'person-identification results must stay hidden before gameover');
 assert.equal(Object.hasOwn(view.viewer,'privateIntel'),false,'private inspection history must not come from the public room projection');
 assert.equal(Object.hasOwn(view,'ally'),false,'secret teammate identity must never be projected from the public room');
-const revealedRoom={...room,status:'gameover',rounds:[{...room.rounds[0],voteResults:{rank1:{name:'虎',votes:5},rank2:{name:'馬',votes:3,isReal:true}}}]};
+const revealedRoom={...room,status:'gameover',personVotes:{p1:'p2'},rounds:[{...room.rounds[0],voteResults:{rank1:{name:'虎',votes:5},rank2:{name:'馬',votes:3,isReal:true}}}]};
 const revealedView=C.seatView(revealedRoom,'p1');
 assert.equal(Object.hasOwn(revealedView.results.second,'isReal'),false,'public result summary must not carry sealed truth field');
+assert.deepEqual(Array.from(revealedView.identifications).map(item=>[item.voterName,item.targetName,item.targetRole]),[['MUSE甲','小華','老朝奉']],'public final identification must be projected only after gameover');
 assert.equal(JSON.stringify(revealedView).includes('openedTruth'),false,'public projection must never serialize openedTruth');
 const f1=C.frameKey(room,'p1');
 room.voteProgress={pendingCount:3};
