@@ -96,10 +96,12 @@
     const v=values || {}, c=context || {}, missing=[];
     if (!['真','贗'].includes(text(v.pan1R1))) missing.push('盤1-R1 真偽');
     if (!['真','贗'].includes(text(v.pan1R2))) missing.push('盤1-R2 真偽');
-    if (!(text(v.pan2)==='無' || (Number.isInteger(Number(v.pan2)) && c.seatIds && c.seatIds.map(String).includes(text(v.pan2))))) missing.push('盤2 對象');
+    if (!(text(v.pan2)==='無' || (Number.isInteger(Number(v.pan2)) && c.seatIds && c.seatIds.map(String).includes(text(v.pan2)) && text(v.pan2)!==text(c.viewerId)))) missing.push('盤2 對象');
     if (!text(v.pan3).trim()) missing.push('盤3 查驗記錄');
-    if (!text(v.pan4Budget).trim() || !Number.isFinite(Number(v.pan4Budget)) || Number(v.pan4Budget)<0 || Number(v.pan4Budget)>Number(c.availableChips)) missing.push('盤4 籌碼預算');
-    if (!text(v.pan4Target).trim()) missing.push('盤4 投放目標');
+    const budget=Number(v.pan4Budget);
+    if (!text(v.pan4Budget).trim() || !Number.isInteger(budget) || budget<0 || budget>Number(c.availableChips)) missing.push('盤4 籌碼預算');
+    if (Number.isFinite(budget) && Number(c.ballotUsed || 0)>budget) missing.push('盤4 籌碼預算（低於已配置籌碼）');
+    if (!text(v.pan4Target).trim() || (Array.isArray(c.beastNames) && !c.beastNames.map(String).includes(text(v.pan4Target)))) missing.push('盤4 投放目標');
     return {ok:missing.length===0, missing, message:missing.length ? '不能送：缺 ' + missing.join('、') : '盤點完成'};
   }
   function maskPrivateText(value, terms) {
