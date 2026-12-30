@@ -1,53 +1,28 @@
 'use strict';
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-const css = read('css/style.css');
-const html = read('index.html');
-const config = read('js/config.js');
-const sw = read('sw.js');
-const version = read('VERSION.txt').trim();
-
-assert.equal(version, '10.11.100');
-assert.match(config, /VERSION:\s*'10\.11\.100'/);
-assert.match(html, /css\/style\.css\?v=10\.11\.100/);
-assert.match(sw, /gudong-v10\.11\.100-shell/);
-
-// The reference geometry is the human UI's original 3:5:4 board and 5:7 lobby.
-const humanCss = css.slice(0, css.indexOf('/* MUSE terminal skin'));
-assert.match(humanCss, /\.cols \{[^}]*grid-template-columns:\s*3fr\s+5fr\s+4fr/s);
-assert.match(humanCss, /#home \{ grid-template-columns:minmax\(0,5fr\) minmax\(0,7fr\); \}/);
-
-// 1. MUSE desktop panels must use the same 3:5:4 columns, not the old custom ratio.
-const parityStart = css.indexOf('/* v10.11.100 — match human-panel geometry');
-assert(parityStart >= 0, 'v100 human-layout parity rules must exist');
-const parity = css.slice(parityStart);
-assert.match(parity, /body\.muse-mode #board > \.cols \{[^}]*grid-template-columns:minmax\(0,3fr\) minmax\(0,5fr\) minmax\(0,4fr\)/s);
-assert.match(parity, /@media \(max-width:900px\)[\s\S]*?grid-template-columns:minmax\(0,3fr\) minmax\(0,5fr\) minmax\(0,4fr\)/);
-assert.match(parity, /@media \(max-width:520px\)[\s\S]*?grid-template-columns:minmax\(0,1fr\)/);
-
-// 2. The MUSE lobby and board follow the human panel's responsive column geometry.
-assert.match(parity, /@media \(max-width:1023px\)[\s\S]*?#home:not\(\[hidden\]\)[\s\S]*?grid-template-columns:minmax\(0,1fr\)/);
-// Mobile board follows the human panel's one-column tab layout, rather than a MUSE-only 2-column grid.
-assert.match(parity, /#board\[data-tab="table"\] #colL,[\s\S]*?#board\[data-tab="speech"\] #colC \{ display:none !important; \}/);
-
-// 3. Character gallery uses the human portrait's exact 960:1050 source ratio and contain, never cover.
-assert.match(parity, /#home #gPortrait \{[\s\S]*?aspect-ratio:960 \/ 1050 !important;[\s\S]*?overflow:visible !important;[\s\S]*?background-size:contain !important;[\s\S]*?background-position:center center !important;/);
-assert.doesNotMatch(parity, /#home #gPortrait \{[^}]*background-size:cover/);
-assert.match(parity, /#intel img,[\s\S]*?object-fit:contain !important;[\s\S]*?object-position:center center !important;/);
-assert.match(parity, /body\.muse-mode \.zodiac-art \{[\s\S]*?object-fit:contain !important;/);
-
-// 4. Keep image display rules isolated to MUSE and preserve the seven earlier readability requirements.
-for (const line of parity.split('\n')) {
-  const trimmed = line.trim();
-  if (!trimmed || trimmed.startsWith('/*') || trimmed.startsWith('*') ||
-      trimmed.startsWith('@') || trimmed.startsWith('}') || trimmed.startsWith('{')) continue;
-  if (trimmed.includes('{')) assert.match(trimmed, /^body\.muse-mode/, 'new parity selector must remain MUSE-only: ' + trimmed);
-}
-const oldReadabilityTest = read('tests/v10-11-99-muse-readability-gates-regression.js');
-assert.match(oldReadabilityTest, /muse-seat-card/);
-assert.match(oldReadabilityTest, /museActingSeatBlink/);
-assert.match(oldReadabilityTest, /museVoteType/);
-assert.match(oldReadabilityTest, /museGateBlink/);
-console.log('v10-11-100-muse-human-layout-parity-regression: all portrait and panel parity requirements passed');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
+const css=read('css/style.css'),html=read('index.html'),config=read('js/config.js'),sw=read('sw.js');
+assert.equal(read('VERSION.txt').trim(),'10.12.1');
+assert.match(config,/VERSION:\s*'10\.12\.1'/);
+assert.match(html,/css\/style\.css\?v=10\.12\.1/);
+assert.match(sw,/gudong-v10\.12\.1-shell/);
+const humanBase=css.slice(0,css.indexOf('/* v10.12.1 MUSE rebuild'));
+assert.match(humanBase,/\.cols \{[^}]*grid-template-columns:\s*3fr\s+5fr\s+4fr/s);
+assert.match(humanBase,/#home \{ grid-template-columns:minmax\(0,5fr\) minmax\(0,7fr\); \}/);
+const muse=css.slice(css.indexOf('/* v10.12.1 MUSE rebuild'));
+assert(muse.length>0);
+for(const forbidden of ['grid-template-columns','grid-template-rows','grid-auto-rows','#board > .cols','#colL','#colC','#colR','#home #gPortrait'])
+ assert(!muse.includes(forbidden),'MUSE theme must not customize room/lobby geometry: '+forbidden);
+assert.match(muse,/background-image:[\s\S]*repeating-linear-gradient/);
+assert.match(muse,/object-fit/)==null;
+assert.match(html,/class="muse-frame-edge muse-frame-top"/);
+assert.match(html,/class="muse-frame-edge muse-frame-bottom"/);
+assert.match(html,/class="muse-frame-edge muse-frame-left"/);
+assert.match(html,/class="muse-frame-edge muse-frame-right"/);
+assert.match(muse,/body\.muse-mode:has\(#board:not\(\[hidden\]\)\) \.muse-frame/);
+assert.match(muse,/border-radius:8px/);
+assert.match(muse,/body\.muse-mode #board\[data-my-turn="1"\] \.muse-frame-edge/);
+assert.match(muse,/musePerimeterAlert/);
+assert.match(muse,/position:fixed !important/);
+assert.match(html,/id="museConsoleToggle"/);
+console.log('v10-12-1-muse-human-layout-parity-regression: static shared-skeleton guards PASS');
