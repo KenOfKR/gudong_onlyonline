@@ -2104,9 +2104,11 @@ body.muse-mode #board:not([hidden]) > .cols {
   line-height:1.6 !important;
 }
 body.muse-mode #board:not([hidden]) > .cols .panel-h {
-  font-size:16px !important;
-  line-height:1.4 !important;
+  font-size:14px !important;
+  line-height:1.6 !important;
 }
+body.muse-mode #board:not([hidden]) > .cols button,
+body.muse-mode #board:not([hidden]) > .bar button { border-width:2px !important; }
 body.muse-mode #board:not([hidden]) > .bar #bRole {
   line-height:18px !important;
 }
