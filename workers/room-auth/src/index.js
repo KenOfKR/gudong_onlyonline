@@ -1884,42 +1884,37 @@ function musePublicProjection(room, viewerId) {
     throw new HttpError(403, 'MUSE 只允許已啟用的本人真人座位讀取投影。', false, 'MUSE_SEAT_NOT_ACTIVE');
   }
   const round = Array.isArray(room.rounds) ? room.rounds[Number(room.currentRoundIdx || 0)] : null;
-  const rank2 = round && round.voteResults && round.voteResults.rank2;
+  const seatOf = id => {
+    const player = players.find(item => item && String(item.id || '') === String(id || ''));
+    return player && Number.isInteger(Number(player.seatIndex)) ? Number(player.seatIndex) + 1 : null;
+  };
   const seats = Array.from({ length: 8 }, (_, index) => {
     const player = players.find(item => item && Number(item.seatIndex) === index);
-    if (!player) return { id: '', seat: index + 1, name: '', color: '', bot: false, away: false };
+    if (!player) return { seat:index + 1, name:'', color:'', bot:false, away:false };
     return {
-      id: String(player.id || ''), seat: index + 1, name: String(player.name || '').slice(0, 48),
-      color: String(player.color || player.colorName || '').slice(0, 24),
-      bot: player.isBot === true, away: String(player.seatStatus || 'active') === 'away'
+      seat:index + 1,
+      name:String(player.name || '').slice(0, 48),
+      color:String(player.color || player.colorName || '').slice(0, 24),
+      bot:player.isBot === true,
+      away:String(player.seatStatus || 'active') === 'away'
     };
   });
   const beasts = (round && Array.isArray(round.beasts) ? round.beasts : []).map(beast => ({
-    name: String(beast && beast.name || '').slice(0, 40),
-    opened: !!(rank2 && String(rank2.name || '') === String(beast && beast.name || ''))
+    name:String(beast && beast.name || '').slice(0, 40)
   }));
   const speeches = (round && Array.isArray(round.speeches) ? round.speeches : []).map(speech => ({
-    speakerId: String(speech && speech.playerId || ''),
-    speakerName: String(speech && (speech.actorNameAtTime || speech.speakerName) || '').slice(0, 48),
-    text: String(speech && (speech.text || speech.content) || '').slice(0, 4000),
-    claims: (speech && speech.p && Array.isArray(speech.p.speakerClaims) ? speech.p.speakerClaims : [])
-      .filter(claim => claim && typeof claim.beast === 'string' && typeof claim.real === 'boolean')
-      .map(claim => ({ beast: String(claim.beast).slice(0, 40), claim: claim.real ? '宣稱真' : '宣稱假' }))
+    speakerName:String(speech && (speech.actorNameAtTime || speech.speakerName) || '').slice(0, 48),
+    text:String(speech && (speech.text || speech.content) || '').slice(0, 4000)
   }));
-  const results = round && round.voteResults ? {
-    first: round.voteResults.rank1 ? { name: String(round.voteResults.rank1.name || ''), votes: Number(round.voteResults.rank1.votes || 0) } : null,
-    second: rank2 ? { name: String(rank2.name || ''), votes: Number(rank2.votes || 0) } : null
-  } : null;
   return {
-    roomId: String(room.roomId || ''), gameId: String(room.gameId || ''),
-    appVersion: String(room.appVersion || ''), status: String(room.status || ''),
-    currentRoundIdx: Number(room.currentRoundIdx || 0),
-    currentTurnPlayerId: String(room.currentTurnPlayerId || ''),
-    currentSpeakerId: String(room.currentSpeakerId || ''),
-    round: Number(round && round.roundNum || 0),
-    viewer: { id: String(viewer.id), name: String(viewer.name || ''), seat: Number(viewer.seatIndex) + 1,
-      color: String(viewer.color || viewer.colorName || '') },
-    seats, beasts, speeches, results
+    roomCode:String(room.roomId || ''),
+    appVersion:String(room.appVersion || ''),
+    status:String(room.status || ''),
+    round:Number(round && round.roundNum || 0),
+    currentTurnSeat:seatOf(room.currentTurnPlayerId),
+    currentSpeakerSeat:seatOf(room.currentSpeakerId),
+    viewerSeat:Number(viewer.seatIndex) + 1,
+    seats, beasts, speeches
   };
 }
 
