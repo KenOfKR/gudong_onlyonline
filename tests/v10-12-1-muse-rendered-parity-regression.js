@@ -33,7 +33,7 @@ async function setup(page,mode,place){
   await page.evaluate(async ({mode,place})=>{
     const home=document.getElementById('home'),board=document.getElementById('board');
     home.hidden=place!=='lobby'; board.hidden=place!=='room';
-    board.dataset.tab=(place==='room'&&window.innerWidth<=960)?'speech':'table'; board.dataset.myTurn='0';
+    board.dataset.tab=(place==='room'&&window.innerWidth<=1023)?'speech':'table'; board.dataset.myTurn='0';
     document.body.classList.toggle('muse-mode',mode==='muse');
     const drawer=document.getElementById('museConsole'); if(drawer)drawer.hidden=true;
     let drawerButton=document.getElementById('museConsoleToggle');
@@ -50,6 +50,7 @@ async function setup(page,mode,place){
     document.getElementById('voteBody').innerHTML='<div>獸首票型</div><div>公開統計摘要</div>';
     document.getElementById('console').innerHTML='<div class="panel-h">操作資訊</div><div>目前階段與玩家狀態</div>';
     document.getElementById('speechBody').innerHTML='<div>玩家公開陳詞內容</div><div>第二則公開陳詞</div>';
+    document.getElementById('voiceTranscriptLog').innerHTML=Array.from({length:40},(_,i)=>'<div>測試語音逐字稿第'+(i+1)+'行，確保人類語音面板達到原有最大高度。</div>').join('');
     if(!document.getElementById('gdFloatPlayer')){
       const player=document.createElement('div');player.id='gdFloatPlayer';
       player.style.cssText='position:fixed;left:14px;top:50%;width:270px;background:rgba(28,20,14,.82);color:#f5d08a;border:1.5px solid rgba(245,208,138,.45);padding:9px 11px;z-index:9000';
@@ -228,6 +229,7 @@ function compare(a,b,label){
       await page.close();
     }
     const roomBreakpoints = [
+      {name:'room-1023x768',width:1023,height:768},
       {name:'room-961x768',width:961,height:768},
       {name:'room-960x800',width:960,height:800},
       {name:'room-900x800',width:900,height:800},
@@ -252,20 +254,22 @@ function compare(a,b,label){
       const failures=compare(human,muse,vp.name+' human-vs-MUSE room');
       const before=await measure(page,roomSelectors);
       const drawer=await page.evaluate(()=>{
-        const root=document.getElementById('museConsole'),panel=document.getElementById('speechLogPanel');
+        const root=document.getElementById('museConsole'),mobile=window.innerWidth<=1023;
+        const panel=document.getElementById(mobile?'speechPanel':'speechLogPanel');
         root.hidden=false;document.body.classList.add('muse-console-open');
         document.getElementById('museSeats').innerHTML=Array.from({length:8},(_,i)=>'<div class="muse-seat-card '+(i===0?'is-me':'')+'"><span class="muse-seat-color">紅</span><span class="muse-seat-name"><b>'+(i+1)+'號玩家'+(i===0?'<em class="muse-me-badge">我</em>':'')+'</b><small>真人</small></span><button class="muse-suspect-toggle">＋ 嫌疑</button></div>').join('');
         document.getElementById('museBeasts').innerHTML=Array.from({length:4},(_,i)=>'<article class="muse-beast-card"><header><b>第'+(i+1)+'尊獸首</b><span>公開宣稱</span></header><div>完整宣稱資訊</div></article>').join('');
-        document.getElementById('museClaims').textContent='公開陳詞與私人註解';
+        document.getElementById('museClaims').innerHTML=Array.from({length:24},(_,i)=>'<div>公開陳詞與私人註解 '+(i+1)+'</div>').join('');
         document.getElementById('museVote').innerHTML='<div class="muse-vote-summary"><strong>票型統計摘要</strong></div>';
         const r=root.getBoundingClientRect(),p=panel.getBoundingClientRect(),ps=getComputedStyle(panel),cs=getComputedStyle(root);
         const borders={left:parseFloat(ps.borderLeftWidth),right:parseFloat(ps.borderRightWidth),top:parseFloat(ps.borderTopWidth),bottom:parseFloat(ps.borderBottomWidth)};
-        return {position:cs.position,x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height),
-          expected:{x:Math.round(p.x+borders.left),y:Math.round(p.y+borders.top),width:Math.round(p.width-borders.left-borders.right),height:Math.round(p.height-borders.top-borders.bottom)}};
+        const expected=mobile?{x:Math.round(p.x),y:Math.round(p.y),width:Math.round(p.width),height:Math.round(p.height)}:
+          {x:Math.round(p.x+borders.left),y:Math.round(p.y+borders.top),width:Math.round(p.width-borders.left-borders.right),height:Math.round(p.height-borders.top-borders.bottom)};
+        return {position:cs.position,x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height),expected};
       });
       const after=await measure(page,roomSelectors);
       failures.push(...compare(before,after,vp.name+' MUSE console open'));
-      if(drawer.position!=='absolute')failures.push(vp.name+' MUSE console must overlay the human speech-log panel');
+      if(drawer.position!==(vp.width<=1023?'fixed':'absolute'))failures.push(vp.name+' MUSE console must use the same responsive position as the human speech panel');
       for(const key of ['x','y','width','height'])if(Math.abs(drawer[key]-drawer.expected[key])>2)failures.push(vp.name+' MUSE console '+key+' differs from human panel content box');
       const seats=await page.locator('#museSeats .muse-seat-card').count();
       const beasts=await page.locator('#museBeasts .muse-beast-card').count();
