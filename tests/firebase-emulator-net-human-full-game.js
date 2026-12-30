@@ -44,8 +44,9 @@ global.sessionStorage = {
   removeItem: key => session.delete(key)
 };
 
-const appName = 'gudong-ci-net-human-full-game';
-session.set('gudong_v10_tab_auth_app', appName);
+const tabAuthId = 'ci-net-human-full-game';
+const appName = 'gudong-tab-' + tabAuthId;
+session.set('gudong_v10_tab_auth_app', tabAuthId);
 session.set('gudong_v10_tab_pid', 'ci-human-1');
 
 const GD = require('./harness')();
