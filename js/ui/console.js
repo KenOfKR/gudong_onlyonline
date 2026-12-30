@@ -4,6 +4,7 @@
 (function (GD) {
   'use strict';
   const { U, UI, Net, Engine, Rules } = GD;
+  const MuseContract = GD.MuseTerminalContract;
   const S = UI.state;
   const RESULT_HOLD_MS = 1000;
   const autoAdvanceScheduled = new Set();
@@ -499,6 +500,28 @@
     const round = U.curRound(room);
     if (!round || round.voteResults || round.votes[me.id] !== undefined) return;
     const ballot = { ...S.ballot };
+    if (document.body.classList.contains('muse-mode') && Number(round.roundNum) === 3) {
+      const read = id => { const node = UI.byId(id); return node ? String(node.value || '').trim() : ''; };
+      const availableChips = Engine.availableChips ? Engine.availableChips(room, me.id) : Number(me.voteBank || 0);
+      const gate = MuseContract && MuseContract.r3Gate({
+        pan1R1:read('museR3Pan1R1'), pan1R2:read('museR3Pan1R2'),
+        pan2:read('museR3Pan2'), pan3:read('museR3Pan3'),
+        pan4Budget:read('museR3Pan4Budget'), pan4Target:read('museR3Pan4Target')
+      }, {
+        seatIds:(room.players || []).filter(player => player && !player.isBot && player.seatStatus !== 'vacant').map(player => String(player.id)),
+        viewerId:String(me.id), beastNames:(round.beasts || []).map(beast => String(beast.name || '')),
+        availableChips, ballotUsed:U.sum(Object.values(ballot))
+      });
+      if (!gate || !gate.ok) {
+        const message = gate && gate.message || 'MUSE R3 檢核器不可用，已停止投票。';
+        const status = UI.byId('museR3GateStatus');
+        if (status) status.textContent = message;
+        UI.toast(message, 'warn');
+        return;
+      }
+      const status = UI.byId('museR3GateStatus');
+      if (status) status.textContent = '六項盤點完成；籌碼配置符合預算，正在提交密封票單。';
+    }
     S.voteSubmitting = true;
     S.voteSubmitRound = round.roundNum;
     UI.render();
