@@ -632,7 +632,7 @@
   }
   function setMuseLegacySpeechControlsBlocked(blocked) {
     if (blocked && !document.body.classList.contains('muse-mode')) return;
-    ['btnSpeakType','btnSpeakPass'].forEach(id => {
+    ['btnSpeakType','btnSpeakPass','publicSubtitleBtn'].forEach(id => {
       const button = UI.byId(id);
       if (!button) return;
       if (blocked) {
@@ -649,7 +649,7 @@
     museSpeechFailClosedGuardBound = true;
     document.addEventListener('click', event => {
       if (!document.body.classList.contains('muse-mode')) return;
-      const target = event.target && event.target.closest ? event.target.closest('#btnSpeakType,#btnSpeakPass') : null;
+      const target = event.target && event.target.closest ? event.target.closest('#btnSpeakType,#btnSpeakPass,#publicSubtitleBtn') : null;
       if (!target || museSpeechModuleReady()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
