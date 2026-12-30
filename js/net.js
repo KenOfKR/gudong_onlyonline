@@ -1479,6 +1479,52 @@
     firestore: () => db,
     authService: () => auth,
     authUser: () => auth && auth.currentUser || null,
+    async saveMusePrivateProjection(payload) {
+      const active = room;
+      const user = auth && auth.currentUser;
+      const playerId = String(Net.myId || '');
+      if (mode !== 'online' || !active || !user || !playerId ||
+          !(active.players || []).some(player => player && String(player.id) === playerId && !player.isBot && player.seatStatus !== 'vacant')) {
+        return { ok:false, reason:'MUSE_PRIVATE_SEAT_NOT_BOUND' };
+      }
+      if (!payload || typeof payload !== 'object') return { ok:false, reason:'MUSE_PRIVATE_INVALID_PAYLOAD' };
+      const allowed = {
+        gameId:String(active.gameId || ''), roomId:String(active.roomId || ''),
+        playerId, authUid:String(user.uid || ''),
+        role:String(payload.role || ''),
+        knownTeammate:payload.knownTeammate == null ? null : String(payload.knownTeammate),
+        inspectionHistory:Array.isArray(payload.inspectionHistory) ? payload.inspectionHistory.slice(0, 24).map(item => ({
+          beastName:String(item && item.beastName || '').slice(0, 40),
+          result:String(item && item.result || '').slice(0, 40)
+        })) : [],
+        updatedAt:Date.now(), schema:1
+      };
+      if (!allowed.gameId) return { ok:false, reason:'MUSE_PRIVATE_GAME_NOT_STARTED' };
+      const ref = db.doc(`${C.ROOM_COLLECTION}/${docId(active.roomId)}`)
+        .collection('musePrivate').doc(allowed.gameId).collection('players').doc(playerId);
+      await ref.set(allowed);
+      const snapshot = await ref.get({source:'server'});
+      if (!snapshot.exists) return {ok:false,reason:'MUSE_PRIVATE_READBACK_MISSING'};
+      const saved = snapshot.data() || {};
+      const confirmed = saved.gameId === allowed.gameId && saved.playerId === playerId &&
+        saved.authUid === allowed.authUid && saved.updatedAt === allowed.updatedAt;
+      return confirmed ? {ok:true,confirmed:true,data:saved} : {ok:false,reason:'MUSE_PRIVATE_READBACK_MISMATCH'};
+    },
+    async loadMusePrivateProjection() {
+      const active = room;
+      const user = auth && auth.currentUser;
+      const playerId = String(Net.myId || '');
+      if (mode !== 'online' || !active || !user || !playerId) return {ok:false,reason:'MUSE_PRIVATE_SEAT_NOT_BOUND'};
+      const ref = db.doc(`${C.ROOM_COLLECTION}/${docId(active.roomId)}`)
+        .collection('musePrivate').doc(String(active.gameId || '')).collection('players').doc(playerId);
+      const snapshot = await ref.get({source:'server'});
+      if (!snapshot.exists) return {ok:true,confirmed:true,data:null};
+      const data = snapshot.data() || {};
+      if (data.playerId !== playerId || data.authUid !== String(user.uid || '') || data.gameId !== String(active.gameId || '')) {
+        return {ok:false,reason:'MUSE_PRIVATE_READBACK_MISMATCH'};
+      }
+      return {ok:true,confirmed:true,data};
+    },
     setMyId(id) { Net.myId = String(id || localPlayerId); return Net.myId; },
     waitForPendingSeatTakeover: () => pendingSeatTakeover,
     room: () => room,
