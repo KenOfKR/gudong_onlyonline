@@ -1775,3 +1775,11 @@ body.muse-mode .muse-notes-cell textarea { width:100%; min-height:0; max-height:
  body.muse-mode .muse-seat-name small { font-size:7px; }
  body.muse-mode .muse-suspect-toggle { min-height:17px !important; padding:1px 2px !important; font-size:7px !important; }
 }
+
+body.muse-mode #museConsole .muse-console-head { display:grid !important; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) !important; align-items:center; gap:5px; }
+body.muse-mode #museConsole .muse-console-head #museStatus { text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:9px; }
+body.muse-mode .muse-beast-card::after { content:"玩家宣稱不等於系統驗證"; display:block; margin-top:2px; color:#9abfba; font-size:7px; }
+@media (max-width:520px) {
+ body.muse-mode #museConsole .muse-console-head { grid-template-columns:minmax(0,1fr) auto !important; }
+ body.muse-mode #museConsole .muse-console-head #museStatus { grid-column:1/-1; text-align:left; }
+}
