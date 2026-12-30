@@ -602,10 +602,22 @@
     document.body.classList.remove('muse-private-open');
     const button = UI.byId('btnMuseMode');
     if (button) { button.textContent = enabled ? '我是人類' : '我是 MUSE'; button.setAttribute('aria-pressed', enabled ? 'true' : 'false'); }
-    const terminal = UI.byId('museConsole'); if (terminal) terminal.hidden = !enabled;
+    const terminal = UI.byId('museConsole'); if (terminal) terminal.hidden = true;
+    document.body.classList.remove('muse-console-open');
+    const drawerButton = UI.byId('museConsoleToggle');
+    if (drawerButton) drawerButton.hidden = !enabled || UI.byId('board')?.hidden !== false;
+    document.body.classList.remove('muse-console-open');
     if (enabled) document.querySelectorAll('[data-muse-note]').forEach(node => { node.value = GD.store.get('gudong:muse-note:'+node.dataset.museNote, '') || ''; });
   };
   UI.on('museMode', () => { const enabled = !document.body.classList.contains('muse-mode'); GD.store.set(MUSE_MODE_KEY, enabled); applyMuseMode(enabled); });
+  UI.on('museConsoleToggle', () => {
+    if (!document.body.classList.contains('muse-mode')) return;
+    const terminal = UI.byId('museConsole');
+    if (!terminal) return;
+    terminal.hidden = !terminal.hidden;
+    document.body.classList.toggle('muse-console-open', !terminal.hidden);
+    if (!terminal.hidden && typeof UI.render === 'function') UI.render();
+  });
   UI.on('musePrivate', () => { document.body.classList.toggle('muse-private-open'); const button = document.querySelector('[data-act="musePrivate"]'); if (button) button.textContent = document.body.classList.contains('muse-private-open') ? '▾ 收起私密資料' : '▸ 私密資料（僅本機顯示）'; });
   document.querySelectorAll('[data-muse-note]').forEach(node => {
     const key = 'gudong:muse-note:' + node.dataset.museNote;
