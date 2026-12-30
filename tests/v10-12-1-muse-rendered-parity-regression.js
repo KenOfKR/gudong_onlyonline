@@ -55,7 +55,7 @@ async function setup(page,mode,place){
     }
     const playerBody=document.getElementById('gdFloatBody'),minButton=document.getElementById('bgmMinBtn'),player=document.getElementById('gdFloatPlayer');
     player.style.display=place==='lobby'?'flex':'none';
-    if(mode==='muse'){playerBody.style.display='none';minButton.textContent='+';player.style.width='185px';}
+    if(mode==='muse'){playerBody.style.display='none';minButton.textContent='+';player.style.width='185px';player.style.top='auto';player.style.bottom='12px';player.style.transform='none';player.style.left='14px';}
     else{playerBody.style.display='flex';minButton.textContent='−';player.style.width='270px';}
   },{mode,place});
   await page.waitForTimeout(220); // let the existing 180ms panel-enter animation settle before parity measurements
@@ -74,6 +74,8 @@ async function measure(page,selectors){
     if(cols){const s=getComputedStyle(cols);out.__grid={columns:s.gridTemplateColumns,rows:s.gridTemplateRows,gap:s.gap};}
     out.__panels=Array.from(document.querySelectorAll('#board .cols .panel')).map(el=>{const r=el.getBoundingClientRect();return {x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)}});
     const photo=document.querySelector('#intel img');out.__photo=photo?{complete:photo.complete,naturalWidth:photo.naturalWidth,naturalHeight:photo.naturalHeight,objectFit:getComputedStyle(photo).objectFit}:null;
+    out.__homePanelColors=Array.from(document.querySelectorAll('#home .panel')).map(el=>getComputedStyle(el).backgroundColor);
+    const player=document.getElementById('gdFloatPlayer');if(player){const r=player.getBoundingClientRect();out.__player={x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height),bodyDisplay:getComputedStyle(document.getElementById('gdFloatBody')).display};}
     return out;
   },selectors);
 }
@@ -137,6 +139,9 @@ function compare(a,b,label){
       if(!media.playerBackground.includes('3, 13, 21')||media.playerBorder!=='rgb(42, 203, 185)')failures.push(vp.name+' MUSE player did not adopt the circuit palette');
       if(media.playerBodyDisplay!=='none')failures.push(vp.name+' MUSE player body must be collapsed in the lobby');
       if(media.lyricsBackground!=='rgb(11, 32, 43)'||media.lyricsColor!=='rgb(226, 251, 247)')failures.push(vp.name+' MUSE lyrics did not adopt the circuit palette');
+      if(states['muse-lobby'].__homePanelColors.some(color=>!color.includes('7, 20, 29')))failures.push(vp.name+' MUSE lobby still has a beige/legacy panel background');
+      const mp=states['muse-lobby'].__player, portraitBox=states['muse-lobby']['#gPortrait'];
+      if(mp && !(mp.x+mp.width<=portraitBox.x || mp.x>=portraitBox.x+portraitBox.width || mp.y+mp.height<=portraitBox.y || mp.y>=portraitBox.y+portraitBox.height))failures.push(vp.name+' collapsed MUSE player still obscures the character portrait');
       if(states['muse-room']['#intel img']?.objectFit!=='contain')failures.push(vp.name+' MUSE role portrait must use object-fit:contain');
       if(!states['muse-room'].__photo?.complete||states['muse-room'].__photo.naturalWidth<1||states['muse-room'].__photo.naturalHeight<1)failures.push(vp.name+' real role photo asset failed to load');
       const frame=await page.evaluate(()=>{
