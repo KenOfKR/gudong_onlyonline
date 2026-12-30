@@ -141,9 +141,11 @@ function compare(a,b,label){
       const frame=await page.evaluate(()=>{
         document.getElementById('board').dataset.myTurn='1';
         const root=document.querySelector('.muse-frame'),names=['top','bottom','left','right'];
-        const corners=names.flatMap(n=>['before','after'].map(p=>getComputedStyle(root.querySelector('.muse-frame-'+n),'::'+p).content));
+        const cornerNames=['top','bottom'];
+        const corners=cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(root.querySelector('.muse-frame-'+n),'::'+p).content));
+        const cornerAnimations=cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(root.querySelector('.muse-frame-'+n),'::'+p).animationName));
         const rootRect=root.getBoundingClientRect(),headerBottom=document.querySelector('header.top').getBoundingClientRect().bottom;
-        return {visible:getComputedStyle(root).display!=='none',top:Math.round(rootRect.top),headerBottom:Math.round(headerBottom),turnAnimation:getComputedStyle(root.querySelector('.muse-frame-top')).animationName,turnColor:getComputedStyle(root.querySelector('.muse-frame-top')).color,cornerColors:names.flatMap(n=>['before','after'].map(p=>getComputedStyle(root.querySelector('.muse-frame-'+n),'::'+p).color)),corners,edges:Object.fromEntries(names.map(n=>{
+        return {visible:getComputedStyle(root).display!=='none',top:Math.round(rootRect.top),headerBottom:Math.round(headerBottom),turnAnimation:getComputedStyle(root.querySelector('.muse-frame-top')).animationName,turnColor:getComputedStyle(root.querySelector('.muse-frame-top')).color,cornerColors:cornerNames.flatMap(n=>['before','after'].map(p=>getComputedStyle(root.querySelector('.muse-frame-'+n),'::'+p).color)),cornerAnimations,corners,edges:Object.fromEntries(names.map(n=>{
           const el=root.querySelector('.muse-frame-'+n),r=el.getBoundingClientRect(),cs=getComputedStyle(el);
           return [n,{visible:cs.display!=='none'&&r.width>0&&r.height>0,width:Math.round(r.width),height:Math.round(r.height),text:el.textContent.trim().startsWith('MUSE!@#$MUSE%^&*'),length:el.textContent.trim().length,animation:getComputedStyle(el).animationName}];
         })),border:getComputedStyle(root,'::before').borderTopWidth,borderRadius:getComputedStyle(root,'::before').borderRadius};
@@ -156,10 +158,11 @@ function compare(a,b,label){
       }
       if(frame.border!=='2px'||frame.borderRadius==='0px')failures.push(vp.name+' frame border/corner connection missing');
       if(frame.turnAnimation!=='musePerimeterAlert')failures.push(vp.name+' turn state does not trigger red perimeter animation');
-      if(frame.corners.length!==8||frame.corners.some(value=>!value||value==='none'))failures.push(vp.name+' one or more of the eight corner glyphs are missing');
-      if(frame.edges.top.width<vp.width-10||frame.edges.bottom.width<vp.width-10)failures.push(vp.name+' top/bottom text rails do not reach the viewport corners');
-      if(frame.edges.left.height<vp.height-10||frame.edges.right.height<vp.height-10)failures.push(vp.name+' left/right text rails do not reach the viewport corners');
-      if(frame.turnColor!=='rgb(255, 52, 52)'||frame.cornerColors.some(color=>color!=='rgb(255, 52, 52)'))failures.push(vp.name+' turn state does not recolor all four rails and eight corner glyphs red');
+      if(frame.corners.length!==4||frame.corners.some(value=>!value||value==='none'))failures.push(vp.name+' one or more of the four corner glyphs are missing');
+      if(frame.cornerAnimations.some(value=>value!=='musePerimeterAlert'))failures.push(vp.name+' one or more corner glyphs do not flash red on active turn');
+      if(frame.edges.top.width<vp.width-80||frame.edges.bottom.width<vp.width-80)failures.push(vp.name+' top/bottom text rails are too short to meet the corner glyphs');
+      if(frame.edges.left.height<vp.height-140||frame.edges.right.height<vp.height-140)failures.push(vp.name+' left/right text rails are too short to meet the corner glyphs');
+      if(frame.turnColor!=='rgb(255, 52, 52)'||frame.cornerColors.some(color=>color!=='rgb(255, 52, 52)'))failures.push(vp.name+' turn state does not recolor all four rails and four corner glyphs red');
       const roomBeforeDrawer=await measure(page,roomSelectors);
       const drawer=await page.evaluate(()=>{
         const root=document.getElementById('museConsole');
