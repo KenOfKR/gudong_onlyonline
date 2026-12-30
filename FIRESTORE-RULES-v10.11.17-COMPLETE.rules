@@ -605,9 +605,8 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // MUSE terminal seat-private projection. Unlike the monolithic public room
-      // document, this path is readable only by the currently bound owner seat.
-      // It is game-scoped so stale data from a prior match cannot be replayed.
+      // MUSE terminal seat-private projection. This is an additive MUSE-only
+      // path; it does not change public room, vote, or human gameplay rules.
       match /musePrivate/{gameId}/players/{playerId} {
         function validOwnProjection() {
           return request.auth != null
