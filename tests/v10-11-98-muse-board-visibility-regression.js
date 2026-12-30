@@ -9,9 +9,9 @@ const html = read('index.html');
 const homeSource = read('js/ui/home.js');
 const boardSource = read('js/ui/board.js');
 
-assert.match(css, /body\\.muse-mode #home:not\\(\\[hidden\\]\\)\\s*\\{[^}]*display:grid !important;/s,
+assert.match(css, /body\.muse-mode #home:not\(\[hidden\]\)\s*\{[^}]*display:grid !important;/s,
   'MUSE lobby grid must apply only while the lobby is not hidden');
-assert.doesNotMatch(css, /body\\.muse-mode #home\\s*\\{[^}]*display:grid !important;/s,
+assert.doesNotMatch(css, /body\.muse-mode #home\s*\{[^}]*display:grid !important;/s,
   'unconditional !important grid must not override the hidden attribute');
 assert.match(html, /<main id="home">/);
 assert.match(html, /<section id="board" hidden/);
@@ -31,7 +31,7 @@ assert.equal(nodes.home.hidden, true, 'entering a room must hide the lobby');
 assert.equal(nodes.board.hidden, false, 'entering a room must show the board');
 
 const applyStart = homeSource.indexOf('const applyMuseMode = enabled => {');
-const applyEnd = homeSource.indexOf("\\n  UI.on('museMode'", applyStart);
+const applyEnd = homeSource.indexOf("\n  UI.on('museMode'", applyStart);
 assert(applyStart >= 0 && applyEnd > applyStart, 'actual MUSE mode applier must exist');
 const classNames = new Set();
 const body = { classList:{
