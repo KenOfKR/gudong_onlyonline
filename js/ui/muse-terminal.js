@@ -131,7 +131,7 @@
     if (room.status === 'playing' && mine && log) {
       if (log.step === 'a') actions.push('查驗：選擇尚未查驗獸首');
       else if (log.step === 'b') actions.push('暗技：依角色權限使用或跳過');
-      else actions.push('交棒：選擇下一位非相鄰限制內玩家');
+      else actions.push('交棒：選擇尚未接棒的下一位玩家');
     } else if (room.status === 'discussion' && mine) actions.push('陳詞：完成公開陳詞或直接過');
     else if (room.status === 'voting') actions.push('投票：提交本人的密封票單');
     else if (room.status === 'person_voting') actions.push('終局：提交本人的密封指認');
