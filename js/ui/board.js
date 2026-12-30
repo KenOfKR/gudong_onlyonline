@@ -202,6 +202,7 @@
     document.body.classList.remove('muse-mode', 'muse-private-open');
     if (document.documentElement.dataset.humanTitle) document.title = document.documentElement.dataset.humanTitle;
     const museDrawerButton = UI.byId('museConsoleToggle'); if (museDrawerButton) museDrawerButton.hidden = true;
+    const museGalleryToggle = UI.byId('museGalleryToggle'); if (museGalleryToggle) museGalleryToggle.remove();
     const museDrawer = UI.byId('museConsole'); if (museDrawer) museDrawer.hidden = true;
     const musePlayer = UI.byId('gdFloatPlayer'), musePlayerBody = UI.byId('gdFloatBody'), musePlayerMin = UI.byId('bgmMinBtn');
     if (musePlayer && musePlayer.dataset.museCollapsedByMode === '1' && musePlayerBody && musePlayerMin) { musePlayerBody.style.display = 'flex'; musePlayerMin.textContent = '−'; musePlayer.style.width = '270px'; musePlayer.style.top = musePlayer.dataset.musePrevTop || '50%'; musePlayer.style.bottom = musePlayer.dataset.musePrevBottom || ''; musePlayer.style.transform = musePlayer.dataset.musePrevTransform || 'translateY(-50%)'; musePlayer.style.left = musePlayer.dataset.musePrevLeft || '14px'; delete musePlayer.dataset.museCollapsedByMode; delete musePlayer.dataset.musePrevTop; delete musePlayer.dataset.musePrevBottom; delete musePlayer.dataset.musePrevTransform; delete musePlayer.dataset.musePrevLeft; }
