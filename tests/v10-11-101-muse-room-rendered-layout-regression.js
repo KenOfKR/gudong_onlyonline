@@ -129,7 +129,9 @@ async function measure(page) {
     result.bodyOverflow = {x:getComputedStyle(document.body).overflowX,y:getComputedStyle(document.body).overflowY,height:getComputedStyle(document.body).height};
     result.gridColumnsText = getComputedStyle(cols).gridTemplateColumns;
     result.gridRowsText = getComputedStyle(cols).gridTemplateRows;
+    result.mainTrackPx = (result.gridColumnsText.match(/[0-9.]+px/g) || []).map(parseFloat);
     result.museGridColumnsText = getComputedStyle(document.querySelector('#museConsole .muse-grid')).gridTemplateColumns;
+    result.museGridTrackPx = (result.museGridColumnsText.match(/[0-9.]+px/g) || []).map(parseFloat);
     result.museConsoleAfterRoom = museConsole.top >= colsRect.bottom - 1;
     result.museSeatCount = document.querySelectorAll('#museSeats .muse-seat-card').length;
     result.museNotebookInNotesCell = document.getElementById('museNotebook').parentElement.classList.contains('muse-notes-cell');
@@ -191,6 +193,12 @@ function compare(human, muse) {
       if (!muse.museNotebook.visible || !muse.museNotesCell.visible || !muse.museVoteType.visible) failures.push('MUSE notes/vote-type region is not visible');
       if (!muse.museNotebookInNotesCell) failures.push('MUSE notebook must remain inside the dashboard notes cell');
       if (!muse.museGrid.visible) failures.push('MUSE dashboard grid is not visible');
+      const mainTracks = muse.mainTrackPx, dashboardTracks = muse.museGridTrackPx;
+      if (mainTracks.length !== dashboardTracks.length || mainTracks.length === 0) failures.push('MUSE dashboard grid track count differs from human room');
+      else {
+        const sumMain = mainTracks.reduce((a,b) => a+b,0), sumDash = dashboardTracks.reduce((a,b) => a+b,0);
+        for (let i=0;i<mainTracks.length;i++) if (Math.abs(mainTracks[i]/sumMain - dashboardTracks[i]/sumDash) > 0.01) failures.push('MUSE dashboard column ratio differs from human room at track ' + i);
+      }
       measurements.viewports.push({ ...viewport, human, muse, failures });
       fs.mkdirSync(outDir, { recursive:true });
       fs.writeFileSync(outFile, JSON.stringify(measurements, null, 2));
