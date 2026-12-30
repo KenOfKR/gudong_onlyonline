@@ -32,9 +32,11 @@ const markerStatus = element('museTerminalMarkerStatus');
 const handoff = element('museTerminalHandoff');
 const r3Panel = element('museR3Checklist');
 const gateStatus = element('museR3GateStatus');
+const identifications = element('museTerminalIdentifications');
+const scoreNode = element('museTerminalScore');
 const markerPick = element('markerPick'); markerPick.dataset.museMarkerPick='⭕';
 const seatTarget = element('seatTarget'); seatTarget.dataset.museSeat='p2';
-const elements = {museTerminalTop:root,museSpeechPreview:preview,museSpeechSend:send,museSpeechParsePreview:previewText,museTerminalMarkerStatus:markerStatus,museTerminalHandoff:handoff,museR3Checklist:r3Panel,museR3GateStatus:gateStatus};
+const elements = {museTerminalTop:root,museSpeechPreview:preview,museSpeechSend:send,museSpeechParsePreview:previewText,museTerminalMarkerStatus:markerStatus,museTerminalHandoff:handoff,museR3Checklist:r3Panel,museR3GateStatus:gateStatus,museTerminalIdentifications:identifications,museTerminalScore:scoreNode};
 const room = {roomId:'4536',gameId:'g1',status:'discussion',currentSpeakerId:'p2',players:[]};
 const me = {id:'p1',name:'甲',seatIndex:0};
 const view = {
@@ -48,7 +50,7 @@ const GD = {
   Net:{myId:'p1',room:()=>room,mode:()=> 'online'},
   UI:{
     byId:id=>elements[id] || null,
-    html(){},text(){},me:()=>me
+    html:(id,value)=>{if(elements[id])elements[id].innerHTML=value;},text:(id,value)=>{if(elements[id])elements[id].textContent=value;},me:()=>me
   },
   U:{esc:value=>String(value),colorOf:()=>({short:'藍',name:'藍色'})},
   Engine:{remainingToAct:()=>[{id:'p2',seatIndex:1,name:'乙'}]},
@@ -91,6 +93,12 @@ gateStatus.dataset.blocked='1';
 window.GD.renderMuseTopTerminal(room,me,{roundNum:3,turnLogs:{}});
 assert.equal(gateStatus.textContent,'缺項：盤1-R1 真偽、盤1-R2 真偽','R3 missing-field rejection must persist across subsequent terminal renders');
 assert.equal(r3Panel.hidden,false,'R3 checklist must remain visible throughout round-three voting');
+room.status='gameover';room.gameOver={totalScore:7};
+view.identifications=[{voterName:'玩家甲',targetName:'老朝奉',targetRole:'老朝奉'}];
+window.GD.renderMuseTopTerminal(room,me,{roundNum:3,turnLogs:{}});
+assert.match(identifications.innerHTML,/玩家甲.*老朝奉/,'gameover terminal must show public final identification');
+assert.match(scoreNode.textContent,/總分 7 分.*6 分門檻：已達成/,'gameover terminal must show total score and the six-point threshold');
+
 
 assert.match(previewText.textContent,/阻擋：無/,'empty blocker list must render 無, not an empty concatenation');
 assert.match(previewText.textContent,/提醒：無/,'empty warning list must render 無, not an empty concatenation');
