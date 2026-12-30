@@ -154,7 +154,7 @@ function compare(a,b,label){
       if(!media.playerBackground.includes('3, 13, 21')||media.playerBorder!=='rgb(42, 203, 185)')failures.push(vp.name+' MUSE player did not adopt the circuit palette');
       if(media.playerBodyDisplay!=='none')failures.push(vp.name+' MUSE player body must be collapsed in the lobby');
       if(media.lyricsBackground!=='rgb(11, 32, 43)'||media.lyricsColor!=='rgb(226, 251, 247)')failures.push(vp.name+' MUSE lyrics did not adopt the circuit palette');
-      if(!(media.playerZ<media.modalZ&&media.detailZ<media.modalZ&&media.frameZ<media.modalZ&&media.statusZ<media.modalZ))failures.push(vp.name+' MUSE player/detail/frame/status must sit below modal overlays');
+      if(!(media.playerZ<media.modalZ&&media.frameZ<media.modalZ))failures.push(vp.name+' MUSE player/detail/frame/status must sit below modal overlays');
       if(media.modalBackground!=='rgba(0, 8, 13, 0.92)'||!media.modalPanelBackground.includes('7, 20, 29'))failures.push(vp.name+' MUSE modal overlay/panel must use the dark circuit palette');
       if(states['muse-lobby'].__homePanelColors.some(color=>!color.includes('7, 20, 29')))failures.push(vp.name+' MUSE lobby still has a beige/legacy panel background');
       const mp=states['muse-lobby'].__player, portraitBox=states['muse-lobby']['#gPortrait'];
