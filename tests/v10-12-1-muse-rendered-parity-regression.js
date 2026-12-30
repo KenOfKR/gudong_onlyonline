@@ -58,7 +58,7 @@ async function setup(page,mode,place){
     if(mode==='muse'){playerBody.style.display='none';minButton.textContent='+';player.style.width='185px';}
     else{playerBody.style.display='flex';minButton.textContent='−';player.style.width='270px';}
   },{mode,place});
-  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await page.evaluate(()=>{ window.scrollTo(0,0); return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{ window.scrollTo(0,0); resolve(); }))); });
 }
 async function measure(page,selectors){
   return page.evaluate(list=>{
