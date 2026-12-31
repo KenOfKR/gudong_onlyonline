@@ -18,14 +18,19 @@
     const seated = players.filter(player => player && !player.isBot && player.seatStatus !== 'vacant');
     const seatedIds = new Set(seated.map(player => text(player.id)).filter(Boolean));
     const seatedUids = new Set(seated.map(player => text(player.authUid)).filter(Boolean));
-    const seen = new Set();
+    const seenIds = new Set(), seenUids = new Set(), seenNamesWithoutIdentity = new Set();
     return (Array.isArray(room && room.spectators) ? room.spectators : []).filter(spectator => {
       if (!spectator) return false;
-      const id = text(spectator.id), uid = text(spectator.uid);
+      const id = text(spectator.id).trim(), uid = text(spectator.uid).trim();
+      const name = text(spectator.name).trim().toLocaleLowerCase();
       if ((id && seatedIds.has(id)) || (uid && seatedUids.has(uid))) return false;
-      const key = uid || id || text(spectator.name).trim();
-      if (!key || seen.has(key)) return false;
-      seen.add(key);
+      // Track ID and UID independently: the same person may appear in one
+      // stale row with only an ID and another row with only a UID.
+      if ((id && seenIds.has(id)) || (uid && seenUids.has(uid))) return false;
+      if (!id && !uid && (!name || seenNamesWithoutIdentity.has(name))) return false;
+      if (id) seenIds.add(id);
+      if (uid) seenUids.add(uid);
+      if (!id && !uid) seenNamesWithoutIdentity.add(name);
       return true;
     }).map(spectator => ({id:text(spectator.id),uid:text(spectator.uid),name:text(spectator.name || '觀戰者')}));
   }
