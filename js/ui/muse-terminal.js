@@ -82,7 +82,7 @@
     }
     const seatActions = UI.byId('museTerminalSeatActions');
     if (seatActions) {
-      const isSeated = !!(me && Number.isInteger(Number(me.seatIndex)) && me.seatStatus !== 'vacant' && !me.isBot);
+      const isSeated = !!(me && typeof me.seatIndex === 'number' && Number.isInteger(me.seatIndex) && me.seatStatus !== 'vacant' && !me.isBot);
       const activeWindow = ['playing','discussion','voting','person_voting'].includes(String(room.status || ''));
       const vacantSeats = view.seats.filter(player => player.vacant);
       const coordinator = !!(GD.RoomSecurity && typeof GD.RoomSecurity.isCoordinator === 'function' && GD.RoomSecurity.isCoordinator(room));
