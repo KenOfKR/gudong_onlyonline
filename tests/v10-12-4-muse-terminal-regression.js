@@ -75,6 +75,13 @@ assert.match(board,/if \(document\.body\.classList\.contains\('muse-mode'\) && U
 assert.match(css,/body\.muse-mode \.muse-terminal-head/,'MUSE terminal component styling must be scoped under body.muse-mode');
 assert.match(board,/if \(application\.muse === true\)[\s\S]*Net\.setMyId\(application\.playerId\)[\s\S]*await GD\.RoomSecurity\.afterJoin\(updatedRoom\)/,'a MUSE-approved spectator must switch from observer ID to the Worker-bound human ID and pass normal server-backed afterJoin authorization');
 assert.match(board,/if \(application\.muse === true\)[\s\S]*catch \(error\)[\s\S]*Net\.setMyId\(previousId\)/,'failed MUSE seat authorization must roll back the local observer identity and retain the pending application');
+const humanApprovalStart = board.indexOf('// Preserve the existing human-mode notification path byte-for-byte.');
+const humanApprovalEnd = board.indexOf('const durableDecision', humanApprovalStart);
+const humanApprovalPath = board.slice(humanApprovalStart, humanApprovalEnd);
+assert.ok(humanApprovalStart >= 0 && humanApprovalEnd > humanApprovalStart, 'the original human approval notification branch must remain present');
+assert.doesNotMatch(humanApprovalPath,/Net\.setMyId|RoomSecurity\.afterJoin/,'MUSE-only seat activation must never run in the human approval branch');
+assert.match(home,/else \{\s*UI\.toast\('加入失敗：' \+ raw, 'warn'\);\s*\}/,'human join failures must retain their original notice without MUSE classification');
+assert.doesNotMatch(css,/^\.muse-terminal/m,'new terminal component CSS must not leak unscoped selectors into the human interface');
 assert.match(home,/document\.addEventListener\('click', event => \{\s*if \(!document\.body\.classList\.contains\('muse-mode'\)\) return;/,'MUSE speech fail-closed guard must be inert in human mode');
 assert.ok(css.includes('.muse-terminal.is-my-turn'), 'active turn must have a distinct red alert state');
 assert.ok(terminal.includes('setInterval') && terminal.includes('document.title'), 'active turn must flash the browser title');
