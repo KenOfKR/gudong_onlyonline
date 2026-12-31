@@ -546,17 +546,28 @@
         UI.toast('已成功進房，但後續畫面更新未完成；請重新整理牌桌。', 'warn');
       } else if (document.body.classList.contains('muse-mode')) {
         const code = String(e && e.code || raw).toLowerCase();
+        const sourceHint = String(e && (e.source || e.operation || e.origin) || '').toLowerCase();
+        let source = '房間加入流程';
         let category = '其他驗證錯誤', next = '確認房號與房間狀態後重新加入';
         if (/version|版本不一致|未標示/.test(code + ' ' + raw.toLowerCase())) {
+          source = '版本閘門';
           category = '版本不一致'; next = `確認房間版本與本機版本皆為 ${C.VERSION}；若房間版本較舊，請房主更新後重建房間`;
         } else if (/permission-denied|missing or insufficient permissions|unauthenticated/.test(code)) {
-          category = 'Firebase 權限'; next = '重新登入 Google 帳號，並確認 Firebase Rules 與座位授權';
+          source = 'Firebase';
+          category = '權限拒絕'; next = '停止重試；重新登入 Google 帳號，並請房主檢查 Firebase Rules 與座位綁定';
         } else if (/resource-exhausted|quota|billing/.test(code)) {
-          category = 'Firebase 額度'; next = '檢查 Firebase 用量與帳單額度，額度恢復後再試';
+          source = 'Firebase';
+          category = '額度限制'; next = '停止送出，檢查 Firebase 用量與帳單額度';
         } else if (/unavailable|deadline-exceeded|network|timeout|failed to fetch|連線|網路/.test(code + ' ' + raw.toLowerCase())) {
-          category = 'Firebase 連線'; next = '檢查網路、Firebase SDK 與服務狀態後重新加入';
+          source = 'Firebase';
+          category = '連線不確定'; next = '先重新讀取房間與座位狀態，不要直接重複送出';
+        } else if (/worker|seat|takeover|authority|permit/.test(sourceHint + ' ' + code) ||
+                   /WORKER_|SEAT_|AUTHORITY_|TAKEOVER_/.test(String(e && e.code || ''))) {
+          source = 'Worker／座位授權';
+          category = '授權或座位狀態';
+          next = '保留錯誤碼，重新同步房間與座位授權後再試';
         }
-        UI.toast(`MUSE 加入失敗（${category}）：${raw}。下一步：${next}。`, 'warn');
+        UI.toast(`MUSE ${source}失敗（${category}）：${raw}。下一步：${next}。`, 'warn');
       } else {
         UI.toast('加入失敗：' + raw, 'warn');
       }
