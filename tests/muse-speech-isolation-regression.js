@@ -9,6 +9,7 @@ const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
 const consoleSource=fs.readFileSync(path.join(root,'js/ui/console.js'),'utf8');
 const net=fs.readFileSync(path.join(root,'js/net.js'),'utf8');
 const terminal=fs.readFileSync(path.join(root,'js/ui/muse-terminal.js'),'utf8');
+const contract=fs.readFileSync(path.join(root,'js/ui/muse-terminal-contract.js'),'utf8');
 function fnv1a(source){
   let hash=2166136261;
   for(let index=0;index<source.length;index++){
@@ -36,7 +37,7 @@ assert.match(muse,/publicParts\.join\('。'\)/);
 assert.match(muse,/Contract\.maskPrivateText\(form\.publicText, privateTerms\(me\)\)/);
 assert.match(muse,/function resultMismatch/);
 assert.match(muse,/resultMismatch:resultMismatch\(text,room,me\)/);
-assert.match(muse,/陳詞與實際查驗結果不同/);
+assert.match(contract,/陳詞與實際查驗結果不同/);
 assert.match(muse,/Contract\.frameKey/);
 assert.match(muse,/window\.confirm/);
 assert.match(muse,/Net\.act\(r => Engine\.speak/);

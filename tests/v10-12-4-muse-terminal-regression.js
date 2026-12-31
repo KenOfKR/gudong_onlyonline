@@ -8,7 +8,7 @@ const board = read('js/ui/board.js');
 const terminal = read('js/ui/muse-terminal.js');
 const css = read('css/style.css');
 const sw = read('sw.js');
-assert.ok(html.includes('<title>古董局中局 v10.12.3｜Gemini 自主玩家系統</title>'), 'human page title must remain unchanged outside MUSE mode');
+assert.ok(html.includes('<title>古董局中局 v10.12.4｜Gemini 自主玩家系統</title>'), 'human page title must remain unchanged outside MUSE mode');
 assert.ok(read('js/ui/home.js').includes('document.title = enabled ? `古董局中局 v${GD.CONFIG.VERSION}｜MUSE 終端` : document.documentElement.dataset.humanTitle'), 'switching into MUSE mode must replace Gemini branding with the MUSE terminal title and restore the human title on exit');
 const htmlScripts = html.indexOf('js/ui/muse-terminal-contract.js') < html.indexOf('js/ui/muse-terminal.js');
 assert.ok(htmlScripts, 'seat projection contract must load before terminal renderer');
@@ -31,7 +31,7 @@ assert.ok(html.indexOf('class="muse-terminal-left"') < html.indexOf('class="muse
 assert.ok(css.includes('min-height:48px'), 'MUSE status row must reserve 48px');
 assert.ok(css.includes('max-height:none; overflow:visible'), '1366x650 terminal must fit without an inner scroll area');
 assert.ok(css.includes('data-phase="waiting"') && css.includes('height:8px'), 'decorative frame edge may shrink by one row only before game start');
-assert.ok(!css.includes('#chainMarkerCard { display:none !important; }'), 'MUSE must preserve the original marker panel layout while adding the always-visible terminal marker control');
+assert.ok(!/(?:^|})\s*#chainMarkerCard\s*\{\s*display:none !important;\s*\}/m.test(css), 'MUSE must preserve the original marker panel layout while adding the always-visible terminal marker control');
 assert.ok(/<div id="museTerminalPrivateContent"[^>]*\shidden(?:\s|>)/.test(html), 'private note content must start masked regardless of HTML attribute order');
 assert.ok(board.includes('UI.renderMuseTopTerminal(room, me, rd)'), 'board render must refresh terminal from current room state');
 assert.ok(!board.includes(String.fromCharCode(92) + 'n    if (UI.renderMuseTopTerminal)'), 'board integration must contain a real line break, not an escaped newline token');
