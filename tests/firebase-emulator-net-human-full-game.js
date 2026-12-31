@@ -63,6 +63,15 @@ async function signInSeat(auth, identity, password) {
   // its private receipt/Seat/UID documents under Rules.
   await activeUser.getIdToken(true);
   GD.Net.setMyId(identity.playerId);
+  // This single-process integration test switches eight Auth users through one
+  // Net instance. Each switched user must execute the same trusted post-join
+  // Seat/UID refresh that a separate real browser performs after Net.join.
+  const activeRoom = GD.Net.room();
+  assert.ok(activeRoom, 'the shared Net client must still be attached to the test room');
+  assert.equal(await GD.RoomSecurity.afterJoin(activeRoom), true,
+    'each switched Auth user must complete the production trusted Seat/UID afterJoin flow');
+  assert.equal(GD.RoomSecurity.hasAuthority(activeRoom), true,
+    'each active human voter must hold a freshly verified own-seat binding before Net vote submission');
 }
 
 function waitForAuthUser(auth, previousUid = '') {
