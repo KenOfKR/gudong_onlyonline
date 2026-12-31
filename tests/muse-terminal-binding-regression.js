@@ -15,8 +15,10 @@ function element(id) {
     dispatch(type,target=this) {
       for (const handler of this.listeners[type] || []) handler({target, preventDefault(){}, stopPropagation(){}});
     },
-    setAttribute(name,value){this[name]=value;},
-    closest(selector){return selector.includes('muse-marker-pick') && this.dataset.museMarkerPick !== undefined ? this : selector.includes('muse-seat') && this.dataset.museSeat !== undefined ? this : null;}
+    attrs:{},
+    setAttribute(name,value){this.attrs[name]=value;},
+    getAttribute(name){return Object.prototype.hasOwnProperty.call(this.attrs,name)?this.attrs[name]:null;},
+    closest(selector){return selector.includes('muse-marker-pick') && this.dataset.museMarkerPick !== undefined ? this : selector.includes('muse-seat') && this.dataset.museSeat !== undefined ? this : selector.includes('data-muse-event-note') && this.attrs['data-muse-event-note'] !== undefined ? this : null;}
   };
 }
 
@@ -34,20 +36,28 @@ const r3Panel = element('museR3Checklist');
 const gateStatus = element('museR3GateStatus');
 const identifications = element('museTerminalIdentifications');
 const scoreNode = element('museTerminalScore');
+const spectatorNode = element('museTerminalSpectators');
+const seatActionsNode = element('museTerminalSeatActions');
+const privateFactsNode = element('museTerminalPrivateFacts');
+const eventLogNode = element('museTerminalEvents');
+const eventNote = element('eventNote');
+eventNote.attrs['data-muse-event-note']='r1:speech:p1';
+eventNote.attrs['data-muse-event-round']='1';
 const markerPick = element('markerPick'); markerPick.dataset.museMarkerPick='⭕';
 const seatTarget = element('seatTarget'); seatTarget.dataset.museSeat='p2';
-const elements = {museTerminalTop:root,museSpeechPreview:preview,museSpeechSend:send,museSpeechParsePreview:previewText,museTerminalMarkerStatus:markerStatus,museTerminalHandoff:handoff,museR3Checklist:r3Panel,museR3GateStatus:gateStatus,museTerminalIdentifications:identifications,museTerminalScore:scoreNode};
-const room = {roomId:'4536',gameId:'g1',status:'discussion',currentSpeakerId:'p2',players:[]};
+const elements = {museTerminalTop:root,museSpeechPreview:preview,museSpeechSend:send,museSpeechParsePreview:previewText,museTerminalMarkerStatus:markerStatus,museTerminalHandoff:handoff,museR3Checklist:r3Panel,museR3GateStatus:gateStatus,museTerminalIdentifications:identifications,museTerminalScore:scoreNode,museTerminalSpectators:spectatorNode,museTerminalSeatActions:seatActionsNode,museTerminalPrivateFacts:privateFactsNode,museTerminalEvents:eventLogNode};
+const room = {roomId:'4536',gameId:'g1',status:'discussion',currentSpeakerId:'p2',players:[{id:'p1',name:'甲',seatIndex:0,role:'方震',authUid:'uid-1'}],spectators:[{id:'spec-2',uid:'uid-2',name:'大原所長'},{id:'spec-3',uid:'uid-2',name:'大原所長重複'}]};
 const me = {id:'p1',name:'甲',seatIndex:0};
 const view = {
-  seats:[{id:'p1',seat:1,name:'甲',away:false,bot:false},{id:'p2',seat:2,name:'乙',away:false,bot:false}],
-  beasts:[],speeches:[],results:null
+  seats:[{id:'p1',seat:1,name:'甲',away:false,bot:false,vacant:false},{id:'p2',seat:2,name:'乙',away:false,bot:false,vacant:false}],
+  beasts:[],speeches:[],results:null,spectators:[{id:'spec-2',name:'大原所長'}],timeline:[{round:1,events:[{id:'r1:start',actor:'系統',action:'回合開始',seen:'獸首公開：虎'},{id:'r1:speech:p1',actor:'甲',action:'公開陳詞',seen:'R1公開陳詞'}]},{round:2,events:[{id:'r2:start',actor:'系統',action:'回合開始',seen:'獸首公開：馬'}]},{round:3,events:[{id:'r3:start',actor:'系統',action:'回合開始',seen:'獸首公開：羊'}]}]
 };
 const store = new Map();
 root.querySelectorAll = selector => selector === '[data-muse-marker-pick]' ? [markerPick] : [];
 const GD = {
   CONFIG:{VERSION:'10.12.4'},
   Net:{myId:'p1',room:()=>room,mode:()=> 'online'},
+   RoomSecurity:{isCoordinator:()=>false},
   UI:{
     byId:id=>elements[id] || null,
     html:(id,value)=>{if(elements[id])elements[id].innerHTML=value;},text:(id,value)=>{if(elements[id])elements[id].textContent=value;},me:()=>me
@@ -66,6 +76,11 @@ assert.equal(document.title,'古董局中局 v10.12.4｜MUSE 終端','MUSE mode 
 assert.equal((preview.listeners.click || []).length,1,'preview handler must be bound exactly once across repeated renders');
 assert.equal((send.listeners.click || []).length,1,'send handler must be bound exactly once across repeated renders');
 assert.equal(send.disabled,true,'send must be disabled until the dedicated MUSE speech module is available');
+assert.match(spectatorNode.textContent,/觀戰者（去重後 1）：大原所長/,'MUSE terminal must display each spectator once and not duplicate a seated identity');
+assert.match(seatActionsNode.innerHTML,/data-muse-host-claim/,'a seated MUSE player must have an explicit host succession action');
+assert.match(privateFactsNode.textContent,/你的身分：方震/,'MUSE identity is available inside the private panel for manual reveal');
+assert.match(eventLogNode.innerHTML,/R1.*公開事件.*R2.*公開事件.*R3.*公開事件/s,'terminal must render all three round event units');
+
 let submits=0, previews=0;
 send.dispatch('click');
 assert.equal(submits,0,'missing MUSE module must not send or fall back to human speech');
@@ -85,6 +100,10 @@ assert.equal(markerStatus.textContent,'已選標記：⭕；請點選上方八�
 root.dispatch('click',seatTarget);
 const markerKey='gudong:muse-terminal-markers:v1:4536:g1:p1';
 assert.equal(store.get(markerKey).p2,'⭕','clicking a seat after selecting a marker must store a local per-viewer mark');
+eventNote.value='我懷疑這一步需要再核對。';
+root.dispatch('input',eventNote);
+assert.equal(store.get('gudong:muse-terminal-events:v1:4536:g1:p1:1:r1:speech:p1'),'我懷疑這一步需要再核對。','thought/action notes must be stored only in the local per-viewer store');
+
 room.status='playing'; room.currentTurnPlayerId='p1';
 window.GD.UI.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{p1:{step:'c'}}});
 assert.match(handoff.innerHTML,/data-act="pass"/,'handoff must be a separate action button, not part of marker selection');
