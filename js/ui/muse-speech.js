@@ -28,9 +28,11 @@
     }));
   }
   function scan(text, room, me, frameValid) {
+    const round = room && GD.U && GD.U.curRound(room);
     return Contract.scanSpeech({
       ownTurn:!!(room && me && room.status === 'discussion' && String(room.currentSpeakerId || '') === String(me.id)),
       frameValid, text, privateTerms:privateTerms(me),
+      beastNames:(round && Array.isArray(round.beasts) ? round.beasts : []).map(beast => String(beast && beast.name || '')).filter(Boolean),
       resultMismatch:resultMismatch(text,room,me), identityReveal:false, contradiction:false
     });
   }
