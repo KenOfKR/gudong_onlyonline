@@ -18,7 +18,7 @@ function element(id) {
     attrs:{},
     setAttribute(name,value){this.attrs[name]=value;},
     getAttribute(name){return Object.prototype.hasOwnProperty.call(this.attrs,name)?this.attrs[name]:null;},
-    closest(selector){return selector.includes('muse-marker-pick') && this.dataset.museMarkerPick !== undefined ? this : selector.includes('muse-seat') && this.dataset.museSeat !== undefined ? this : selector.includes('data-muse-event-note') && this.attrs['data-muse-event-note'] !== undefined ? this : null;}
+    closest(selector){return selector.includes('muse-marker-pick') && this.dataset.museMarkerPick !== undefined ? this : selector.includes('muse-seat') && this.dataset.museSeat !== undefined ? this : selector.includes('data-muse-event-note') && this.attrs['data-muse-event-note'] !== undefined ? this : selector.includes('data-muse-seat-request') && this.attrs['data-muse-seat-request'] !== undefined ? this : null;}
   };
 }
 
@@ -68,7 +68,9 @@ const GD = {
   store:{get:(key,fallback)=>store.has(key)?store.get(key):fallback,set:(key,value)=>store.set(key,value)}
 };
 let museMode = true;
-const document = {body:{classList:{contains:name=>name==='muse-mode' && museMode}},documentElement:{dataset:{humanTitle:'Human Title'}},title:'Human Title',activeElement:null};
+let existingSeatRequestClicks=0;
+const existingSeatRequest={getAttribute:name=>name==='data-seat-request-id'?'vacant-3':null,click(){existingSeatRequestClicks++;}};
+const document = {body:{classList:{contains:name=>name==='muse-mode' && museMode}},documentElement:{dataset:{humanTitle:'Human Title'}},title:'Human Title',activeElement:null,querySelectorAll:selector=>selector==='.gd-seat-request-btn'?[existingSeatRequest]:[]};
 const window = {GD};
 vm.runInNewContext(terminalSource,{window,document,setInterval:()=>1,clearInterval(){}});
 for (let i=0;i<5;i++) window.GD.UI.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{}});
@@ -103,6 +105,16 @@ assert.equal(store.get(markerKey).p2,'⭕','clicking a seat after selecting a ma
 eventNote.value='我懷疑這一步需要再核對。';
 root.dispatch('input',eventNote);
 assert.equal(store.get('gudong:muse-terminal-events:v1:4536:g1:p1:1:r1:speech:p1'),'我懷疑這一步需要再核對。','thought/action notes must be stored only in the local per-viewer store');
+me.seatIndex=null;
+room.status='voting';
+view.seats.push({id:'vacant-3',seat:3,name:'',vacant:true,away:false,bot:false});
+window.GD.UI.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{}});
+assert.match(seatActionsNode.innerHTML,/data-muse-seat-request="vacant-3"/,'a MUSE spectator must see the vacant-seat request control');
+const requestButton=element('museSeatRequest');
+requestButton.attrs['data-muse-seat-request']='vacant-3';
+root.dispatch('click',requestButton);
+assert.equal(existingSeatRequestClicks,1,'MUSE seat request must delegate to the existing trusted seat-takeover handler');
+
 
 room.status='playing'; room.currentTurnPlayerId='p1';
 window.GD.UI.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{p1:{step:'c'}}});
