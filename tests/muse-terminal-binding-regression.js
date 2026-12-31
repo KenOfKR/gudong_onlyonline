@@ -40,13 +40,20 @@ const scoreNode = element('museTerminalScore');
 const spectatorNode = element('museTerminalSpectators');
 const seatActionsNode = element('museTerminalSeatActions');
 const privateFactsNode = element('museTerminalPrivateFacts');
+const privateContentNode = element('museTerminalPrivateContent'); privateContentNode.hidden=true;
+const privateToggleNode = element('museTerminalPrivateToggle'); privateToggleNode.attrs['data-muse-terminal-private']='';
 const eventLogNode = element('museTerminalEvents');
 const eventNote = element('eventNote');
 eventNote.attrs['data-muse-event-note']='r1:speech:p1';
 eventNote.attrs['data-muse-event-round']='1';
 const markerPick = element('markerPick'); markerPick.dataset.museMarkerPick='⭕';
 const seatTarget = element('seatTarget'); seatTarget.dataset.museSeat='p2';
-const elements = {museTerminalTop:root,museSpeechPreview:preview,museSpeechSend:send,museSpeechParsePreview:previewText,museTerminalMarkerStatus:markerStatus,museTerminalHandoff:handoff,museR3Checklist:r3Panel,museR3GateStatus:gateStatus,museTerminalIdentifications:identifications,museTerminalScore:scoreNode,museTerminalSpectators:spectatorNode,museTerminalSeatActions:seatActionsNode,museTerminalPrivateFacts:privateFactsNode,museTerminalEvents:eventLogNode};
+const elements = {museTerminalTop:root,museSpeechPreview:preview,museSpeechSend:send,museSpeechParsePreview:previewText,museTerminalMarkerStatus:markerStatus,museTerminalHandoff:handoff,museR3Checklist:r3Panel,museR3GateStatus:gateStatus,museTerminalIdentifications:identifications,museTerminalScore:scoreNode,museTerminalSpectators:spectatorNode,museTerminalSeatActions:seatActionsNode,museTerminalPrivateFacts:privateFactsNode,museTerminalPrivateContent:privateContentNode,museTerminalEvents:eventLogNode};
+const quickRoot=element('quick');
+const makeQuick=(arg,label='')=>{const button=element('quick-'+String(arg||label));button.attrs['data-act']='quick';button.attrs['data-arg']=arg;button.textContent=label;return button;};
+const quickButtons=[makeQuick('我被偷襲，'),makeQuick('裸報真假'),makeQuick('危險','危險'),makeQuick('【老朝奉】真，'),makeQuick('號召大家投','號召大家投')];
+quickRoot.querySelectorAll=selector=>selector==='[data-act="quick"]'?quickButtons.filter(button=>button.getAttribute('data-act')==='quick'):[];
+elements.quick=quickRoot;
 const room = {roomId:'4536',gameId:'g1',status:'discussion',currentSpeakerId:'p2',players:[{id:'p1',name:'甲',seatIndex:0,role:'方震',authUid:'uid-1'}],spectators:[{id:'spec-2',uid:'uid-2',name:'大原所長'},{id:'spec-3',uid:'uid-2',name:'大原所長重複'}]};
 const me = {id:'p1',name:'甲',seatIndex:0};
 const view = {
@@ -73,7 +80,7 @@ let coordinator = false;
 let existingSeatRequestClicks=0;
 let seatReviewCalls=[];
 const existingSeatRequest={getAttribute:name=>name==='data-seat-request-id'?'vacant-3':null,click(){existingSeatRequestClicks++;}};
-const document = {body:{classList:{contains:name=>name==='muse-mode' && museMode}},documentElement:{dataset:{humanTitle:'Human Title'}},title:'Human Title',activeElement:null,listeners:{},addEventListener(type,handler,capture){(this.listeners[type] ||= []).push({handler,capture});},querySelectorAll:selector=>selector==='.gd-seat-request-btn'?[existingSeatRequest]:[]};
+const document = {body:{classList:{contains:name=>name==='muse-mode' && museMode}},documentElement:{dataset:{humanTitle:'Human Title'}},title:'Human Title',activeElement:null,listeners:{},addEventListener(type,handler,capture){(this.listeners[type] ||= []).push({handler,capture});},querySelector:selector=>selector==='[data-muse-terminal-private]'?privateToggleNode:null,querySelectorAll:selector=>selector==='.gd-seat-request-btn'?[existingSeatRequest]:[]};
 const window = {GD};
 vm.runInNewContext(terminalSource,{window,document,setInterval:()=>1,clearInterval(){}});
 for (let i=0;i<5;i++) window.GD.UI.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{}});
@@ -85,6 +92,11 @@ assert.equal(send.disabled,true,'send must be disabled until the dedicated MUSE 
 assert.match(spectatorNode.textContent,/觀戰者（去重後 1）：大原所長/,'MUSE terminal must display each spectator once and not duplicate a seated identity');
 assert.match(seatActionsNode.innerHTML,/data-muse-host-claim/,'a seated MUSE player must have an explicit host succession action');
 assert.match(privateFactsNode.textContent,/你的身分：方震/,'MUSE identity is available inside the private panel for manual reveal');
+assert.equal(privateContentNode.hidden,true,'private identity content must start masked in the live terminal');
+privateContentNode.hidden=false; privateToggleNode.setAttribute('aria-expanded','true');
+window.GD.UI.maskMuseTerminalPrivate();
+assert.equal(privateContentNode.hidden,true,'the explicit mask operation must close an already revealed identity panel');
+assert.equal(privateToggleNode.getAttribute('aria-expanded'),'false','masking must reset the private toggle accessibility state');
 assert.match(eventLogNode.innerHTML,/R1.*公開事件.*R2.*公開事件.*R3.*公開事件/s,'terminal must render all three round event units');
 
 let submits=0, previews=0;
@@ -142,14 +154,33 @@ room.players=room.players.filter(player=>player.id!=='vacant-3');
 me.seatIndex=null;
 coordinator=false;
 
-const dangerousQuick=element('dangerousQuick');
-dangerousQuick.attrs['data-act']='quick';
-dangerousQuick.attrs['data-arg']='我被偷襲，';
+for (const phrase of ['我被偷襲','裸報真假','危險','【老朝奉】真']) {
+  const button=quickButtons.find(item=>String(item.getAttribute('data-arg')||'').includes(phrase));
+  assert.ok(button,'hard scan fixture must include dangerous phrase '+phrase);
+  assert.equal(button.hidden,true,'MUSE render must hide dangerous phrase '+phrase);
+  assert.equal(button.disabled,true,'MUSE render must disable dangerous phrase '+phrase);
+  assert.equal(button.getAttribute('data-act'),null,'MUSE render must remove the action binding for '+phrase);
+}
+const safeQuick=quickButtons.find(item=>item.getAttribute('data-arg')==='號召大家投');
+assert.equal(safeQuick.hidden,undefined,'safe quick phrases must remain available in MUSE mode');
+const lateQuick=makeQuick('我被偷襲');
+quickButtons.push(lateQuick);
+window.GD.UI.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{}});
+assert.equal(lateQuick.getAttribute('data-act'),null,'a dangerous quick inserted after initial render must be removed on the next render');
 let blockedQuick=false;
-document.listeners.click[0].handler({target:dangerousQuick,preventDefault(){blockedQuick=true;},stopPropagation(){},stopImmediatePropagation(){blockedQuick=true;}});
-assert.equal(blockedQuick,true,'MUSE capture guard must stop dangerous quick phrases before shared click handlers');
-assert.equal(dangerousQuick.hidden,true,'dangerous quick phrase must be hidden and disabled in MUSE mode');
-assert.equal(dangerousQuick.getAttribute('data-act'),null,'dangerous quick phrase must lose its shared action binding');
+const captureGuard=document.listeners.click[0].handler;
+const dynamicallyInserted=makeQuick('危險');
+captureGuard({target:dynamicallyInserted,preventDefault(){blockedQuick=true;},stopPropagation(){},stopImmediatePropagation(){blockedQuick=true;}});
+assert.equal(blockedQuick,true,'MUSE capture guard must stop every dangerous quick path before shared click handlers');
+assert.equal(dynamicallyInserted.hidden,true,'dynamically inserted dangerous quick must be hidden by the capture guard');
+assert.equal(dynamicallyInserted.getAttribute('data-act'),null,'dynamically inserted dangerous quick must lose its action binding');
+museMode=false;
+const humanQuick=makeQuick('我被偷襲');
+let humanBlocked=false;
+captureGuard({target:humanQuick,preventDefault(){humanBlocked=true;},stopPropagation(){humanBlocked=true;},stopImmediatePropagation(){humanBlocked=true;}});
+assert.equal(humanBlocked,false,'MUSE quick guard must be inert in human mode');
+assert.equal(humanQuick.getAttribute('data-act'),'quick','human quick action must remain untouched');
+museMode=true;
 
 
 
@@ -163,13 +194,19 @@ gateStatus.dataset.blocked='1';
 window.GD.UI.renderMuseTopTerminal(room,me,{roundNum:3,turnLogs:{}});
 assert.equal(gateStatus.textContent,'缺項：盤1-R1 真偽、盤1-R2 真偽','R3 missing-field rejection must persist across subsequent terminal renders');
 assert.equal(r3Panel.hidden,false,'R3 checklist must remain visible throughout round-three voting');
+room.roomId='4537'; privateContentNode.hidden=false; privateToggleNode.setAttribute('aria-expanded','true');
+window.GD.UI.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{}});
+assert.equal(privateContentNode.hidden,true,'changing room scope must re-mask private identity before rendering the new room');
+room.roomId='4536';
 room.status='gameover';room.gameOver={totalScore:7};
 view.identifications=[{voterName:'玩家甲',targetName:'老朝奉',targetRole:'老朝奉'}];
 window.GD.UI.renderMuseTopTerminal(room,me,{roundNum:3,turnLogs:{}});
 assert.match(identifications.innerHTML,/玩家甲.*老朝奉/,'gameover terminal must show public final identification');
 assert.match(scoreNode.textContent,/總分 7 分.*6 分門檻：已達成/,'gameover terminal must show total score and the six-point threshold');
+privateContentNode.hidden=false; privateToggleNode.setAttribute('aria-expanded','true');
 museMode = false;
 window.GD.UI.renderMuseTopTerminal(room,me,{roundNum:3,turnLogs:{}});
+assert.equal(privateContentNode.hidden,true,'leaving MUSE mode must mask private identity even when the board is re-rendered');
 assert.equal(document.title,'Human Title','leaving MUSE mode must restore the original human page title');
 
 
