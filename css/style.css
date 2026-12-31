@@ -1415,3 +1415,80 @@ body.muse-mode #museR3GateStatus[data-blocked="1"] { display:block; padding:5px 
   body.muse-mode .muse-terminal-seat-list li { min-height:18px; font-size:10px; }
   body.muse-mode .muse-terminal-speech-cell textarea { min-height:28px; }
 }
+
+/* v10.12.4 MUSE live-test follow-up: privacy, spectator dedupe and local event units. */
+body.muse-mode #quick [data-arg^="我被偷襲"],
+body.muse-mode #quick [data-arg$="】真，"],
+body.muse-mode #quick [data-arg$="】假，"] {
+  display:none !important;
+}
+body.muse-mode .muse-terminal-spectators,
+body.muse-mode .muse-terminal-seat-actions {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:5px;
+  margin-top:6px;
+  padding:6px 7px;
+  border:1px solid rgba(142,244,228,.25);
+  border-radius:6px;
+  color:#b9d8df;
+  background:rgba(4,18,30,.55);
+  font-size:11px;
+}
+body.muse-mode .muse-terminal-timeline {
+  margin-top:7px;
+  border:1px solid rgba(142,244,228,.25);
+  border-radius:7px;
+  background:rgba(4,18,30,.48);
+}
+body.muse-mode .muse-terminal-timeline > summary {
+  padding:7px 9px;
+  color:#9ef2e6;
+  font-weight:900;
+  cursor:pointer;
+}
+body.muse-mode .muse-terminal-event-round {
+  margin:5px;
+  padding:5px;
+  border-top:1px solid rgba(142,244,228,.2);
+}
+body.muse-mode .muse-terminal-event-round h4 {
+  margin:3px 0 6px;
+  color:#f7d88b;
+  font-size:12px;
+}
+body.muse-mode .muse-terminal-event-unit {
+  margin:5px 0;
+  padding:6px;
+  border:1px solid rgba(142,244,228,.16);
+  border-radius:5px;
+  background:rgba(0,0,0,.18);
+  font-size:11px;
+}
+body.muse-mode .muse-terminal-event-unit p {
+  margin:3px 0;
+  overflow-wrap:anywhere;
+}
+body.muse-mode .muse-terminal-event-unit p span {
+  color:#8ee4d8;
+  font-weight:900;
+}
+body.muse-mode .muse-terminal-event-unit label {
+  display:block;
+  margin-top:5px;
+  color:#9ef2e6;
+  font-size:10px;
+}
+body.muse-mode .muse-terminal-event-unit textarea {
+  display:block;
+  width:100%;
+  min-height:34px;
+  margin-top:3px;
+  padding:5px;
+  color:#e7f7f8;
+  border:1px solid rgba(142,244,228,.28);
+  border-radius:4px;
+  background:rgba(0,0,0,.28);
+  font:inherit;
+}
