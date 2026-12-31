@@ -434,8 +434,37 @@ async function main() {
       assert.equal(roundRetry && roundRetry.ok, true,
         'trusted coordinator must seal and finalize the eight immutable round receipts; result=' + JSON.stringify(roundRetry));
 
-      const settledRound = GD.U.curRound(GD.Net.room());
-      assert.ok(settledRound.voteResults, 'eight persisted human ballots must settle the beast vote');
+      // retryVoteSettlement reports that the trusted seal/finalize pipeline was
+      // queued; its Firestore transaction and room subscription complete
+      // asynchronously. Wait for the persisted result and then for Net to
+      // observe that same settled round before asserting or advancing.
+      let persistedSettledRound = null;
+      let observedSettledRound = null;
+      const settlementDeadline = Date.now() + 20000;
+      while (Date.now() < settlementDeadline) {
+        const snapshot = await roomRef.get();
+        const persistedRoom = snapshot.exists ? snapshot.data() || {} : {};
+        const persistedRound = persistedRoom.rounds && persistedRoom.rounds[persistedRoom.currentRoundIdx];
+        if (persistedRound && persistedRound.voteResults &&
+            persistedRound.votePhaseAudit && persistedRound.votePhaseAudit.status === 'tallied' &&
+            Object.keys(persistedRound.votes || {}).length === 8) {
+          persistedSettledRound = persistedRound;
+          const latestRound = GD.U.curRound(GD.Net.room());
+          if (latestRound && latestRound.voteResults &&
+              latestRound.votePhaseAudit && latestRound.votePhaseAudit.status === 'tallied' &&
+              Object.keys(latestRound.votes || {}).length === 8) {
+            observedSettledRound = latestRound;
+            break;
+          }
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      assert.ok(persistedSettledRound,
+        'trusted seal pipeline must persist the eight-ballot beast result; persisted=' +
+        JSON.stringify(persistedSettledRound));
+      assert.ok(observedSettledRound,
+        'Net subscription must observe the persisted eight-ballot beast result before advancing');
+      const settledRound = observedSettledRound;
       assert.equal(Object.keys(settledRound.votes).length, 8);
       assert.equal(settledRound.votePhaseAudit.status, 'tallied');
       assert.equal(await GD.Net.act(draft => GD.Engine.advance(draft)), true,
