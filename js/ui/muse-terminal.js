@@ -14,7 +14,7 @@
   const museTitle = () => `古董局中局 v${GD.CONFIG.VERSION}｜MUSE 終端`;
   const esc = value => U.esc(String(value == null ? '' : value));
   const currentFrame = () => String(frame);
-  const phaseLabel = status => ({waiting:'等待入座',playing:'獸首查驗／暗技',discussion:'公開陳詞',voting:'獸首投票',person_voting:'終局鑑人',gameover:'結算覆盤'})[status] || '未知階段';
+  const phaseLabel = status => ({waiting:'等待入座',playing:'查驗／暗技',discussion:'陳詞',voting:'投票',person_voting:'鑑人',gameover:'結算'})[status] || '未知階段';
   const getTurnId = room => room.status === 'playing' ? room.currentTurnPlayerId : room.status === 'discussion' ? room.currentSpeakerId : '';
   const safePublicClaims = view => Array.isArray(view && view.speeches) ? view.speeches.flatMap(speech =>
     (speech.claims || []).map(claim => ({speaker:speech.speakerName || '玩家', beast:claim.beast, claim:claim.claim}))
@@ -64,7 +64,16 @@
     const round = rd && rd.roundNum ? 'R' + rd.roundNum + '/3' : '等待首回合';
     const connection = Net.mode() === 'online' ? 'ONLINE' : 'LOCAL';
     const screen = 'F' + currentFrame();
-    const turnText = turnPlayer ? '#' + Number(turnPlayer.seat) + ' ' + (turnPlayer.name || '未命名') : room.status === 'voting' || room.status === 'person_voting' ? '全員提交中' : room.status === 'waiting' ? '等待開局' : '尚未指定';
+    const activeSeatCount = view.seats.filter(player => player.id && !player.bot && !player.away && !player.vacant).length;
+    const progress = room.voteProgress || {};
+    const expectedProgressPhase = room.status === 'voting' ? 'beast' : 'person';
+    const progressMatches = String(progress.gameId || '') === String(room.gameId || '') && progress.phase === expectedProgressPhase;
+    const pendingCount = progressMatches ? Math.max(0, Number(progress.pendingCount) || 0) : null;
+    const turnText = turnPlayer ? '#' + Number(turnPlayer.seat) + ' ' + (turnPlayer.name || '未命名')
+      : room.status === 'voting' ? (pendingCount == null ? '等待取得獸首票提交進度' : '等待 ' + pendingCount + ' 位玩家提交獸首票')
+      : room.status === 'person_voting' ? (pendingCount == null ? '等待取得終局指認進度' : '等待 ' + pendingCount + ' 位玩家提交終局指認')
+      : room.status === 'waiting' ? (activeSeatCount < 8 ? '等待真人入座：' + activeSeatCount + '/8' : '等待房主啟動')
+      : room.status === 'gameover' ? '本局已結束' : '尚未指定操作人';
     root.classList.toggle('is-my-turn', mine);
     if (mine && !titleTimer) {
       titleTimer = setInterval(() => {
