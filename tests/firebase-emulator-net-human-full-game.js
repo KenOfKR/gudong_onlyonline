@@ -310,6 +310,37 @@ async function main() {
       // reuses one Net instance while switching Auth UIDs, so explicitly return
       // to the trusted host and run the same production settlement retry.
       await signInSeat(auth, host, password);
+      // The harness switches eight UIDs through one Auth/Net instance, unlike
+      // production where the coordinator remains a separate authenticated client.
+      // Re-enter as the host so Net.join reattaches the coordinator-only marker
+      // subscription; the production listener must publish aggregate progress
+      // from the eight real commitment documents before settlement is retried.
+      const coordinatorRoom = await GD.Net.join({
+        code: roomCode,
+        name: '真人測試1',
+        asMode: 'online',
+        fillBots: false,
+        requireExistingRoom: true
+      });
+      assert.equal(coordinatorRoom.roomId, roomCode,
+        'host reconnect must restore the production coordinator room subscription');
+      let publishedProgress = null;
+      for (let attempt = 0; attempt < 60; attempt++) {
+        const latest = GD.Net.room();
+        const progress = latest && latest.voteProgress;
+        if (progress && progress.phase === 'beast' &&
+            Number(progress.roundNum) === round &&
+            Number(progress.submittedCount) === 8 &&
+            Number(progress.totalCount) === 8 &&
+            Number(progress.pendingCount) === 0) {
+          publishedProgress = progress;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      assert.ok(publishedProgress,
+        'coordinator subscription must publish eight committed human ballots before settlement; progress=' +
+        JSON.stringify(GD.Net.room() && GD.Net.room().voteProgress || null));
       const roundRetry = await GD.Net.retryVoteSettlement('beast');
       if (!roundRetry || !roundRetry.ok) {
         // Failure-only diagnostics use the Emulator's rules-disabled fixture
