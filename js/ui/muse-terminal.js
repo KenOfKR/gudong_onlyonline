@@ -328,6 +328,20 @@
         event.preventDefault();
         return;
       }
+      const seatApprove = event.target.closest('[data-muse-seat-approve]');
+      const seatReject = event.target.closest('[data-muse-seat-reject]');
+      if (seatApprove || seatReject) {
+        const control = seatApprove || seatReject;
+        const seatId = String(control.getAttribute(seatApprove ? 'data-muse-seat-approve' : 'data-muse-seat-reject') || '');
+        const requestId = String(control.getAttribute('data-muse-seat-request-id') || '');
+        if (typeof UI.reviewMuseSeatTakeover === 'function') {
+          UI.reviewMuseSeatTakeover(!!seatApprove, seatId, requestId);
+        } else {
+          UI.toast('座位審核模組尚未就緒；未送出批准或拒絕。', 'warn');
+        }
+        event.preventDefault();
+        return;
+      }
       const hostClaim = event.target.closest('[data-muse-host-claim]');
       if (hostClaim) {
         const target = Array.from(document.querySelectorAll('[data-act="claim-host"]'))[0];
