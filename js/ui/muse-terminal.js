@@ -241,7 +241,8 @@
     root.dataset.bound = '1';
     // Capture-phase guard is a second line of defence if the shared quick
     // phrase panel is rebuilt after this terminal render.
-    if (document.documentElement.dataset.museQuickGuardBound !== '1') {
+    if (typeof document.addEventListener === 'function' &&
+        document.documentElement.dataset.museQuickGuardBound !== '1') {
       document.documentElement.dataset.museQuickGuardBound = '1';
       document.addEventListener('click', event => {
         if (!document.body.classList.contains('muse-mode')) return;
