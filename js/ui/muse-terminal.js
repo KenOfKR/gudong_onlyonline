@@ -189,12 +189,18 @@
         '<section class="muse-terminal-event-round"><h4>R' + esc(group.round) + '／公開事件</h4>' +
         (group.events || []).map(item => {
           const noteKey = noteKeyBase + String(group.round) + ':' + String(item.id || '');
-          const note = GD.store.get(noteKey, '') || '';
+          const localSeen = GD.store.get(noteKey + ':seen', item.seen || '無公開內容') || item.seen || '無公開內容';
+          const localThought = GD.store.get(noteKey + ':thought', '') || '';
+          const localAction = GD.store.get(noteKey + ':action', '') || '';
+          const field = (name, label, value, placeholder) =>
+            '<label>' + label + '<textarea rows="1" maxlength="500" data-muse-event-note="' + esc(item.id) +
+            '" data-muse-event-field="' + name + '" data-muse-event-round="' + esc(group.round) +
+            '" placeholder="' + esc(placeholder) + '">' + esc(value) + '</textarea></label>';
           return '<article class="muse-terminal-event-unit" data-event-id="' + esc(item.id) + '">' +
             '<b>' + esc(item.actor || '系統') + '／' + esc(item.action || '事件') + '</b>' +
-            '<p><span>看到：</span>' + esc(item.seen || '無公開內容') + '</p>' +
-            '<label>本機想法／下一步動作<textarea rows="1" maxlength="500" data-muse-event-note="' + esc(item.id) +
-            '" data-muse-event-round="' + esc(group.round) + '" placeholder="只存本機，不會傳給其他玩家。">' + esc(note) + '</textarea></label>' +
+            field('seen', '看到的', localSeen, '記錄當時實際看到的資訊；只存本機。') +
+            field('thought', '我的想法', localThought, '記錄你的推理；只存本機。') +
+            field('action', '我的動作', localAction, '記錄你採取或準備採取的動作；只存本機。') +
             '</article>';
         }).join('') + '</section>'
       ).join('') : '<p>尚無公開事件；三輪資料會依房間同步逐步補齊。</p>';
@@ -283,7 +289,8 @@
       if (!room) return;
       const key = 'gudong:muse-terminal-events:v1:' + String(room.roomId || 'local') + ':' +
         String(room.gameId || 'game') + ':' + String(viewer && viewer.id || Net.myId || '') + ':' +
-        String(field.getAttribute('data-muse-event-round') || '') + ':' + String(field.getAttribute('data-muse-event-note') || '');
+        String(field.getAttribute('data-muse-event-round') || '') + ':' + String(field.getAttribute('data-muse-event-note') || '') +
+        ':' + String(field.getAttribute('data-muse-event-field') || 'thought');
       GD.store.set(key, field.value);
     });
 
