@@ -754,7 +754,7 @@
 
   function renderMuseStatusBar(room, me, rd, isPlayer) {
     if (!document.body.classList.contains('muse-mode')) return;
-    const phaseNames = { waiting:'等待入座', playing:'獸首查驗／暗技', discussion:'公開陳詞', voting:'獸首投票', person_voting:'終局鑑人', gameover:'結算覆盤' };
+    const phaseNames = { waiting:'等待入座', playing:'查驗／暗技', discussion:'陳詞', voting:'投票', person_voting:'鑑人', gameover:'結算' };
     const phase = phaseNames[room.status] || '未知階段';
     const players = Array.isArray(room.players) ? room.players : [];
     const turnId = room.status === 'playing' ? room.currentTurnPlayerId : room.status === 'discussion' ? room.currentSpeakerId : '';
