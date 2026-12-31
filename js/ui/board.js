@@ -454,9 +454,9 @@
       }
       const application = {
         roomId: String(room.roomId), playerId: String(result.playerId),
-        requestId: String(result.requestId), state: 'pending',
-        muse: document.body.classList.contains('muse-mode')
+        requestId: String(result.requestId), state: 'pending'
       };
+      if (document.body.classList.contains('muse-mode')) application.muse = true;
       pendingSeatApplications.set(String(room.roomId) + '|' + String(result.playerId), application);
       GD.store.set(seatApplicationKey(room.roomId), application);
       saveSeatDecision(room.roomId, { status: 'pending', playerId: String(result.playerId),
@@ -795,7 +795,7 @@
     if (UI.renderGameOver) UI.renderGameOver(room, me);
     renderMuseStatusBar(room, me, rd, isPlayer);
     renderMuseTerminal(room, me, rd);
-    if (UI.renderMuseTopTerminal) UI.renderMuseTopTerminal(room, me, rd);
+    if (document.body.classList.contains('muse-mode') && UI.renderMuseTopTerminal) UI.renderMuseTopTerminal(room, me, rd);
   };
   GD.bus.on('room', () => UI.render());
 
