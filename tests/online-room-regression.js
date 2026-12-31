@@ -313,7 +313,7 @@ assert.match(net, /catch \(error\) \{\s*room = null;\s*throw error;/,
 const joinErrorHandler = body(home, '    } catch (e) {', '    } finally {');
 assert.match(joinErrorHandler, /const raw = String\(e && \(e\.message \|\| e\.code\) \|\| e \|\| '未知錯誤'\)/,
   'the join UI must preserve the original exception message/code before categorizing it');
-assert.match(joinErrorHandler, /MUSE 加入失敗（\$\{category\}）：\$\{raw\}/,
+assert.match(joinErrorHandler, /MUSE \$\{source\}失敗（\$\{category\}）：\$\{raw\}/,
   'the MUSE join error notice must include the original error message');
 assert.match(joinErrorHandler, /UI\.toast\('加入失敗：' \+ raw/,
   'the human join error notice must include the original error message');
