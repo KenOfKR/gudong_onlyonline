@@ -179,7 +179,8 @@
     const privateTerms = Array.isArray(value.privateTerms) ? value.privateTerms : [];
     if (privateTerms.some(term => text(term) && body.includes(text(term)))) blockers.push('含有私密字句');
     if (/我\s*被\s*偷襲/.test(body)) blockers.push('不可直接宣稱「我被偷襲」；請改用可核對的公開描述');
-    const claimParts = body.split(/[。！？!?；;\n]+/).map(part => part.trim()).filter(Boolean);
+    const claimParts = body.split(/[。！？!?；;\n]+/).map(part => part.trim()).filter(Boolean)
+      .map(part => part.replace(/[，,。！？!?；;]+$/g, '').trim()).filter(Boolean);
     const beastNames = Array.isArray(value.beastNames) ? value.beastNames.map(text).filter(Boolean) : [];
     const bareTruthOnly = claimParts.length > 0 && claimParts.every(part =>
       /^【[^】]{1,24}】(?:真|假)$/.test(part) ||
