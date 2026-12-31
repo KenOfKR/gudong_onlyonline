@@ -127,7 +127,7 @@
       const seatRequestMarkup = coordinator && pendingSeatRequests.length
         ? '<b>空位接手申請：</b>' + pendingSeatRequests.map(item =>
           '<span class="muse-terminal-seat-review">' + esc(item.request.displayName || item.request.name || item.request.playerId || '觀戰玩家') +
-          ' → #' + esc(item.seat.seatIndex + 1) + ' ' +
+          ' → #' + esc(Number(item.seat.seatIndex) + 1) + ' ' +
           '<button type="button" class="btn xs" data-muse-seat-approve="' + esc(item.seatId) +
           '" data-muse-seat-request-id="' + esc(item.request.requestId) + '">批准坐下</button>' +
           '<button type="button" class="btn xs red" data-muse-seat-reject="' + esc(item.seatId) +
