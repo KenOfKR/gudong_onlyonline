@@ -37,9 +37,18 @@
   function publicTimeline(room) {
     const players = Array.isArray(room && room.players) ? room.players : [];
     const rounds = Array.isArray(room && room.rounds) ? room.rounds : [];
-    return rounds.map((round, index) => {
+    // Always keep the full three-round review scaffold, including rounds that
+    // have not started or whose public snapshot has not arrived yet.
+    return Array.from({length:3}, (_, index) =>
+      rounds.find(item => item && Number(item.roundNum) === index + 1) || rounds[index] || null
+    ).map((round, index) => {
       const roundNum = Number(round && round.roundNum || index + 1);
       const events = [];
+      if (!round) {
+        events.push({id:'r' + roundNum + ':pending',kind:'pending',actor:'系統',
+          seen:'尚未取得本輪公開資料。',action:'等待本輪開始／資料同步'});
+        return {round:roundNum,events};
+      }
       const beasts = (round && Array.isArray(round.beasts) ? round.beasts : [])
         .map(beast => text(beast && beast.name).trim()).filter(Boolean);
       events.push({
