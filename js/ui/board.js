@@ -11,7 +11,6 @@
   const seatRequestCooldowns = new Map();
   const seatRequestInFlight = new Set();
   const pendingSeatApplications = new Map();
-  const seatActivationInFlight = new Set();
   const seatDecisionTimers = new Map();
   const seenHostTransferDecisions = new Set();
   const seatApplicationKey = roomId => `gudong:seat-application:v1:${String(roomId || '')}:${String(Net.localPlayerId ? Net.localPlayerId() : Net.myId || '')}`;
@@ -456,7 +455,6 @@
         roomId: String(room.roomId), playerId: String(result.playerId),
         requestId: String(result.requestId), state: 'pending'
       };
-      if (document.body.classList.contains('muse-mode')) application.muse = true;
       pendingSeatApplications.set(String(room.roomId) + '|' + String(result.playerId), application);
       GD.store.set(seatApplicationKey(room.roomId), application);
       saveSeatDecision(room.roomId, { status: 'pending', playerId: String(result.playerId),
@@ -510,43 +508,6 @@
         player && !player.isBot && player.seatStatus !== 'vacant' &&
         String(player.id || '') === application.playerId);
       if (approvedSeat) {
-        if (application.muse === true) {
-          const activationKey = String(updatedRoom.roomId) + '|' + String(application.playerId || '');
-          if (seatActivationInFlight.has(activationKey)) continue;
-          seatActivationInFlight.add(activationKey);
-          application.state = 'activating';
-          void (async () => {
-            const previousId = String(Net.myId || '');
-            try {
-              if (typeof Net.setMyId !== 'function' ||
-                  !GD.RoomSecurity || typeof GD.RoomSecurity.afterJoin !== 'function') {
-                throw new Error('MUSE 座位授權同步模組尚未就緒。');
-              }
-              // The Worker has atomically replaced the vacant seat and created
-              // the applicant UID binding. Switch this tab from observer ID to
-              // that server-issued player ID, then run the same server-backed
-              // Seat/UID verification used by a normal human join.
-              Net.setMyId(application.playerId);
-              await GD.RoomSecurity.afterJoin(updatedRoom);
-              application.state = 'approved';
-              pendingSeatApplications.delete(key);
-              GD.store.remove(seatApplicationKey(updatedRoom.roomId));
-              saveSeatDecision(updatedRoom.roomId, { status: 'approved', playerId: application.playerId,
-                message: '房主已批准你的接手申請，真人座位與 Firebase 授權均已確認。', retryAfterAt: 0 });
-              UI.render();
-              UI.toast('房主已批准；已取得真人座位並完成 Firebase 授權。', 'ok');
-            } catch (error) {
-              Net.setMyId(previousId);
-              application.state = 'pending';
-              console.error('[muse-seat-takeover] approved seat authorization failed', error);
-              UI.toast('房主已批准，但真人座位授權同步尚未完成；請重新整理房間，不要再次申請。', 'warn');
-            } finally {
-              seatActivationInFlight.delete(activationKey);
-            }
-          })();
-          continue;
-        }
-        // Preserve the existing human-mode notification path byte-for-byte.
         application.state = 'approved';
         pendingSeatApplications.delete(key);
         GD.store.remove(seatApplicationKey(updatedRoom.roomId));
