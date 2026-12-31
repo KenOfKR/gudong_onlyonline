@@ -112,18 +112,41 @@
       const activeWindow = ['playing','discussion','voting','person_voting'].includes(String(room.status || ''));
       const vacantSeats = view.seats.filter(player => player.vacant);
       const coordinator = !!(GD.RoomSecurity && typeof GD.RoomSecurity.isCoordinator === 'function' && GD.RoomSecurity.isCoordinator(room));
-      const request = room.hostTransferRequest && typeof room.hostTransferRequest === 'object' ? room.hostTransferRequest : null;
-      const canReview = coordinator && request && request.requestId && request.playerId && request.authUid;
+      const takeoverRequests = room.seatTakeoverRequests && typeof room.seatTakeoverRequests === 'object'
+        ? room.seatTakeoverRequests : {};
+      const pendingSeatRequests = Object.keys(takeoverRequests).map(seatId => ({
+        seatId,
+        request: takeoverRequests[seatId],
+        seat: (room.players || []).find(player => player && String(player.id || '') === String(seatId))
+      })).filter(item => item.seat && item.seat.seatStatus === 'vacant' &&
+        item.request && item.request.requestId && item.request.playerId);
+      const hostTransfer = room.hostTransferRequest && typeof room.hostTransferRequest === 'object'
+        ? room.hostTransferRequest : null;
+      const canReviewHostTransfer = coordinator && hostTransfer && hostTransfer.requestId &&
+        hostTransfer.playerId && hostTransfer.authUid;
+      const seatRequestMarkup = coordinator && pendingSeatRequests.length
+        ? '<b>空位接手申請：</b>' + pendingSeatRequests.map(item =>
+          '<span class="muse-terminal-seat-review">' + esc(item.request.displayName || item.request.name || item.request.playerId || '觀戰玩家') +
+          ' → #' + esc(item.seat.seatIndex + 1) + ' ' +
+          '<button type="button" class="btn xs" data-muse-seat-approve="' + esc(item.seatId) +
+          '" data-muse-seat-request-id="' + esc(item.request.requestId) + '">批准坐下</button>' +
+          '<button type="button" class="btn xs red" data-muse-seat-reject="' + esc(item.seatId) +
+          '" data-muse-seat-request-id="' + esc(item.request.requestId) + '">拒絕</button></span>'
+        ).join('')
+        : '';
+      const hostTransferMarkup = canReviewHostTransfer
+        ? '<b>房主權限移交：</b><button type="button" class="btn xs" data-muse-host-accept>同意接任</button><button type="button" class="btn xs red" data-muse-host-reject>拒絕接任</button>'
+        : '';
       if (Net.mode() !== 'online') {
         seatActions.textContent = '本機房不提供線上坐下／房主接任。';
+      } else if (coordinator && (pendingSeatRequests.length || canReviewHostTransfer)) {
+        seatActions.innerHTML = seatRequestMarkup + hostTransferMarkup;
       } else if (!isSeated && activeWindow && vacantSeats.length) {
         seatActions.innerHTML = '<b>觀戰／可申請空位：</b>' + vacantSeats.map(player =>
           '<button type="button" class="btn xs" data-muse-seat-request="' + esc(player.id) + '">申請坐下 #' + player.seat + ' ' + esc(player.name || '空位') + '</button>'
         ).join('');
       } else if (!isSeated && activeWindow) {
         seatActions.textContent = '目前是觀戰身分；沒有可申請的空位。原座位恢復或由房主釋出後，這裡會顯示坐下申請。';
-      } else if (isSeated && canReview) {
-        seatActions.innerHTML = '<b>房主接任申請：</b><button type="button" class="btn xs" data-muse-host-accept>同意接任</button><button type="button" class="btn xs red" data-muse-host-reject>拒絕接任</button>';
       } else if (isSeated && !coordinator) {
         seatActions.innerHTML = '<button type="button" class="btn xs gold" data-muse-host-claim>申請接任房主</button><span class="xs">原房主在線時須核准；逾時離線依 Worker 規則處理。</span>';
       } else if (isSeated) {
