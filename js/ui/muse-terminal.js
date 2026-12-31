@@ -25,8 +25,8 @@
     if (!quick || !quick.querySelectorAll) return;
     quick.querySelectorAll('[data-act="quick"]').forEach(button => {
       const phrase = String(button.getAttribute('data-arg') || '') + ' ' + String(button.textContent || '');
-      const dangerous = /我\\s*被\\s*偷襲|裸報|危險/i.test(phrase) ||
-        /^\\s*【[^】]{1,24}】(?:真|假)[，,。！？!?]*\\s*$/.test(String(button.getAttribute('data-arg') || ''));
+      const dangerous = /我\s*被\s*偷襲|裸報|危險/i.test(phrase) ||
+        /^\s*【[^】]{1,24}】(?:真|假)[，,。！？!?]*\s*$/.test(String(button.getAttribute('data-arg') || ''));
       if (!dangerous) return;
       button.hidden = true;
       button.disabled = true;
@@ -248,8 +248,8 @@
         const button = event.target && event.target.closest ? event.target.closest('#quick [data-act="quick"]') : null;
         if (!button) return;
         const phrase = String(button.getAttribute('data-arg') || '') + ' ' + String(button.textContent || '');
-        const dangerous = /我\\s*被\\s*偷襲|裸報|危險/i.test(phrase) ||
-          /^\\s*【[^】]{1,24}】(?:真|假)[，,。！？!?]*\\s*$/.test(String(button.getAttribute('data-arg') || ''));
+        const dangerous = /我\s*被\s*偷襲|裸報|危險/i.test(phrase) ||
+          /^\s*【[^】]{1,24}】(?:真|假)[，,。！？!?]*\s*$/.test(String(button.getAttribute('data-arg') || ''));
         if (!dangerous) return;
         event.preventDefault();
         event.stopPropagation();
