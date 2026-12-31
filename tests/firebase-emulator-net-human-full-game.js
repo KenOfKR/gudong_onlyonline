@@ -53,6 +53,10 @@ const GD = require('./harness')();
 GD.FIREBASE_CONFIG.projectId = projectId;
 GD.FIREBASE_CONFIG.authDomain = projectId + '.firebaseapp.com';
 
+// Match index.html production order: RoomSecurity is installed immediately
+// after Net and before online joins. The test invokes its real afterJoin path.
+require('../js/room-security.js');
+
 async function signInSeat(auth, identity, password) {
   await auth.signInWithEmailAndPassword(identity.email, password);
   const activeUser = auth.currentUser;
