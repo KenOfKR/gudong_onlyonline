@@ -485,6 +485,14 @@
     return handleSeatRequest(String(seatId || ''));
   };
 
+  UI.reviewMuseSeatTakeover = (approve, seatId, requestId) => {
+    if (!document.body.classList.contains('muse-mode')) {
+      UI.toast('MUSE 座位審核只能在 MUSE 模式使用。', 'warn');
+      return;
+    }
+    return handleSeatReview(!!approve, String(seatId || ''), String(requestId || ''));
+  };
+
   // The requester receives the result from the shared room snapshot,
   // even when another player is the one pressing Approve/Reject.
   GD.bus.on('room', updatedRoom => {
