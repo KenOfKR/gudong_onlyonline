@@ -717,6 +717,8 @@
   const applyMuseMode = enabled => {
     if (!document.documentElement.dataset.humanTitle) document.documentElement.dataset.humanTitle = document.title;
     document.title = enabled ? `古董局中局 v${GD.CONFIG.VERSION}｜MUSE 終端` : document.documentElement.dataset.humanTitle;
+    // Every mode transition starts with the MUSE private projection masked.
+    if (typeof UI.maskMuseTerminalPrivate === 'function') UI.maskMuseTerminalPrivate();
     document.body.classList.toggle('muse-mode', !!enabled);
     if (enabled) loadMuseSpeechModule();
     else setMuseLegacySpeechControlsBlocked(false);
