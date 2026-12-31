@@ -1288,7 +1288,7 @@ body.muse-mode #gdLyricsDetails > div {
 .muse-feature-guide-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
 .muse-feature-guide-list span { padding:5px 8px; color:#dffff9; background:#102a35; border:1px solid #287f80; border-radius:5px; font-weight:800; }
 .muse-panel-placeholder { padding:8px; color:#b8d8d2; border:1px dashed #429b94; background:rgba(6,25,35,.65); }
-#museConsole { display:none; }
+body:not(.muse-mode) #museConsole { display:none; }
 body.muse-mode #museConsole:not([hidden]) {
   display:block !important; position:relative !important; inset:auto !important;
   z-index:auto !important; width:100% !important; max-width:none !important;
