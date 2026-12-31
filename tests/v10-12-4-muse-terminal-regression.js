@@ -77,6 +77,8 @@ assert.ok(css.includes('body.muse-mode .muse-speech-composer'), 'four-step compo
 assert.ok(speech.includes('Contract.maskPrivateText(String(input.value || \'\'),privateTerms(me))') && speech.includes('input.value=masked'), 'MUSE public subtitle must mask known private words before publication');
 assert.ok(speech.includes("document.addEventListener('click',capture,true)") && speech.includes("if (target.id === 'publicSubtitleBtn')") && speech.includes('input.value=masked'), 'MUSE subtitle masking must run in capture phase before the existing submit handler');
 assert.ok(speech.includes('function resultMismatch') && speech.includes('resultMismatch:resultMismatch(text,room,me)'), 'MUSE speech must compare public claims against the speaker own displayed inspection and warn on mismatch');
+assert.match(board,/phaseNames = \{ waiting:'等待入座', playing:'查驗／暗技', discussion:'陳詞', voting:'投票', person_voting:'鑑人', gameover:'結算' \}/,'MUSE status-bar phase terms must match the terminal vocabulary');
+assert.match(css,/body\.muse-mode #bRoom > span\.xs/,'MUSE must suppress duplicate legacy spectator badges and use the terminal list');
 assert.match(board,/UI\.requestMuseSeatTakeover = seatId =>/,'MUSE seat recovery must expose a direct bridge to the trusted seat handler');
 assert.match(board,/if \(!document\.body\.classList\.contains\('muse-mode'\)\)/,'the direct seat-recovery bridge must be MUSE-only');
 assert.match(board,/return handleSeatRequest\(String\(seatId \|\| ''\)\)/,'MUSE seat recovery must reuse the existing trusted takeover flow');
