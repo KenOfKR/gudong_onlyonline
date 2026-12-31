@@ -104,7 +104,7 @@ const markerKey='gudong:muse-terminal-markers:v1:4536:g1:p1';
 assert.equal(store.get(markerKey).p2,'⭕','clicking a seat after selecting a marker must store a local per-viewer mark');
 eventNote.value='我懷疑這一步需要再核對。';
 root.dispatch('input',eventNote);
-assert.equal(store.get('gudong:muse-terminal-events:v1:4536:g1:p1:1:r1:speech:p1'),'我懷疑這一步需要再核對。','thought/action notes must be stored only in the local per-viewer store');
+assert.equal(store.get('gudong:muse-terminal-events:v1:4536:g1:p1:1:r1:speech:p1:thought'),'我懷疑這一步需要再核對。','thought/action notes must be stored only in the local per-viewer store');
 me.seatIndex=null;
 room.status='voting';
 view.seats.push({id:'vacant-3',seat:3,name:'',vacant:true,away:false,bot:false});
