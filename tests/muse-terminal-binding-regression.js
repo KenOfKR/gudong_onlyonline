@@ -17,8 +17,9 @@ function element(id) {
     },
     attrs:{},
     setAttribute(name,value){this.attrs[name]=value;},
+    removeAttribute(name){delete this.attrs[name];},
     getAttribute(name){return Object.prototype.hasOwnProperty.call(this.attrs,name)?this.attrs[name]:null;},
-    closest(selector){return selector.includes('muse-marker-pick') && this.dataset.museMarkerPick !== undefined ? this : selector.includes('muse-seat') && this.dataset.museSeat !== undefined ? this : selector.includes('data-muse-event-note') && this.attrs['data-muse-event-note'] !== undefined ? this : selector.includes('data-muse-seat-request') && this.attrs['data-muse-seat-request'] !== undefined ? this : null;}
+    closest(selector){return selector.includes('#quick') && this.attrs['data-act']==='quick' ? this : selector.includes('muse-marker-pick') && this.dataset.museMarkerPick !== undefined ? this : selector.includes('muse-seat') && this.dataset.museSeat !== undefined ? this : selector.includes('data-muse-event-note') && this.attrs['data-muse-event-note'] !== undefined ? this : selector.includes('data-muse-seat-request') && this.attrs['data-muse-seat-request'] !== undefined ? this : null;}
   };
 }
 
@@ -70,13 +71,14 @@ const GD = {
 let museMode = true;
 let existingSeatRequestClicks=0;
 const existingSeatRequest={getAttribute:name=>name==='data-seat-request-id'?'vacant-3':null,click(){existingSeatRequestClicks++;}};
-const document = {body:{classList:{contains:name=>name==='muse-mode' && museMode}},documentElement:{dataset:{humanTitle:'Human Title'}},title:'Human Title',activeElement:null,querySelectorAll:selector=>selector==='.gd-seat-request-btn'?[existingSeatRequest]:[]};
+const document = {body:{classList:{contains:name=>name==='muse-mode' && museMode}},documentElement:{dataset:{humanTitle:'Human Title'}},title:'Human Title',activeElement:null,listeners:{},addEventListener(type,handler,capture){(this.listeners[type] ||= []).push({handler,capture});},querySelectorAll:selector=>selector==='.gd-seat-request-btn'?[existingSeatRequest]:[]};
 const window = {GD};
 vm.runInNewContext(terminalSource,{window,document,setInterval:()=>1,clearInterval(){}});
 for (let i=0;i<5;i++) window.GD.UI.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{}});
 assert.equal(document.title,'古董局中局 v10.12.4｜MUSE 終端','MUSE mode must retain its own title when no turn alert is active');
 assert.equal((preview.listeners.click || []).length,1,'preview handler must be bound exactly once across repeated renders');
 assert.equal((send.listeners.click || []).length,1,'send handler must be bound exactly once across repeated renders');
+assert.equal((document.listeners.click || []).length,1,'MUSE dangerous quick capture guard must be bound exactly once');
 assert.equal(send.disabled,true,'send must be disabled until the dedicated MUSE speech module is available');
 assert.match(spectatorNode.textContent,/觀戰者（去重後 1）：大原所長/,'MUSE terminal must display each spectator once and not duplicate a seated identity');
 assert.match(seatActionsNode.innerHTML,/data-muse-host-claim/,'a seated MUSE player must have an explicit host succession action');
@@ -114,6 +116,15 @@ const requestButton=element('museSeatRequest');
 requestButton.attrs['data-muse-seat-request']='vacant-3';
 root.dispatch('click',requestButton);
 assert.equal(existingSeatRequestClicks,1,'MUSE seat request must delegate to the existing trusted seat-takeover handler');
+const dangerousQuick=element('dangerousQuick');
+dangerousQuick.attrs['data-act']='quick';
+dangerousQuick.attrs['data-arg']='我被偷襲，';
+let blockedQuick=false;
+document.listeners.click[0].handler({target:dangerousQuick,preventDefault(){blockedQuick=true;},stopPropagation(){},stopImmediatePropagation(){blockedQuick=true;}});
+assert.equal(blockedQuick,true,'MUSE capture guard must stop dangerous quick phrases before shared click handlers');
+assert.equal(dangerousQuick.hidden,true,'dangerous quick phrase must be hidden and disabled in MUSE mode');
+assert.equal(dangerousQuick.getAttribute('data-act'),null,'dangerous quick phrase must lose its shared action binding');
+
 
 
 room.status='playing'; room.currentTurnPlayerId='p1';
