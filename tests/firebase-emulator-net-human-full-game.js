@@ -314,7 +314,21 @@ async function main() {
       if (!roundRetry || !roundRetry.ok) {
         // Failure-only diagnostics use the Emulator's rules-disabled fixture
         // context for observation only. They never write or substitute votes.
-        const diagnostic = await env.withSecurityRulesDisabled(async context => {
+        let diagnostic = {
+          phase: 'beast', round, retryResult: roundRetry,
+          localStatus: GD.Net.room().status,
+          localGameId: GD.Net.room().gameId || '',
+          localRoomId: GD.Net.room().roomId || '',
+          localCurrentRoundIdx: GD.Net.room().currentRoundIdx,
+          localRoundNum: (GD.U.curRound(GD.Net.room()) || {}).roundNum,
+          localVoteProgress: GD.Net.room().voteProgress || null,
+          localCoordinator: GD.RoomSecurity.isCoordinator(GD.Net.room()),
+          localAuthority: GD.RoomSecurity.hasAuthority(GD.Net.room()),
+          authUid: String(auth.currentUser && auth.currentUser.uid || ''),
+          netPlayerId: String(GD.Net.myId || ''),
+          hostId: GD.Net.room().hostId || ''
+        };
+        await env.withSecurityRulesDisabled(async context => {
           const adminDb = context.firestore();
           const [rootSnap, roomStateSnap, receiptSnap, markerSnap] = await Promise.all([
             adminDb.doc('GudongRoomSecurity/' + roomDocId).get(),
@@ -341,8 +355,9 @@ async function main() {
               totalSpent: Object.prototype.hasOwnProperty.call(row, 'totalSpent') ? row.totalSpent : undefined
             };
           });
-          return {
-            phase: 'beast', round, localStatus: GD.Net.room().status,
+          diagnostic = {
+            ...diagnostic,
+            localStatus: GD.Net.room().status,
             localPhase: GD.Net.room().phase || '', localGameId: GD.Net.room().gameId || '',
             localRoomId: GD.Net.room().roomId || '', localCurrentRoundIdx: GD.Net.room().currentRoundIdx,
             localVoteProgress: GD.Net.room().voteProgress || null,
@@ -378,7 +393,7 @@ async function main() {
             commitments: summarizeRows(markerSnap)
           };
         });
-        console.error('[full-game] trusted beast settlement diagnostic', diagnostic);
+        console.error('[full-game] trusted beast settlement diagnostic', JSON.stringify(diagnostic));
       }
       assert.equal(roundRetry && roundRetry.ok, true,
         'trusted coordinator must seal and finalize the eight immutable round receipts; result=' + JSON.stringify(roundRetry));
