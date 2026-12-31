@@ -68,11 +68,44 @@
       if (!player.id) return '<li class="is-empty"><b>' + player.seat + '</b><span>空席</span></li>';
       const isMe = String(player.id) === myId;
       const active = String(player.id) === String(turnId);
-      const status = player.away ? '暫離' : player.bot ? '電腦' : '真人';
+      const status = player.vacant ? '空位' : player.away ? '暫離' : player.bot ? '電腦' : '真人';
       const marker = markerData[String(player.id)] || '';
       return '<li class="' + (active ? 'is-active' : '') + (isMe ? ' is-me' : '') + '" data-muse-seat="' + esc(player.id) + '"><b>' + player.seat + '</b><i></i><span>' + esc(player.name) + (isMe ? '（我）' : '') + (marker ? ' <em class="muse-terminal-personal-marker">' + esc(marker) + '</em>' : '') + '</span><small>' + status + '</small></li>';
     }).join('');
     UI.html('museTerminalSeats', seats);
+    const spectatorRoot = UI.byId('museTerminalSpectators');
+    if (spectatorRoot) {
+      const spectators = Array.isArray(view.spectators) ? view.spectators : [];
+      spectatorRoot.textContent = spectators.length
+        ? '觀戰者（去重後 ' + spectators.length + '）：' + spectators.map(item => item.name).join('、')
+        : '觀戰者：尚無（已排除重複 UID／座位玩家）';
+    }
+    const seatActions = UI.byId('museTerminalSeatActions');
+    if (seatActions) {
+      const isSeated = !!(me && Number.isInteger(Number(me.seatIndex)) && me.seatStatus !== 'vacant' && !me.isBot);
+      const activeWindow = ['playing','discussion','voting','person_voting'].includes(String(room.status || ''));
+      const vacantSeats = view.seats.filter(player => player.vacant);
+      const coordinator = !!(GD.RoomSecurity && typeof GD.RoomSecurity.isCoordinator === 'function' && GD.RoomSecurity.isCoordinator(room));
+      const request = room.hostTransferRequest && typeof room.hostTransferRequest === 'object' ? room.hostTransferRequest : null;
+      const canReview = coordinator && request && request.requestId && request.playerId && request.authUid;
+      if (Net.mode() !== 'online') {
+        seatActions.textContent = '本機房不提供線上坐下／房主接任。';
+      } else if (!isSeated && activeWindow && vacantSeats.length) {
+        seatActions.innerHTML = '<b>觀戰／可申請空位：</b>' + vacantSeats.map(player =>
+          '<button type="button" class="btn xs" data-muse-seat-request="' + esc(player.id) + '">申請坐下 #' + player.seat + ' ' + esc(player.name || '空位') + '</button>'
+        ).join('');
+      } else if (!isSeated && activeWindow) {
+        seatActions.textContent = '目前是觀戰身分；沒有可申請的空位。原座位恢復或由房主釋出後，這裡會顯示坐下申請。';
+      } else if (isSeated && canReview) {
+        seatActions.innerHTML = '<b>房主接任申請：</b><button type="button" class="btn xs" data-muse-host-accept>同意接任</button><button type="button" class="btn xs red" data-muse-host-reject>拒絕接任</button>';
+      } else if (isSeated && !coordinator) {
+        seatActions.innerHTML = '<button type="button" class="btn xs gold" data-muse-host-claim>申請接任房主</button><span class="xs">原房主在線時須核准；逾時離線依 Worker 規則處理。</span>';
+      } else if (isSeated) {
+        seatActions.textContent = '目前由你擔任可信任房主。';
+      } else {
+        seatActions.textContent = '等待房間座位／授權狀態同步。';
+      }
+    }
     const beasts = view.beasts;
     const r3Panel = UI.byId('museR3Checklist');
     if (r3Panel) {
@@ -139,7 +172,33 @@
     else actions.push('目前沒有輪到本人的可操作指令');
     UI.html('museTerminalCommands', actions.map(item => '<li>' + esc(item) + '</li>').join(''));
     const privateFacts = UI.byId('museTerminalPrivateFacts');
-    if (privateFacts) privateFacts.textContent = '本機私密筆記僅存於此瀏覽器；角色底牌與查驗資料的獨立隔離讀取列入下一版。';
+    if (privateFacts) {
+      const identity = me && me.role ? '你的身分：' + me.role : '目前沒有可顯示的座位身分（觀戰者／尚未入座）。';
+      const teammate = me && (me.secretTeammateName || me.knownTeammateName)
+        ? '；同伴線索：' + String(me.secretTeammateName || me.knownTeammateName) : '';
+      privateFacts.textContent = identity + teammate + '。本機私密筆記僅存於此瀏覽器；不會寫入房間文件。';
+    }
+    const timelineRoot = UI.byId('museTerminalEvents');
+    const timelineActive = document.activeElement && document.activeElement.getAttribute &&
+      document.activeElement.getAttribute('data-muse-event-note') !== null;
+    if (timelineRoot && !timelineActive) {
+      const noteKeyBase = 'gudong:muse-terminal-events:v1:' + String(room.roomId || 'local') + ':' +
+        String(room.gameId || 'game') + ':' + myId + ':';
+      const timeline = Array.isArray(view.timeline) ? view.timeline : [];
+      timelineRoot.innerHTML = timeline.length ? timeline.map(group =>
+        '<section class="muse-terminal-event-round"><h4>R' + esc(group.round) + '／公開事件</h4>' +
+        (group.events || []).map(item => {
+          const noteKey = noteKeyBase + String(group.round) + ':' + String(item.id || '');
+          const note = GD.store.get(noteKey, '') || '';
+          return '<article class="muse-terminal-event-unit" data-event-id="' + esc(item.id) + '">' +
+            '<b>' + esc(item.actor || '系統') + '／' + esc(item.action || '事件') + '</b>' +
+            '<p><span>看到：</span>' + esc(item.seen || '無公開內容') + '</p>' +
+            '<label>本機想法／下一步動作<textarea rows="1" maxlength="500" data-muse-event-note="' + esc(item.id) +
+            '" data-muse-event-round="' + esc(group.round) + '" placeholder="只存本機，不會傳給其他玩家。">' + esc(note) + '</textarea></label>' +
+            '</article>';
+        }).join('') + '</section>'
+      ).join('') : '<p>尚無公開事件；三輪資料會依房間同步逐步補齊。</p>';
+    }
     const note = UI.byId('museTerminalNote');
     if (note && document.activeElement !== note) note.value = GD.store.get('gudong:muse-terminal-note:' + String(room.roomId || 'local') + ':' + String(room.gameId || 'game'), '') || '';
     UI.text('museTerminalMachine', 'MUSE/1 | room=' + String(room.roomId || 'local') + ' | game=' + String(room.gameId || 'none') + ' | round=' + String(rd && rd.roundNum || 0) + ' | phase=' + String(room.status || 'unknown') + ' | frame=' + screen + ' | privacy=local-private-only');
@@ -175,6 +234,34 @@
         event.preventDefault();
         return;
       }
+      const seatRequest = event.target.closest('[data-muse-seat-request]');
+      if (seatRequest) {
+        const seatId = String(seatRequest.getAttribute('data-muse-seat-request') || '');
+        const target = Array.from(document.querySelectorAll('.gd-seat-request-btn')).find(button =>
+          String(button.getAttribute('data-seat-request-id') || '') === seatId);
+        if (target) target.click();
+        else UI.toast('目前沒有可用的既有座位申請控制；請先重新同步房間座位。', 'warn');
+        event.preventDefault();
+        return;
+      }
+      const hostClaim = event.target.closest('[data-muse-host-claim]');
+      if (hostClaim) {
+        const target = Array.from(document.querySelectorAll('[data-act="claim-host"]'))[0];
+        if (target) target.click();
+        else UI.toast('目前不符合接任資格，或房主授權狀態尚未同步。', 'warn');
+        event.preventDefault();
+        return;
+      }
+      const hostAccept = event.target.closest('[data-muse-host-accept]');
+      const hostReject = event.target.closest('[data-muse-host-reject]');
+      if (hostAccept || hostReject) {
+        const selector = hostAccept ? '[data-act="accept-host-transfer"]' : '[data-act="reject-host-transfer"]';
+        const target = Array.from(document.querySelectorAll(selector))[0];
+        if (target) target.click();
+        else UI.toast('接任申請已過期或房主狀態已改變，請重新同步。', 'warn');
+        event.preventDefault();
+        return;
+      }
       const toggle = event.target.closest('[data-muse-terminal-private]');
       if (!toggle) return;
       const content = UI.byId('museTerminalPrivateContent');
@@ -188,6 +275,16 @@
       if (!document.body.classList.contains('muse-mode')) return;
       const room = Net.room();
       GD.store.set('gudong:muse-terminal-note:' + String(room && room.roomId || 'local') + ':' + String(room && room.gameId || 'game'), note.value);
+    });
+    root.addEventListener('input', event => {
+      const field = event.target && event.target.closest ? event.target.closest('[data-muse-event-note]') : null;
+      if (!field || !document.body.classList.contains('muse-mode')) return;
+      const room = Net.room(), viewer = UI.me();
+      if (!room) return;
+      const key = 'gudong:muse-terminal-events:v1:' + String(room.roomId || 'local') + ':' +
+        String(room.gameId || 'game') + ':' + String(viewer && viewer.id || Net.myId || '') + ':' +
+        String(field.getAttribute('data-muse-event-round') || '') + ':' + String(field.getAttribute('data-muse-event-note') || '');
+      GD.store.set(key, field.value);
     });
 
     const previewButton = UI.byId('museSpeechPreview');
