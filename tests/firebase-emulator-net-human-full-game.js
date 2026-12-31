@@ -282,19 +282,38 @@ async function main() {
 
     for (let index = 0; index < 8; index++) {
       const voterIdentity = identities[index];
-      const voter = voterIdentity.playerId;
       const target = identities[(index + 1) % 8].playerId;
       await signInSeat(auth, voterIdentity, password);
-      assert.equal(await GD.Net.act(draft => GD.Engine.personVote(draft, voter, target)), true,
-        'final human person vote must commit through Net/Firestore');
+      const submitted = await GD.Net.submitPersonVote(target);
+      assert.equal(submitted && submitted.ok, true,
+        'each final human identification vote must use the production Net receipt/commitment pipeline');
+      assert.equal(submitted.serverConfirmed, true,
+        'each final human identification vote must receive server confirmation');
     }
-    assert.equal(GD.Net.room().status, 'gameover');
-    assert.ok(GD.Net.room().gameOver, 'final score must be calculated');
 
-    const finalSnap = await roomRef.get();
-    assert.equal(finalSnap.data().status, 'gameover',
-      'Firestore Emulator must persist the completed human game');
-    assert.ok(Number(finalSnap.data().rev) > Number(publicRoom.rev || 0));
+    // The real client finalizes immutable person-vote receipts from the trusted
+    // coordinator account. Re-authenticate the host and request the existing
+    // trusted seal retry rather than bypassing receipts with Engine.personVote.
+    await signInSeat(auth, host, password);
+    const retry = await GD.Net.retryVoteSettlement('person');
+    assert.equal(retry && retry.ok, true,
+      'trusted host must be able to retry/finalize the eight confirmed person-vote receipts');
+
+    let finalData = null;
+    const finalDeadline = Date.now() + 20000;
+    while (Date.now() < finalDeadline) {
+      const finalSnap = await roomRef.get();
+      if (finalSnap.exists && finalSnap.data().status === 'gameover') {
+        finalData = finalSnap.data();
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(finalData, 'Firestore Emulator must persist the completed human game');
+    assert.equal(GD.Net.room().status, 'gameover',
+      'production Net client must observe the completed human game');
+    assert.ok(GD.Net.room().gameOver, 'final score must be calculated');
+    assert.ok(Number(finalData.rev) > Number(publicRoom.rev || 0));
 
     console.log('Firebase Emulator Net/Firestore human full-game lifecycle (8 distinct Auth UIDs; join → start → inspect → speech → vote → settlement): PASS');
   } finally {
