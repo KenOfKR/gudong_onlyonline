@@ -507,6 +507,9 @@
         if (!confirmed) return;
       }
       stopAllLobbyMedia();
+      if (document.body.classList.contains('muse-mode') && typeof UI.maskMuseTerminalPrivate === 'function') {
+        UI.maskMuseTerminalPrivate();
+      }
       const joined = await Net.join({ code: roomCode, name: n, asMode, fillBots, requireExistingRoom });
       joinSucceeded = true;
       if (asMode === 'online' && Net.mode() === 'solo') UI.toast('無法連線至雲端，已改用單人本機模式', 'warn');
