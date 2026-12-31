@@ -118,7 +118,9 @@ const requestButton=element('museSeatRequest');
 requestButton.attrs['data-muse-seat-request']='vacant-3';
 root.dispatch('click',requestButton);
 assert.equal(existingSeatRequestClicks,1,'MUSE seat request must delegate to the existing trusted seat-takeover handler');
+room.players.push({id:'vacant-3',name:'原座位',seatIndex:2,seatStatus:'vacant',isBot:false});
 room.seatTakeoverRequests={'vacant-3':{playerId:'p_applicant',requestId:'req-123',displayName:'大原所長'}};
+me.seatIndex=0;
 coordinator=true;
 window.GD.UI.reviewMuseSeatTakeover=(approve,seatId,requestId)=>seatReviewCalls.push({approve,seatId,requestId});
 window.GD.UI.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{}});
@@ -136,6 +138,8 @@ rejectButton.attrs['data-muse-seat-request-id']='req-123';
 root.dispatch('click',rejectButton);
 assert.deepEqual(seatReviewCalls.pop(),{approve:false,seatId:'vacant-3',requestId:'req-123'},'MUSE rejection must call the trusted seat review bridge with the exact request');
 room.seatTakeoverRequests={};
+room.players=room.players.filter(player=>player.id!=='vacant-3');
+me.seatIndex=null;
 coordinator=false;
 
 const dangerousQuick=element('dangerousQuick');
