@@ -77,6 +77,28 @@ async function signInSeat(auth, identity, password) {
   }
 }
 
+function decodeEmulatorRoom(raw) {
+  if (!raw || !raw._sealed) return raw || {};
+  const salt = String(raw.roomId || '') + String(raw.gameId || 'v9');
+  const binary = Buffer.from(String(raw._sealed), 'base64').toString('binary');
+  const encoded = decodeURIComponent(escape(binary));
+  let decoded = '';
+  for (let index = 0; index < encoded.length; index++) {
+    decoded += String.fromCharCode(encoded.charCodeAt(index) ^ salt.charCodeAt(index % salt.length));
+  }
+  const secret = JSON.parse(decoded);
+  const full = { ...secret };
+  [
+    'roomId', 'gameId', 'status', 'mode', 'appVersion', 'closed', 'rev',
+    'updatedAt', 'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason',
+    'hostId', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'voteSealRound',
+    'personVoteSealGameId', 'playerIds', 'turnStartTime', 'spectators', 'voteProgress'
+  ].forEach(key => {
+    if (raw[key] !== undefined) full[key] = raw[key];
+  });
+  return full;
+}
+
 function waitForAuthUser(auth, previousUid = '') {
   if (auth.currentUser && String(auth.currentUser.uid) !== previousUid) {
     return Promise.resolve(auth.currentUser);
@@ -443,7 +465,7 @@ async function main() {
       const settlementDeadline = Date.now() + 20000;
       while (Date.now() < settlementDeadline) {
         const snapshot = await roomRef.get();
-        const persistedRoom = snapshot.exists ? snapshot.data() || {} : {};
+        const persistedRoom = snapshot.exists ? decodeEmulatorRoom(snapshot.data() || {}) : {};
         // A trusted finalizer can finish the round before this test's polling
         // continuation resumes. Engine.advance appends the next round and moves
         // currentRoundIdx, so looking only at rounds[currentRoundIdx] loses the
@@ -470,7 +492,7 @@ async function main() {
       }
       if (!persistedSettledRound) {
         const failureSnapshot = await roomRef.get();
-        const failureRoom = failureSnapshot.exists ? failureSnapshot.data() || {} : {};
+        const failureRoom = failureSnapshot.exists ? decodeEmulatorRoom(failureSnapshot.data() || {}) : {};
         const failureRootSnapshot = await GD.Net.firestore().collection('GudongRoomSecurity').doc(roomDocId).get();
         const failureRoot = failureRootSnapshot.exists ? failureRootSnapshot.data() || {} : {};
         let failureMarkers = null;
@@ -478,17 +500,31 @@ async function main() {
         // Collection listing is intentionally restricted by production Rules.
         // Use the Emulator's rules-disabled fixture context for read-only
         // diagnostics only; this context never writes or submits ballots.
+        let ownUidRecord = null;
+        let ownSeatRecord = null;
+        let trustedRoundSeal = null;
         await env.withSecurityRulesDisabled(async context => {
           const diagnosticDb = context.firestore();
           const roundKey = String(failureRoom.gameId || '') + '_r' + String(round);
-          const [markerSnapshot, receiptSnapshot] = await Promise.all([
+          const uid = String(auth.currentUser && auth.currentUser.uid || '');
+          const playerId = String(GD.Net.myId || '');
+          const [markerSnapshot, receiptSnapshot, uidSnapshot, seatSnapshot, sealSnapshot] = await Promise.all([
             diagnosticDb.collection('GudongOnlineGame').doc(roomDocId)
               .collection('roundVoteCommitments').doc(roundKey).collection('players').get(),
             diagnosticDb.collection('GudongOnlineGame').doc(roomDocId)
-              .collection('roundVoteReceipts').doc(roundKey).collection('players').get()
+              .collection('roundVoteReceipts').doc(roundKey).collection('players').get(),
+            diagnosticDb.collection('GudongRoomSecurity').doc(roomDocId)
+              .collection('generations').doc(String(failureRoot.generation || '')).collection('uids').doc(uid).get(),
+            diagnosticDb.collection('GudongRoomSecurity').doc(roomDocId)
+              .collection('generations').doc(String(failureRoot.generation || '')).collection('seats').doc(playerId).get(),
+            diagnosticDb.collection('GudongRoomSecurity').doc(roomDocId)
+              .collection('roundSeals').doc(roundKey).get()
           ]);
           failureMarkers = markerSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
           failureReceipts = receiptSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+          ownUidRecord = uidSnapshot.exists ? uidSnapshot.data() : null;
+          ownSeatRecord = seatSnapshot.exists ? seatSnapshot.data() : null;
+          trustedRoundSeal = sealSnapshot.exists ? sealSnapshot.data() : null;
         });
         console.error('[full-game] beast seal persisted-state diagnostic', JSON.stringify({
           round, retryResult: roundRetry, authUid: String(auth.currentUser && auth.currentUser.uid || ''),
@@ -514,7 +550,10 @@ async function main() {
             ? failureRoom.rounds.map(item => Number(item && item.roundNum) || null) : null,
           localRound: GD.U.curRound(GD.Net.room()),
           commitmentMarkers: failureMarkers,
-          receipts: failureReceipts
+          receipts: failureReceipts,
+          ownUidRecord,
+          ownSeatRecord,
+          trustedRoundSeal
         }));
       }
       assert.ok(persistedSettledRound,
