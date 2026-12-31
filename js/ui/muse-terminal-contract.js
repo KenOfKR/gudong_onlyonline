@@ -9,8 +9,75 @@
     name: text(player && player.name),
     color: text(player && (player.color || player.colorName)),
     bot: !!(player && player.isBot),
-    away: !!(player && player.seatStatus === 'away')
+    away: !!(player && player.seatStatus === 'away'),
+    vacant: !!(player && player.seatStatus === 'vacant'),
+    seatStatus: text(player && player.seatStatus || 'active')
   });
+  function dedupeSpectators(room) {
+    const players = Array.isArray(room && room.players) ? room.players : [];
+    const seated = players.filter(player => player && !player.isBot && player.seatStatus !== 'vacant');
+    const seatedIds = new Set(seated.map(player => text(player.id)).filter(Boolean));
+    const seatedUids = new Set(seated.map(player => text(player.authUid)).filter(Boolean));
+    const seen = new Set();
+    return (Array.isArray(room && room.spectators) ? room.spectators : []).filter(spectator => {
+      if (!spectator) return false;
+      const id = text(spectator.id), uid = text(spectator.uid);
+      if ((id && seatedIds.has(id)) || (uid && seatedUids.has(uid))) return false;
+      const key = uid || id || text(spectator.name).trim();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).map(spectator => ({id:text(spectator.id),uid:text(spectator.uid),name:text(spectator.name || '觀戰者')}));
+  }
+  function publicTimeline(room) {
+    const players = Array.isArray(room && room.players) ? room.players : [];
+    const rounds = Array.isArray(room && room.rounds) ? room.rounds : [];
+    return rounds.map((round, index) => {
+      const roundNum = Number(round && round.roundNum || index + 1);
+      const events = [];
+      const beasts = (round && Array.isArray(round.beasts) ? round.beasts : [])
+        .map(beast => text(beast && beast.name).trim()).filter(Boolean);
+      events.push({
+        id:'r' + roundNum + ':start', kind:'round-start', actor:'系統',
+        seen:beasts.length ? '本輪公開獸首：' + beasts.join('、') : '本輪開始；獸首資料尚未公開。',
+        action:'回合開始'
+      });
+      const passOrder = Array.isArray(round && round.passOrder) ? round.passOrder : [];
+      const seenPass = new Set();
+      passOrder.forEach(playerId => {
+        const id = text(playerId);
+        if (!id || seenPass.has(id)) return;
+        seenPass.add(id);
+        const player = players.find(item => item && text(item.id) === id);
+        events.push({
+          id:'r' + roundNum + ':turn:' + id, kind:'turn', actor:text(player && player.name || '玩家'),
+          seen:'公開流程顯示此玩家完成本輪行動序列。',
+          action:'完成行動／交棒（不展開私密查驗內容）'
+        });
+      });
+      (Array.isArray(round && round.speeches) ? round.speeches : []).forEach((speech, speechIndex) => {
+        const playerId = text(speech && speech.playerId);
+        const player = players.find(item => item && text(item.id) === playerId);
+        events.push({
+          id:'r' + roundNum + ':speech:' + (playerId || speechIndex), kind:'speech',
+          actor:text(speech && (speech.actorNameAtTime || speech.speakerName) || player && player.name || '玩家'),
+          seen:text(speech && (speech.text || speech.content) || '（空白陳詞）'),
+          action:'公開陳詞'
+        });
+      });
+      const results = round && round.voteResults;
+      if (results) {
+        const first = results.rank1, second = results.rank2;
+        events.push({
+          id:'r' + roundNum + ':settlement', kind:'settlement', actor:'系統',
+          seen:'開票：' + (first ? text(first.name) + ' ' + Number(first.votes || 0) + ' 票' : '第一名未公開') +
+            (second ? '；第二名 ' + text(second.name) + ' ' + Number(second.votes || 0) + ' 票' : ''),
+          action:'獸首投票結算'
+        });
+      }
+      return {round:roundNum,events};
+    });
+  }
   function seatView(room, viewerId) {
     const players = Array.isArray(room && room.players) ? room.players : [];
     const viewer = players.find(p => p && text(p.id) === text(viewerId)) || null;
@@ -54,7 +121,9 @@
         id:text(viewer.id), name:text(viewer.name), seat:Number(viewer.seatIndex) + 1,
         color:text(viewer.color || viewer.colorName)
       } : null,
-      seats, beasts, speeches, results, identifications
+      seats, beasts, speeches, results, identifications,
+      spectators:dedupeSpectators(room),
+      timeline:publicTimeline(room)
     });
   }
   function frameKey(room, viewerId) {
@@ -95,6 +164,11 @@
     if (body.length > 260) blockers.push('陳詞超過 260 字');
     const privateTerms = Array.isArray(value.privateTerms) ? value.privateTerms : [];
     if (privateTerms.some(term => text(term) && body.includes(text(term)))) blockers.push('含有私密字句');
+    if (/我\\s*被\\s*偷襲/.test(body)) blockers.push('不可直接宣稱「我被偷襲」；請改用可核對的公開描述');
+    const claimParts = body.split(/[。！？!?；;\\n]+/).map(part => part.trim()).filter(Boolean);
+    const bareTruthOnly = claimParts.length > 0 && claimParts.every(part =>
+      /^(?:【[^】]{1,24}】|[\\p{L}\\p{N}]{1,12})(?:真|假)[，,。！？!?]*$/u.test(part));
+    if (bareTruthOnly) blockers.push('不可裸報獸首真假；請補充證據與推論');
     if (/[#＃]\d+\s*(查|驗|襲|封|擾|傳|投|指|確認)/.test(body) || /(?:turn=|phase=|frame=|legal=)/i.test(body)) blockers.push('含有面板指令或機讀標記');
     if (value.resultMismatch) warnings.push('陳詞與實際查驗結果不同');
     if (value.identityReveal) warnings.push('可能暴露自己或同伴身分');
@@ -144,5 +218,5 @@
     if (expected && expected!==actual) return {ok:false,kind:'version',message:'版本不一致：房主 '+expected+'，你 '+actual+'，請強制重新整理'};
     return {ok:true,seat:Number(player.seatIndex)+1};
   }
-  GD.MuseTerminalContract = {seatView,frameKey,createActionGate,scanSpeech,r3Gate,classifyFirebaseError,entryGate,maskPrivateText};
+  GD.MuseTerminalContract = {seatView,frameKey,createActionGate,scanSpeech,r3Gate,classifyFirebaseError,entryGate,maskPrivateText,dedupeSpectators,publicTimeline};
 })(window.GD);
