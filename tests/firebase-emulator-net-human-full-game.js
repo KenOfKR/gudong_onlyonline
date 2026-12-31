@@ -264,10 +264,16 @@ async function main() {
       for (const player of GD.Net.room().players) {
         const voterIdentity = identities.find(identity => identity.playerId === player.id);
         await signInSeat(auth, voterIdentity, password);
-        const voted = await GD.Net.act(draft => GD.Engine.vote(draft, player.id, {
+        const restoreState = await GD.Net.restoreOwnVoteReceipt(GD.Net.room(), 'beast', true);
+        assert.ok(['none', 'submitted'].includes(restoreState),
+          'each human voter must finish own-receipt recovery before submitting; state=' + restoreState);
+        const voted = await GD.Net.submitVote({
           [beasts[0].name]: 1
-        }));
-        assert.equal(voted, true, 'human beast vote must commit through Net/Firestore');
+        });
+        assert.equal(voted && voted.ok, true,
+          'each human beast ballot must use the production private receipt + commitment pipeline; result=' + JSON.stringify(voted));
+        assert.equal(voted.serverConfirmed, true,
+          'each human beast ballot must receive server confirmation');
       }
       const settledRound = GD.U.curRound(GD.Net.room());
       assert.ok(settledRound.voteResults, 'eight persisted human ballots must settle the beast vote');
@@ -289,6 +295,9 @@ async function main() {
       const voterIdentity = identities[index];
       const target = identities[(index + 1) % 8].playerId;
       await signInSeat(auth, voterIdentity, password);
+      const restoreState = await GD.Net.restoreOwnVoteReceipt(GD.Net.room(), 'person', true);
+      assert.ok(['none', 'submitted'].includes(restoreState),
+        'each final voter must finish own person-receipt recovery before submitting; state=' + restoreState);
       const submitted = await GD.Net.submitPersonVote(target);
       assert.equal(submitted && submitted.ok, true,
         'each final human identification vote must use the production Net receipt/commitment pipeline; result=' + JSON.stringify(submitted));
