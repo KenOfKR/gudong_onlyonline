@@ -475,6 +475,16 @@
     }
   }
 
+  // MUSE terminal bridge: invoke the same trusted takeover flow directly,
+  // without depending on the legacy seat button being present in the DOM.
+  UI.requestMuseSeatTakeover = seatId => {
+    if (!document.body.classList.contains('muse-mode')) {
+      UI.toast('MUSE 座位申請只能在 MUSE 模式使用。', 'warn');
+      return;
+    }
+    return handleSeatRequest(String(seatId || ''));
+  };
+
   // The requester receives the result from the shared room snapshot,
   // even when another player is the one pressing Approve/Reject.
   GD.bus.on('room', updatedRoom => {
