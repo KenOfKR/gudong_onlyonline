@@ -244,6 +244,11 @@ async function main() {
       await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
         .set({ gameId: String(GD.Net.room().gameId || '') }, { merge: true });
     });
+    // Preserve the underlying Net join before RoomSecurity wraps it. This Emulator-only
+    // integration uses seeded trusted Root/Seat/UID fixtures and intentionally has no
+    // production Worker URL; use the underlying Firestore join only to reattach the
+    // coordinator subscription, while all seat verification still runs via afterJoin.
+    const joinForEmulatorSubscription = GD.Net.join.bind(GD.Net);
     GD.CONFIG.ROOM_AUTH_URL = '';
     require('../js/room-security.js');
     for (const identity of identities) {
@@ -315,7 +320,7 @@ async function main() {
       // Re-enter as the host so Net.join reattaches the coordinator-only marker
       // subscription; the production listener must publish aggregate progress
       // from the eight real commitment documents before settlement is retried.
-      const coordinatorRoom = await GD.Net.join({
+      const coordinatorRoom = await joinForEmulatorSubscription({
         code: roomCode,
         name: '真人測試1',
         asMode: 'online',
