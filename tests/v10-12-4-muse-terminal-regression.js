@@ -77,4 +77,13 @@ assert.ok(css.includes('body.muse-mode .muse-speech-composer'), 'four-step compo
 assert.ok(speech.includes('Contract.maskPrivateText(String(input.value || \'\'),privateTerms(me))') && speech.includes('input.value=masked'), 'MUSE public subtitle must mask known private words before publication');
 assert.ok(speech.includes("document.addEventListener('click',capture,true)") && speech.includes("if (target.id === 'publicSubtitleBtn')") && speech.includes('input.value=masked'), 'MUSE subtitle masking must run in capture phase before the existing submit handler');
 assert.ok(speech.includes('function resultMismatch') && speech.includes('resultMismatch:resultMismatch(text,room,me)'), 'MUSE speech must compare public claims against the speaker own displayed inspection and warn on mismatch');
+assert.match(terminal,/sanitizeDangerousQuickButtons/,'MUSE must sanitize dangerous legacy quick phrases after every terminal render');
+assert.match(terminal,/stopImmediatePropagation\(\)/,'MUSE must block dangerous quick phrases in capture phase before shared handlers');
+assert.match(terminal,/field\('seen'/,'each event unit must have a local seen field');
+assert.match(terminal,/field\('thought'/,'each event unit must have a local thought field');
+assert.match(terminal,/field\('action'/,'each event unit must have a local action field');
+assert.match(terminal,/data-muse-event-field/,'event fields must be independently keyed in local storage');
+assert.match(read('js/ui/home.js'),/本機版本皆為 \$\{C\.VERSION\}/,'version mismatch guidance must use the runtime version rather than a stale literal');
+assert.match(css,/@media \(min-width:961px\) \{ body\.muse-mode #museTerminalTop \{ max-height:none; overflow:visible; \} \}/,'desktop MUSE terminal must not clip its controls in an inner scroll drawer');
+
 console.log('v10.12.4 MUSE top terminal structure/privacy/turn-alert regression: PASS');
