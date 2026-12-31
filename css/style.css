@@ -1341,6 +1341,13 @@ body.muse-mode #museConsoleToggle[hidden], body.muse-mode.muse-console-open #mus
   body.muse-mode .muse-frame { display:none !important; }
 }
 
+/* MUSE-only hard hide for risky legacy quick phrases. Human mode is untouched. */
+body.muse-mode #quick [data-arg^="我被偷襲"],
+body.muse-mode #quick [data-arg$="】真，"],
+body.muse-mode #quick [data-arg$="】假，"],
+body.muse-mode #quick [data-arg*="裸報"],
+body.muse-mode #quick [data-arg*="危險"] { display:none !important; }
+
 /* v10.12.4 — MUSE top terminal workspace; human layout remains untouched. */
 .muse-terminal { display:none; margin:0 0 12px; padding:10px 12px; color:#dffcf7; background:linear-gradient(145deg,#07141d,#0b202b); border:1.5px solid #2acbb9; border-radius:9px; box-shadow:0 5px 18px rgba(0,0,0,.3); }
 body.muse-mode #museTerminalTop { display:block; }
