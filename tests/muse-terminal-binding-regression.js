@@ -55,7 +55,7 @@ const quickButtons=[makeQuick('我被偷襲，'),makeQuick('裸報真假'),makeQ
 quickRoot.querySelectorAll=selector=>selector==='[data-act="quick"]'?quickButtons.filter(button=>button.getAttribute('data-act')==='quick'):[];
 elements.quick=quickRoot;
 const room = {roomId:'4536',gameId:'g1',status:'discussion',currentSpeakerId:'p2',players:[{id:'p1',name:'甲',seatIndex:0,role:'方震',authUid:'uid-1'}],spectators:[{id:'spec-2',uid:'uid-2',name:'大原所長'},{id:'spec-3',uid:'uid-2',name:'大原所長重複'}]};
-const me = {id:'p1',name:'甲',seatIndex:0};
+const me = {id:'p1',name:'甲',seatIndex:0,role:'方震'};
 const view = {
   seats:[{id:'p1',seat:1,name:'甲',away:false,bot:false,vacant:false},{id:'p2',seat:2,name:'乙',away:false,bot:false,vacant:false}],
   beasts:[],speeches:[],results:null,spectators:[{id:'spec-2',name:'大原所長'}],timeline:[{round:1,events:[{id:'r1:start',actor:'系統',action:'回合開始',seen:'獸首公開：虎'},{id:'r1:speech:p1',actor:'甲',action:'公開陳詞',seen:'R1公開陳詞'}]},{round:2,events:[{id:'r2:start',actor:'系統',action:'回合開始',seen:'獸首公開：馬'}]},{round:3,events:[{id:'r3:start',actor:'系統',action:'回合開始',seen:'獸首公開：羊'}]}]
