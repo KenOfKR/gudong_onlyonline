@@ -548,7 +548,7 @@
         const code = String(e && e.code || raw).toLowerCase();
         let category = '其他驗證錯誤', next = '確認房號與房間狀態後重新加入';
         if (/version|版本不一致|未標示/.test(code + ' ' + raw.toLowerCase())) {
-          category = '版本不一致'; next = '確認房間版本與本機版本皆為 10.12.2，請房主更新並重建舊版房間';
+          category = '版本不一致'; next = `確認房間版本與本機版本皆為 ${C.VERSION}；若房間版本較舊，請房主更新後重建房間`;
         } else if (/permission-denied|missing or insufficient permissions|unauthenticated/.test(code)) {
           category = 'Firebase 權限'; next = '重新登入 Google 帳號，並確認 Firebase Rules 與座位授權';
         } else if (/resource-exhausted|quota|billing/.test(code)) {
