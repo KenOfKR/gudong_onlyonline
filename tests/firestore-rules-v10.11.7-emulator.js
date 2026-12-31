@@ -299,6 +299,21 @@ async function main() {
     const hostDb = env.authenticatedContext(hostUid).firestore();
     const attackerDb = env.authenticatedContext(attackerUid).firestore();
 
+    // Model the Worker-approved vacant-seat result: Worker/Admin has atomically
+    // written the applicant's active Root binding and generation-scoped Seat/UID
+    // documents. The browser may verify only its own binding and cannot mutate it.
+    const approvedSeatRef = doc(guestDb, 'GudongRoomSecurity', roomDocId,
+      'generations', generation, 'seats', guestPlayerId);
+    const approvedUidRef = doc(guestDb, 'GudongRoomSecurity', roomDocId,
+      'generations', generation, 'uids', guestUid);
+    await assertSucceeds(getDoc(doc(guestDb, 'GudongOnlineGame', roomDocId)));
+    await assertSucceeds(getDoc(approvedSeatRef));
+    await assertSucceeds(getDoc(approvedUidRef));
+    await assertFails(getDoc(doc(guestDb, 'GudongRoomSecurity', roomDocId,
+      'generations', generation, 'seats', hostPlayerId)));
+    await assertFails(updateDoc(approvedSeatRef, { active: false }));
+    await assertFails(updateDoc(approvedUidRef, { active: false }));
+
     const sealRef = doc(
       guestDb,
       'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
