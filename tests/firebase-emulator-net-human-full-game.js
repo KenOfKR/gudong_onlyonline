@@ -55,6 +55,11 @@ GD.FIREBASE_CONFIG.authDomain = projectId + '.firebaseapp.com';
 
 
 async function signInSeat(auth, identity, password) {
+  // Update the local seat identity before Auth emits its account-change event.
+  // Otherwise the shared single-client Emulator harness briefly tries to restore
+  // the previous seat's receipt using the incoming user's UID, which correctly
+  // fails the owner-only Firestore Rules check.
+  GD.Net.setMyId(identity.playerId);
   await auth.signInWithEmailAndPassword(identity.email, password);
   const activeUser = auth.currentUser;
   assert.equal(String(activeUser && activeUser.uid || ''), identity.uid,
@@ -63,7 +68,6 @@ async function signInSeat(auth, identity, password) {
   // refreshed its cached credential. Force the new UID token before Net reads
   // its private receipt/Seat/UID documents under Rules.
   await activeUser.getIdToken(true);
-  GD.Net.setMyId(identity.playerId);
   // This single-process integration test switches eight Auth users through one
   // Net instance. Each switched user must execute the same trusted post-join
   // Seat/UID refresh that a separate real browser performs after Net.join.
@@ -564,6 +568,18 @@ async function main() {
       const settledRound = observedSettledRound;
       assert.equal(Object.keys(settledRound.votes).length, 8);
       assert.equal(settledRound.votePhaseAudit.status, 'tallied');
+      // Verify the immutable trusted seal itself, not only the public phase marker.
+      let trustedBeastSeal = null;
+      await env.withSecurityRulesDisabled(async context => {
+        const gameKey = String(GD.Net.room().gameId || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const sealSnapshot = await context.firestore()
+          .doc('GudongRoomSecurity/' + roomDocId + '/roundSeals/' + gameKey + '_r' + round).get();
+        trustedBeastSeal = sealSnapshot.exists ? sealSnapshot.data() : null;
+      });
+      assert.ok(trustedBeastSeal, 'each beast round must have an immutable trusted round seal');
+      assert.equal(trustedBeastSeal.gameId, GD.Net.room().gameId);
+      assert.equal(Number(trustedBeastSeal.roundNum), round);
+      assert.equal(trustedBeastSeal.sealedBy, host.uid);
       const activeRound = GD.U.curRound(GD.Net.room());
       const activeRoundNum = Number(activeRound && activeRound.roundNum) || 0;
       if (activeRoundNum === round) {
@@ -642,6 +658,29 @@ async function main() {
     assert.equal(GD.Net.room().status, 'gameover',
       'production Net client must observe the completed human game');
     assert.ok(GD.Net.room().gameOver, 'final score must be calculated');
+    // Read-only Emulator inspection confirms all eight person receipts and the
+    // trusted person seal. No Admin context writes or substitutes any ballot.
+    let trustedPersonSeal = null;
+    let persistedPersonReceipts = [];
+    await env.withSecurityRulesDisabled(async context => {
+      const diagnosticDb = context.firestore();
+      const gameId = String(GD.Net.room().gameId || '');
+      const [sealSnapshot, receiptSnapshot] = await Promise.all([
+        diagnosticDb.doc('GudongRoomSecurity/' + roomDocId + '/personVoteSeals/' + gameId).get(),
+        diagnosticDb.collection('GudongOnlineGame').doc(roomDocId)
+          .collection('personVoteReceipts').doc(gameId).collection('players').get()
+      ]);
+      trustedPersonSeal = sealSnapshot.exists ? sealSnapshot.data() : null;
+      persistedPersonReceipts = receiptSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    });
+    assert.ok(trustedPersonSeal, 'the eight person votes must be covered by an immutable trusted person seal');
+    assert.equal(trustedPersonSeal.gameId, GD.Net.room().gameId);
+    assert.equal(trustedPersonSeal.sealedBy, host.uid);
+    assert.equal(persistedPersonReceipts.length, 8, 'all eight immutable person receipts must persist');
+    assert.equal(new Set(persistedPersonReceipts.map(receipt => receipt.playerId)).size, 8);
+    assert.ok(persistedPersonReceipts.every(receipt =>
+      receipt.gameId === GD.Net.room().gameId &&
+      identities.some(identity => identity.playerId === receipt.playerId && identity.uid === receipt.authUid)));
     assert.ok(Number(finalData.rev) > Number(publicRoom.rev || 0));
 
     console.log('Firebase Emulator Net/Firestore human full-game lifecycle (8 distinct Auth UIDs; join → start → inspect → speech → vote → settlement): PASS');
