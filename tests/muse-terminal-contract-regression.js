@@ -102,6 +102,8 @@ assert.equal(riskyAmbush.ok,false,'MUSE must hard-block the dangerous raw 我被
 assert.ok(riskyAmbush.blockers.some(item=>item.includes('我被偷襲')));
 const nakedBeastTruth=C.scanSpeech({ownTurn:true,frameValid:true,text:'【虎】真，'});
 assert.equal(nakedBeastTruth.ok,false,'MUSE must hard-block a naked beast truth/fake claim without evidence or reasoning');
+const nakedUnbracketedBeastTruth=C.scanSpeech({ownTurn:true,frameValid:true,text:'虎假',beastNames:['虎']});
+assert.equal(nakedUnbracketedBeastTruth.ok,false,'MUSE must also block an exact unbracketed beast truth/fake claim');
 const explainedBeastTruth=C.scanSpeech({ownTurn:true,frameValid:true,text:'【虎】真，因為我看到公開證據與查驗紀錄一致。'});
 assert.equal(explainedBeastTruth.ok,true,'MUSE may allow a truth/fake claim when it is accompanied by reasoning');
 const spectatorRoom={...room,players:[
