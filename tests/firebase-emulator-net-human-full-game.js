@@ -444,12 +444,21 @@ async function main() {
       while (Date.now() < settlementDeadline) {
         const snapshot = await roomRef.get();
         const persistedRoom = snapshot.exists ? snapshot.data() || {} : {};
-        const persistedRound = persistedRoom.rounds && persistedRoom.rounds[persistedRoom.currentRoundIdx];
+        // A trusted finalizer can finish the round before this test's polling
+        // continuation resumes. Engine.advance appends the next round and moves
+        // currentRoundIdx, so looking only at rounds[currentRoundIdx] loses the
+        // just-settled round and falsely reports a missing result.
+        const persistedRound = Array.isArray(persistedRoom.rounds)
+          ? persistedRoom.rounds.find(item => Number(item && item.roundNum) === Number(round))
+          : null;
         if (persistedRound && persistedRound.voteResults &&
             persistedRound.votePhaseAudit && persistedRound.votePhaseAudit.status === 'tallied' &&
             Object.keys(persistedRound.votes || {}).length === 8) {
           persistedSettledRound = persistedRound;
-          const latestRound = GD.U.curRound(GD.Net.room());
+          const latestRoom = GD.Net.room();
+          const latestRound = latestRoom && Array.isArray(latestRoom.rounds)
+            ? latestRoom.rounds.find(item => Number(item && item.roundNum) === Number(round))
+            : null;
           if (latestRound && latestRound.voteResults &&
               latestRound.votePhaseAudit && latestRound.votePhaseAudit.status === 'tallied' &&
               Object.keys(latestRound.votes || {}).length === 8) {
@@ -466,20 +475,21 @@ async function main() {
         const failureRoot = failureRootSnapshot.exists ? failureRootSnapshot.data() || {} : {};
         let failureMarkers = null;
         let failureReceipts = null;
-        try {
+        // Collection listing is intentionally restricted by production Rules.
+        // Use the Emulator's rules-disabled fixture context for read-only
+        // diagnostics only; this context never writes or submits ballots.
+        await env.withSecurityRulesDisabled(async context => {
+          const diagnosticDb = context.firestore();
           const roundKey = String(failureRoom.gameId || '') + '_r' + String(round);
-          const markerSnapshot = await roomRef.collection('roundVoteCommitments').doc(roundKey).collection('players').get();
+          const [markerSnapshot, receiptSnapshot] = await Promise.all([
+            diagnosticDb.collection('GudongOnlineGame').doc(roomDocId)
+              .collection('roundVoteCommitments').doc(roundKey).collection('players').get(),
+            diagnosticDb.collection('GudongOnlineGame').doc(roomDocId)
+              .collection('roundVoteReceipts').doc(roundKey).collection('players').get()
+          ]);
           failureMarkers = markerSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        } catch (error) {
-          failureMarkers = { readError: String(error && (error.code || error.message) || error) };
-        }
-        try {
-          const roundKey = String(failureRoom.gameId || '') + '_r' + String(round);
-          const receiptSnapshot = await roomRef.collection('roundVoteReceipts').doc(roundKey).collection('players').get();
           failureReceipts = receiptSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        } catch (error) {
-          failureReceipts = { readError: String(error && (error.code || error.message) || error) };
-        }
+        });
         console.error('[full-game] beast seal persisted-state diagnostic', JSON.stringify({
           round, retryResult: roundRetry, authUid: String(auth.currentUser && auth.currentUser.uid || ''),
           netPlayerId: String(GD.Net.myId || ''),
@@ -497,7 +507,11 @@ async function main() {
             currentRoundIdx: failureRoom.currentRoundIdx, voteSealRound: failureRoom.voteSealRound,
             voteProgress: failureRoom.voteProgress || null
           },
-          persistedRound: failureRoom.rounds && failureRoom.rounds[failureRoom.currentRoundIdx] || null,
+          persistedRound: Array.isArray(failureRoom.rounds)
+            ? failureRoom.rounds.find(item => Number(item && item.roundNum) === Number(round)) || null
+            : null,
+          persistedRoundKeys: Array.isArray(failureRoom.rounds)
+            ? failureRoom.rounds.map(item => Number(item && item.roundNum) || null) : null,
           localRound: GD.U.curRound(GD.Net.room()),
           commitmentMarkers: failureMarkers,
           receipts: failureReceipts
@@ -511,10 +525,18 @@ async function main() {
       const settledRound = observedSettledRound;
       assert.equal(Object.keys(settledRound.votes).length, 8);
       assert.equal(settledRound.votePhaseAudit.status, 'tallied');
-      assert.equal(await GD.Net.act(draft => GD.Engine.advance(draft)), true,
-        'settled round must advance through Net/Firestore');
+      const activeRound = GD.U.curRound(GD.Net.room());
+      const activeRoundNum = Number(activeRound && activeRound.roundNum) || 0;
+      if (activeRoundNum === round) {
+        assert.equal(await GD.Net.act(draft => GD.Engine.advance(draft)), true,
+          'settled round must advance through Net/Firestore');
+      } else {
+        assert.equal(activeRoundNum, round + 1,
+          'a settled round may already have advanced exactly once, but must not skip a round');
+      }
       if (round < 3) {
         assert.equal(GD.Net.room().status, 'playing');
+        assert.equal(Number(GD.U.curRound(GD.Net.room()).roundNum), round + 1);
         assert.equal(GD.Net.room().currentRoundIdx, round);
       } else {
         assert.equal(GD.Net.room().status, 'person_voting');
