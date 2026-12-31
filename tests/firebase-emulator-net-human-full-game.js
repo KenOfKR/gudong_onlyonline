@@ -459,6 +459,50 @@ async function main() {
         }
         await new Promise(resolve => setTimeout(resolve, 100));
       }
+      if (!persistedSettledRound) {
+        const failureSnapshot = await roomRef.get();
+        const failureRoom = failureSnapshot.exists ? failureSnapshot.data() || {} : {};
+        const failureRootSnapshot = await GD.Net.firestore().collection('GudongRoomSecurity').doc(roomDocId).get();
+        const failureRoot = failureRootSnapshot.exists ? failureRootSnapshot.data() || {} : {};
+        let failureMarkers = null;
+        let failureReceipts = null;
+        try {
+          const roundKey = String(failureRoom.gameId || '') + '_r' + String(round);
+          const markerSnapshot = await roomRef.collection('roundVoteCommitments').doc(roundKey).collection('players').get();
+          failureMarkers = markerSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        } catch (error) {
+          failureMarkers = { readError: String(error && (error.code || error.message) || error) };
+        }
+        try {
+          const roundKey = String(failureRoom.gameId || '') + '_r' + String(round);
+          const receiptSnapshot = await roomRef.collection('roundVoteReceipts').doc(roundKey).collection('players').get();
+          failureReceipts = receiptSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        } catch (error) {
+          failureReceipts = { readError: String(error && (error.code || error.message) || error) };
+        }
+        console.error('[full-game] beast seal persisted-state diagnostic', JSON.stringify({
+          round, retryResult: roundRetry, authUid: String(auth.currentUser && auth.currentUser.uid || ''),
+          netPlayerId: String(GD.Net.myId || ''),
+          localCoordinator: GD.RoomSecurity.isCoordinator(GD.Net.room()),
+          localAuthority: GD.RoomSecurity.hasAuthority(GD.Net.room()),
+          root: {
+            exists: failureRootSnapshot.exists, schema: failureRoot.schema, roomId: failureRoot.roomId,
+            gameId: failureRoot.gameId, generation: failureRoot.generation,
+            hostUid: failureRoot.hostUid, hostPlayerId: failureRoot.hostPlayerId,
+            activePlayerIds: failureRoot.activePlayerIds || [], activeBindings: failureRoot.activeBindings || {}
+          },
+          persistedRoom: {
+            exists: failureSnapshot.exists, roomId: failureRoom.roomId, gameId: failureRoom.gameId,
+            status: failureRoom.status, hostId: failureRoom.hostId,
+            currentRoundIdx: failureRoom.currentRoundIdx, voteSealRound: failureRoom.voteSealRound,
+            voteProgress: failureRoom.voteProgress || null
+          },
+          persistedRound: failureRoom.rounds && failureRoom.rounds[failureRoom.currentRoundIdx] || null,
+          localRound: GD.U.curRound(GD.Net.room()),
+          commitmentMarkers: failureMarkers,
+          receipts: failureReceipts
+        }));
+      }
       assert.ok(persistedSettledRound,
         'trusted seal pipeline must persist the eight-ballot beast result; persisted=' +
         JSON.stringify(persistedSettledRound));
