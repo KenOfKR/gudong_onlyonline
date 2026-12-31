@@ -181,6 +181,7 @@
       <section class="muse-terminal-cell muse-terminal-seats-cell">
       <h3>PUBLIC SEATS／八座</h3>
       <ol id="museTerminalSeats" class="muse-terminal-seat-list"></ol>
+      <div id="museTerminalSpectators" class="muse-terminal-spectators" aria-live="polite">觀戰者：尚無</div>
       <div class="muse-terminal-marker-tools">
         <b>個人標記／先選標記，再點座位</b>
         <div id="museTerminalMarkerTools" class="muse-terminal-marker-buttons">
@@ -197,6 +198,7 @@
         <div class="xs" id="museTerminalMarkerStatus" aria-live="polite">尚未選取標記</div>
       </div>
       <div class="muse-terminal-handoff"><b>交棒／獨立操作</b><div id="museTerminalHandoff">只有本人回合步驟 3 可交棒</div></div>
+      <div class="muse-terminal-seat-actions" id="museTerminalSeatActions" aria-live="polite">座位／房主同步狀態載入中</div>
     </section>
     </div>
     <div class="muse-terminal-right">
@@ -207,6 +209,7 @@
       <section class="muse-terminal-cell muse-terminal-claims-cell">
       <h3>PUBLIC CLAIMS／言行對照</h3>
       <ul id="museTerminalClaims" class="muse-terminal-list"></ul>
+      <details id="museTerminalTimeline" class="muse-terminal-timeline"><summary>三輪事件流水／本機想法與動作</summary><div id="museTerminalEvents">等待公開事件</div></details>
     </section>
       <section class="muse-terminal-cell muse-terminal-ops-cell">
       <h3>LEGAL COMMANDS／操作</h3>
@@ -216,7 +219,7 @@
       <h3>VOTE MARGIN／公開邊際</h3>
       <b id="museTerminalMargin">尚未開票</b>
       <p id="museTerminalScore" class="xs" style="margin:4px 0">尚無公開終局分數</p>
-      <div class="muse-terminal-private"><button type="button" class="btn" data-muse-terminal-private aria-expanded="false">顯示本機私密筆記</button><span class="xs">內容預設遮蔽</span></div>
+      <div class="muse-terminal-private"><button type="button" class="btn" data-muse-terminal-private aria-expanded="false">顯示本機身分／私密筆記</button><span class="xs">身分與內容預設遮蔽</span></div>
       <div id="museTerminalPrivateContent" class="muse-terminal-private-content" hidden><p id="museTerminalPrivateFacts">本人私密資料尚未讀取</p><textarea id="museTerminalNote" aria-label="本機私人筆記" placeholder="只存在本機，不會同步到房間。"></textarea></div>
     </section>
     </div>
