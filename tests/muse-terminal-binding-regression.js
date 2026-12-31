@@ -61,9 +61,11 @@ const view = {
   beasts:[],speeches:[],results:null,spectators:[{id:'spec-2',name:'大原所長'}],timeline:[{round:1,events:[{id:'r1:start',actor:'系統',action:'回合開始',seen:'獸首公開：虎'},{id:'r1:speech:p1',actor:'甲',action:'公開陳詞',seen:'R1公開陳詞'}]},{round:2,events:[{id:'r2:start',actor:'系統',action:'回合開始',seen:'獸首公開：馬'}]},{round:3,events:[{id:'r3:start',actor:'系統',action:'回合開始',seen:'獸首公開：羊'}]}]
 };
 const store = new Map();
+const busHandlers={};
 root.querySelectorAll = selector => selector === '[data-muse-marker-pick]' ? [markerPick] : [];
 const GD = {
   CONFIG:{VERSION:'10.12.4'},
+  bus:{on(name,handler){busHandlers[name]=handler;}},
   Net:{myId:'p1',room:()=>room,mode:()=> 'online'},
    RoomSecurity:{isCoordinator:()=>coordinator},
   UI:{
@@ -97,6 +99,12 @@ privateContentNode.hidden=false; privateToggleNode.setAttribute('aria-expanded',
 window.GD.UI.maskMuseTerminalPrivate();
 assert.equal(privateContentNode.hidden,true,'the explicit mask operation must close an already revealed identity panel');
 assert.equal(privateToggleNode.getAttribute('aria-expanded'),'false','masking must reset the private toggle accessibility state');
+privateContentNode.hidden=false; privateToggleNode.setAttribute('aria-expanded','true');
+assert.equal(typeof busHandlers.left,'function','room leave must install a private-panel masking hook');
+busHandlers.left();
+assert.equal(privateContentNode.hidden,true,'leaving a room must mask identity even when the next join uses the same room and player ID');
+window.GD.UI.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{}});
+assert.equal(privateContentNode.hidden,true,'rejoining the same room must not reopen a previously revealed private panel');
 assert.match(eventLogNode.innerHTML,/R1.*公開事件.*R2.*公開事件.*R3.*公開事件/s,'terminal must render all three round event units');
 
 let submits=0, previews=0;
