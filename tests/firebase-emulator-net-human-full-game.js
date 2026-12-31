@@ -466,7 +466,31 @@ async function main() {
     // coordinator account. Re-authenticate the host and request the existing
     // trusted seal retry rather than bypassing receipts with Engine.personVote.
     await signInSeat(auth, host, password);
+    const personCoordinatorRoom = await joinForEmulatorSubscription({
+      code: roomCode, name: '真人測試1', asMode: 'online', fillBots: false, requireExistingRoom: true
+    });
+    assert.equal(personCoordinatorRoom.roomId, roomCode,
+      'host reconnect must restore the production person-vote coordinator subscription');
+    let personProgress = null;
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const latest = GD.Net.room();
+      const progress = latest && latest.voteProgress;
+      if (progress && progress.phase === 'person' &&
+          String(progress.gameId || '') === String(latest.gameId || '') &&
+          Number(progress.submittedCount) === 8 && Number(progress.totalCount) === 8 &&
+          Number(progress.pendingCount) === 0) {
+        personProgress = progress;
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(personProgress,
+      'coordinator subscription must publish eight confirmed person ballots before sealing; progress=' +
+      JSON.stringify(GD.Net.room() && GD.Net.room().voteProgress || null));
     const retry = await GD.Net.retryVoteSettlement('person');
+    console.log('[full-game] person settlement retry result', JSON.stringify(retry));
+    assert.equal(retry && retry.ok, true,
+      'trusted host must be able to retry/finalize the eight confirmed person-vote receipts; result=' + JSON.stringify(retry));
     assert.equal(retry && retry.ok, true,
       'trusted host must be able to retry/finalize the eight confirmed person-vote receipts');
 
