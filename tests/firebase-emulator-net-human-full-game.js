@@ -637,12 +637,27 @@ async function main() {
     assert.ok(personProgress,
       'coordinator subscription must publish eight confirmed person ballots before sealing; progress=' +
       JSON.stringify(GD.Net.room() && GD.Net.room().voteProgress || null));
-    const retry = await GD.Net.retryVoteSettlement('person');
-    console.log('[full-game] person settlement retry result', JSON.stringify(retry));
-    assert.equal(retry && retry.ok, true,
-      'trusted host must be able to retry/finalize the eight confirmed person-vote receipts; result=' + JSON.stringify(retry));
-    assert.equal(retry && retry.ok, true,
-      'trusted host must be able to retry/finalize the eight confirmed person-vote receipts');
+    // The coordinator subscription may have sealed and finalized the person
+    // phase while the test was reconnecting the host. Retry only if the room is
+    // still in person_voting; if it is already gameover, the assertions below
+    // independently verify the immutable seal, eight receipts and final state.
+    const beforePersonRetrySnapshot = await roomRef.get();
+    const beforePersonRetryRoom = beforePersonRetrySnapshot.exists
+      ? beforePersonRetrySnapshot.data() || {} : {};
+    if (beforePersonRetryRoom.status === 'person_voting') {
+      const retry = await GD.Net.retryVoteSettlement('person');
+      console.log('[full-game] person settlement retry result', JSON.stringify(retry));
+      assert.equal(retry && retry.ok, true,
+        'trusted host must be able to retry/finalize the eight confirmed person-vote receipts; result=' + JSON.stringify(retry));
+      assert.equal(retry && retry.ok, true,
+        'trusted host must be able to retry/finalize the eight confirmed person-vote receipts');
+    } else {
+      assert.equal(beforePersonRetryRoom.status, 'gameover',
+        'person settlement may already finish, but must never skip directly to another phase');
+      assert.equal(GD.Net.room().status, 'gameover',
+        'Net subscription must observe automatic trusted person settlement before fallback retry');
+      console.log('[full-game] person settlement already finalized by trusted coordinator');
+    }
 
     let finalData = null;
     const finalDeadline = Date.now() + 20000;
