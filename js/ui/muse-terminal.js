@@ -15,6 +15,7 @@
   const museTitle = () => `古董局中局 v${GD.CONFIG.VERSION}｜MUSE 終端`;
   const esc = value => U.esc(String(value == null ? '' : value));
   function maskPrivatePanel() {
+    lastPrivateScopeKey = '';
     const content = UI.byId('museTerminalPrivateContent');
     const toggle = document.querySelector && document.querySelector('[data-muse-terminal-private]');
     if (content) content.hidden = true;
@@ -24,6 +25,10 @@
     }
   }
   UI.maskMuseTerminalPrivate = maskPrivatePanel;
+  if (GD.bus && typeof GD.bus.on === 'function') {
+    GD.bus.on('left', maskPrivatePanel);
+    GD.bus.on('session-spectator-ready', maskPrivatePanel);
+  }
   const currentFrame = () => String(frame);
   const phaseLabel = status => ({waiting:'等待入座',playing:'查驗／暗技',discussion:'陳詞',voting:'投票',person_voting:'鑑人',gameover:'結算'})[status] || '未知階段';
   const getTurnId = room => room.status === 'playing' ? room.currentTurnPlayerId : room.status === 'discussion' ? room.currentSpeakerId : '';
