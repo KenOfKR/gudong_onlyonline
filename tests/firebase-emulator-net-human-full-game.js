@@ -53,9 +53,6 @@ const GD = require('./harness')();
 GD.FIREBASE_CONFIG.projectId = projectId;
 GD.FIREBASE_CONFIG.authDomain = projectId + '.firebaseapp.com';
 
-// Match index.html production order: RoomSecurity is installed immediately
-// after Net and before online joins. The test invokes its real afterJoin path.
-require('../js/room-security.js');
 
 async function signInSeat(auth, identity, password) {
   await auth.signInWithEmailAndPassword(identity.email, password);
@@ -72,10 +69,12 @@ async function signInSeat(auth, identity, password) {
   // Seat/UID refresh that a separate real browser performs after Net.join.
   const activeRoom = GD.Net.room();
   assert.ok(activeRoom, 'the shared Net client must still be attached to the test room');
-  assert.equal(await GD.RoomSecurity.afterJoin(activeRoom), true,
-    'each switched Auth user must complete the production trusted Seat/UID afterJoin flow');
-  assert.equal(GD.RoomSecurity.hasAuthority(activeRoom), true,
-    'each active human voter must hold a freshly verified own-seat binding before Net vote submission');
+  if (GD.RoomSecurity) {
+    assert.equal(await GD.RoomSecurity.afterJoin(activeRoom), true,
+      'each switched Auth user must complete the production trusted Seat/UID afterJoin flow');
+    assert.equal(GD.RoomSecurity.hasAuthority(activeRoom), true,
+      'each active human voter must hold a freshly verified own-seat binding before Net vote submission');
+  }
 }
 
 function waitForAuthUser(auth, previousUid = '') {
@@ -234,6 +233,22 @@ async function main() {
     const started = await GD.Net.act(draft => GD.Engine.start(draft));
     assert.equal(started, true, 'Net transaction must start the eight-human Firestore room');
     assert.equal(GD.Net.room().status, 'playing');
+
+    // The test provisions the trusted Root/Seat/UID fixture with Rules disabled,
+    // just as the Worker does in production. Load the production RoomSecurity
+    // module only after the eight fixture joins and game start, so this
+    // Firestore Emulator test does not send emulator ID tokens to the deployed
+    // Cloudflare Worker (which correctly rejects non-production Firebase tokens).
+    // Subsequent signInSeat calls execute the real afterJoin verification.
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .set({ gameId: String(GD.Net.room().gameId || '') }, { merge: true });
+    });
+    GD.CONFIG.ROOM_AUTH_URL = '';
+    require('../js/room-security.js');
+    for (const identity of identities) {
+      await signInSeat(auth, identity, password);
+    }
 
     for (let round = 1; round <= 3; round++) {
       let safety = 0;
