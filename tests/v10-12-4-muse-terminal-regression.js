@@ -64,11 +64,14 @@ assert.equal(fnv1a(sharedSpeech), '104598e8',
 assert.ok(terminal.includes("data-muse-terminal-private"), 'private note reveal must be explicit');
 assert.match(terminal,/function maskPrivatePanel\(\)[\s\S]*content\.hidden = true[\s\S]*aria-expanded', 'false'/,'MUSE private identity and notes must have a reusable fail-closed mask operation');
 assert.match(terminal,/lastPrivateScopeKey && lastPrivateScopeKey !== privateScopeKey\) maskPrivatePanel\(\)/,'changing room, game or viewer identity must re-mask private data before repaint');
+assert.match(terminal,/GD\.bus\.on\('left', maskPrivatePanel\)/,'leaving a room must mask private data even if the next join reuses the same identity and room');
 assert.match(terminal,/if \(!document\.body\.classList\.contains\('muse-mode'\)\) \{\s*maskPrivatePanel\(\)/,'rendering outside MUSE mode must close the private projection');
 assert.match(home,/UI\.maskMuseTerminalPrivate\(\);[\s\S]*document\.body\.classList\.toggle\('muse-mode'/,'every mode switch must mask private data before switching the body mode');
 assert.match(board,/UI\.requestMuseSeatTakeover = seatId => \{\s*if \(!document\.body\.classList\.contains\('muse-mode'\)\)/,'seat-request bridge must reject calls outside MUSE mode');
 assert.match(board,/UI\.reviewMuseSeatTakeover = \(approve, seatId, requestId\) => \{\s*if \(!document\.body\.classList\.contains\('muse-mode'\)\)/,'seat-review bridge must reject calls outside MUSE mode');
-assert.match(board,/muse: document\.body\.classList\.contains\('muse-mode'\)/,'seat applications must retain the mode in which they were requested');
+assert.match(board,/if \(document\.body\.classList\.contains\('muse-mode'\)\) application\.muse = true/,'only MUSE-originated seat applications may enter the MUSE-specific activation path');
+assert.match(board,/if \(document\.body\.classList\.contains\('muse-mode'\) && UI\.renderMuseTopTerminal\)/,'the MUSE top-terminal renderer must not run at all in human mode');
+assert.match(css,/body\.muse-mode \.muse-terminal-head/,'MUSE terminal component styling must be scoped under body.muse-mode');
 assert.match(board,/if \(application\.muse === true\)[\s\S]*Net\.setMyId\(application\.playerId\)[\s\S]*await GD\.RoomSecurity\.afterJoin\(updatedRoom\)/,'a MUSE-approved spectator must switch from observer ID to the Worker-bound human ID and pass normal server-backed afterJoin authorization');
 assert.match(board,/if \(application\.muse === true\)[\s\S]*catch \(error\)[\s\S]*Net\.setMyId\(previousId\)/,'failed MUSE seat authorization must roll back the local observer identity and retain the pending application');
 assert.match(home,/document\.addEventListener\('click', event => \{\s*if \(!document\.body\.classList\.contains\('muse-mode'\)\) return;/,'MUSE speech fail-closed guard must be inert in human mode');
