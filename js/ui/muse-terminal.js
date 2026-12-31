@@ -42,7 +42,7 @@
     const turnPlayer = view.seats.find(player => String(player.id) === String(turnId));
     const mine = !!(me && (String(turnId) === myId));
     const ownColor = me ? U.colorOf(me) : null;
-    const ownSeat = me && Number.isInteger(Number(me.seatIndex)) ? Number(me.seatIndex) + 1 : null;
+    const ownSeat = me && typeof me.seatIndex === 'number' && Number.isInteger(me.seatIndex) ? me.seatIndex + 1 : null;
     const ownText = me ? (ownColor.short || ownColor.name || '色未同步') + '／' + (me.name || '未命名') + '／' + ownSeat + '座／我' : '觀戰／未入座';
     const round = rd && rd.roundNum ? 'R' + rd.roundNum + '/3' : '等待首回合';
     const connection = Net.mode() === 'online' ? 'ONLINE' : 'LOCAL';
