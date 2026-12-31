@@ -98,9 +98,12 @@ async function main() {
     // Create the named production Net app explicitly so only this app is
     // connected to emulators; rules-unit-testing keeps its own isolated app.
     app = firebase.initializeApp(GD.FIREBASE_CONFIG, appName);
-    app.firestore().useEmulator('127.0.0.1', 8080);
+    // Initialize Auth before constructing the compat Firestore client. The
+    // Firestore credential provider must observe the same modular Auth instance
+    // that the production Net adapter uses when this test switches eight UIDs.
     const modularAuth = initializeAuth(app._delegate || app, { persistence: inMemoryPersistence });
     connectAuthEmulator(modularAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    app.firestore().useEmulator('127.0.0.1', 8080);
     const authAdapter = {
       get currentUser() { return modularAuth.currentUser; },
       onAuthStateChanged(callback, error) { return onAuthStateChanged(modularAuth, callback, error); },
@@ -275,12 +278,18 @@ async function main() {
         assert.equal(voted.serverConfirmed, true,
           'each human beast ballot must receive server confirmation');
       }
+      // The coordinator is a separate live client in production. This test
+      // reuses one Net instance while switching Auth UIDs, so explicitly return
+      // to the trusted host and run the same production settlement retry.
+      await signInSeat(auth, host, password);
+      const roundRetry = await GD.Net.retryVoteSettlement('beast');
+      assert.equal(roundRetry && roundRetry.ok, true,
+        'trusted coordinator must seal and finalize the eight immutable round receipts');
+
       const settledRound = GD.U.curRound(GD.Net.room());
       assert.ok(settledRound.voteResults, 'eight persisted human ballots must settle the beast vote');
       assert.equal(Object.keys(settledRound.votes).length, 8);
       assert.equal(settledRound.votePhaseAudit.status, 'tallied');
-
-      await signInSeat(auth, host, password);
       assert.equal(await GD.Net.act(draft => GD.Engine.advance(draft)), true,
         'settled round must advance through Net/Firestore');
       if (round < 3) {
