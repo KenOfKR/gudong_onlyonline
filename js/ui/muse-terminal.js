@@ -9,10 +9,21 @@
   let titleFlash = false;
   let selectedMarker = null;
   let lastRenderArgs = null;
+  let lastPrivateScopeKey = '';
   const originalTitle = document.title;
   const humanTitle = () => document.documentElement.dataset.humanTitle || originalTitle;
   const museTitle = () => `古董局中局 v${GD.CONFIG.VERSION}｜MUSE 終端`;
   const esc = value => U.esc(String(value == null ? '' : value));
+  function maskPrivatePanel() {
+    const content = UI.byId('museTerminalPrivateContent');
+    const toggle = document.querySelector && document.querySelector('[data-muse-terminal-private]');
+    if (content) content.hidden = true;
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.textContent = '顯示本機身分／私密筆記';
+    }
+  }
+  UI.maskMuseTerminalPrivate = maskPrivatePanel;
   const currentFrame = () => String(frame);
   const phaseLabel = status => ({waiting:'等待入座',playing:'查驗／暗技',discussion:'陳詞',voting:'投票',person_voting:'鑑人',gameover:'結算'})[status] || '未知階段';
   const getTurnId = room => room.status === 'playing' ? room.currentTurnPlayerId : room.status === 'discussion' ? room.currentSpeakerId : '';
@@ -42,12 +53,17 @@
     lastRenderArgs = { room, me, rd };
     root.dataset.phase = String(room && room.status || 'waiting');
     if (!document.body.classList.contains('muse-mode')) {
+      maskPrivatePanel();
       if (titleTimer) clearInterval(titleTimer);
       titleTimer = null;
       titleFlash = false;
       document.title = humanTitle();
       return;
     }
+    const privateScopeKey = String(room && room.roomId || 'local') + '|' +
+      String(room && room.gameId || 'game') + '|' + String(me && me.id || Net.myId || '');
+    if (lastPrivateScopeKey && lastPrivateScopeKey !== privateScopeKey) maskPrivatePanel();
+    lastPrivateScopeKey = privateScopeKey;
     const myId = String(me && me.id || Net.myId || '');
     const view = Contract && Contract.seatView(room, myId);
     if (!view) return;
