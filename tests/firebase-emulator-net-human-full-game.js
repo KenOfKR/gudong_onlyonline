@@ -311,8 +311,77 @@ async function main() {
       // to the trusted host and run the same production settlement retry.
       await signInSeat(auth, host, password);
       const roundRetry = await GD.Net.retryVoteSettlement('beast');
+      if (!roundRetry || !roundRetry.ok) {
+        // Failure-only diagnostics use the Emulator's rules-disabled fixture
+        // context for observation only. They never write or substitute votes.
+        const diagnostic = await env.withSecurityRulesDisabled(async context => {
+          const adminDb = context.firestore();
+          const [rootSnap, roomStateSnap, receiptSnap, markerSnap] = await Promise.all([
+            adminDb.doc('GudongRoomSecurity/' + roomDocId).get(),
+            adminDb.doc('GudongOnlineGame/' + roomDocId).get(),
+            adminDb.collection('GudongOnlineGame').doc(roomDocId)
+              .collection('roundVoteReceipts').doc(String(GD.Net.room().gameId) + '_r' + round)
+              .collection('players').get(),
+            adminDb.collection('GudongOnlineGame').doc(roomDocId)
+              .collection('roundVoteCommitments').doc(String(GD.Net.room().gameId) + '_r' + round)
+              .collection('players').get()
+          ]);
+          const root = rootSnap.exists ? rootSnap.data() || {} : {};
+          const persisted = roomStateSnap.exists ? roomStateSnap.data() || {} : {};
+          const current = GD.U.curRound(GD.Net.room()) || {};
+          const identity = identities.find(item => item.playerId === String(GD.Net.myId)) || null;
+          const seat = (GD.Net.room().players || []).find(item => String(item.id) === String(GD.Net.myId)) || null;
+          const summarizeRows = snapshot => snapshot.docs.map(item => {
+            const row = item.data() || {};
+            return {
+              id: item.id, playerId: row.playerId || '', receiptId: row.receiptId || '',
+              authUid: row.authUid || '', roomId: row.roomId || '', gameId: row.gameId || '',
+              roundNum: row.roundNum, schema: row.schema,
+              submittedAt: row.submittedAt || null,
+              totalSpent: Object.prototype.hasOwnProperty.call(row, 'totalSpent') ? row.totalSpent : undefined
+            };
+          });
+          return {
+            phase: 'beast', round, localStatus: GD.Net.room().status,
+            localPhase: GD.Net.room().phase || '', localGameId: GD.Net.room().gameId || '',
+            localRoomId: GD.Net.room().roomId || '', localCurrentRoundIdx: GD.Net.room().currentRoundIdx,
+            localVoteProgress: GD.Net.room().voteProgress || null,
+            localVoteSealRound: GD.Net.room().voteSealRound || 0,
+            localCoordinator: GD.RoomSecurity.isCoordinator(GD.Net.room()),
+            localAuthority: GD.RoomSecurity.hasAuthority(GD.Net.room()),
+            authUid: String(auth.currentUser && auth.currentUser.uid || ''),
+            netPlayerId: String(GD.Net.myId || ''),
+            seatId: seat && seat.id || '', seatAuthUid: seat && seat.authUid || '',
+            hostId: GD.Net.room().hostId || '',
+            expectedIdentityUid: identity && identity.uid || '',
+            retryResult: roundRetry,
+            root: {
+              exists: rootSnap.exists, schema: root.schema, roomId: root.roomId,
+              hostUid: root.hostUid, hostPlayerId: root.hostPlayerId, gameId: root.gameId,
+              generation: root.generation, forcedClosed: root.forcedClosed === true,
+              activeSeats: root.activeSeats, pendingSeats: root.pendingSeats,
+              activePlayerIds: root.activePlayerIds || [], activeBindings: root.activeBindings || {}
+            },
+            persistedRoom: {
+              exists: roomStateSnap.exists, roomId: persisted.roomId, gameId: persisted.gameId,
+              status: persisted.status, hostId: persisted.hostId,
+              currentRoundIdx: persisted.currentRoundIdx, voteProgress: persisted.voteProgress || null,
+              voteSealRound: persisted.voteSealRound || 0, forcedClosed: persisted.forcedClosed === true,
+              playerIds: persisted.playerIds || []
+            },
+            localRound: {
+              roundNum: current.roundNum, votesCount: Object.keys(current.votes || {}).length,
+              voteResultsPresent: !!current.voteResults,
+              votePhaseAudit: current.votePhaseAudit || null
+            },
+            receipts: summarizeRows(receiptSnap),
+            commitments: summarizeRows(markerSnap)
+          };
+        });
+        console.error('[full-game] trusted beast settlement diagnostic', diagnostic);
+      }
       assert.equal(roundRetry && roundRetry.ok, true,
-        'trusted coordinator must seal and finalize the eight immutable round receipts');
+        'trusted coordinator must seal and finalize the eight immutable round receipts; result=' + JSON.stringify(roundRetry));
 
       const settledRound = GD.U.curRound(GD.Net.room());
       assert.ok(settledRound.voteResults, 'eight persisted human ballots must settle the beast vote');
