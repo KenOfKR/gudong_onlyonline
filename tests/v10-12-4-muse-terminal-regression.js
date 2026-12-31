@@ -68,6 +68,9 @@ assert.match(terminal,/if \(!document\.body\.classList\.contains\('muse-mode'\)\
 assert.match(home,/UI\.maskMuseTerminalPrivate\(\);[\s\S]*document\.body\.classList\.toggle\('muse-mode'/,'every mode switch must mask private data before switching the body mode');
 assert.match(board,/UI\.requestMuseSeatTakeover = seatId => \{\s*if \(!document\.body\.classList\.contains\('muse-mode'\)\)/,'seat-request bridge must reject calls outside MUSE mode');
 assert.match(board,/UI\.reviewMuseSeatTakeover = \(approve, seatId, requestId\) => \{\s*if \(!document\.body\.classList\.contains\('muse-mode'\)\)/,'seat-review bridge must reject calls outside MUSE mode');
+assert.match(board,/muse: document\.body\.classList\.contains\('muse-mode'\)/,'seat applications must retain the mode in which they were requested');
+assert.match(board,/if \(application\.muse === true\)[\s\S]*Net\.setMyId\(application\.playerId\)[\s\S]*await GD\.RoomSecurity\.afterJoin\(updatedRoom\)/,'a MUSE-approved spectator must switch from observer ID to the Worker-bound human ID and pass normal server-backed afterJoin authorization');
+assert.match(board,/if \(application\.muse === true\)[\s\S]*catch \(error\)[\s\S]*Net\.setMyId\(previousId\)/,'failed MUSE seat authorization must roll back the local observer identity and retain the pending application');
 assert.match(home,/document\.addEventListener\('click', event => \{\s*if \(!document\.body\.classList\.contains\('muse-mode'\)\) return;/,'MUSE speech fail-closed guard must be inert in human mode');
 assert.ok(css.includes('.muse-terminal.is-my-turn'), 'active turn must have a distinct red alert state');
 assert.ok(terminal.includes('setInterval') && terminal.includes('document.title'), 'active turn must flash the browser title');
