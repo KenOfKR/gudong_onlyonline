@@ -16,7 +16,7 @@ assert.match(home,/source = 'Firebase';\s*category = '額度限制'/,'MUSE quota
 assert.match(home,/source = 'Firebase';\s*category = '連線不確定'/,'MUSE connectivity errors must retain their Firebase source and explicit uncertain category');
 assert.match(home,/重新登入 Google 帳號/);
 assert.match(home,/檢查 Firebase 用量與帳單額度/);
-assert.match(home,/檢查網路、Firebase SDK/);
+assert.match(home,/先重新讀取房間與座位狀態，不要直接重複送出/,'uncertain Firebase failures must direct MUSE users to read back room/seat state instead of blindly retrying');
 assert(home.includes('確認進房？\\n暱稱：${n}\\n房號：${roomCode}\\n版本：${C.VERSION}'),'MUSE join confirmation must show nickname, room and version');
 assert.match(read('js/ui/board.js'),/const delta = museMode \? \(Number\(d\) >= 0 \? 2 : -2\) : \+d/);
 assert.match(read('js/ui/board.js'),/無法移至非相鄰座位/);
