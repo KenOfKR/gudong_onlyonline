@@ -19,7 +19,7 @@ function element(id) {
     setAttribute(name,value){this.attrs[name]=value;},
     removeAttribute(name){delete this.attrs[name];},
     getAttribute(name){return Object.prototype.hasOwnProperty.call(this.attrs,name)?this.attrs[name]:null;},
-    closest(selector){return selector.includes('#quick') && this.attrs['data-act']==='quick' ? this : selector.includes('muse-marker-pick') && this.dataset.museMarkerPick !== undefined ? this : selector.includes('muse-seat') && this.dataset.museSeat !== undefined ? this : selector.includes('data-muse-event-note') && this.attrs['data-muse-event-note'] !== undefined ? this : selector.includes('data-muse-seat-request') && this.attrs['data-muse-seat-request'] !== undefined ? this : null;}
+    closest(selector){return selector.includes('#quick') && this.attrs['data-act']==='quick' ? this : selector.includes('muse-marker-pick') && this.dataset.museMarkerPick !== undefined ? this : selector.includes('muse-seat') && this.dataset.museSeat !== undefined ? this : selector.includes('data-muse-event-note') && this.attrs['data-muse-event-note'] !== undefined ? this : selector.includes('data-muse-seat-request') && this.attrs['data-muse-seat-request'] !== undefined ? this : selector.includes('data-muse-seat-approve') && this.attrs['data-muse-seat-approve'] !== undefined ? this : selector.includes('data-muse-seat-reject') && this.attrs['data-muse-seat-reject'] !== undefined ? this : null;}
   };
 }
 
@@ -58,7 +58,7 @@ root.querySelectorAll = selector => selector === '[data-muse-marker-pick]' ? [ma
 const GD = {
   CONFIG:{VERSION:'10.12.4'},
   Net:{myId:'p1',room:()=>room,mode:()=> 'online'},
-   RoomSecurity:{isCoordinator:()=>false},
+   RoomSecurity:{isCoordinator:()=>coordinator},
   UI:{
     byId:id=>elements[id] || null,
     html:(id,value)=>{if(elements[id])elements[id].innerHTML=value;},text:(id,value)=>{if(elements[id])elements[id].textContent=value;},me:()=>me
@@ -69,7 +69,9 @@ const GD = {
   store:{get:(key,fallback)=>store.has(key)?store.get(key):fallback,set:(key,value)=>store.set(key,value)}
 };
 let museMode = true;
+let coordinator = false;
 let existingSeatRequestClicks=0;
+let seatReviewCalls=[];
 const existingSeatRequest={getAttribute:name=>name==='data-seat-request-id'?'vacant-3':null,click(){existingSeatRequestClicks++;}};
 const document = {body:{classList:{contains:name=>name==='muse-mode' && museMode}},documentElement:{dataset:{humanTitle:'Human Title'}},title:'Human Title',activeElement:null,listeners:{},addEventListener(type,handler,capture){(this.listeners[type] ||= []).push({handler,capture});},querySelectorAll:selector=>selector==='.gd-seat-request-btn'?[existingSeatRequest]:[]};
 const window = {GD};
@@ -116,6 +118,26 @@ const requestButton=element('museSeatRequest');
 requestButton.attrs['data-muse-seat-request']='vacant-3';
 root.dispatch('click',requestButton);
 assert.equal(existingSeatRequestClicks,1,'MUSE seat request must delegate to the existing trusted seat-takeover handler');
+room.seatTakeoverRequests={'vacant-3':{playerId:'p_applicant',requestId:'req-123',displayName:'大原所長'}};
+coordinator=true;
+window.GD.UI.reviewMuseSeatTakeover=(approve,seatId,requestId)=>seatReviewCalls.push({approve,seatId,requestId});
+window.GD.UI.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{}});
+assert.match(seatActionsNode.innerHTML,/空位接手申請/,'MUSE coordinator must see vacant-seat applications separately from host authority transfers');
+assert.match(seatActionsNode.innerHTML,/data-muse-seat-approve="vacant-3"/,'MUSE coordinator must get an approve action for the requested vacant seat');
+assert.match(seatActionsNode.innerHTML,/data-muse-seat-reject="vacant-3"/,'MUSE coordinator must get a reject action for the requested vacant seat');
+const approveButton=element('museSeatApprove');
+approveButton.attrs['data-muse-seat-approve']='vacant-3';
+approveButton.attrs['data-muse-seat-request-id']='req-123';
+root.dispatch('click',approveButton);
+assert.deepEqual(seatReviewCalls.pop(),{approve:true,seatId:'vacant-3',requestId:'req-123'},'MUSE approval must call the trusted seat review bridge with the exact request');
+const rejectButton=element('museSeatReject');
+rejectButton.attrs['data-muse-seat-reject']='vacant-3';
+rejectButton.attrs['data-muse-seat-request-id']='req-123';
+root.dispatch('click',rejectButton);
+assert.deepEqual(seatReviewCalls.pop(),{approve:false,seatId:'vacant-3',requestId:'req-123'},'MUSE rejection must call the trusted seat review bridge with the exact request');
+room.seatTakeoverRequests={};
+coordinator=false;
+
 const dangerousQuick=element('dangerousQuick');
 dangerousQuick.attrs['data-act']='quick';
 dangerousQuick.attrs['data-arg']='我被偷襲，';
