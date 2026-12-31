@@ -292,10 +292,16 @@
       const seatRequest = event.target.closest('[data-muse-seat-request]');
       if (seatRequest) {
         const seatId = String(seatRequest.getAttribute('data-muse-seat-request') || '');
-        const target = Array.from(document.querySelectorAll('.gd-seat-request-btn')).find(button =>
-          String(button.getAttribute('data-seat-request-id') || '') === seatId);
-        if (target) target.click();
-        else UI.toast('目前沒有可用的既有座位申請控制；請先重新同步房間座位。', 'warn');
+        if (typeof UI.requestMuseSeatTakeover === 'function') {
+          UI.requestMuseSeatTakeover(seatId);
+        } else {
+          // Compatibility fallback for an older board module; the MUSE bridge
+          // above is preferred and does not depend on a rendered legacy button.
+          const target = Array.from(document.querySelectorAll('.gd-seat-request-btn')).find(button =>
+            String(button.getAttribute('data-seat-request-id') || '') === seatId);
+          if (target) target.click();
+          else UI.toast('座位授權模組尚未就緒；申請未送出，請重新同步房間。', 'warn');
+        }
         event.preventDefault();
         return;
       }
