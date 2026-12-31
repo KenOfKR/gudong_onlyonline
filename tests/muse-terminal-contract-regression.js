@@ -97,4 +97,43 @@ assert.equal(C.entryGate(room,'p1','10.12.4').ok,true);
 assert.equal(C.maskPrivateText('我知道方震和小明的底牌',['方震','小明']),'我知道〔私密資訊已遮蔽〕和〔私密資訊已遮蔽〕的底牌','private terms must be masked before MUSE public publishing');
 assert.equal(C.maskPrivateText('我知道FANG和小明',['fang','小明']),'我知道〔私密資訊已遮蔽〕和〔私密資訊已遮蔽〕','private masking must be case-insensitive');
 
+const riskyAmbush=C.scanSpeech({ownTurn:true,frameValid:true,text:'我被偷襲，'});
+assert.equal(riskyAmbush.ok,false,'MUSE must hard-block the dangerous raw 我被偷襲 shortcut phrase');
+assert.ok(riskyAmbush.blockers.some(item=>item.includes('我被偷襲')));
+const nakedBeastTruth=C.scanSpeech({ownTurn:true,frameValid:true,text:'【虎】真，'});
+assert.equal(nakedBeastTruth.ok,false,'MUSE must hard-block a naked beast truth/fake claim without evidence or reasoning');
+const explainedBeastTruth=C.scanSpeech({ownTurn:true,frameValid:true,text:'【虎】真，因為我看到公開證據與查驗紀錄一致。'});
+assert.equal(explainedBeastTruth.ok,true,'MUSE may allow a truth/fake claim when it is accompanied by reasoning');
+const spectatorRoom={...room,players:[
+  {id:'p1',name:'MUSE甲',seatIndex:0,authUid:'uid-1'},
+  {id:'p2',name:'小華',seatIndex:1,authUid:'uid-2'}
+],spectators:[
+  {id:'p1',uid:'uid-1',name:'MUSE甲重複'},
+  {id:'spec-a',uid:'uid-3',name:'大原所長'},
+  {id:'spec-b',uid:'uid-3',name:'大原所長（重複）'},
+  {id:'spec-c',uid:'uid-4',name:'觀戰乙'},
+  {id:'spec-c',uid:'uid-5',name:'觀戰乙（同 ID）'}
+],rounds:[
+  {roundNum:1,beasts:[{name:'虎'}],passOrder:['p1','p2'],speeches:[{playerId:'p1',speakerName:'MUSE甲',text:'R1公開陳詞'}],voteResults:{rank1:{name:'虎',votes:5},rank2:{name:'馬',votes:3}}},
+  {roundNum:2,beasts:[{name:'馬'}],passOrder:['p2'],speeches:[{playerId:'p2',speakerName:'小華',text:'R2公開陳詞'}],voteResults:{rank1:{name:'馬',votes:4},rank2:{name:'虎',votes:4}}},
+  {roundNum:3,beasts:[{name:'羊'}],passOrder:['p1'],speeches:[{playerId:'p1',speakerName:'MUSE甲',text:'R3公開陳詞'}],voteResults:{rank1:{name:'羊',votes:6},rank2:{name:'虎',votes:2}}}
+]};
+const liveView=C.seatView(spectatorRoom,'p1');
+assert.deepEqual(Array.from(liveView.spectators).map(item=>item.name),['大原所長','觀戰乙'],'MUSE spectator list must dedupe by UID and ID and exclude a player already seated');
+assert.equal(liveView.seats[0].vacant,false);
+assert.equal(liveView.timeline.length,3,'MUSE terminal must preserve all three rounds in the timeline');
+assert.ok(liveView.timeline.every(group=>group.events.length>=4),'each completed round must include start, action, speech and settlement events');
+assert.ok(liveView.timeline[0].events.some(item=>item.seen.includes('R1公開陳詞')));
+assert.ok(liveView.timeline[2].events.some(item=>item.seen.includes('羊 6 票')));
+assert.equal(JSON.stringify(liveView.timeline).includes('isReal'),false,'MUSE event timeline must not expose sealed beast truth');
+assert.match(htmlSource,/id="museTerminalPrivateContent"[^>]*hidden/,'MUSE identity and private notes must be hidden by default');
+assert.match(htmlSource,/museTerminalSpectators/,'MUSE terminal must show a separate deduplicated spectator list');
+assert.match(htmlSource,/museTerminalEvents/,'MUSE terminal must render the three-round event units');
+assert.match(htmlSource,/museTerminalSeatActions/,'MUSE terminal must expose seat recovery and host succession actions');
+const styleSource=fs.readFileSync(require('node:path').join(__dirname,'../css/style.css'),'utf8');
+assert.match(styleSource,/body\.muse-mode #quick \[data-arg\^="我被偷襲"\]/,'dangerous ambush shortcut must be hidden only in MUSE mode');
+assert.match(styleSource,/body\.muse-mode #quick \[data-arg\$="】真，"\]/,'naked beast-truth shortcut must be hidden only in MUSE mode');
+assert.match(styleSource,/body\.muse-mode #quick \[data-arg\$="】假，"\]/,'naked beast-fake shortcut must be hidden only in MUSE mode');
+
+
 console.log('MUSE terminal contract privacy/frame/action/speech/R3/Firebase/entry regression: PASS');
