@@ -19,9 +19,26 @@
   const safePublicClaims = view => Array.isArray(view && view.speeches) ? view.speeches.flatMap(speech =>
     (speech.claims || []).map(claim => ({speaker:speech.speakerName || '玩家', beast:claim.beast, claim:claim.claim}))
   ) : [];
+  function sanitizeDangerousQuickButtons() {
+    if (!document.body.classList.contains('muse-mode')) return;
+    const quick = UI.byId('quick');
+    if (!quick || !quick.querySelectorAll) return;
+    quick.querySelectorAll('[data-act="quick"]').forEach(button => {
+      const phrase = String(button.getAttribute('data-arg') || '') + ' ' + String(button.textContent || '');
+      const dangerous = /我\\s*被\\s*偷襲|裸報|危險/i.test(phrase) ||
+        /^\\s*【[^】]{1,24}】(?:真|假)[，,。！？!?]*\\s*$/.test(String(button.getAttribute('data-arg') || ''));
+      if (!dangerous) return;
+      button.hidden = true;
+      button.disabled = true;
+      button.removeAttribute('data-act');
+      button.removeAttribute('data-arg');
+      button.setAttribute('aria-hidden', 'true');
+    });
+  }
   function render(room, me, rd) {
     const root = UI.byId('museTerminalTop');
     if (!root) return;
+    sanitizeDangerousQuickButtons();
     lastRenderArgs = { room, me, rd };
     root.dataset.phase = String(room && room.status || 'waiting');
     if (!document.body.classList.contains('muse-mode')) {
@@ -213,6 +230,28 @@
     const root = UI.byId('museTerminalTop');
     if (!root || root.dataset.bound === '1') return;
     root.dataset.bound = '1';
+    // Capture-phase guard is a second line of defence if the shared quick
+    // phrase panel is rebuilt after this terminal render.
+    if (document.documentElement.dataset.museQuickGuardBound !== '1') {
+      document.documentElement.dataset.museQuickGuardBound = '1';
+      document.addEventListener('click', event => {
+        if (!document.body.classList.contains('muse-mode')) return;
+        const button = event.target && event.target.closest ? event.target.closest('#quick [data-act="quick"]') : null;
+        if (!button) return;
+        const phrase = String(button.getAttribute('data-arg') || '') + ' ' + String(button.textContent || '');
+        const dangerous = /我\\s*被\\s*偷襲|裸報|危險/i.test(phrase) ||
+          /^\\s*【[^】]{1,24}】(?:真|假)[，,。！？!?]*\\s*$/.test(String(button.getAttribute('data-arg') || ''));
+        if (!dangerous) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        button.hidden = true;
+        button.disabled = true;
+        button.removeAttribute('data-act');
+        button.removeAttribute('data-arg');
+        button.setAttribute('aria-hidden', 'true');
+      }, true);
+    }
     root.addEventListener('click', event => {
       const markerButton = event.target && event.target.closest ? event.target.closest('[data-muse-marker-pick]') : null;
       if (markerButton) {
