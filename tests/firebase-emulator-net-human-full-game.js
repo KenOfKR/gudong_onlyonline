@@ -55,9 +55,14 @@ GD.FIREBASE_CONFIG.authDomain = projectId + '.firebaseapp.com';
 
 async function signInSeat(auth, identity, password) {
   await auth.signInWithEmailAndPassword(identity.email, password);
-  GD.Net.setMyId(identity.playerId);
-  assert.equal(String(auth.currentUser && auth.currentUser.uid || ''), identity.uid,
+  const activeUser = auth.currentUser;
+  assert.equal(String(activeUser && activeUser.uid || ''), identity.uid,
     'active Net action must use the matching human seat Auth UID');
+  // Firebase Auth can switch accounts before the Firestore token provider has
+  // refreshed its cached credential. Force the new UID token before Net reads
+  // its private receipt/Seat/UID documents under Rules.
+  await activeUser.getIdToken(true);
+  GD.Net.setMyId(identity.playerId);
 }
 
 function waitForAuthUser(auth, previousUid = '') {
@@ -120,6 +125,7 @@ async function main() {
       const email = playerId + '@gudong-ci.invalid';
       const credential = await auth.createUserWithEmailAndPassword(email, password);
       const uid = String(credential.user.uid);
+      await credential.user.getIdToken(true);
       GD.Net.setMyId(playerId);
       const joined = await GD.Net.join({
         code: roomCode,
@@ -140,8 +146,7 @@ async function main() {
     // Restore the original host account and re-enter through Net so the actual
     // online client state and Firestore snapshot are aligned before starting.
     const host = identities[0];
-    await auth.signInWithEmailAndPassword(host.email, password);
-    GD.Net.setMyId(host.playerId);
+    await signInSeat(auth, host, password);
     const room = await GD.Net.join({
       code: roomCode,
       name: '真人測試1',
@@ -286,7 +291,7 @@ async function main() {
       await signInSeat(auth, voterIdentity, password);
       const submitted = await GD.Net.submitPersonVote(target);
       assert.equal(submitted && submitted.ok, true,
-        'each final human identification vote must use the production Net receipt/commitment pipeline');
+        'each final human identification vote must use the production Net receipt/commitment pipeline; result=' + JSON.stringify(submitted));
       assert.equal(submitted.serverConfirmed, true,
         'each final human identification vote must receive server confirmation');
     }
