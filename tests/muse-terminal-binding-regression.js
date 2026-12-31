@@ -163,7 +163,7 @@ me.seatIndex=null;
 coordinator=false;
 
 for (const phrase of ['我被偷襲','裸報真假','危險','【老朝奉】真']) {
-  const button=quickButtons.find(item=>String(item.getAttribute('data-arg')||'').includes(phrase));
+  const button=quickButtons.find(item=>String(item.id||'').includes(phrase));
   assert.ok(button,'hard scan fixture must include dangerous phrase '+phrase);
   assert.equal(button.hidden,true,'MUSE render must hide dangerous phrase '+phrase);
   assert.equal(button.disabled,true,'MUSE render must disable dangerous phrase '+phrase);
