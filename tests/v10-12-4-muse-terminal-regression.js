@@ -5,6 +5,7 @@ const path = require('node:path');
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const html = read('index.html');
 const board = read('js/ui/board.js');
+const home = read('js/ui/home.js');
 const terminal = read('js/ui/muse-terminal.js');
 const css = read('css/style.css');
 const sw = read('sw.js');
@@ -19,7 +20,8 @@ assert.ok(html.indexOf('id="museTerminalTop"') < html.indexOf('class="muse-actio
 assert.ok(html.indexOf('id="museConsole"') < html.indexOf('<div class="mtabs">'), 'retained MUSE panels must be directly below terminal, before tabs');
 assert.ok(!/id="museConsole"[^>]*hidden/.test(html), 'retained MUSE detail panels must not be an unopened drawer');
 assert.ok(!/data-act="museConsoleToggle"/.test(html), 'MUSE detail panels must not expose drawer close control');
-assert.ok(css.includes('#museConsole { display:none; }'), 'MUSE panel must remain invisible in human mode');
+assert.ok(css.includes('body:not(.muse-mode) #museConsole { display:none; }'), 'MUSE container visibility must be scoped to non-MUSE mode, without changing shared human panel selectors');
+assert.match(css,/body\.muse-mode #quick \[data-arg\^="我被偷襲"\]/,'dangerous quick CSS suppression must be MUSE-mode scoped');
 const museConsoleCss = css.slice(css.indexOf('body.muse-mode #museConsole:not([hidden])'), css.indexOf('body.muse-mode .muse-console-head'));
 assert.ok(museConsoleCss.includes('position:relative') && !museConsoleCss.includes('position:fixed'), 'MUSE panels must flow below terminal, never float');
 assert.ok(html.includes('id="museTerminalSeats"') && html.includes('id="museTerminalBeasts"'), 'terminal must expose eight-seat and beast-flow regions');
@@ -60,6 +62,13 @@ function fnv1a(source) {
 assert.equal(fnv1a(sharedSpeech), '104598e8',
   'shared speech module must remain byte-for-byte identical to main; MUSE-only speech stays in its dedicated module');
 assert.ok(terminal.includes("data-muse-terminal-private"), 'private note reveal must be explicit');
+assert.match(terminal,/function maskPrivatePanel\(\)[\s\S]*content\.hidden = true[\s\S]*aria-expanded', 'false'/,'MUSE private identity and notes must have a reusable fail-closed mask operation');
+assert.match(terminal,/lastPrivateScopeKey && lastPrivateScopeKey !== privateScopeKey\) maskPrivatePanel\(\)/,'changing room, game or viewer identity must re-mask private data before repaint');
+assert.match(terminal,/if \(!document\.body\.classList\.contains\('muse-mode'\)\) \{\s*maskPrivatePanel\(\)/,'rendering outside MUSE mode must close the private projection');
+assert.match(home,/UI\.maskMuseTerminalPrivate\(\);[\s\S]*document\.body\.classList\.toggle\('muse-mode'/,'every mode switch must mask private data before switching the body mode');
+assert.match(board,/UI\.requestMuseSeatTakeover = seatId => \{\s*if \(!document\.body\.classList\.contains\('muse-mode'\)\)/,'seat-request bridge must reject calls outside MUSE mode');
+assert.match(board,/UI\.reviewMuseSeatTakeover = \(approve, seatId, requestId\) => \{\s*if \(!document\.body\.classList\.contains\('muse-mode'\)\)/,'seat-review bridge must reject calls outside MUSE mode');
+assert.match(home,/document\.addEventListener\('click', event => \{\s*if \(!document\.body\.classList\.contains\('muse-mode'\)\) return;/,'MUSE speech fail-closed guard must be inert in human mode');
 assert.ok(css.includes('.muse-terminal.is-my-turn'), 'active turn must have a distinct red alert state');
 assert.ok(terminal.includes('setInterval') && terminal.includes('document.title'), 'active turn must flash the browser title');
 assert.ok(terminal.includes('root.dataset.frameKey = nextFrameKey'), 'terminal must expose the authoritative frame key for stale-submit checks');
