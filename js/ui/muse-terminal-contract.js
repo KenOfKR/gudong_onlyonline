@@ -164,10 +164,10 @@
     if (body.length > 260) blockers.push('陳詞超過 260 字');
     const privateTerms = Array.isArray(value.privateTerms) ? value.privateTerms : [];
     if (privateTerms.some(term => text(term) && body.includes(text(term)))) blockers.push('含有私密字句');
-    if (/我\\s*被\\s*偷襲/.test(body)) blockers.push('不可直接宣稱「我被偷襲」；請改用可核對的公開描述');
-    const claimParts = body.split(/[。！？!?；;\\n]+/).map(part => part.trim()).filter(Boolean);
+    if (/我\s*被\s*偷襲/.test(body)) blockers.push('不可直接宣稱「我被偷襲」；請改用可核對的公開描述');
+    const claimParts = body.split(/[。！？!?；;\n]+/).map(part => part.trim()).filter(Boolean);
     const bareTruthOnly = claimParts.length > 0 && claimParts.every(part =>
-      /^(?:【[^】]{1,24}】|[\\p{L}\\p{N}]{1,12})(?:真|假)[，,。！？!?]*$/u.test(part));
+      /^(?:【[^】]{1,24}】|[\p{L}\p{N}]{1,12})(?:真|假)[，,。！？!?]*$/u.test(part));
     if (bareTruthOnly) blockers.push('不可裸報獸首真假；請補充證據與推論');
     if (/[#＃]\d+\s*(查|驗|襲|封|擾|傳|投|指|確認)/.test(body) || /(?:turn=|phase=|frame=|legal=)/i.test(body)) blockers.push('含有面板指令或機讀標記');
     if (value.resultMismatch) warnings.push('陳詞與實際查驗結果不同');
