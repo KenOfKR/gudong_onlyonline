@@ -77,6 +77,10 @@ assert.ok(css.includes('body.muse-mode .muse-speech-composer'), 'four-step compo
 assert.ok(speech.includes('Contract.maskPrivateText(String(input.value || \'\'),privateTerms(me))') && speech.includes('input.value=masked'), 'MUSE public subtitle must mask known private words before publication');
 assert.ok(speech.includes("document.addEventListener('click',capture,true)") && speech.includes("if (target.id === 'publicSubtitleBtn')") && speech.includes('input.value=masked'), 'MUSE subtitle masking must run in capture phase before the existing submit handler');
 assert.ok(speech.includes('function resultMismatch') && speech.includes('resultMismatch:resultMismatch(text,room,me)'), 'MUSE speech must compare public claims against the speaker own displayed inspection and warn on mismatch');
+assert.match(board,/UI\.requestMuseSeatTakeover = seatId =>/,'MUSE seat recovery must expose a direct bridge to the trusted seat handler');
+assert.match(board,/if \(!document\.body\.classList\.contains\('muse-mode'\)\)/,'the direct seat-recovery bridge must be MUSE-only');
+assert.match(board,/return handleSeatRequest\(String\(seatId \|\| ''\)\)/,'MUSE seat recovery must reuse the existing trusted takeover flow');
+assert.match(terminal,/UI\.requestMuseSeatTakeover\(seatId\)/,'MUSE terminal must use the direct seat-recovery bridge instead of requiring a legacy DOM button');
 assert.match(terminal,/sanitizeDangerousQuickButtons/,'MUSE must sanitize dangerous legacy quick phrases after every terminal render');
 assert.match(terminal,/stopImmediatePropagation\(\)/,'MUSE must block dangerous quick phrases in capture phase before shared handlers');
 assert.match(terminal,/field\('seen'/,'each event unit must have a local seen field');
