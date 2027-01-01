@@ -96,6 +96,8 @@ assert(approvedPromotion.includes("workerRequest('/v1/seat/ensure'") &&
   approvedPromotion.includes('reservation.active !== true'),
   'approved observer must pass Worker ensure + activate before its session is promoted');
 const ownSeatFallback = body(security, '  function hasOwnPublicHumanSeat(', '\n  async function waitForFirebaseUser(');
+assert(security.includes("'賽局已開始，新帳號尚未取得房主批准的座位授權。'"),
+  'an unapproved mid-game UID must be allowed into read-only spectator mode so it can request an approved vacant seat');
 assert(ownSeatFallback.includes('roomData.playerIds') && ownSeatFallback.includes('bindings.entries()'),
   'UID-bound playerAuth plus playerIds must block observer fallback even when the player projection is incomplete');
 
