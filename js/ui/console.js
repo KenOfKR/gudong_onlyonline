@@ -378,11 +378,23 @@
         return r.players.length === 8 && Engine.start(r);
       }, onlineRoom ? {
         requireTrustedSeatAuthorization: true,
-        seatAuthorizationPreflight: preflight
+        seatAuthorizationPreflight: preflight,
+        // A failed online start must surface the original Firestore error instead
+        // of being reduced to a silent false result by Net.act.
+        throwOnFinalError: true
       } : {});
-      if (!started && !onlineRoom) UI.toast('開局未完成，請確認房間人數與狀態後再試。', 'warn');
+      if (!started) {
+        UI.toast(onlineRoom
+          ? '開局未完成：伺服器交易未提交，請查看上方授權／Firestore 診斷訊息後再試。'
+          : '開局未完成，請確認房間人數與狀態後再試。', 'warn');
+      }
     } catch (error) {
-      UI.toast('開局前座位授權檢查失敗，已阻止開局：' + String(error && error.message || error), 'warn');
+      console.error('[startNow] online game start failed', {
+        code: String(error && error.code || ''),
+        message: String(error && error.message || error || 'unknown error')
+      });
+      UI.toast('開局失敗（' + String(error && error.code || 'START_FAILED') + '）：' +
+        String(error && error.message || error || '未知錯誤'), 'warn');
     }
   });
 
