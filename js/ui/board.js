@@ -1206,7 +1206,7 @@
         ${requestSeatControl}
         ${hostReviewControl}
         ${seatFooter}
-        <div class="chip" style="background:${c.hex};color:${c.text};${winnerChipGlow}"><small>${c.short}${isMe ? '（我）' : ''}${p.isBot ? '' : ' 👤'}</small><span>${U.esc(p.name)}${String(room.hostId || '') === String(p.id || '') ? ' 👑' : ''}</span>${done ? '<div class="done">✓</div>' : ''}</div>
+        <div class="chip" style="background:${c.hex};color:${c.text};${winnerChipGlow}"><small>${c.short}${isMe ? '（我）' : ''}${p.isBot ? '' : ' 👤'}</small><span>${U.esc(p.name)}</span>${done ? '<div class="done">✓</div>' : ''}</div>
         </div>`;
     }
     // 上一回合的開票動畫（籌碼飛行＋蓋章＋蓋完後 1 秒）還沒播完時，先不要把桌面換成下一回合的獸首；播完會自動重畫。
@@ -1217,7 +1217,7 @@
   UI.on('inspect', name => {
     const room = Net.room(), me = UI.me();
     if (!room || !me) return;
-    const isPlayer = isOccupiedHumanSeat(me);
+    const isPlayer = typeof me.seatIndex === 'number';
     if (!isPlayer) return;
     
     const rd = U.curRound(room);
@@ -1231,7 +1231,7 @@
   });
 
   function renderColors(room, me) {
-    const isPlayer = me && isOccupiedHumanSeat(me);
+    const isPlayer = me && typeof me.seatIndex === 'number';
     if (room.status !== 'waiting' || !isPlayer) return;
     const used = {}; room.players.forEach(p => { used[p.colorId] = p; });
     UI.html('colors', GD.SEAL_COLORS.map(c => {
@@ -1242,7 +1242,7 @@
 
   function renderChains(room, me) {
     const over = room.status === 'gameover';
-    const isPlayer = me && isOccupiedHumanSeat(me);
+    const isPlayer = me && typeof me.seatIndex === 'number';
     const ownerId = me ? me.id : (Net.myId || 'local');
     const markerScope = `${room.gameId || room.roomId || 'local'}|${ownerId}`;
     if (S.chainMarkerScope !== markerScope) {
