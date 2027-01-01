@@ -276,6 +276,8 @@ const rulesStart = rules.indexOf('function hasValidWorkerStartPermit()');
 const rulesEnd = rules.indexOf('allow read:', rulesStart);
 assert(rulesStart >= 0 && rulesEnd > rulesStart, 'Firestore start-permit Rules function must exist');
 const startRules = rules.slice(rulesStart, rulesEnd);
+assert(startRules.includes("let bindings = authority.get('activeBindings', {})"),
+  'start permit must verify that the trusted active seat binding projection is a map');
 assert(!startRules.includes("permit.get('roomRev', -1) == resource.data.get('rev', 0)"),
   'Firestore Rules must not invalidate the permit on unrelated room revision changes');
 assert(!startRules.includes("permit.get('roomRev', -1) == resource.data.get('rev', 0)") &&
