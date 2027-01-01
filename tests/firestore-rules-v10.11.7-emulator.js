@@ -355,8 +355,17 @@ async function main() {
       authUid: guestUid, submittedAt: 1796306033051, schema: 1
     }));
 
+    // A player cannot publish voteSealRound before all eight immutable markers exist.
+    await assertFails(updateDoc(doc(guestDb, 'GudongOnlineGame', roomDocId), {
+      voteSealRound: 1
+    }));
+
+    const nonHostUid = allPlayers.find(p => p.playerId !== hostPlayerId).uid;
+    const otherActiveUid = allPlayers.find(p => p.playerId !== hostPlayerId && p.uid !== nonHostUid).uid;
+    const nonHostDb = env.authenticatedContext(nonHostUid).firestore();
+    const otherActiveDb = env.authenticatedContext(otherActiveUid).firestore();
     // Full eight-player flow: all private receipts and commitment markers
-    // exist before the host creates the trusted round seal.
+    // exist before any active player may publish the seal-ready round number.
     for (const player of allPlayers) {
       const playerDb = env.authenticatedContext(player.uid).firestore();
       if (player.playerId !== hostPlayerId) {
@@ -381,16 +390,10 @@ async function main() {
       }));
     }
 
-    await env.withSecurityRulesDisabled(async context => {
-      await updateDoc(doc(context.firestore(), 'GudongOnlineGame', roomDocId), {
-        voteSealRound: 1
-      });
-    });
+    await assertSucceeds(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
+      voteSealRound: 1
+    }));
 
-    const nonHostUid = allPlayers.find(p => p.playerId !== hostPlayerId).uid;
-    const otherActiveUid = allPlayers.find(p => p.playerId !== hostPlayerId && p.uid !== nonHostUid).uid;
-    const nonHostDb = env.authenticatedContext(nonHostUid).firestore();
-    const otherActiveDb = env.authenticatedContext(otherActiveUid).firestore();
     await assertSucceeds(setDoc(doc(
       nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
     ), {

@@ -106,24 +106,23 @@ service cloud.firestore {
     // The Worker atomically writes this UID document with the Root binding
     // and public roster. It is the minimal trusted proof needed for round work;
     // private Seat reads remain protected by isBoundRoomUser elsewhere.
-    function isActiveRoundPlayer(roomDocId, room, authority) {
+    function isRootActiveRoundPlayer(authority) {
+      let people = authority.get('activePlayerIds', []);
+      let bindings = authority.get('activeBindings', {});
       let uid = request.auth != null ? request.auth.uid : '';
-      let generation = authority.get('generation', '');
-      let identityRef = generation == ''
-        ? /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/uids/$(uid)
-        : /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/generations/$(generation)/uids/$(uid);
-      let identityExists = request.auth != null && exists(identityRef);
-      let identity = identityExists ? get(identityRef).data : {};
-      let playerId = identity.get('playerId', '');
-      return request.auth != null && identityExists
-        && identity.get('schema', 0) == 2
-        && identity.get('generation', '') == generation
-        && identity.get('roomId', '') == room.get('roomId', '')
-        && identity.get('authUid', '') == uid
-        && identity.get('active', false) == true
-        && authority.get('activePlayerIds', []).hasAny([playerId])
-        && authority.get('activeBindings', {}).get(playerId, '') == uid
-        && room.get('playerIds', []).hasAny([playerId]);
+      return request.auth != null
+        && people is list && people.size() == 8
+        && bindings is map && bindings.keys().size() == 8
+        && (
+          bindings.get(people[0], '') == uid
+          || bindings.get(people[1], '') == uid
+          || bindings.get(people[2], '') == uid
+          || bindings.get(people[3], '') == uid
+          || bindings.get(people[4], '') == uid
+          || bindings.get(people[5], '') == uid
+          || bindings.get(people[6], '') == uid
+          || bindings.get(people[7], '') == uid
+        );
     }
 
     function roundSealPath(roomDocId, roundKey) {
@@ -233,7 +232,7 @@ service cloud.firestore {
         && authority.get('forcedClosed', false) == false
         && room.get('forcedClosed', false) == false
         && authority.get('schema', 0) == 2
-        && isActiveRoundPlayer(roomDocId, room, authority)
+        && isRootActiveRoundPlayer(authority)
         && authority.get('roomId', '') == room.get('roomId', '')
         && authority.get('gameId', '') == room.get('gameId', '')
         && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]$')
@@ -246,7 +245,6 @@ service cloud.firestore {
         && request.resource.data.sealedBy == request.auth.uid
         && request.resource.data.sealedAt == request.time
         && room.get('status', '') == 'voting'
-        && allCurrentRoundMarkersPresent(roomDocId, roundKey, room, authority)
         && request.resource.data.schema == 1;
     }
 
@@ -538,6 +536,24 @@ service cloud.firestore {
           && (resource.data.get('status', '') == 'waiting'
             || request.resource.data.get('gameId', '') != resource.data.get('gameId', ''));
       }
+      function isTrustedRoundSealMarkerUpdate() {
+        let authority = get(securityPath(roomId)).data;
+        let gameId = resource.data.get('gameId', '');
+        let roundNum = resource.data.get('currentRoundIdx', 0) + 1;
+        let roundKey = gameId + '_r' + string(roundNum);
+        return request.auth != null
+          && resource.data.get('status', '') == 'voting'
+          && request.resource.data.get('status', '') == 'voting'
+          && request.resource.data.get('gameId', '') == gameId
+          && request.resource.data.get('currentRoundIdx', -1) == resource.data.get('currentRoundIdx', 0)
+          && resource.data.get('voteSealRound', 0) != roundNum
+          && request.resource.data.get('voteSealRound', 0) == roundNum
+          && authority.get('schema', 0) == 2
+          && authority.get('roomId', '') == resource.data.get('roomId', '')
+          && authority.get('gameId', '') == gameId
+          && isRootActiveRoundPlayer(authority)
+          && allCurrentRoundMarkersPresent(roomId, roundKey, resource.data, authority);
+      }
       function isTrustedRoundAdvance() {
         let gameId = resource.data.get('gameId', '');
         let roundNum = resource.data.get('currentRoundIdx', 0) + 1;
@@ -557,7 +573,7 @@ service cloud.firestore {
           && authority.get('schema', 0) == 2
           && authority.get('roomId', '') == resource.data.get('roomId', '')
           && authority.get('gameId', '') == gameId
-          && isActiveRoundPlayer(roomId, resource.data, authority)
+          && isRootActiveRoundPlayer(authority)
           && sealExists
           && seal.get('roomId', '') == resource.data.get('roomId', '')
           && seal.get('gameId', '') == gameId
@@ -630,6 +646,10 @@ service cloud.firestore {
         // Round advancement is a separate trusted transition: only the current
         // Root coordinator may move voting -> playing, and only with this round's
         // immutable trusted seal. Ordinary gameplay writes remain unchanged.
+        && (!(request.resource.data.get('voteSealRound', 0) != resource.data.get('voteSealRound', 0))
+          || (request.resource.data.get('voteSealRound', 0) == 0
+            && isStartingGameplay() && hasValidWorkerStartPermit())
+          || isTrustedRoundSealMarkerUpdate())
         && (!(resource.data.get('status', '') == 'voting'
           && request.resource.data.get('status', '') == 'playing') || isTrustedRoundAdvance());
       allow delete: if request.auth != null && !roomForceClosed();
