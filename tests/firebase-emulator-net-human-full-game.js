@@ -644,7 +644,15 @@ async function main() {
     const beforePersonRetrySnapshot = await roomRef.get();
     const beforePersonRetryRoom = beforePersonRetrySnapshot.exists
       ? beforePersonRetrySnapshot.data() || {} : {};
-    if (beforePersonRetryRoom.status === 'person_voting') {
+    const clientStatusBeforePersonRetry = String(GD.Net.room() && GD.Net.room().status || '');
+    console.log('[full-game] person settlement pre-retry state', JSON.stringify({
+      firestoreStatus: String(beforePersonRetryRoom.status || ''),
+      clientStatus: clientStatusBeforePersonRetry,
+      firestoreGameId: String(beforePersonRetryRoom.gameId || ''),
+      clientGameId: String(GD.Net.room() && GD.Net.room().gameId || ''),
+      progress: GD.Net.room() && GD.Net.room().voteProgress || null
+    }));
+    if (beforePersonRetryRoom.status === 'person_voting' && clientStatusBeforePersonRetry === 'person_voting') {
       const retry = await GD.Net.retryVoteSettlement('person');
       console.log('[full-game] person settlement retry result', JSON.stringify(retry));
       assert.equal(retry && retry.ok, true,
@@ -652,10 +660,25 @@ async function main() {
       assert.equal(retry && retry.ok, true,
         'trusted host must be able to retry/finalize the eight confirmed person-vote receipts');
     } else {
-      assert.equal(beforePersonRetryRoom.status, 'gameover',
-        'person settlement may already finish, but must never skip directly to another phase');
+      // The Firestore read and Net subscription can straddle the trusted
+      // coordinator's automatic finalization. Do not call the phase-guarded
+      // retry against a client snapshot that has already moved on; instead
+      // wait for the authoritative room document and client subscription to
+      // converge on gameover. A non-final state still fails below.
+      let settledSnapshot = beforePersonRetrySnapshot;
+      const settleDeadline = Date.now() + 20000;
+      while (Date.now() < settleDeadline) {
+        if (settledSnapshot.exists && settledSnapshot.data().status === 'gameover') break;
+        await new Promise(resolve => setTimeout(resolve, 100));
+        settledSnapshot = await roomRef.get();
+      }
+      const settledRoom = settledSnapshot.exists ? settledSnapshot.data() || {} : {};
+      assert.equal(settledRoom.status, 'gameover',
+        'person settlement may already finish, but must never skip directly to another phase; firestore=' +
+        JSON.stringify({ status: settledRoom.status || '', gameId: settledRoom.gameId || '' }));
       assert.equal(GD.Net.room().status, 'gameover',
-        'Net subscription must observe automatic trusted person settlement before fallback retry');
+        'Net subscription must observe automatic trusted person settlement before fallback retry; client=' +
+        JSON.stringify({ status: GD.Net.room().status || '', gameId: GD.Net.room().gameId || '' }));
       console.log('[full-game] person settlement already finalized by trusted coordinator');
     }
 
