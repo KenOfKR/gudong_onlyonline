@@ -332,6 +332,8 @@ assert(memory.includes('cloudSyncRetryState') &&
   memory.includes('retryPendingCloudSync') &&
   memory.includes('return complete;'),
   'background memory sync must latch permanent Firestore errors and expose an explicit manual retry');
+assert(net.includes('if (lifecycleToken !== roomLifecycleToken) return false;'),
+  'a room change during backoff must prevent the next Firestore transaction attempt');
 assert(net.includes('function cancelPendingRetryTimers()') &&
   net.includes('automaticRoundAdvanceTimers, voteFinalizeRetryTimers, personVoteFinalizeRetryTimers') &&
   net.includes('firestoreRetryControllers.forEach(controller =>') &&
