@@ -117,6 +117,20 @@ async function setup(page,mode,place){
   await page.waitForTimeout(220); // let the existing 180ms panel-enter animation settle before parity measurements
   await page.evaluate(()=>window.scrollTo(0,0));
 }
+async function settleLayout(page){
+  await page.evaluate(async()=>{
+    await document.fonts.ready;
+    // Finish finite CSS transitions/animations so repeated geometry samples
+    // are compared at the same settled frame, not at different animation ticks.
+    for(const animation of document.getAnimations()){
+      const endTime=animation.effect?.getComputedTiming?.().endTime;
+      if(Number.isFinite(endTime)&&endTime<5000){
+        try{animation.finish();}catch(_){}
+      }
+    }
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  });
+}
 function normalizeGeometryForCompare(value){
   if(Array.isArray(value))return value.map(normalizeGeometryForCompare);
   if(value&&typeof value==='object'){
@@ -203,12 +217,12 @@ function compare(a,b,label){
         // fallback-font geometry and the second can capture loaded-font geometry.
         await overridePage.evaluate(()=>document.fonts.ready);
         await setup(overridePage,'human','room');
+        await settleLayout(overridePage);
         const beforeOverride=await measure(overridePage,roomSelectors);
         await overridePage.addStyleTag({content:'.muse-frame,#museConsole,#museTerminalTop{display:block!important;visibility:visible!important}'});
         // Let Chromium finish the style/layout recalculation before comparing
         // the unchanged human-mode geometry; keep the strict 0.1px assertion.
-        await overridePage.evaluate(()=>document.fonts.ready);
-        await overridePage.waitForTimeout(220);
+        await settleLayout(overridePage);
         const overrideState=await overridePage.evaluate(()=>['.muse-frame','#museConsole','#museTerminalTop'].map(selector=>{
           const el=document.querySelector(selector),r=el.getBoundingClientRect(),s=getComputedStyle(el);
           return {selector,hidden:el.hidden,display:s.display,width:r.width,height:r.height};
