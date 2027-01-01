@@ -284,7 +284,7 @@ assert(startRules.includes("resource.data.get('playerIds', []) == ids") &&
   startRules.includes("request.resource.data.get('playerIds', []) == ids") &&
   startRules.includes("request.resource.data.get('playerAuth', []) == resource.data.get('playerAuth', [])") &&
   startRules.includes("lobbyRosterMatches(request.resource.data.get('lobbyPlayers', []), ids)") &&
-  rules.includes("function playerAuthSeatMatches(authList, ids, bindings, activeUids, seatIndex)") &&
+  rules.includes("function playerAuthSeatMatches(authList, ids, bindings, seatIndex)") &&
   rules.includes("entry.get('id', '') == playerId") &&
   rules.includes("entry.get('uid', '') == expectedUid") &&
   /function lobbySeatMatches\([\s\S]*?seat\.get\('isBot', true\) == false/.test(rules) &&
