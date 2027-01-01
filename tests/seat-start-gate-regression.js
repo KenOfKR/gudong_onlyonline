@@ -280,10 +280,14 @@ assert(!startRules.includes("permit.get('roomRev', -1) == resource.data.get('rev
   'Firestore Rules must not invalidate the permit on unrelated room revision changes');
 assert(startRules.includes("resource.data.get('playerIds', []) == ids") &&
   startRules.includes("resource.data.get('playerAuth', []) == permit.get('playerAuth', [])") &&
-  startRules.includes("resource.data.get('lobbyPlayers', []) == permit.get('lobbyPlayers', [])") &&
+  startRules.includes("lobbyRosterMatches(resource.data.get('lobbyPlayers', []), ids)") &&
+  startRules.includes("lobbyRosterMatches(permit.get('lobbyPlayers', []), ids)") &&
   startRules.includes("request.resource.data.get('playerAuth', []) == permit.get('playerAuth', [])") &&
-  startRules.includes("request.resource.data.get('lobbyPlayers', []) == permit.get('lobbyPlayers', [])"),
-  'Firestore Rules must compare both the current and proposed exact authorized player/seat roster');
+  startRules.includes("lobbyRosterMatches(request.resource.data.get('lobbyPlayers', []), ids)") &&
+  startRules.includes("seat.get('isBot', true) == false") &&
+  startRules.includes("seat.get('seatStatus', '') == 'active'") &&
+  startRules.includes("seat.get('seatIndex', -1) == seatIndex"),
+  'Firestore Rules must compare the current and proposed eight-seat identity/status/index roster with bounded field checks');
 
 // The frontend gate relies on the Worker's existing UID/Seat checks; guard
 // against accidentally removing cross-room or cross-identity rejection.
