@@ -126,8 +126,12 @@ assert((beastSeal.match(/GD\.RoomSecurity\.ensureTrustedSeals\(target\)/g) || []
 assert(!/ensureTrustedSeals\(target\)/.test(personSeal),
   'person phase must use its single atomic room-marker trigger, not a duplicate beast-seal trigger');
 assert(beastSeal.includes('voteSealPermanentFailures') && personSeal.includes('personVoteSealPermanentFailures'));
-assert(beastSeal.includes('FirestoreRetry.retryDelay') && personSeal.includes('FirestoreRetry.retryDelay'));
-assert(beastSeal.includes('throwOnFinalError: true') && personSeal.includes('throwOnFinalError: true'));
+const sealFailure = body(security,'  function recordSealFailure(','  async function ensureTrustedSeals(');
+assert(sealFailure.includes('FirestoreRetry.retryDelay') &&
+  sealFailure.includes('attempt > 3') && sealFailure.includes('!info.retryable'),
+  'beast seal failure path must stop permanent errors and cap transient backoff');
+assert(personSeal.includes('FirestoreRetry.retryDelay') && personSeal.includes('throwOnFinalError: true'),
+  'person seal room-marker transaction must use bounded transient-only backoff');
 assert(net.includes('throwFinalError = false') && net.includes('if (throwFinalError) throw e;'));
 const sealCacheSync=body(security,'  function updateSealCacheAndRefreshRoom(','  function watchActiveSeals(');
 assert(sealCacheSync.includes('cache.add(key)') && sealCacheSync.includes('Net.commit(latest)'),
