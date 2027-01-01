@@ -760,7 +760,13 @@ async function main() {
     const startRoomDocId = 'v9_room_' + startRoomId;
     const startGameId = 'g_start_gate_regression';
     const startGeneration = 'ccf4c409f84346aca0a903990d38f71a';
-    const startHost = allPlayers[0];
+    // Model an approved succession: player 2 is the current trusted host,
+    // while the old host remains a valid player but is no longer coordinator.
+    const oldStartHost = allPlayers[0];
+    const startHost = allPlayers[1];
+    const nonHostStartPlayer = allPlayers[2];
+    const successorDb = env.authenticatedContext(startHost.uid).firestore();
+    const nonHostStartDb = env.authenticatedContext(nonHostStartPlayer.uid).firestore();
     const startPlayerIds = allPlayers.map(player => player.playerId);
     const makeLobbyPlayers = players => players.map((player, index) => ({
       id: player.playerId,
@@ -771,7 +777,7 @@ async function main() {
       replacedHumanId: '',
       reclaimable: false
     }));
-    const startRoomRef = doc(hostDb, 'GudongOnlineGame', startRoomDocId);
+    const startRoomRef = doc(successorDb, 'GudongOnlineGame', startRoomDocId);
     const startRootRef = doc(hostDb, 'GudongRoomSecurity', startRoomDocId);
     const allLobby = makeLobbyPlayers(allPlayers);
 
@@ -816,10 +822,19 @@ async function main() {
         activeSeats: 8, pendingSeats: 0,
         activePlayerIds: startPlayerIds,
         activeBindings: Object.fromEntries(allPlayers.map(player => [player.playerId, player.uid])),
-        activeUids: allPlayers.map(player => player.uid)
+        // Deliberately stale denormalized projection: the successor is absent.
+        activeUids: allPlayers.filter(player => player.playerId !== startHost.playerId)
+          .map(player => player.uid).concat(['stale-old-session-uid'])
       });
     });
-    await assertFails(updateDoc(startRoomRef, {
+    // The old host and an ordinary non-host cannot use the successor permit.
+    await assertFails(updateDoc(doc(hostDb, 'GudongOnlineGame', startRoomDocId), {
+      status: 'playing', gameId: startGameId, rev: 1
+    }), 'old host cannot reclaim or start after succession');
+    await assertFails(updateDoc(doc(nonHostStartDb, 'GudongOnlineGame', startRoomDocId), {
+      status: 'playing', gameId: startGameId, rev: 1
+    }), 'non-successor cannot start');
+    await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', startRoomDocId), {
       status: 'playing', gameId: startGameId, rev: 1
     }));
 
@@ -832,7 +847,7 @@ async function main() {
       const lobbyPlayers = makeLobbyPlayers(allPlayers);
       const permit = {
         schema: 1, roomId: startRoomId, hostUid: startHost.uid,
-        hostPlayerId: startHost.playerId, roomRev: 0,
+        hostPlayerId: startHost.playerId, priorGameId: '', roomRev: 0,
         playerIds: startPlayerIds, playerAuth, lobbyPlayers,
         issuedAt: Timestamp.now(),
         expiresAt: Timestamp.fromMillis(Date.now() + 30_000)
@@ -850,10 +865,22 @@ async function main() {
     }), 'a Worker permit cannot start with a bot substituted into a human seat');
     await assertSucceeds(updateDoc(startRoomRef, {
       status: 'playing', gameId: startGameId, rev: 1
-    }));
+    }), 'the current successor can start with the canonical Root binding');
+
+    // Replay the same unexpired permit after the Room has moved to a different
+    // gameId. The priorGameId binding must reject this second start.
+    await env.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      await updateDoc(doc(adminDb, 'GudongOnlineGame', startRoomDocId), {
+        status: 'waiting', gameId: startGameId, rev: 2
+      });
+    });
+    await assertFails(updateDoc(startRoomRef, {
+      status: 'playing', gameId: 'g_replayed_after_succession', rev: 3
+    }), 'a start permit cannot be replayed across gameIds');
 
     // A completed room cannot be changed back to gameplay without another
-    // fresh Worker-issued permit; a stale permit is tied to rev 0 only.
+    // fresh Worker-issued permit; a stale permit is tied to its prior gameId.
     await env.withSecurityRulesDisabled(async context => {
       const adminDb = context.firestore();
       await updateDoc(doc(adminDb, 'GudongOnlineGame', startRoomDocId), {
