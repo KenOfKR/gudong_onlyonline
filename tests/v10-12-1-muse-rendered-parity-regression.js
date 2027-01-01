@@ -196,6 +196,10 @@ function compare(a,b,label){
         await overridePage.route('https://**/*',r=>r.abort());
         await overridePage.route('**/*.js*',r=>r.abort());
         await overridePage.goto('http://127.0.0.1:'+port+'/index.html',{waitUntil:'domcontentloaded'});
+        // Match the primary parity page: wait for local web fonts before
+        // taking the baseline, otherwise the first measurement can capture
+        // fallback-font geometry and the second can capture loaded-font geometry.
+        await overridePage.evaluate(()=>document.fonts.ready);
         await setup(overridePage,'human','room');
         const beforeOverride=await measure(overridePage,roomSelectors);
         await overridePage.addStyleTag({content:'.muse-frame,#museConsole,#museTerminalTop{display:block!important;visibility:visible!important}'});
