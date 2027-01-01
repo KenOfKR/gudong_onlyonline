@@ -166,6 +166,18 @@ service cloud.firestore {
       return personMarkerDataMatches(marker, playerId, expectedUid, expectedGameId);
     }
 
+    function allCurrentRoundMarkerDocsExist(roomDocId, roundKey, people) {
+      return people is list && people.size() == 8
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[0]))
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[1]))
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[2]))
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[3]))
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[4]))
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[5]))
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[6]))
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[7]));
+    }
+
     function allCurrentRoundMarkersPresent(roomDocId, roundKey, room, authority) {
       let people = authority.get('activePlayerIds', []);
       let bindings = authority.get('activeBindings', {});
@@ -553,7 +565,7 @@ service cloud.firestore {
           && authority.get('roomId', '') == resource.data.get('roomId', '')
           && authority.get('gameId', '') == gameId
           && isRootActiveRoundPlayer(authority)
-          && allCurrentRoundMarkersPresent(roomId, roundKey, resource.data, authority);
+          && allCurrentRoundMarkerDocsExist(roomId, roundKey, authority.get('activePlayerIds', []));
       }
       function isTrustedRoundAdvance() {
         let gameId = resource.data.get('gameId', '');
