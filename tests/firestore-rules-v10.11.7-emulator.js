@@ -831,6 +831,9 @@ async function main() {
     await assertFails(updateDoc(doc(hostDb, 'GudongOnlineGame', startRoomDocId), {
       status: 'playing', gameId: startGameId, rev: 1
     }), 'old host cannot reclaim or start after succession');
+    await assertFails(updateDoc(doc(hostDb, 'GudongOnlineGame', startRoomDocId), {
+      hostId: oldStartHost.playerId, status: 'playing', gameId: startGameId, rev: 1
+    }), 'old host cannot rewrite the Room hostId to reclaim authority');
     await assertFails(updateDoc(doc(nonHostStartDb, 'GudongOnlineGame', startRoomDocId), {
       status: 'playing', gameId: startGameId, rev: 1
     }), 'non-successor cannot start');
@@ -856,6 +859,32 @@ async function main() {
         startPermit: permit
       });
     });
+    // A permit copied into another room must fail even when the host, roster,
+    // generation, and gameId-shaped payload otherwise look identical.
+    const replayRoomId = '9866';
+    const replayRoomDocId = 'v9_room_' + replayRoomId;
+    await env.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      await setDoc(doc(adminDb, 'GudongOnlineGame', replayRoomDocId), {
+        roomId: replayRoomId, gameId: '', mode: 'online', status: 'waiting',
+        closed: false, rev: 0, hostId: startHost.playerId,
+        playerIds: startPlayerIds, playerAuth,
+        lobbyPlayers, _sealed: 'test'
+      });
+      await setDoc(doc(adminDb, 'GudongRoomSecurity', replayRoomDocId), {
+        roomId: replayRoomId, gameId: '', schema: 2, generation: startGeneration,
+        hostPlayerId: startHost.playerId, hostUid: startHost.uid,
+        activeSeats: 8, pendingSeats: 0,
+        activePlayerIds: startPlayerIds,
+        activeBindings: Object.fromEntries(allPlayers.map(player => [player.playerId, player.uid])),
+        activeUids: allPlayers.filter(player => player.playerId !== startHost.playerId)
+          .map(player => player.uid).concat(['stale-old-session-uid']),
+        startPermit: (await getDoc(doc(adminDb, 'GudongRoomSecurity', startRoomDocId))).data().startPermit
+      });
+    });
+    await assertFails(updateDoc(doc(successorDb, 'GudongOnlineGame', replayRoomDocId), {
+      status: 'playing', gameId: startGameId, rev: 1
+    }), 'a permit from another room must not authorize this room');
     await assertFails(updateDoc(doc(guestDb, 'GudongOnlineGame', startRoomDocId), {
       status: 'playing', gameId: startGameId, rev: 1
     }));
