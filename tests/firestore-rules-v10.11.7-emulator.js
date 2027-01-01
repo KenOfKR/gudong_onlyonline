@@ -355,15 +355,26 @@ async function main() {
       authUid: guestUid, submittedAt: 1796306033051, schema: 1
     }));
 
-    // A player cannot publish voteSealRound before all eight immutable markers exist.
-    await assertFails(updateDoc(doc(guestDb, 'GudongOnlineGame', roomDocId), {
-      voteSealRound: 1
-    }));
-
     const nonHostUid = allPlayers.find(p => p.playerId !== hostPlayerId).uid;
     const otherActiveUid = allPlayers.find(p => p.playerId !== hostPlayerId && p.uid !== nonHostUid).uid;
     const nonHostDb = env.authenticatedContext(nonHostUid).firestore();
     const otherActiveDb = env.authenticatedContext(otherActiveUid).firestore();
+
+    // Seal intent alone is harmless: without all eight immutable markers it
+    // cannot create the trusted seal or reveal another player's private ballot.
+    await assertSucceeds(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
+      voteSealRound: 1
+    }));
+    await assertFails(setDoc(doc(
+      nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
+    ), {
+      roomId, gameId, roundNum: 1, sealedBy: nonHostUid,
+      sealedAt: serverTimestamp(), schema: 1
+    }));
+    await assertFails(getDoc(doc(
+      nonHostDb, 'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey,
+      'players', hostPlayerId
+    )));
     // Full eight-player flow: all private receipts and commitment markers
     // exist before any active player may publish the seal-ready round number.
     for (const player of allPlayers) {
@@ -389,10 +400,6 @@ async function main() {
         authUid: player.uid, submittedAt: 1796306033051, schema: 1
       }));
     }
-
-    await assertSucceeds(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
-      voteSealRound: 1
-    }));
 
     await assertSucceeds(setDoc(doc(
       nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
