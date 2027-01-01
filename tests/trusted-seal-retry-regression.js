@@ -317,6 +317,8 @@ assert(autoAdvance.includes('automaticRoundAdvanceTimers') &&
   autoAdvance.includes('maxOuterAttempts: 1') &&
   autoAdvance.includes('transactionMaxAttempts: 2'),
   'automatic round advance must use cancellable per-room scheduling, seat-order staggering, and a reduced transaction budget');
+assert(net.includes('!!(options && options.throwOnFinalError), options || {}'),
+  'actOnRoom must pass the explicit transaction retry budget into the shared Net runner');
 
 
 assert(memory.includes('cloudSyncRetryState') &&
