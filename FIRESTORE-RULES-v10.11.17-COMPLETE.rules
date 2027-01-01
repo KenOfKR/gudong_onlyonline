@@ -568,7 +568,10 @@ service cloud.firestore {
           && resource.data.get('status', '') == 'voting'
           && gameId is string && gameId.size() > 0
           && request.resource.data.get('gameId', '') == gameId
-          && request.resource.data.get('currentRoundIdx', -1) == roundNum
+          && roundNum >= 1 && roundNum <= 3
+          // R1/R2 increment the zero-based index; R3 ends in person_voting
+          // without advancing the index beyond the final round (index 2).
+          && request.resource.data.get('currentRoundIdx', -1) == (roundNum < 3 ? roundNum : 2)
           && request.resource.data.get('hostId', '') == resource.data.get('hostId', '')
           && resource.data.get('forcedClosed', false) != true
           && request.resource.data.get('forcedClosed', false) != true
@@ -586,39 +589,30 @@ service cloud.firestore {
           && exists(sealRef)
           && seal.get('gameId', '') == gameId
           && seal.get('roundNum', 0) == roundNum
-          && (
-            // R1 -> R2 is the only transition that receives the strict sealed
-            // exception: it is same-room/same-host, one revision, and cannot
-            // rewrite the roster or any server-owned lifecycle field.
-            roundNum == 1
-              ? (
-                request.resource.data.get('status', '') == 'playing'
-                && request.resource.data.get('roomId', '') == resource.data.get('roomId', '')
-                && authority.get('roomId', '') == resource.data.get('roomId', '')
-                && authority.get('hostPlayerId', '') == resource.data.get('hostId', '')
-                && activeIds is list && activeIds.size() == 8
-                && activeIds.toSet().size() == 8
-                && bindings is map
-                && callerBinding.get('schema', 0) == 2
-                && callerBinding.get('authUid', '') == request.auth.uid
-                && callerBinding.get('active', false) == true
-                && callerBinding.get('roomId', '') == resource.data.get('roomId', '')
-                && callerBinding.get('generation', '') == authority.get('generation', '')
-                && activeIds.hasAny([callerBinding.get('playerId', '')])
-                && bindings.get(callerBinding.get('playerId', ''), '') == request.auth.uid
-                && resource.data.get('playerIds', []) is list
-                && resource.data.get('playerIds', []).size() == 8
-                && request.resource.data.get('playerIds', []) == resource.data.get('playerIds', [])
-                && request.resource.data.get('playerAuth', []) == resource.data.get('playerAuth', [])
-                && request.resource.data.get('lobbyPlayers', []) == resource.data.get('lobbyPlayers', [])
-                && request.resource.data.get('rev', -1) == resource.data.get('rev', 0) + 1
-                && roomServerFieldsUnchanged()
-              )
-              : (
-                ((roundNum < 3 && request.resource.data.get('status', '') == 'playing')
-                  || (roundNum == 3 && request.resource.data.get('status', '') == 'person_voting'))
-              )
-          );
+          // Every sealed round transition uses the same strict authority
+          // contract. R3's Engine.advance ends voting at person_voting while
+          // retaining currentRoundIdx == 2; it does not create a fourth round.
+          && request.resource.data.get('status', '') == (roundNum < 3 ? 'playing' : 'person_voting')
+          && request.resource.data.get('roomId', '') == resource.data.get('roomId', '')
+          && authority.get('roomId', '') == resource.data.get('roomId', '')
+          && authority.get('hostPlayerId', '') == resource.data.get('hostId', '')
+          && activeIds is list && activeIds.size() == 8
+          && activeIds.toSet().size() == 8
+          && bindings is map
+          && callerBinding.get('schema', 0) == 2
+          && callerBinding.get('authUid', '') == request.auth.uid
+          && callerBinding.get('active', false) == true
+          && callerBinding.get('roomId', '') == resource.data.get('roomId', '')
+          && callerBinding.get('generation', '') == authority.get('generation', '')
+          && activeIds.hasAny([callerBinding.get('playerId', '')])
+          && bindings.get(callerBinding.get('playerId', ''), '') == request.auth.uid
+          && resource.data.get('playerIds', []) is list
+          && resource.data.get('playerIds', []).size() == 8
+          && request.resource.data.get('playerIds', []) == resource.data.get('playerIds', [])
+          && request.resource.data.get('playerAuth', []) == resource.data.get('playerAuth', [])
+          && request.resource.data.get('lobbyPlayers', []) == resource.data.get('lobbyPlayers', [])
+          && request.resource.data.get('rev', -1) == resource.data.get('rev', 0) + 1
+          && roomServerFieldsUnchanged();
       }
       // Compare only identity and seat-authority fields. Recursive equality
       // over three eight-row maps expands beyond the Rules expression budget.
