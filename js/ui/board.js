@@ -7,6 +7,21 @@
   // Module-scope config binding used by board rendering and identity peek.
   const C = GD.CONFIG;
   const S = UI.state;
+  function normalizedSeatIndex(player) {
+    if (!player || player.seatIndex === null || player.seatIndex === undefined || player.seatIndex === '') return NaN;
+    const value = Number(player.seatIndex);
+    return Number.isInteger(value) && value >= 0 && value < 8 ? value : NaN;
+  }
+  function isOccupiedHumanSeat(player) {
+    return !!(player && !player.isBot && String(player.seatStatus || 'active') !== 'vacant' && Number.isInteger(normalizedSeatIndex(player)));
+  }
+  function isVerifiedActiveHumanSeat(player) {
+    const user = Net.authUser && Net.authUser();
+    return !!(Net.mode() === 'online' && isOccupiedHumanSeat(player) && String(player.seatStatus || 'active') === 'active' &&
+      user && user.uid && String(player.authUid || '') === String(user.uid));
+  }
+  GD.UI.isOccupiedHumanSeat = isOccupiedHumanSeat;
+  GD.UI.isVerifiedActiveHumanSeat = isVerifiedActiveHumanSeat;
   const seatTakenFlashTimers = new Map();
   const seatRequestCooldowns = new Map();
   const seatRequestInFlight = new Set();
@@ -286,7 +301,7 @@
 
   UI.on('claim-host', async () => {
     const room = Net.room(), me = UI.me();
-    if (!room || Net.mode() !== 'online' || !me || typeof me.seatIndex !== 'number' ||
+    if (!room || Net.mode() !== 'online' || !isVerifiedActiveHumanSeat(me) ||
         (GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room))) return;
     if (!(await UI.confirm('送出接任房主申請？目前可信任房主在線時，必須由原房主確認；原房主逾時離線時，才會依 Worker 的逾時規則嘗試接管。'))) {
       UI.toast('已取消，接任申請未送出。');
@@ -587,7 +602,7 @@
 
     // Bring the table forward once when a new action becomes available to this player.
     // Do not steal focus again while they browse another panel during the same action.
-    const isSeated = me && typeof me.seatIndex === 'number';
+    const isSeated = me && isOccupiedHumanSeat(me);
     let actionKey = '';
     if (isSeated && room.status === 'playing' && room.currentTurnPlayerId === me.id) {
       const log = rd && rd.turnLogs && rd.turnLogs[me.id];
@@ -611,7 +626,7 @@
     }
     
     // ★ 關鍵防呆：判斷目前使用者是否在座位上（排除已轉觀戰的幽靈狀態）
-    const isPlayer = me && typeof me.seatIndex === 'number';
+    const isPlayer = me && isOccupiedHumanSeat(me);
     const ownBeastVotePending = !!(isPlayer && room.status === 'voting' &&
       !(rd && rd.votes && rd.votes[me.id] !== undefined) &&
       !(typeof Net.ownVoteStatus === 'function' && Net.ownVoteStatus(room, 'beast') === 'submitted'));
@@ -669,7 +684,7 @@
       ? '<span class="session-spectator-badge" role="status">👀 觀戰中</span>' : '';
     const isTrustedCoordinator = Net.mode() === 'online' &&
       !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
-    const canClaimHost = Net.mode() === 'online' && isPlayer && !isTrustedCoordinator;
+    const canClaimHost = isVerifiedActiveHumanSeat(me) && !isTrustedCoordinator;
     const transferRequest = room.hostTransferRequest && typeof room.hostTransferRequest === 'object'
       ? room.hostTransferRequest : null;
     const transferRequestedAt = Number(transferRequest && transferRequest.requestedAt) || 0;
@@ -1021,7 +1036,7 @@
     const backupBySeat = new Map((Array.isArray(room.seatBackup) ? room.seatBackup : [])
       .filter(player => player && Number.isInteger(Number(player.seatIndex)))
       .map(player => [Number(player.seatIndex), player]));
-    const isPlayer = me && typeof me.seatIndex === 'number';
+    const isPlayer = me && isOccupiedHumanSeat(me);
     const mySeat = isPlayer ? me.seatIndex : 0; // ★ 防止觀戰者抽出 NaN 導致圓形崩潰
     
     let centerContentHtml = '', ovalRevealKey = '';
@@ -1191,7 +1206,7 @@
         ${requestSeatControl}
         ${hostReviewControl}
         ${seatFooter}
-        <div class="chip" style="background:${c.hex};color:${c.text};${winnerChipGlow}"><small>${c.short}${isMe ? '（我）' : ''}${p.isBot ? '' : ' 👤'}</small><span>${U.esc(p.name)}</span>${done ? '<div class="done">✓</div>' : ''}</div>
+        <div class="chip" style="background:${c.hex};color:${c.text};${winnerChipGlow}"><small>${c.short}${isMe ? '（我）' : ''}${p.isBot ? '' : ' 👤'}</small><span>${U.esc(p.name)}${String(room.hostId || '') === String(p.id || '') ? ' 👑' : ''}</span>${done ? '<div class="done">✓</div>' : ''}</div>
         </div>`;
     }
     // 上一回合的開票動畫（籌碼飛行＋蓋章＋蓋完後 1 秒）還沒播完時，先不要把桌面換成下一回合的獸首；播完會自動重畫。
@@ -1202,7 +1217,7 @@
   UI.on('inspect', name => {
     const room = Net.room(), me = UI.me();
     if (!room || !me) return;
-    const isPlayer = typeof me.seatIndex === 'number';
+    const isPlayer = isOccupiedHumanSeat(me);
     if (!isPlayer) return;
     
     const rd = U.curRound(room);
@@ -1216,7 +1231,7 @@
   });
 
   function renderColors(room, me) {
-    const isPlayer = me && typeof me.seatIndex === 'number';
+    const isPlayer = me && isOccupiedHumanSeat(me);
     if (room.status !== 'waiting' || !isPlayer) return;
     const used = {}; room.players.forEach(p => { used[p.colorId] = p; });
     UI.html('colors', GD.SEAL_COLORS.map(c => {
@@ -1227,7 +1242,7 @@
 
   function renderChains(room, me) {
     const over = room.status === 'gameover';
-    const isPlayer = me && typeof me.seatIndex === 'number';
+    const isPlayer = me && isOccupiedHumanSeat(me);
     const ownerId = me ? me.id : (Net.myId || 'local');
     const markerScope = `${room.gameId || room.roomId || 'local'}|${ownerId}`;
     if (S.chainMarkerScope !== markerScope) {

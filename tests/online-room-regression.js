@@ -64,7 +64,32 @@ assert(refresh.indexOf('watchOwnBinding(room)') > refresh.indexOf('registerOwnSe
 assert(refresh.indexOf('watchActiveSeals(room)') > refresh.indexOf('watchOwnBinding(room)'),
   'refresh must attach/prune seal listener after local binding validation');
 
-// A closed cloud room must never be presented as a local Solo fallback.
+// Seat identity and host succession are separate, type-safe capabilities.
+const seatIdentityHelpers = body(board, '  function normalizedSeatIndex(player) {', '  function isVerifiedActiveHumanSeat(player) {');
+const seatIdentity = vm.runInNewContext('(function(){' + seatIdentityHelpers + 'return { normalizedSeatIndex, isOccupiedHumanSeat };})()');
+assert.strictEqual(seatIdentity.normalizedSeatIndex({ seatIndex: '3' }), 3);
+assert.strictEqual(seatIdentity.isOccupiedHumanSeat({ id: 'p_a', seatIndex: '3', seatStatus: 'active' }), true);
+assert.strictEqual(seatIdentity.isOccupiedHumanSeat({ id: 'p_a', seatIndex: 3, seatStatus: 'vacant' }), false);
+assert.strictEqual(seatIdentity.isOccupiedHumanSeat({ id: 'bot_a', seatIndex: 3, isBot: true }), false);
+assert(board.includes('isVerifiedActiveHumanSeat(me) && !isTrustedCoordinator'));
+assert(board.includes("String(room.hostId || '') === String(p.id || '') ? ' 👑' : ''"));
+assert(board.includes("seatStatus === 'vacant' && !isPlayer"));
+assert(board.includes("closest('.gd-seat-request-btn')") && board.includes('handleSeatRequest(request.getAttribute'));
+assert(board.includes("closest('.gd-seat-approve-btn')") && board.includes('handleSeatReview(!!approve'));
+const claimFlow = body(security, '  async function submitAuthorityTransferRequest(room)', '  async function rejectAuthorityTransferRequest(room)');
+const staleClaim = claimFlow.slice(claimFlow.indexOf('if (trustedHostUid === uid || staleEnough)'));
+assert(staleClaim.includes("workerRequest('/v1/authority/transfer'") && !staleClaim.includes('Net.act('));
+const acceptFlow = body(security, '  async function acceptAuthorityTransferRequest(room)', '  async function rejectAuthorityTransferRequest(room)');
+assert(acceptFlow.includes("workerRequest('/v1/authority/transfer'") && !acceptFlow.includes('Net.act('));
+const workerTransfer = body(worker, 'async function transferAuthority(', '\nasync function rejectAuthorityTransfer(');
+assert(workerTransfer.includes('staleTakeover') && workerTransfer.includes('HOST_STALE_MS'));
+assert(workerTransfer.includes('patchWrite(env, rootDocPath(code)') && workerTransfer.includes('patchWrite(env, roomDocPath(code)'));
+const seatApproval = body(worker, 'async function approveSeatTakeover(', '\nasync function approveSeatTakeoverWithRetry(');
+assert(seatApproval.includes('removeSpectatorPresenceForUid') && seatApproval.includes('patchWrite(env, rootDocPath(code)') &&
+  seatApproval.includes('patchWrite(env, roomDocPath(code)'));
+assert(rules.includes('function isTrustedRoundAdvance') && rules.includes('isTrustedRoundAdvance()'));
+
+
 const lobby = body(net, '    async _readLobby() {', '\n  };');
 assert(lobby.includes('cloudRoomDocIds.add(d.id);'),
   'lobby must remember cloud documents even when they are closed');

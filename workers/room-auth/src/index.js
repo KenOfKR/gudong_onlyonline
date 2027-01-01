@@ -1629,55 +1629,58 @@ async function heartbeat(env, token, uid, code) {
 }
 
 async function transferAuthority(env, token, uid, code, newHostPlayerId) {
-  if (!/^p_[A-Za-z0-9_-]{1,100}$/.test(newHostPlayerId)) {
-    throw new HttpError(400, '新房主座位 ID 格式錯誤。');
-  }
-  const [roomSnap, rootSnap] = await Promise.all([
-    firestoreGet(env, token, roomDocPath(code)),
-    firestoreGet(env, token, rootDocPath(code))
-  ]);
+  if (!/^p_[A-Za-z0-9_-]{1,100}$/.test(newHostPlayerId)) throw new HttpError(400, '新房主座位 ID 格式錯誤。');
+  const [roomSnap, rootSnap] = await Promise.all([firestoreGet(env, token, roomDocPath(code)), firestoreGet(env, token, rootDocPath(code))]);
   if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到房間授權。');
-  const room = roomSnap.data || {};
-  const root = rootSnap.data || {};
+  const room = decodeRoomDocument(roomSnap.data || {}), root = rootSnap.data || {};
   const generation = rootGeneration(root);
-  if (String(room.hostId || '') !== newHostPlayerId) {
-    throw new HttpError(409, '公開房主欄位與移交目標不一致。');
-  }
-const targetSeat = await firestoreGet(env, token, seatDocPath(code, newHostPlayerId, generation));
-  if (!targetSeat || !generationMatches(targetSeat.data, generation) ||
-      targetSeat.data.active !== true ||
-      String(targetSeat.data.roomId || '') !== code ||
-      String(targetSeat.data.playerId || '') !== newHostPlayerId) {
+  if (Number(root.schema) !== 2 || String(root.roomId || '') !== code || String(root.gameId || '') !== String(room.gameId || ''))
+    throw new HttpError(409, '房間與可信授權版本不一致，拒絕移交。', false, 'HOST_AUTHORITY_MISMATCH');
+  const target = (room.players || []).find(p => p && !p.isBot && String(p.id || '') === newHostPlayerId && String(p.seatStatus || 'active') === 'active');
+  if (!target) throw new HttpError(403, '新房主不是目前有效的真人座位。');
+  const targetSeat = await firestoreGet(env, token, seatDocPath(code, newHostPlayerId, generation));
+  if (!targetSeat || !generationMatches(targetSeat.data, generation) || targetSeat.data.active !== true ||
+      String(targetSeat.data.roomId || '') !== code || String(targetSeat.data.playerId || '') !== newHostPlayerId)
     throw new HttpError(403, '新房主沒有有效的人類座位綁定。');
-  }
   const targetUid = String(targetSeat.data.authUid || '');
-  if (!hasRoomPlayerId(room, newHostPlayerId) || !isHumanPlayer(room, newHostPlayerId, targetUid)) {
-    throw new HttpError(403, '移交目標不是房間內的真人座位。');
-  }
+  if (!targetUid || String(target.authUid || '') !== targetUid ||
+      !Array.isArray(root.activePlayerIds) || !root.activePlayerIds.map(String).includes(newHostPlayerId) ||
+      !root.activeBindings || String(root.activeBindings[newHostPlayerId] || '') !== targetUid ||
+      !hasRoomPlayerId(room, newHostPlayerId) || !isHumanPlayer(room, newHostPlayerId, targetUid))
+    throw new HttpError(403, '移交目標不是 Root／Room／UID 綁定一致的真人座位。');
   const targetUidSnap = await firestoreGet(env, token, uidDocPath(code, targetUid, generation));
-  if (!targetUidSnap || !generationMatches(targetUidSnap.data, generation) ||
-      targetUidSnap.data.active !== true ||
+  if (!targetUidSnap || !generationMatches(targetUidSnap.data, generation) || targetUidSnap.data.active !== true ||
       String(targetUidSnap.data.playerId || '') !== newHostPlayerId ||
-      String(targetUidSnap.data.authUid || '') !== targetUid ||
-      String(targetUidSnap.data.roomId || '') !== code) {
+      String(targetUidSnap.data.authUid || '') !== targetUid || String(targetUidSnap.data.roomId || '') !== code)
     throw new HttpError(403, '新房主 UID 與座位綁定不一致。');
-  }
   const currentHost = String(root.hostUid || '') === uid;
   const heartbeatMs = Date.parse(root.heartbeatAt || '') || 0;
-  const isStaleTakeover = !currentHost && heartbeatMs > 0 &&
-    Date.now() - heartbeatMs > HOST_STALE_MS && targetUid === uid;
-  if (!currentHost && !isStaleTakeover) {
-    throw new HttpError(403, '只有目前房主或逾時後的有效座位持有人可以移交協調權。');
+  const staleTakeover = !currentHost && heartbeatMs > 0 && Date.now() - heartbeatMs > HOST_STALE_MS &&
+    targetUid === uid && String(room.hostId || '') === String(root.hostPlayerId || '');
+  const pending = room.hostTransferRequest;
+  const pendingFresh = !!(pending && pending.requestId && pending.playerId && pending.authUid &&
+    Number(pending.requestedAt) > 0 && Date.now() - Number(pending.requestedAt) <= 120000 &&
+    Number(pending.requestedAt) <= Date.now() + 30000);
+  const requestedHandoff = currentHost && String(room.hostId || '') === String(root.hostPlayerId || '') &&
+    pendingFresh && String(pending.playerId) === newHostPlayerId && String(pending.authUid) === targetUid;
+  const alreadyPublishedHandoff = currentHost && String(room.hostId || '') === newHostPlayerId;
+  if (!staleTakeover && !requestedHandoff && !alreadyPublishedHandoff)
+    throw new HttpError(403, '只有目前可信房主核准的目標，或逾時後的有效座位持有人可以接任。', false, 'HOST_TAKEOVER_NOT_AUTHORIZED');
+  // Public Room and trusted Root change in one Firestore commit; stale claimants never publish first.
+  const now = Date.now();
+  room.hostId = newHostPlayerId; room.hostAuthUid = targetUid;
+  if (pendingFresh && String(pending.playerId) === newHostPlayerId && String(pending.authUid) === targetUid) {
+    room.hostTransferDecision = { requestId: String(pending.requestId), playerId: newHostPlayerId,
+      authUid: targetUid, status: 'approved', updatedAt: now };
+    delete room.hostTransferRequest;
   }
+  room.updatedAt = now; room.rev = Math.max(0, Number(room.rev || 0)) + 1;
   await firestoreCommit(env, token, [
-    patchWrite(env, rootDocPath(code), {
-      hostPlayerId: newHostPlayerId,
-      hostUid: targetUid,
-      gameId: String(room.gameId || ''),
-      heartbeatAt: timestampNow()
-    }, rootSnap.updateTime)
+    patchWrite(env, rootDocPath(code), { hostPlayerId: newHostPlayerId, hostUid: targetUid,
+      gameId: String(room.gameId || ''), heartbeatAt: timestampNow() }, rootSnap.updateTime),
+    patchWrite(env, roomDocPath(code), packRoomPatch(room), roomSnap.updateTime)
   ]);
-  return { roomCode: code, hostPlayerId: newHostPlayerId, transferred: true };
+  return { roomCode: code, hostPlayerId: newHostPlayerId, hostUid: targetUid, transferred: true, atomic: true };
 }
 
 async function rejectAuthorityTransfer(env, token, uid, code, requestId) {

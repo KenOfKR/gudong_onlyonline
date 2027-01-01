@@ -306,3 +306,64 @@ test('session lease classifier has exactly one active winner and preserves old c
     classify({ trusted: true, lease: { uid: 'u', sessionId: 'tab-c' }, uid: 'u', sessionId }));
   assert.deepEqual(simultaneous.map(result => result.state), ['superseded', 'superseded', 'active']);
 });
+
+
+test('stale trusted host succession atomically updates public Room and Root', async () => {
+  const originalFetch = globalThis.fetch;
+  const code = '4686', oldHostId = 'p_old_host', newHostId = 'p_new_host';
+  const oldUid = 'uid_old_host', newUid = 'uid_new_host';
+  const staleHeartbeat = new Date(Date.now() - 120000).toISOString();
+  const docs = new Map([
+    ['GudongOnlineGame/v9_room_' + code, {
+      roomId: code, gameId: 'game_atomic_host', status: 'discussion', rev: 7,
+      hostId: oldHostId, hostAuthUid: oldUid, playerIds: [oldHostId, newHostId],
+      playerAuth: [{ id: oldHostId, uid: oldUid }, { id: newHostId, uid: newUid }],
+      players: [{ id: oldHostId, name: '舊房主', authUid: oldUid, seatIndex: 0, seatStatus: 'active' },
+        { id: newHostId, name: '接任者', authUid: newUid, seatIndex: 1, seatStatus: 'active' }],
+      spectators: [{ id: 'obs_new', uid: newUid, name: '接任者' }]
+    }],
+    ['GudongRoomSecurity/v9_room_' + code, {
+      schema: 2, roomId: code, gameId: 'game_atomic_host', hostPlayerId: oldHostId,
+      hostUid: oldUid, heartbeatAt: staleHeartbeat, activePlayerIds: [oldHostId, newHostId],
+      activeBindings: { [oldHostId]: oldUid, [newHostId]: newUid }
+    }],
+    ['GudongRoomSecurity/v9_room_' + code + '/seats/' + newHostId, {
+      schema: 2, roomId: code, playerId: newHostId, authUid: newUid, active: true
+    }],
+    ['GudongRoomSecurity/v9_room_' + code + '/uids/' + newUid, {
+      schema: 2, roomId: code, playerId: newHostId, authUid: newUid, active: true
+    }]
+  ]);
+  const commits = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.endsWith(':commit')) {
+      commits.push(JSON.parse(init.body || '{}'));
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    const marker = '/documents/', at = url.indexOf(marker);
+    const path = at >= 0 ? decodeURIComponent(url.slice(at + marker.length).split('?')[0]) : '';
+    const data = docs.get(path);
+    if (!data) return new Response('{}', { status: 404 });
+    return new Response(JSON.stringify({ name: path, updateTime: '2027-01-01T00:00:00.000Z',
+      fields: __test.encodeFields(data) }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const result = await __test.transferAuthority({ FIREBASE_PROJECT_ID: 'gudong-test' }, 'test-token', newUid, code, newHostId);
+    assert.equal(result.transferred, true);
+    assert.equal(result.atomic, true);
+    assert.equal(commits.length, 1);
+    const writes = commits[0].writes;
+    assert.equal(writes.length, 2);
+    const paths = writes.map(write => String(write.update && write.update.name || '').split('/documents/')[1]);
+    assert.ok(paths.includes('GudongOnlineGame/v9_room_' + code));
+    assert.ok(paths.includes('GudongRoomSecurity/v9_room_' + code));
+    const roomWrite = writes.find(write => String(write.update.name).includes('/GudongOnlineGame/'));
+    const rootWrite = writes.find(write => String(write.update.name).includes('/GudongRoomSecurity/'));
+    const roomPatch = __test.decodeFields(roomWrite.update.fields), rootPatch = __test.decodeFields(rootWrite.update.fields);
+    assert.equal(roomPatch.hostId, newHostId);
+    assert.equal(roomPatch.hostAuthUid, newUid);
+    assert.equal(rootPatch.hostPlayerId, newHostId);
+    assert.equal(rootPatch.hostUid, newUid);
+  } finally { globalThis.fetch = originalFetch; }
+});
