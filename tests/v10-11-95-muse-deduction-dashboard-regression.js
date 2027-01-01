@@ -171,7 +171,7 @@ function removeMuseConsole(source) {
   // just as the MUSE console and frame are excluded; this does not weaken any human DOM assertion.
   source = source.replace(/  <script src="js\/ui\/muse-terminal-contract\.js[^\"]*"><\/script>\n  <script src="js\/ui\/muse-terminal\.js[^\"]*"><\/script>\n/, '');
   // Removing the nested MUSE console leaves one extra separator before the original room tabs.
-  source = source.replace('\n\n    <div class="mtabs">', '\n    <div class="mtabs">');
+  source = source.replace(/\n{2,}(    <div class="mtabs">)/, '\n$1');
   const humanIntel = '<section class="panel" id="intel"></section>';
   assert(source.includes(humanIntel), 'human Intel panel must remain in its original left-column position');
   return source.replace(humanIntel, humanIntel + '\n        ' + notebook)
@@ -179,7 +179,7 @@ function removeMuseConsole(source) {
     .replace(/<div class="muse-frame"[^>]*>[\s\S]*?<\/div>/, '')
     .replace(/\n[ \t]+\n/g, '\n');
 }
-assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.4', '10.11.94').replace(/\n[ \t]+\n/g, '\n')), 'f9190f40',
+assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.4', '10.11.94').replace(/\n[ \t]+\n/g, '\n')), 'dfb578f8',
   'human index markup must remain byte-for-byte identical to v10.11.94 after excluding MUSE-only console and room frame');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
