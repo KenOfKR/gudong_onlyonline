@@ -763,6 +763,19 @@
     voteSubscriptionRetryTimers.set(key, timer);
   }
 
+  function cancelStaleAutomaticRoundAdvanceTimers(target) {
+    const rd = target && target.status === 'voting' && target.rounds &&
+      target.rounds[target.currentRoundIdx];
+    const activeKey = rd && rd.voteResults
+      ? [target.roomId, target.gameId, Number(rd.roundNum)].join('|') : '';
+    for (const [key, timer] of automaticRoundAdvanceTimers.entries()) {
+      if (key !== activeKey) {
+        clearTimeout(timer);
+        automaticRoundAdvanceTimers.delete(key);
+      }
+    }
+  }
+
   function maybeAdvanceSettledRound(target) {
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
     if (!currentUid || mode !== 'online' || !target ||
@@ -773,25 +786,56 @@
     const expectedGameId = String(target.gameId || '');
     const expectedRoundNum = Number(rd.roundNum);
     const key = [target.roomId, expectedGameId, expectedRoundNum].join('|');
-    if (automaticRoundAdvanceInFlight.has(key)) return;
-    automaticRoundAdvanceInFlight.add(key);
-    Promise.resolve(GD.RoomSecurity.hasBeastSeal(target, expectedRoundNum))
-      .then(sealed => {
-        if (!sealed) return false;
-        return Net.actOnRoom(target, draft => {
-          if (String(draft.gameId || '') !== expectedGameId || draft.status !== 'voting' ||
-              Number(draft.currentRoundIdx) !== Number(target.currentRoundIdx)) return false;
-          const current = draft.rounds && draft.rounds[draft.currentRoundIdx];
-          if (!current || Number(current.roundNum) !== expectedRoundNum || !current.voteResults ||
-              !GD.RoomSecurity.isBeastSealed(draft, expectedRoundNum)) return false;
-          return Engine.advance(draft);
-        }, undefined, { throwOnFinalError: true });
-      })
-      .catch(error => console.warn('[round-auto-advance] deferred', error && (error.code || error.message) || 'unknown'))
-      .finally(() => automaticRoundAdvanceInFlight.delete(key));
+    if (automaticRoundAdvanceInFlight.has(key) || automaticRoundAdvanceTimers.has(key)) return;
+
+    // Every authorized player can recover a departed coordinator's round, but
+    // clients take deterministic seat-order slots instead of racing the same
+    // transaction at once. The first online seat wins; later slots re-check
+    // the room and become no-ops after the atomic phase transition.
+    const own = (target.players || []).find(player => player && !player.isBot &&
+      String(player.id || '') === String(Net.myId || ''));
+    if (!own) return;
+    const seatOrder = Number.isInteger(Number(own.seatIndex))
+      ? Math.max(0, Number(own.seatIndex))
+      : Math.max(0, (target.players || []).filter(player => player && !player.isBot)
+        .findIndex(player => String(player.id || '') === String(Net.myId || '')));
+    const delay = seatOrder * 1200;
+    const timer = setTimeout(() => {
+      automaticRoundAdvanceTimers.delete(key);
+      const latest = room || bgRoom;
+      const latestRound = latest && latest.rounds && latest.rounds[latest.currentRoundIdx];
+      if (!latest || latest.roomId !== target.roomId || latest.gameId !== expectedGameId ||
+          latest.status !== 'voting' || !latestRound ||
+          Number(latestRound.roundNum) !== expectedRoundNum || !latestRound.voteResults ||
+          !GD.RoomSecurity.isBeastSealed(latest, expectedRoundNum) ||
+          !GD.RoomSecurity.hasAuthority(latest)) return;
+      automaticRoundAdvanceInFlight.add(key);
+      Promise.resolve(GD.RoomSecurity.hasBeastSeal(latest, expectedRoundNum))
+        .then(sealed => {
+          if (!sealed) return false;
+          return Net.actOnRoom(latest, draft => {
+            if (String(draft.gameId || '') !== expectedGameId || draft.status !== 'voting' ||
+                Number(draft.currentRoundIdx) !== Number(latest.currentRoundIdx)) return false;
+            const current = draft.rounds && draft.rounds[draft.currentRoundIdx];
+            if (!current || Number(current.roundNum) !== expectedRoundNum || !current.voteResults ||
+                !GD.RoomSecurity.isBeastSealed(draft, expectedRoundNum)) return false;
+            return Engine.advance(draft);
+          }, undefined, { throwOnFinalError: true, maxOuterAttempts: 1, transactionMaxAttempts: 2 });
+        })
+        .catch(error => {
+          const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: 'unknown', retryable: false };
+          GD.bus.emit('netwarn', info.retryable
+            ? `第 ${expectedRoundNum} 輪自動推進暫時失敗（${info.code}）；其他在線座位將依序接手，避免同時重試。`
+            : `第 ${expectedRoundNum} 輪自動推進遭 Firestore 拒絕（${info.code}），已停止本次操作；修正後可重新操作。`);
+          console.warn('[round-auto-advance] deferred', info.code);
+        })
+        .finally(() => automaticRoundAdvanceInFlight.delete(key));
+    }, delay);
+    automaticRoundAdvanceTimers.set(key, timer);
   }
 
   function syncRoundVoteSubscription(target = room || bgRoom) {
+    cancelStaleAutomaticRoundAdvanceTimers(target);
     if (target && target.status === 'voting') maybeAdvanceSettledRound(target);
     if (target && target.status === 'person_voting') {
       // A non-coordinator still restores their own private target after reload;
@@ -2414,7 +2458,9 @@
       // outer retry for a transient transport failure; nested 3x3 retries multiply
       // Commit/GetDocument traffic under the shared-room write contention.
       let lastTransactionError = null;
-      for (let attempt = 0; attempt < 2; attempt++) {
+      const maxOuterAttempts = Math.max(1, Math.min(2, Number(options && options.maxOuterAttempts) || 2));
+      const transactionMaxAttempts = Math.max(1, Math.min(3, Number(options && options.transactionMaxAttempts) || 3));
+      for (let attempt = 0; attempt < maxOuterAttempts; attempt++) {
         try {
           const result = await db.runTransaction(async tx => {
             const snap = await tx.get(ref);
@@ -2655,7 +2701,7 @@
             return { aborted: false, clean };
           // Keep SDK-level retries bounded. A 429/resource-exhausted response is not
           // a useful conflict retry; ten internal attempts can amplify quota pressure.
-          }, { maxAttempts: 3 });
+          }, { maxAttempts: transactionMaxAttempts });
 
           if (!result || result.aborted) {
             logFreshRoom('transaction-result', {
