@@ -362,8 +362,11 @@ async function main() {
 
     // Seal intent alone is harmless: without all eight immutable markers it
     // cannot create the trusted seal or reveal another player's private ballot.
+    const roomBeforeIntent = (await getDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId))).data();
     await assertSucceeds(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
-      voteSealRound: 1
+      voteSealRound: 1,
+      rev: Number(roomBeforeIntent.rev || 0) + 1,
+      updatedAt: Date.now()
     }));
     await assertFails(setDoc(doc(
       nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey

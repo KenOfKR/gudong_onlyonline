@@ -589,7 +589,7 @@ service cloud.firestore {
           && (resource.data.get('status', '') == 'waiting'
             || request.resource.data.get('gameId', '') != resource.data.get('gameId', ''));
       }
-      function isTrustedRoundSealMarkerIntent() {
+      function isRoundSealMarkerIntentUpdate() {
         let authority = get(securityPath(roomId)).data;
         let gameId = resource.data.get('gameId', '');
         let roundNum = resource.data.get('currentRoundIdx', 0) + 1;
@@ -600,9 +600,15 @@ service cloud.firestore {
           && request.resource.data.get('currentRoundIdx', -1) == resource.data.get('currentRoundIdx', 0)
           && resource.data.get('voteSealRound', 0) != roundNum
           && request.resource.data.get('voteSealRound', 0) == roundNum
+          && request.resource.data.get('rev', 0) == resource.data.get('rev', 0) + 1
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['voteSealRound', 'rev', 'updatedAt'])
+          && resource.data.get('closed', false) != true
+          && resource.data.get('forcedClosed', false) != true
           && authority.get('schema', 0) == 2
           && authority.get('roomId', '') == resource.data.get('roomId', '')
           && authority.get('gameId', '') == gameId
+          && authority.get('forcedClosed', false) != true
           && isBoundRoundActor(roomId, resource.data, authority);
       }
 
@@ -691,25 +697,24 @@ service cloud.firestore {
           'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason'
         ])
         && (isLegacyRoomCreate() || isNewV9RoomCreate());
-      allow update: if request.auth != null
-        && !roomForceClosed()
-        && roomServerFieldsUnchanged()
-        && (isLegacyRootlessRoomUpdate()
-          || (!(isLeavingWaitingLobby() || isStartingGameplay()) || hasValidWorkerStartPermit()))
-        // Round advancement is a separate trusted transition: only the current
-        // Root coordinator may move voting -> playing, and only with this round's
-        // immutable trusted seal. Ordinary gameplay writes remain unchanged.
-        && (!(request.resource.data.get('voteSealRound', 0) != resource.data.get('voteSealRound', 0))
-          || (request.resource.data.get('voteSealRound', 0) == 0
-            && isStartingGameplay() && hasValidWorkerStartPermit())
-          || isTrustedRoundSealMarkerIntent())
-        && (!(
-          (resource.data.get('status', '') == 'voting'
-            && (request.resource.data.get('status', '') == 'playing'
-              || request.resource.data.get('status', '') == 'person_voting'))
-          || request.resource.data.get('currentRoundIdx', 0) != resource.data.get('currentRoundIdx', 0)
-        ) || isTrustedRoundAdvance()
-          || (isStartingGameplay() && hasValidWorkerStartPermit()));
+      allow update: if (
+          request.resource.data.get('voteSealRound', 0) != resource.data.get('voteSealRound', 0)
+          && isRoundSealMarkerIntentUpdate()
+        ) || (request.auth != null
+          && !roomForceClosed()
+          && roomServerFieldsUnchanged()
+          && (isLegacyRootlessRoomUpdate()
+            || (!(isLeavingWaitingLobby() || isStartingGameplay()) || hasValidWorkerStartPermit()))
+          && (!(request.resource.data.get('voteSealRound', 0) != resource.data.get('voteSealRound', 0))
+            || (request.resource.data.get('voteSealRound', 0) == 0
+              && isStartingGameplay() && hasValidWorkerStartPermit()))
+          && (!(
+            (resource.data.get('status', '') == 'voting'
+              && (request.resource.data.get('status', '') == 'playing'
+                || request.resource.data.get('status', '') == 'person_voting'))
+            || request.resource.data.get('currentRoundIdx', 0) != resource.data.get('currentRoundIdx', 0)
+          ) || isTrustedRoundAdvance()
+            || (isStartingGameplay() && hasValidWorkerStartPermit()));
       allow delete: if request.auth != null && !roomForceClosed();
 
       match /private/{playerId} {
