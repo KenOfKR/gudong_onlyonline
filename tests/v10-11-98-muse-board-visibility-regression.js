@@ -14,7 +14,7 @@ assert.match(html, /<main id="home">/);
 assert.match(html, /<section id="board" hidden/);
 for (const [selector, marker] of [['.muse-frame', 'class="muse-frame"'], ['#museConsole', 'id="museConsole"'], ['#museTerminalTop', 'id="museTerminalTop"']]) {
   const node = html.match(new RegExp('<[^>]*' + marker + '[^>]*>'));
-  assert.ok(node && /\\bhidden(?:\\s|=|>)/.test(node[0]) && /style="display:none!important;"/.test(node[0]),
+  assert.ok(node && /\bhidden(?:\s|=|>)/.test(node[0]) && /style="display:none!important;"/.test(node[0]),
     selector + ' must start fail-closed with hidden and inline display:none!important');
 }
 assert(!html.includes('id="museConsoleToggle"'), 'MUSE drawer control must not exist in the human DOM');
