@@ -1092,7 +1092,24 @@
     const isCurrentUid = trustedHostUid === currentUid;
     const staleEnough = heartbeatAt > 0 && Date.now() - heartbeatAt > 25000;
     if (isCurrentUid || staleEnough) {
-      await transferAuthority({ hostId: trustedHostId }, room);
+      // A stale-host claimant is the current authenticated seated player, not
+      // necessarily the public room.hostId (which may still point at the dead host).
+      const ownPlayer = (room.players || []).find(player => player && !player.isBot &&
+        String(player.id || '') === String(Net.myId || '') &&
+        String(player.seatStatus || 'active') === 'active');
+      const targetId = isCurrentUid ? String(room.hostId || '') : String(ownPlayer && ownPlayer.id || '');
+      const target = (room.players || []).find(player => player && !player.isBot &&
+        String(player.id || '') === targetId && String(player.seatStatus || 'active') === 'active');
+      const targetUid = String(target && target.authUid || room.hostAuthUid || '');
+      if (!target || !targetUid || (!isCurrentUid && targetUid !== currentUid)) return false;
+      const result = await workerRequest('/v1/authority/transfer', {
+        roomCode: String(room.roomId), newHostPlayerId: targetId
+      });
+      if (!result || result.transferred !== true || result.atomic !== true ||
+          String(result.hostPlayerId || '') !== targetId || String(result.hostUid || '') !== targetUid) {
+        throw new Error('Worker 未確認房間與可信 Root 原子接任。');
+      }
+      await waitForTrustedHost(room, targetId, targetUid, 10);
       return true;
     }
 
