@@ -648,6 +648,7 @@ service cloud.firestore {
         let ids = permit.get('playerIds', []);
         let activeIds = authority.get('activePlayerIds', []);
         let activeUids = authority.get('activeUids', []);
+        let bindings = authority.get('activeBindings', {});
         let activeSet = activeIds is list ? activeIds.toSet() : [];
         let idSet = ids is list ? ids.toSet() : [];
         return request.auth != null
