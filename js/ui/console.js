@@ -389,7 +389,12 @@
           : '開局未完成，請確認房間人數與狀態後再試。', 'warn');
       }
     } catch (error) {
-      UI.toast('開局前座位授權檢查失敗，已阻止開局：' + String(error && error.message || error), 'warn');
+      console.error('[startNow] online game start failed', {
+        code: String(error && error.code || ''),
+        message: String(error && error.message || error || 'unknown error')
+      });
+      UI.toast('開局失敗（' + String(error && error.code || 'START_FAILED') + '）：' +
+        String(error && error.message || error || '未知錯誤'), 'warn');
     }
   });
 
