@@ -113,7 +113,8 @@ assert(net.includes('async readCards(role, limit = 120)') &&
   net.includes('Math.min(120, Number(limit) || 120)'),
   'memory API must enforce the remote-card read cap');
 const activeSeals = body(security,'  function watchActiveSeals(room) {','  async function createSeal(');
-assert(activeSeals.includes('const coordinator = !!room.gameId && Security.hasAuthority(room);') &&
+assert(activeSeals.includes('Security.isCoordinator(room)') &&
+  activeSeals.includes('Security.hasAuthority(room)') &&
   activeSeals.includes('if (coordinator && room.status ===') &&
   activeSeals.includes('watchKey !== desired.watchKey') &&
   activeSeals.includes('sealWatchers.has(desired.watchKey)'),
