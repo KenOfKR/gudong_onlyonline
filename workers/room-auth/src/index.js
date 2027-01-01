@@ -1535,7 +1535,13 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
  migratePlayerIdInRoom(room,seatId,newId);
  room.playerAuth=(Array.isArray(room.playerAuth)?room.playerAuth:[]).filter(r=>r&&String(r.id||'')!==seatId&&String(r.id||'')!==newId&&String(r.uid||'')!==applicantUid);
  room.playerAuth.push({id:newId,uid:applicantUid});
- ['playerIds','humanPlayerIds'].forEach(k=>{if(Array.isArray(room[k])){room[k]=room[k].map(String).filter(id=>id!==seatId&&id!==newId);room[k].push(newId);}});
+ const publicIds=Array.isArray(room.playerIds)?room.playerIds.map(String):
+  (Array.isArray(room.players)?room.players.filter(Boolean).map(player=>String(player.id||'')).filter(Boolean):[]);
+ room.playerIds=publicIds.filter(id=>id!==seatId&&id!==newId);room.playerIds.push(newId);
+ if(Array.isArray(room.humanPlayerIds)){
+  room.humanPlayerIds=room.humanPlayerIds.map(String).filter(id=>id!==seatId&&id!==newId);
+  room.humanPlayerIds.push(newId);
+ }
  room.spectators=removeSpectatorPresenceForUid(room.spectators,applicantUid,newId,seatId,request.observerId,request.legacyObserverId);
  const requests=Object.assign({},room.seatTakeoverRequests||{});delete requests[seatId];room.seatTakeoverRequests=requests;
  const decisions=Object.assign({},room.seatTakeoverDecisions||{});

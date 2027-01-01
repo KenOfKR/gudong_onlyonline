@@ -379,7 +379,7 @@ test('new mid-game UID must be approved before ensure succeeds, then recovers th
     [roomPath, {
       roomId: code, gameId: 'game_mid_join', status: 'discussion', rev: 9,
       updatedAt: Date.now(), lastActivityAt: Date.now(),
-      hostId, hostAuthUid: hostUid, playerIds: [hostId, 'p_vacant_4687'],
+      hostId, hostAuthUid: hostUid,
       playerAuth: [{ id: hostId, uid: hostUid }],
       players: [
         { id: hostId, name: '房主', authUid: hostUid, seatIndex: 0, seatStatus: 'active', isBot: false },
@@ -468,6 +468,8 @@ test('new mid-game UID must be approved before ensure succeeds, then recovers th
       player.seatIndex === 1 && player.seatStatus === 'active'));
     assert.equal(approvedRoom.spectators.some(spectator => spectator.uid === applicantUid), false,
       'approval commit must clear every observer session for this UID');
+    assert.ok(approvedRoom.playerIds.includes(request.playerId),
+      'approval must materialize playerIds even for a legacy public Room projection because Firestore Rules bind active UID access through this field');
 
     const ensured = await __test.ensureSeatWithToken(env, applicantUid, { roomCode: code, displayName: '新帳號' });
     assert.equal(ensured.active, true);
