@@ -96,6 +96,43 @@ service cloud.firestore {
         && authority.get('hostPlayerId', '') == room.get('hostId', '')
         && authority.get('roomId', '') == room.get('roomId', '');
     }
+    // Round settlement only needs to prove that the caller's UID is one of
+    // the eight Worker-owned active Root bindings and that the bound seat remains
+    // in the public roster. Avoid re-reading the UID + Seat documents eight times
+    // alongside the eight immutable ballot markers (Rules expression budget).
+    function isActiveRoundPlayer(room, authority) {
+      let people = authority.get('activePlayerIds', []);
+      let bindings = authority.get('activeBindings', {});
+      let roomPeople = room.get('playerIds', []);
+      let uid = request.auth != null ? request.auth.uid : '';
+      return request.auth != null
+        && people is list && people.size() == 8
+        && bindings is map && bindings.keys().size() == 8
+        && roomPeople is list
+        && roomPeople.hasAny([people[0]]) && bindings.get(people[0], '') == uid
+        || (request.auth != null && people is list && people.size() == 8
+          && bindings is map && bindings.keys().size() == 8 && roomPeople is list
+          && roomPeople.hasAny([people[1]]) && bindings.get(people[1], '') == uid)
+        || (request.auth != null && people is list && people.size() == 8
+          && bindings is map && bindings.keys().size() == 8 && roomPeople is list
+          && roomPeople.hasAny([people[2]]) && bindings.get(people[2], '') == uid)
+        || (request.auth != null && people is list && people.size() == 8
+          && bindings is map && bindings.keys().size() == 8 && roomPeople is list
+          && roomPeople.hasAny([people[3]]) && bindings.get(people[3], '') == uid)
+        || (request.auth != null && people is list && people.size() == 8
+          && bindings is map && bindings.keys().size() == 8 && roomPeople is list
+          && roomPeople.hasAny([people[4]]) && bindings.get(people[4], '') == uid)
+        || (request.auth != null && people is list && people.size() == 8
+          && bindings is map && bindings.keys().size() == 8 && roomPeople is list
+          && roomPeople.hasAny([people[5]]) && bindings.get(people[5], '') == uid)
+        || (request.auth != null && people is list && people.size() == 8
+          && bindings is map && bindings.keys().size() == 8 && roomPeople is list
+          && roomPeople.hasAny([people[6]]) && bindings.get(people[6], '') == uid)
+        || (request.auth != null && people is list && people.size() == 8
+          && bindings is map && bindings.keys().size() == 8 && roomPeople is list
+          && roomPeople.hasAny([people[7]]) && bindings.get(people[7], '') == uid);
+    }
+
     function roundSealPath(roomDocId, roundKey) {
       return /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/roundSeals/$(roundKey);
     }
@@ -203,7 +240,7 @@ service cloud.firestore {
         && authority.get('forcedClosed', false) == false
         && room.get('forcedClosed', false) == false
         && authority.get('schema', 0) == 2
-        && isBoundRoomUser(roomDocId)
+        && isActiveRoundPlayer(room, authority)
         && authority.get('roomId', '') == room.get('roomId', '')
         && authority.get('gameId', '') == room.get('gameId', '')
         && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]$')
@@ -527,7 +564,7 @@ service cloud.firestore {
           && authority.get('schema', 0) == 2
           && authority.get('roomId', '') == resource.data.get('roomId', '')
           && authority.get('gameId', '') == gameId
-          && isBoundRoomUser(roomDocId)
+          && isActiveRoundPlayer(resource.data, authority)
           && sealExists
           && seal.get('roomId', '') == resource.data.get('roomId', '')
           && seal.get('gameId', '') == gameId
