@@ -145,7 +145,8 @@ assert(!createSeal.includes('markerRefs') && !createSeal.includes('tx.get(ref)')
   'seal transaction must not add updateTime preconditions for commitment markers');
 assert(createSeal.includes('matchesExpectedSeal') && createSeal.includes('concurrentSeal'),
   'a competing tab that already created the same seal must be treated as idempotent success');
-assert(createSeal.includes("['already-exists', 'aborted']") && !createSeal.includes("['failed-precondition', 'already-exists', 'aborted']"),
+assert(createSeal.includes("if (code !== 'aborted') throw error;") &&
+  !createSeal.includes("failed-precondition"),
   'only aborted conflicts may retry; failed-precondition must stop immediately');
 assert(createSeal.includes("retryError.code = 'aborted'"),
   'exhausted seal write conflicts must enter the shared backoff retry path');
