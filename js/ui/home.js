@@ -507,6 +507,9 @@
         if (!confirmed) return;
       }
       stopAllLobbyMedia();
+      if (document.body.classList.contains('muse-mode') && typeof UI.maskMuseTerminalPrivate === 'function') {
+        UI.maskMuseTerminalPrivate();
+      }
       const joined = await Net.join({ code: roomCode, name: n, asMode, fillBots, requireExistingRoom });
       joinSucceeded = true;
       if (asMode === 'online' && Net.mode() === 'solo') UI.toast('無法連線至雲端，已改用單人本機模式', 'warn');
@@ -546,17 +549,28 @@
         UI.toast('已成功進房，但後續畫面更新未完成；請重新整理牌桌。', 'warn');
       } else if (document.body.classList.contains('muse-mode')) {
         const code = String(e && e.code || raw).toLowerCase();
+        const sourceHint = String(e && (e.source || e.operation || e.origin) || '').toLowerCase();
+        let source = '房間加入流程';
         let category = '其他驗證錯誤', next = '確認房號與房間狀態後重新加入';
         if (/version|版本不一致|未標示/.test(code + ' ' + raw.toLowerCase())) {
-          category = '版本不一致'; next = '確認房間版本與本機版本皆為 10.12.2，請房主更新並重建舊版房間';
+          source = '版本閘門';
+          category = '版本不一致'; next = `確認房間版本與本機版本皆為 ${C.VERSION}；若房間版本較舊，請房主更新後重建房間`;
         } else if (/permission-denied|missing or insufficient permissions|unauthenticated/.test(code)) {
-          category = 'Firebase 權限'; next = '重新登入 Google 帳號，並確認 Firebase Rules 與座位授權';
+          source = 'Firebase';
+          category = '權限拒絕'; next = '停止重試；重新登入 Google 帳號，並請房主檢查 Firebase Rules 與座位綁定';
         } else if (/resource-exhausted|quota|billing/.test(code)) {
-          category = 'Firebase 額度'; next = '檢查 Firebase 用量與帳單額度，額度恢復後再試';
+          source = 'Firebase';
+          category = '額度限制'; next = '停止送出，檢查 Firebase 用量與帳單額度';
         } else if (/unavailable|deadline-exceeded|network|timeout|failed to fetch|連線|網路/.test(code + ' ' + raw.toLowerCase())) {
-          category = 'Firebase 連線'; next = '檢查網路、Firebase SDK 與服務狀態後重新加入';
+          source = 'Firebase';
+          category = '連線不確定'; next = '先重新讀取房間與座位狀態，不要直接重複送出';
+        } else if (/worker|seat|takeover|authority|permit/.test(sourceHint + ' ' + code) ||
+                   /WORKER_|SEAT_|AUTHORITY_|TAKEOVER_/.test(String(e && e.code || ''))) {
+          source = 'Worker／座位授權';
+          category = '授權或座位狀態';
+          next = '保留錯誤碼，重新同步房間與座位授權後再試';
         }
-        UI.toast(`MUSE 加入失敗（${category}）：${raw}。下一步：${next}。`, 'warn');
+        UI.toast(`MUSE ${source}失敗（${category}）：${raw}。下一步：${next}。`, 'warn');
       } else {
         UI.toast('加入失敗：' + raw, 'warn');
       }
@@ -622,6 +636,73 @@
 
   // Private MUSE notes and speech annotations use only GD.store (browser-local); never Net/Engine room payloads.
   const MUSE_MODE_KEY = 'gudong:muse-mode:v1';
+  let museSpeechModuleLoading = false;
+  let museSpeechModuleLoaded = false;
+  let museSpeechFailClosedGuardBound = false;
+  function museSpeechModuleReady() {
+    return !!(museSpeechModuleLoaded && GD.MuseSpeech &&
+      typeof GD.MuseSpeech.previewSpeech === 'function' &&
+      typeof GD.MuseSpeech.submitSpeech === 'function');
+  }
+  function setMuseLegacySpeechControlsBlocked(blocked) {
+    if (blocked && !document.body.classList.contains('muse-mode')) return;
+    ['btnSpeakType','btnSpeakPass','publicSubtitleBtn'].forEach(id => {
+      const button = UI.byId(id);
+      if (!button) return;
+      if (blocked) {
+        if (button.dataset.museSpeechPrevDisabled == null) button.dataset.museSpeechPrevDisabled = button.disabled ? '1' : '0';
+        button.disabled = true;
+      } else if (button.dataset.museSpeechPrevDisabled != null) {
+        button.disabled = button.dataset.museSpeechPrevDisabled === '1';
+        delete button.dataset.museSpeechPrevDisabled;
+      }
+    });
+  }
+  function bindMuseSpeechFailClosedGuard() {
+    if (museSpeechFailClosedGuardBound) return;
+    museSpeechFailClosedGuardBound = true;
+    document.addEventListener('click', event => {
+      if (!document.body.classList.contains('muse-mode')) return;
+      const target = event.target && event.target.closest ? event.target.closest('#btnSpeakType,#btnSpeakPass,#publicSubtitleBtn') : null;
+      if (!target || museSpeechModuleReady()) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setMuseLegacySpeechControlsBlocked(true);
+      UI.toast('MUSE 陳詞模組尚未載入，已拒絕送出；不會退回人類草稿流程。', 'warn');
+    }, true);
+  }
+  bindMuseSpeechFailClosedGuard();
+  function loadMuseSpeechModule() {
+    setMuseLegacySpeechControlsBlocked(true);
+    if (museSpeechModuleReady()) {
+      setMuseLegacySpeechControlsBlocked(false);
+      if (typeof UI.render === 'function') UI.render();
+      return;
+    }
+    if (museSpeechModuleLoading) return;
+    museSpeechModuleLoading = true;
+    const script = document.createElement('script');
+    script.src = 'js/ui/muse-speech.js?v=' + String(GD.CONFIG.VERSION || '10.12.4');
+    script.async = false;
+    script.onload = () => {
+      museSpeechModuleLoaded = true;
+      museSpeechModuleLoading = false;
+      if (museSpeechModuleReady()) {
+        setMuseLegacySpeechControlsBlocked(false);
+        if (typeof GD.MuseTerminalSpeechReady === 'function') GD.MuseTerminalSpeechReady();
+        if (typeof UI.render === 'function') UI.render();
+      } else {
+        setMuseLegacySpeechControlsBlocked(true);
+        UI.toast('MUSE 陳詞模組初始化不完整，送出已鎖定。', 'warn');
+      }
+    };
+    script.onerror = () => {
+      museSpeechModuleLoading = false;
+      setMuseLegacySpeechControlsBlocked(true);
+      UI.toast('MUSE 陳詞模組載入失敗，送出已鎖定；不會退回人類草稿流程。', 'warn');
+    };
+    document.head.appendChild(script);
+  }
   const syncMusePlayerMode = enabled => {
     const player = UI.byId('gdFloatPlayer'), body = UI.byId('gdFloatBody'), min = UI.byId('bgmMinBtn');
     if (!player || !body || !min) return;
@@ -639,12 +720,29 @@
   const applyMuseMode = enabled => {
     if (!document.documentElement.dataset.humanTitle) document.documentElement.dataset.humanTitle = document.title;
     document.title = enabled ? `古董局中局 v${GD.CONFIG.VERSION}｜MUSE 終端` : document.documentElement.dataset.humanTitle;
+    // Every mode transition starts with the MUSE private projection masked.
+    if (typeof UI.maskMuseTerminalPrivate === 'function') UI.maskMuseTerminalPrivate();
     document.body.classList.toggle('muse-mode', !!enabled);
+    // Fail closed independently of stylesheet loading/order. Only this mode transition
+    // reveals MUSE-only DOM; inline !important also defeats accidental author CSS overrides.
+    ['.muse-frame', '#museConsole', '#museTerminalTop'].forEach(selector => {
+      const node = document.querySelector(selector);
+      if (!node) return;
+      if (enabled) {
+        node.hidden = false;
+        node.style.removeProperty('display');
+      } else {
+        node.hidden = true;
+        node.style.setProperty('display', 'none', 'important');
+      }
+    });
+    if (enabled) loadMuseSpeechModule();
+    else setMuseLegacySpeechControlsBlocked(false);
     syncMusePlayerMode(!!enabled);
     document.body.classList.remove('muse-private-open');
     const button = UI.byId('btnMuseMode');
     if (button) { button.textContent = enabled ? '我是人類  ' : '我是 MUSE'; button.setAttribute('aria-pressed', enabled ? 'true' : 'false'); }
-    const terminal = UI.byId('museConsole'); if (terminal) terminal.hidden = true;
+    const terminal = UI.byId('museConsole'); if (terminal) terminal.hidden = !enabled;
     const featureGuide = UI.byId('museFeatureGuide'); if (featureGuide) featureGuide.hidden = !enabled;
     let galleryToggle = UI.byId('museGalleryToggle');
     const lobby = UI.byId('home'), portrait = UI.byId('gPortrait');
@@ -674,31 +772,14 @@
   const syncMuseDrawerButton = () => {
     const board = UI.byId('board');
     const active = document.body.classList.contains('muse-mode') && board && board.hidden === false;
-    let button = UI.byId('museConsoleToggle');
-    if (active && !button) {
-      const bar = board.querySelector('.bar');
-      if (!bar) return;
-      button = document.createElement('button');
-      button.type = 'button'; button.className = 'btn muse-console-toggle';
-      button.id = 'museConsoleToggle'; button.dataset.act = 'museConsoleToggle';
-      button.textContent = 'MUSE 資訊'; bar.appendChild(button);
-      // Open the MUSE dashboard on first room entry; pre-game panels are part of the default view.
-      const terminal = UI.byId('museConsole');
-      if (terminal) terminal.hidden = false;
-      document.body.classList.add('muse-console-open');
-      if (typeof UI.render === 'function') UI.render();
-    } else if (!active && button) button.remove();
+    const terminal = UI.byId('museConsole');
+    if (terminal) terminal.hidden = !active;
+    const legacyDrawerButton = UI.byId('museConsoleToggle');
+    if (legacyDrawerButton) legacyDrawerButton.remove();
+    document.body.classList.remove('muse-console-open');
   };
   if (GD.bus && typeof GD.bus.on === 'function') { GD.bus.on('room', syncMuseDrawerButton); GD.bus.on('left', syncMuseDrawerButton); }
   UI.syncMuseDrawerButton = syncMuseDrawerButton;
-  UI.on('museConsoleToggle', () => {
-    if (!document.body.classList.contains('muse-mode')) return;
-    const terminal = UI.byId('museConsole');
-    if (!terminal) return;
-    terminal.hidden = !terminal.hidden;
-    document.body.classList.toggle('muse-console-open', !terminal.hidden);
-    if (!terminal.hidden && typeof UI.render === 'function') UI.render();
-  });
   UI.on('musePrivate', () => { document.body.classList.toggle('muse-private-open'); const button = document.querySelector('[data-act="musePrivate"]'); if (button) button.textContent = document.body.classList.contains('muse-private-open') ? '▾ 收起私密資料' : '▸ 私密資料（僅本機顯示）'; });
   document.querySelectorAll('[data-muse-note]').forEach(node => {
     const key = 'gudong:muse-note:' + node.dataset.museNote;

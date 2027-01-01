@@ -7,6 +7,21 @@
   // Module-scope config binding used by board rendering and identity peek.
   const C = GD.CONFIG;
   const S = UI.state;
+  function normalizedSeatIndex(player) {
+    if (!player || player.seatIndex === null || player.seatIndex === undefined || player.seatIndex === '') return NaN;
+    const value = Number(player.seatIndex);
+    return Number.isInteger(value) && value >= 0 && value < 8 ? value : NaN;
+  }
+  function isOccupiedHumanSeat(player) {
+    return !!(player && !player.isBot && String(player.seatStatus || 'active') !== 'vacant' && Number.isInteger(normalizedSeatIndex(player)));
+  }
+  function isVerifiedActiveHumanSeat(player) {
+    const user = Net.authUser && Net.authUser();
+    return !!(Net.mode() === 'online' && isOccupiedHumanSeat(player) && String(player.seatStatus || 'active') === 'active' &&
+      user && user.uid && String(player.authUid || '') === String(user.uid));
+  }
+  GD.UI.isOccupiedHumanSeat = isOccupiedHumanSeat;
+  GD.UI.isVerifiedActiveHumanSeat = isVerifiedActiveHumanSeat;
   const seatTakenFlashTimers = new Map();
   const seatRequestCooldowns = new Map();
   const seatRequestInFlight = new Set();
@@ -286,7 +301,7 @@
 
   UI.on('claim-host', async () => {
     const room = Net.room(), me = UI.me();
-    if (!room || Net.mode() !== 'online' || !me || typeof me.seatIndex !== 'number' ||
+    if (!room || Net.mode() !== 'online' || !isVerifiedActiveHumanSeat(me) ||
         (GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room))) return;
     if (!(await UI.confirm('送出接任房主申請？目前可信任房主在線時，必須由原房主確認；原房主逾時離線時，才會依 Worker 的逾時規則嘗試接管。'))) {
       UI.toast('已取消，接任申請未送出。');
@@ -475,6 +490,24 @@
     }
   }
 
+  // MUSE terminal bridge: invoke the same trusted takeover flow directly,
+  // without depending on the legacy seat button being present in the DOM.
+  UI.requestMuseSeatTakeover = seatId => {
+    if (!document.body.classList.contains('muse-mode')) {
+      UI.toast('MUSE 座位申請只能在 MUSE 模式使用。', 'warn');
+      return;
+    }
+    return handleSeatRequest(String(seatId || ''));
+  };
+
+  UI.reviewMuseSeatTakeover = (approve, seatId, requestId) => {
+    if (!document.body.classList.contains('muse-mode')) {
+      UI.toast('MUSE 座位審核只能在 MUSE 模式使用。', 'warn');
+      return;
+    }
+    return handleSeatReview(!!approve, String(seatId || ''), String(requestId || ''));
+  };
+
   // The requester receives the result from the shared room snapshot,
   // even when another player is the one pressing Approve/Reject.
   GD.bus.on('room', updatedRoom => {
@@ -569,7 +602,7 @@
 
     // Bring the table forward once when a new action becomes available to this player.
     // Do not steal focus again while they browse another panel during the same action.
-    const isSeated = me && typeof me.seatIndex === 'number';
+    const isSeated = me && isOccupiedHumanSeat(me);
     let actionKey = '';
     if (isSeated && room.status === 'playing' && room.currentTurnPlayerId === me.id) {
       const log = rd && rd.turnLogs && rd.turnLogs[me.id];
@@ -593,7 +626,7 @@
     }
     
     // ★ 關鍵防呆：判斷目前使用者是否在座位上（排除已轉觀戰的幽靈狀態）
-    const isPlayer = me && typeof me.seatIndex === 'number';
+    const isPlayer = me && isOccupiedHumanSeat(me);
     const ownBeastVotePending = !!(isPlayer && room.status === 'voting' &&
       !(rd && rd.votes && rd.votes[me.id] !== undefined) &&
       !(typeof Net.ownVoteStatus === 'function' && Net.ownVoteStatus(room, 'beast') === 'submitted'));
@@ -651,7 +684,7 @@
       ? '<span class="session-spectator-badge" role="status">👀 觀戰中</span>' : '';
     const isTrustedCoordinator = Net.mode() === 'online' &&
       !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(room));
-    const canClaimHost = Net.mode() === 'online' && isPlayer && !isTrustedCoordinator;
+    const canClaimHost = isVerifiedActiveHumanSeat(me) && !isTrustedCoordinator;
     const transferRequest = room.hostTransferRequest && typeof room.hostTransferRequest === 'object'
       ? room.hostTransferRequest : null;
     const transferRequestedAt = Number(transferRequest && transferRequest.requestedAt) || 0;
@@ -738,12 +771,13 @@
     if (UI.renderGameOver) UI.renderGameOver(room, me);
     renderMuseStatusBar(room, me, rd, isPlayer);
     renderMuseTerminal(room, me, rd);
+    if (document.body.classList.contains('muse-mode') && UI.renderMuseTopTerminal) UI.renderMuseTopTerminal(room, me, rd);
   };
   GD.bus.on('room', () => UI.render());
 
   function renderMuseStatusBar(room, me, rd, isPlayer) {
     if (!document.body.classList.contains('muse-mode')) return;
-    const phaseNames = { waiting:'等待入座', playing:'獸首查驗／暗技', discussion:'公開陳詞', voting:'獸首投票', person_voting:'終局鑑人', gameover:'結算覆盤' };
+    const phaseNames = { waiting:'等待入座', playing:'查驗／暗技', discussion:'陳詞', voting:'投票', person_voting:'鑑人', gameover:'結算' };
     const phase = phaseNames[room.status] || '未知階段';
     const players = Array.isArray(room.players) ? room.players : [];
     const turnId = room.status === 'playing' ? room.currentTurnPlayerId : room.status === 'discussion' ? room.currentSpeakerId : '';
@@ -883,7 +917,7 @@
       const isMe = String(player.id) === viewerId;
       return `<div class="muse-seat-card ${current ? 'is-current' : ''} ${isMe ? 'is-me' : ''}">
         <span class="muse-seat-color" style="background:${color.hex};color:${color.text}">${U.esc(color.short || color.name || '色')}</span>
-        <span class="muse-seat-name"><b>${String(seatIndex+1).padStart(2,'0')} · ${U.esc(player.name || '未命名')}${isMe ? ' <em class="muse-me-badge">我</em>' : ''}</b><small>${player.seatStatus === 'away' ? '暫離' : player.isBot ? 'BOT' : '真人'} · ${U.esc(color.name || '')}</small></span>
+        <span class="muse-seat-name"><b>${String(seatIndex+1).padStart(2,'0')} · ${U.esc(player.name || '未命名')}${String(room.hostId || '') === String(player.id || '') ? ' <em class="muse-host-badge" title="房主">👑</em>' : ''}${isMe ? ' <em class="muse-me-badge">我</em>' : ''}</b><small>${player.seatStatus === 'away' ? '暫離' : player.isBot ? 'BOT' : '真人'} · ${U.esc(color.name || '')}</small></span>
         <button type="button" class="muse-suspect-toggle ${suspect ? 'is-suspect' : ''}" data-muse-suspect="${U.esc(String(player.id))}" data-muse-suspect-scope="${U.esc(suspicionKey)}" aria-pressed="${suspect ? 'true' : 'false'}">${suspect ? '★ 嫌疑' : '＋ 嫌疑'}</button>
       </div>`;
     }).join(''));

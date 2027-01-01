@@ -124,18 +124,23 @@ assert(!/許願大家一起投|方震大家一起投/.test(speech),
 assert(!/btn jade" data-act="quick"/.test(speech), 'no green quick buttons left');
 assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: #fdf6e9; \}/.test(css), 'black button style must exist');
 
-assert.strictEqual(version, '10.12.3', 'VERSION.txt must match the rebuilt MUSE release');
-assert(/VERSION:\s*'10\.12\.3'/.test(read('js/config.js')), 'configured version must match the release');
-assert(/id="museConsole"[^>]*hidden/.test(idx), 'MUSE drawer must start closed and never insert a room row');
-assert(!idx.includes('id="museConsoleToggle"') && /button\.id = 'museConsoleToggle'/.test(home) && /button\.remove\(\)/.test(home), 'MUSE drawer control must be dynamically created only in MUSE room mode');
-assert(/body\.muse-mode #museConsole:not\(\[hidden\]\)/.test(css) && /position:fixed !important/.test(css), 'MUSE terminal must be a fixed overlay drawer');
+assert.strictEqual(version, '10.12.4', 'VERSION.txt must match the rebuilt MUSE release');
+assert(/VERSION:\s*'10\.12\.4'/.test(read('js/config.js')), 'configured version must match the release');
+assert(idx.indexOf('id="museConsole"') < idx.indexOf('id="museTerminalTop"') && idx.indexOf('id="museTerminalTop"') < idx.indexOf('class="muse-action-strip"') && idx.indexOf('id="museConsole"') < idx.indexOf('<div class="mtabs">'), 'MUSE terminal must be first inside retained panel container, ahead of detail panels and tabs');
+for (const [selector, marker] of [['.muse-frame', 'class="muse-frame"'], ['#museConsole', 'id="museConsole"'], ['#museTerminalTop', 'id="museTerminalTop"']]) {
+  const node = idx.match(new RegExp('<[^>]*' + marker + '[^>]*>'));
+  assert(node && /\bhidden(?:\s|=|>)/.test(node[0]) && /style="display:none!important;"/.test(node[0]),
+    selector + ' must start fail-closed with hidden and inline display:none!important');
+}
+assert(!idx.includes('data-act="museConsoleToggle"'), 'MUSE detail panels must not use a drawer toggle');
+assert(/#museConsole \{ display:none; \}/.test(css) && /body\.muse-mode #museConsole:not\(\[hidden\]\)/.test(css) && /position:relative !important/.test(css) && !/position:fixed !important/.test(css.slice(css.indexOf('body.muse-mode #museConsole:not([hidden])'), css.indexOf('body.muse-mode .muse-console-head'))), 'MUSE panels must flow below terminal and remain hidden in human mode');
 assert(/if \(!document\.body\.classList\.contains\('muse-mode'\)\) return/.test(homeMuse), 'MUSE notes must not write when human mode is active');
 assert(/gudong:muse-note:/.test(homeMuse) && /gudong:muse-speech-note:v1:/.test(homeMuse), 'MUSE-only notes and speech annotations must persist locally');
 assert(/body\.muse-mode/.test(css) && !/body:not\(\.muse-mode\)\s+#board/.test(css), 'MUSE theme must not restyle the human board');
 assert(/我是 MUSE/.test(idx) && /我是人類/.test(homeMuse), 'MUSE mode must have both entry and human return controls');
 assert(homeMuse.includes("document.title = enabled ? `古董局中局 v${GD.CONFIG.VERSION}｜MUSE 終端`"), 'MUSE browser title must use MUSE branding instead of Gemini');
 assert(/galleryToggle = document\.createElement\('button'\)/.test(home) && /galleryToggle\.remove\(\)/.test(home) && /museGalleryToggle = UI\.byId\('museGalleryToggle'\); if \(museGalleryToggle\) museGalleryToggle\.remove\(\)/.test(board) && /UI\.setGalleryAutoPlayPaused/.test(ui) && /UI\.on\('museGalleryToggle'/.test(home), 'MUSE lobby pause/resume control must be dynamically isolated from the human DOM');
-assert(/museConsole/.test(idx) && /renderMuseTerminal\(room, me, rd\)/.test(board), 'MUSE drawer must render current room state');
+assert(/museConsole/.test(idx) && /renderMuseTerminal\(room, me, rd\)/.test(board), 'retained MUSE detail panels must render current room state');
 assert(/(?:function syncMusePlayerMode|const syncMusePlayerMode\s*=\s*enabled\s*=>)/.test(homeMuse) && /museCollapsedByMode/.test(homeMuse), 'MUSE lobby player must collapse without permanently changing human player state');
 assert(/musePlayer\.dataset\.museCollapsedByMode === '1'/.test(board), 'returning to human lobby must restore the prior player size');
 assert(css.includes('body.muse-mode #gdFloatPlayer') && css.includes('body.muse-mode #gdLyricsDetails > div'), 'MUSE player and lyrics must use the circuit palette');
@@ -163,7 +168,10 @@ assert(!boardSource.includes('lobbyHumans}/8'), 'player count row must be remove
 assert(!boardSource.includes('待房主修復'), 'deputy/host repair notice must be removed without leaving a placeholder');
 assert(!boardSource.includes('hostNameText'), 'host identity notice must not occupy the board header');
 assert(!boardSource.includes('接任申請已送出，等待房主確認') && !boardSource.includes('已有接任申請等待房主處理'), 'deputy-host pending notices must not render in the board header');
-assert(css.includes('body.muse-mode #museConsole:not([hidden])') && css.includes('position:fixed !important;'), 'MUSE console must be a non-layout drawer overlay');
+assert(/body\.muse-mode #museConsole:not\(\[hidden\]\)\s*\{[\s\S]*?position:\s*relative\s*!important/.test(css),
+  'MUSE detail panel must be position:relative in normal document flow, not a drawer');
+assert(/body\.muse-mode #museConsole:not\(\[hidden\]\)[^}]*display:\s*(block|flex)/.test(css),
+  'MUSE detail panel must have a visible in-flow display rule when revealed');
 assert(/function speechGateReason/.test(speech) && (speech.match(/speechGateReason\(room, me\)/g)||[]).length >= 2, 'speech submission must revalidate the live discussion phase and current speaker');
 
 console.log('ux-guards-regression: all checks passed');

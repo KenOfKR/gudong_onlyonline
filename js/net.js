@@ -29,10 +29,42 @@
   const docId = code => C.ROOM_PREFIX + code;
   const sleep = ms => new Promise(res => setTimeout(res, ms));
 
+  function cancelPendingRetryTimers() {
+    const timerMaps = [
+      automaticRoundAdvanceTimers, voteFinalizeRetryTimers, personVoteFinalizeRetryTimers,
+      personVoteSealRetryTimers, voteSubscriptionRetryTimers, roomSubscriptionRetryTimers,
+      ownVoteMarkerRepairTimers
+    ];
+    firestoreRetryControllers.forEach(controller => {
+      try { controller.abort(); } catch (_) {}
+    });
+    firestoreRetryControllers.clear();
+    timerMaps.forEach(map => {
+      if (!map) return;
+      map.forEach(timer => { try { clearTimeout(timer); } catch (_) {} });
+      map.clear();
+    });
+    automaticRoundAdvancePermanentFailures.clear();
+    automaticRoundAdvanceAttempts.clear();
+    voteSubscriptionPermanentFailures.clear();
+    voteSubscriptionRetryAttempts.clear();
+    voteFinalizePermanentFailures.clear();
+    voteFinalizeAttempts.clear();
+    personVoteFinalizePermanentFailures.clear();
+    personVoteFinalizeAttempts.clear();
+    voteSealPermanentFailures.clear();
+    voteSealAttempts.clear();
+    personVoteSealPermanentFailures.clear();
+    personVoteSealAttempts.clear();
+    ownVoteMarkerRepairAttempts.clear();
+    roomSubscriptionPermanentFailures.clear();
+    roomSubscriptionRetryAttempts.clear();
+  }
+
   async function drainPendingRoomActions() {
-    // A hard leave removes listeners and room pointers, but does not cancel
-    // transactions already queued on chain. Drain until completing tasks stop
-    // appending follow-up actions before installing the next room object.
+    // A hard leave removes listeners and room pointers and cancels every
+    // scheduled retry before draining already-running transactions.
+    cancelPendingRetryTimers();
     while (true) {
       const pending = chain;
       try { await pending; } catch (_) {}
@@ -45,8 +77,7 @@
   function isFinalFirestoreError(error) {
     if (FirestoreRetry) return !FirestoreRetry.classify(error).retryable;
     const code = String(error && (error.code || error.message) || '').toLowerCase();
-    return ['permission-denied','missing or insufficient permissions','resource-exhausted','quota',
-      'unauthenticated','invalid-argument','not-found','failed-precondition','already-exists'].some(token => code.includes(token));
+    return !['unavailable', 'deadline-exceeded', 'aborted'].some(token => code.includes(token));
   }
 
   const withTimeout = (promise, ms) => {
@@ -60,19 +91,20 @@
   // Firestore reads are idempotent. Retry one transient timeout/network failure
   // with the same document/query; never convert a failed read into a new room.
   async function readWithRetry(read, timeoutMs, label, attempts = 2) {
-    let lastError = null;
-    for (let attempt = 0; attempt < attempts; attempt++) {
-      try {
-        return await withTimeout(Promise.resolve().then(read), timeoutMs);
-      } catch (error) {
-        lastError = error;
-        if (attempt + 1 >= attempts || isFinalFirestoreError(error)) break;
-        console.warn(`[net] ${label}讀取重試 (${attempt + 1}/${attempts - 1})：`,
-          error && (error.code || error.message) || error);
-        await sleep(350 * (attempt + 1));
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    if (controller) firestoreRetryControllers.add(controller);
+    try {
+      if (FirestoreRetry && typeof FirestoreRetry.runWithRetry === 'function') {
+        return await FirestoreRetry.runWithRetry(
+          () => withTimeout(Promise.resolve().then(read), timeoutMs),
+          { maxAttempts: attempts, baseMs: 350, maxMs: 1200, signal: controller && controller.signal,
+            onRetry: info => console.warn(`[net] ${label}讀取重試（${info.attempt}/${attempts - 1}）：`, info.code) }
+        );
       }
+      return await withTimeout(Promise.resolve().then(read), timeoutMs);
+    } finally {
+      if (controller) firestoreRetryControllers.delete(controller);
     }
-    throw lastError || new Error(`${label}讀取失敗`);
   }
 
   // A spectator is deliberately not a player identity. Keep this predicate
@@ -83,6 +115,27 @@
     const isPlayer = (target.players || []).some(player =>
       player && String(player.id) === id && player.seatStatus !== 'vacant' && !player.isBot);
     return !isPlayer && (target.spectators || []).some(spectator => spectator && String(spectator.id) === id);
+  }
+
+  // One public presence row per authenticated UID. Separate per-tab observer
+  // IDs are useful for session fencing, but must not multiply the same person
+  // in the shared room roster. Entries without a UID retain ID-based identity.
+  function normalizeSpectatorPresence(entries) {
+    const latest = new Map();
+    (Array.isArray(entries) ? entries : []).forEach((spectator, index) => {
+      if (!spectator || typeof spectator !== 'object') return;
+      const uid = String(spectator.uid || '').trim();
+      const id = String(spectator.id || '').trim();
+      const key = uid ? 'uid:' + uid : (id ? 'id:' + id : 'row:' + index);
+      const previous = latest.get(key);
+      const lastSeen = Number(spectator.lastSeen) || 0;
+      if (!previous || lastSeen >= previous.lastSeen) {
+        latest.set(key, { spectator, index, lastSeen });
+      }
+    });
+    return [...latest.values()]
+      .sort((a, b) => a.index - b.index)
+      .map(item => item.spectator);
   }
 
   function waitForAuth(timeoutMs = 9000) {
@@ -113,6 +166,8 @@
   const personCommitmentCache = new Map();
   const voteProgressPublicationState = new Map();
   const manualVoteSettlementInFlight = new Set();
+  const automaticRoundAdvanceInFlight = new Set();
+  const automaticRoundAdvanceTimers = new Map();
   // Each signed-in human restores only their own private receipt after a page
   // reload. Aggregate progress never identifies voters or exposes ballot data.
   const ownVoteRestoreState = new Map();
@@ -124,6 +179,8 @@
   const personCommitmentSignatures = new Map();
   const voteFinalizeInFlight = new Set();
   const voteFinalizeAttempts = new Map();
+  const voteFinalizePermanentFailures = new Set();
+  const voteFinalizeRetryTimers = new Map();
   const voteSealInFlight = new Set();
   const voteSealAttempts = new Map();
   const voteSealPermanentFailures = new Set();
@@ -132,8 +189,18 @@
   const personVoteSealPermanentFailures = new Set();
   const personVoteFinalizeInFlight = new Set();
   const personVoteFinalizeAttempts = new Map();
+  const personVoteFinalizePermanentFailures = new Set();
+  const personVoteFinalizeRetryTimers = new Map();
   const voteSubscriptionRetryAttempts = new Map();
   const voteSubscriptionRetryTimers = new Map();
+  const voteSubscriptionPermanentFailures = new Set();
+  const personVoteSealRetryTimers = new Map();
+  const automaticRoundAdvanceAttempts = new Map();
+  const automaticRoundAdvancePermanentFailures = new Set();
+  const roomSubscriptionRetryAttempts = new Map();
+  const roomSubscriptionRetryTimers = new Map();
+  const roomSubscriptionPermanentFailures = new Set();
+  const firestoreRetryControllers = new Set();
 
   function roundVoteKey(target, rd) {
     const game = String(target.gameId || target.roomId || 'game').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -200,7 +267,7 @@
 
   // Commitment markers contain no vote direction or chip count. The host can
   // count submitted players, but cannot read anyone's ballot until the room
-  // document publishes voteSealRound after all human markers are present.
+  // immutable roundSeal documents publish the trusted sealed state after all human markers are present.
   function roundVoteCommitmentCollection(target, rd) {
     return db.doc(`${C.ROOM_COLLECTION}/${docId(target.roomId)}`)
       .collection('roundVoteCommitments').doc(roundVoteKey(target, rd)).collection('players');
@@ -463,7 +530,7 @@
       if (String(draft.gameId || '') !== progress.gameId || draft.status !== expectedStatus) return false;
       draft.voteProgress = progress;
       return true;
-    }, mode, { throwOnFinalError: true }).then(ok => {
+    }, mode, { throwOnFinalError: true, maxOuterAttempts: 1, transactionMaxAttempts: 2 }).then(ok => {
       if (!ok && voteProgressPublicationState.get(key) === signature) voteProgressPublicationState.delete(key);
     }).catch(error => {
       if (voteProgressPublicationState.get(key) === signature) voteProgressPublicationState.delete(key);
@@ -472,81 +539,78 @@
     return true;
   }
 
-  async function writeImmutableVoteDoc(ref, payload, matchesExisting, label) {
-    let lastError = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const result = await db.runTransaction(async tx => {
-          const snap = await tx.get(ref);
-          if (snap.exists) {
-            const previous = snap.data() || {};
-            return matchesExisting(previous)
-              ? { ok: true, duplicate: true }
-              : { ok: false, reason: `本輪已存在不同的${label}紀錄；請勿重複送出。` };
-          }
-          tx.set(ref, payload);
-          return { ok: true, duplicate: false };
-        }, { maxAttempts: 3 });
-        if (!result || !result.ok) return { ok: false, reason: result && result.reason || `伺服器沒有接受${label}。` };
-        return { ok: true, duplicate: !!result.duplicate };
-      } catch (error) {
-        lastError = error;
-        const code = String(error && (error.code || error.message) || '').toLowerCase();
-        const retryable = ['aborted', 'unavailable', 'deadline-exceeded', 'internal', 'unknown', 'timeout'].some(token => code.includes(token));
-        if (!retryable || attempt >= 2) break;
-        await sleep(250 * (attempt + 1) + Math.floor(Math.random() * 200));
-      }
+  async function runFirestoreWriteWithRetry(operation) {
+    if (!FirestoreRetry || typeof FirestoreRetry.runWithRetry !== 'function') return operation();
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    if (controller) firestoreRetryControllers.add(controller);
+    try {
+      return await FirestoreRetry.runWithRetry(operation, {
+        maxAttempts: 2, baseMs: 250, maxMs: 1000,
+        signal: controller && controller.signal
+      });
+    } finally {
+      if (controller) firestoreRetryControllers.delete(controller);
     }
-    console.error(`[vote-submit] ${label} write failed`, lastError);
-    return { ok: false, error: lastError };
+  }
+
+  async function writeImmutableVoteDoc(ref, payload, matchesExisting, label) {
+    try {
+      const result = await runFirestoreWriteWithRetry(() => db.runTransaction(async tx => {
+        const snap = await tx.get(ref);
+        if (snap.exists) {
+          const previous = snap.data() || {};
+          return matchesExisting(previous)
+            ? { ok: true, duplicate: true }
+            : { ok: false, reason: `本輪已存在不同的${label}紀錄；請勿重複送出。` };
+        }
+        tx.set(ref, payload);
+        return { ok: true, duplicate: false };
+      }, { maxAttempts: 2 }));
+      if (!result || !result.ok) return { ok: false, reason: result && result.reason || `伺服器沒有接受${label}。` };
+      return { ok: true, duplicate: !!result.duplicate };
+    } catch (error) {
+      console.error(`[vote-submit] ${label} write failed`, error);
+      return { ok: false, error };
+    }
   }
 
   async function writeRoundBallotReceipt(active, rd, receipt, ref) {
     const roomRef = db.doc(`${C.ROOM_COLLECTION}/${docId(active.roomId)}`);
-    let lastError = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const result = await db.runTransaction(async tx => {
-          // Read the parent seal in the same transaction as the receipt; If the
-          // coordinator seals concurrently, Firestore retries and this update
-          // is rejected after observing the seal.
-          const sealRef = roundSealRef(active, rd);
-          const [roomSnap, receiptSnap, sealSnap] = await Promise.all([tx.get(roomRef), tx.get(ref), tx.get(sealRef)]);
-          if (!roomSnap.exists) return { ok: false, reason: '房間已不存在，投票沒有送出。' };
-          const serverRoom = unpackRoom(roomSnap.data());
-          const serverRound = serverRoom && serverRoom.rounds && serverRoom.rounds[serverRoom.currentRoundIdx];
-          if (!serverRoom || serverRoom.gameId !== receipt.gameId || serverRoom.status !== 'voting' ||
-              !serverRound || Number(serverRound.roundNum) !== Number(receipt.roundNum) || sealSnap.exists) {
-            return { ok: false, reason: '可信封票證明已成立或房間階段已變更，不能再修改投票。' };
-          }
-          if (receiptSnap.exists) {
-            const previous = receiptSnap.data() || {};
-            const identityMatches = previous.gameId === receipt.gameId && previous.roomId === receipt.roomId &&
-              Number(previous.roundNum) === Number(receipt.roundNum) && String(previous.playerId) === String(receipt.playerId) &&
-              String(previous.authUid || '') === String(receipt.authUid || '');
-            if (!identityMatches) return { ok: false, reason: '本輪已存在不同身分的票據，拒絕覆蓋。' };
-            if (sameBallot(previous.ballot, receipt.ballot)) return { ok: true, duplicate: true };
-            if (Number(previous.totalSpent) > 0) return { ok: false, reason: '本輪已有實際籌碼投票，不能再次更改。' };
-            // Preserve legacy behavior: an initial zero-chip abstention can be
-            // replaced until the round seal commits; a positive ballot is final.
-            tx.set(ref, receipt);
-            return { ok: true, duplicate: false, replacedAbstention: true };
-          }
+    try {
+      const result = await runFirestoreWriteWithRetry(() => db.runTransaction(async tx => {
+        // Read the parent seal in the same transaction as the receipt; if the
+        // coordinator seals concurrently, Firestore retries and rejects the late ballot.
+        const sealRef = roundSealRef(active, rd);
+        const [roomSnap, receiptSnap, sealSnap] = await Promise.all([
+          tx.get(roomRef), tx.get(ref), tx.get(sealRef)
+        ]);
+        if (!roomSnap.exists) return { ok: false, reason: '房間已不存在，投票沒有送出。' };
+        const serverRoom = unpackRoom(roomSnap.data());
+        const serverRound = serverRoom && serverRoom.rounds && serverRoom.rounds[serverRoom.currentRoundIdx];
+        if (!serverRoom || serverRoom.gameId !== receipt.gameId || serverRoom.status !== 'voting' ||
+            !serverRound || Number(serverRound.roundNum) !== Number(receipt.roundNum) || sealSnap.exists) {
+          return { ok: false, reason: '可信封票證明已成立或房間階段已變更，不能再修改投票。' };
+        }
+        if (receiptSnap.exists) {
+          const previous = receiptSnap.data() || {};
+          const identityMatches = previous.gameId === receipt.gameId && previous.roomId === receipt.roomId &&
+            Number(previous.roundNum) === Number(receipt.roundNum) && String(previous.playerId) === String(receipt.playerId) &&
+            String(previous.authUid || '') === String(receipt.authUid || '');
+          if (!identityMatches) return { ok: false, reason: '本輪已存在不同身分的票據，拒絕覆蓋。' };
+          if (sameBallot(previous.ballot, receipt.ballot)) return { ok: true, duplicate: true };
+          if (Number(previous.totalSpent) > 0) return { ok: false, reason: '本輪已有實際籌碼投票，不能再次更改。' };
           tx.set(ref, receipt);
-          return { ok: true, duplicate: false };
-        }, { maxAttempts: 3 });
-        if (!result || !result.ok) return { ok: false, reason: result && result.reason || '伺服器沒有接受投票。' };
-        return { ok: true, duplicate: !!result.duplicate, replacedAbstention: !!result.replacedAbstention };
-      } catch (error) {
-        lastError = error;
-        const code = String(error && (error.code || error.message) || '').toLowerCase();
-        const retryable = ['aborted', 'unavailable', 'deadline-exceeded', 'internal', 'unknown', 'timeout'].some(token => code.includes(token));
-        if (!retryable || attempt >= 2) break;
-        await sleep(250 * (attempt + 1) + Math.floor(Math.random() * 200));
-      }
+          return { ok: true, duplicate: false, replacedAbstention: true };
+        }
+        tx.set(ref, receipt);
+        return { ok: true, duplicate: false };
+      }, { maxAttempts: 2 }));
+      if (!result || !result.ok) return { ok: false, reason: result && result.reason || '伺服器沒有接受投票。' };
+      return { ok: true, duplicate: !!result.duplicate, replacedAbstention: !!result.replacedAbstention };
+    } catch (error) {
+      console.error('[vote-submit] receipt write failed', error);
+      return { ok: false, error };
     }
-    console.error('[vote-submit] receipt write failed', lastError);
-    return { ok: false, error: lastError };
   }
 
   function sameBallot(a, b) {
@@ -599,10 +663,11 @@
 
   function sealRoundVotes(target, committedIds) {
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
-    if (!db || mode !== 'online' || !currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target)) ||
+    if (!db || mode !== 'online' || !currentUid || !target ||
+        (!GD.RoomSecurity || !GD.RoomSecurity.hasAuthority(target)) ||
         target.status !== 'voting' || !Array.isArray(target.players) || target.players.length !== 8) return;
     const rd = target.rounds && target.rounds[target.currentRoundIdx];
-    if (!rd || rd.voteResults || Number(target.voteSealRound) === Number(rd.roundNum)) return;
+    if (!rd || rd.voteResults || GD.RoomSecurity.isBeastSealed(target, rd.roundNum)) return;
 
     const humanPlayers = target.players.filter(player => player && !player.isBot);
     const ids = committedIds instanceof Set ? committedIds : new Set(Object.keys(committedIds || {}));
@@ -610,65 +675,39 @@
     if (!target.players.filter(player => player && player.isBot)
       .every(player => rd.votes && rd.votes[player.id] !== undefined)) return;
 
+    // The roundSeal document is the immutable, server-validated seal intent.
+    // Avoid a separate write to the large Room document (voteSealRound).
     const key = `${target.roomId}|${target.gameId}|${rd.roundNum}`;
     if (voteSealInFlight.has(key) || voteSealPermanentFailures.has(key)) return;
     voteSealInFlight.add(key);
-    const expectedGameId = target.gameId, expectedRoundNum = Number(rd.roundNum);
-    Net.actOnRoom(target, draft => {
-      if (draft.gameId !== expectedGameId || draft.status !== 'voting') return false;
-      const current = draft.rounds && draft.rounds[draft.currentRoundIdx];
-      if (!current || Number(current.roundNum) !== expectedRoundNum || current.voteResults ||
-          Number(draft.voteSealRound) === expectedRoundNum) return false;
-      draft.voteSealRound = expectedRoundNum;
-      return true;
-    }, undefined, { throwOnFinalError: true }).then(ok => {
-      if (ok) { voteSealAttempts.delete(key); voteSealPermanentFailures.delete(key); }
-    }).catch(error => {
-      const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: String(error && error.code || 'unknown'), retryable: !isFinalFirestoreError(error) };
-      console.error('[vote-seal] room phase marker write failed', { code: info.code, retryable: info.retryable, roomId: target.roomId, roundNum: expectedRoundNum });
-      if (!info.retryable) {
-        voteSealPermanentFailures.add(key);
-        GD.bus.emit('netwarn', `Firestore 拒絕封存狀態更新（${info.code}），已停止自動重試；票向仍未公開，請檢查授權與 Rules。`);
-      } else GD.bus.emit('netwarn', `封存狀態暫時無法同步（${info.code}）；系統將採退避重試，票向仍未公開。`);
-    }).finally(() => {
-      voteSealInFlight.delete(key);
-      const latest = room || bgRoom, latestRound = latest && latest.rounds && latest.rounds[latest.currentRoundIdx];
-      if (latest && latest.gameId === expectedGameId && latest.status === 'voting' && latestRound &&
-          Number(latestRound.roundNum) === expectedRoundNum && Number(latest.voteSealRound) !== expectedRoundNum &&
-          !voteSealPermanentFailures.has(key)) {
-        const attempts = (voteSealAttempts.get(key) || 0) + 1;
-        voteSealAttempts.set(key, attempts);
-        if (attempts <= 6) {
-          const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempts) : Math.min(30000, 1000 * Math.pow(2, attempts - 1));
-          setTimeout(() => sealRoundVotes(latest, ids), delay);
-        } else GD.bus.emit('netwarn', '封存狀態同步已達重試上限；請房主確認連線後手動重新整理。');
-      }
-    });
+    Promise.resolve(GD.RoomSecurity.ensureTrustedSeals(target))
+      .catch(error => console.warn('[vote-seal] trusted round seal deferred', error && (error.code || error.message) || 'unknown'))
+      .finally(() => voteSealInFlight.delete(key));
   }
 
   function maybeFinalizeRoundVotes(target, receipts) {
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
-    if (!currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target))) return;
-    if (!target || target.status !== 'voting' || !Array.isArray(target.players) || target.players.length !== 8) return;
+    if (!currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.hasAuthority(target))) return;
+    if (target.status !== 'voting' || !Array.isArray(target.players) || target.players.length !== 8) return;
     const rd = target.rounds && target.rounds[target.currentRoundIdx];
-    if (!rd || rd.voteResults || !GD.RoomSecurity || !GD.RoomSecurity.isBeastSealed(target, rd.roundNum)) return;
+    if (!rd || rd.voteResults || !GD.RoomSecurity.isBeastSealed(target, rd.roundNum)) return;
     const cache = receipts || roundVoteCache.get(roundVoteKey(target, rd)) || {};
-    // Every human ballot must have been fetched from the sealed receipt query.
-    // Bot ballots remain in the regular room transaction, as before.
     const allReady = target.players.every(player => player && (player.isBot
       ? !!(rd.votes && rd.votes[player.id] !== undefined)
       : !!cache[player.id]));
     if (!allReady) return;
 
     const key = `${target.roomId}|${target.gameId}|${rd.roundNum}`;
-    if (voteFinalizeInFlight.has(key)) return;
+    if (voteFinalizeInFlight.has(key) || voteFinalizePermanentFailures.has(key)) return;
     voteFinalizeInFlight.add(key);
     const capturedReceipts = clone(cache);
     const expectedGameId = target.gameId;
     const expectedRoundNum = rd.roundNum;
+    let transientFailure = false;
 
     Net.actOnRoom(target, draft => {
-      if (draft.gameId !== expectedGameId || draft.status !== 'voting' || Number(draft.voteSealRound) !== Number(expectedRoundNum)) return false;
+      if (draft.gameId !== expectedGameId || draft.status !== 'voting' ||
+          !GD.RoomSecurity.isBeastSealed(draft, expectedRoundNum)) return false;
       const current = draft.rounds && draft.rounds[draft.currentRoundIdx];
       if (!current || Number(current.roundNum) !== Number(expectedRoundNum) || current.voteResults) return false;
       for (const player of draft.players || []) {
@@ -676,57 +715,85 @@
         if (player.isBot) return false;
         const receipt = capturedReceipts[player.id];
         if (!receipt || receipt.gameId !== expectedGameId || Number(receipt.roundNum) !== Number(expectedRoundNum)) return false;
-        if (!Engine.vote(draft, player.id, receipt.ballot || {})) {
-          console.error('[vote-finalize] receipt rejected', { playerId: player.id, roundNum: expectedRoundNum });
-          return false;
-        }
+        if (!Engine.vote(draft, player.id, receipt.ballot || {})) return false;
       }
       return !!current.voteResults;
-    }).then(ok => {
-      if (ok) voteFinalizeAttempts.delete(key);
-      else {
-        const latest = room || bgRoom;
-        const latestRound = latest && latest.rounds && latest.rounds[latest.currentRoundIdx];
-        if (latest && latest.gameId === expectedGameId && latestRound && Number(latestRound.roundNum) === Number(expectedRoundNum) && !latestRound.voteResults) {
-          GD.bus.emit('netwarn', '封票後仍在確認八份票單；請不要重複投票。');
-        }
+    }, undefined, { throwOnFinalError: true, maxOuterAttempts: 1, transactionMaxAttempts: 2 }).then(ok => {
+      if (ok) {
+        voteFinalizeAttempts.delete(key);
+        voteFinalizePermanentFailures.delete(key);
+        const timer = voteFinalizeRetryTimers.get(key);
+        if (timer) clearTimeout(timer);
+        voteFinalizeRetryTimers.delete(key);
+      } else {
+        voteFinalizePermanentFailures.add(key);
+        GD.bus.emit('netwarn', '封票後的票單結算未獲伺服器確認，已停止自動重試；請使用保底結算重新操作。');
       }
     }).catch(error => {
-      console.error('[vote-finalize] failed', error);
-      GD.bus.emit('netwarn', '投票已封存，但開票同步遇到網路問題，系統會保留票據並重試。');
+      const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: 'unknown', retryable: false };
+      console.error('[vote-finalize] failed', { code: info.code, retryable: info.retryable, roomId: target.roomId });
+      if (!info.retryable) {
+        voteFinalizePermanentFailures.add(key);
+        GD.bus.emit('netwarn', `投票結算遭 Firestore 拒絕（${info.code}），已停止自動重試；可使用保底結算重新操作。`);
+      } else {
+        transientFailure = true;
+        GD.bus.emit('netwarn', `投票結算暫時遇到（${info.code}），將採有限退避重試。`);
+      }
     }).finally(() => {
       voteFinalizeInFlight.delete(key);
       const latest = room || bgRoom;
       const latestRound = latest && latest.rounds && latest.rounds[latest.currentRoundIdx];
-      if (latest && latest.gameId === expectedGameId && latest.status === 'voting' && latestRound &&
-          Number(latestRound.roundNum) === Number(expectedRoundNum) && !latestRound.voteResults) {
-        const attempts = (voteFinalizeAttempts.get(key) || 0) + 1;
-        voteFinalizeAttempts.set(key, attempts);
-        if (attempts <= 5) setTimeout(() => maybeFinalizeRoundVotes(latest, roundVoteCache.get(roundVoteKey(latest, latestRound)) || capturedReceipts), 800 * attempts);
+      if (!transientFailure || voteFinalizePermanentFailures.has(key) ||
+          !latest || latest.gameId !== expectedGameId || latest.status !== 'voting' ||
+          !latestRound || Number(latestRound.roundNum) !== Number(expectedRoundNum) || latestRound.voteResults) return;
+      const attempts = (voteFinalizeAttempts.get(key) || 0) + 1;
+      voteFinalizeAttempts.set(key, attempts);
+      if (attempts > 3) {
+        GD.bus.emit('netwarn', '投票結算暫時失敗且已達重試上限；請使用保底結算重新操作。');
+        return;
       }
+      if (voteFinalizeRetryTimers.has(key)) return;
+      const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempts, 800, 5000) : 800 * attempts;
+      const timer = setTimeout(() => {
+        voteFinalizeRetryTimers.delete(key);
+        const current = room || bgRoom;
+        const currentRound = current && current.rounds && current.rounds[current.currentRoundIdx];
+        if (current && current.gameId === expectedGameId && current.status === 'voting' &&
+            currentRound && Number(currentRound.roundNum) === Number(expectedRoundNum) && !currentRound.voteResults) {
+          maybeFinalizeRoundVotes(current, roundVoteCache.get(roundVoteKey(current, currentRound)) || capturedReceipts);
+        }
+      }, delay);
+      voteFinalizeRetryTimers.set(key, timer);
     });
   }
 
   function scheduleVoteSubscriptionRetry(target, phase, error) {
     if (!target || !target.roomId || !target.gameId) return;
-    if (error && isFinalFirestoreError(error)) {
-      GD.bus.emit('netwarn', '投票資料讀取被 Firestore 拒絕（權限或額度），已停止自動重試；請稍後重新整理頁面。');
+    const key = [target.roomId, target.gameId, phase, Number(target.currentRoundIdx) || 0].join('|');
+    const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: 'unknown', retryable: false };
+    if (!info.retryable) {
+      voteSubscriptionPermanentFailures.add(key);
+      const oldTimer = voteSubscriptionRetryTimers.get(key);
+      if (oldTimer) clearTimeout(oldTimer);
+      voteSubscriptionRetryTimers.delete(key);
+      GD.bus.emit('netwarn', `投票資料讀取遭 Firestore 拒絕（${info.code}），已停止自動重試；修正權限／額度後可手動重新同步。`);
       return;
     }
-    const key = [target.roomId, target.gameId, phase, Number(target.currentRoundIdx) || 0].join('|');
-    if (voteSubscriptionRetryTimers.has(key)) return;
+    if (voteSubscriptionRetryTimers.has(key) || voteSubscriptionPermanentFailures.has(key)) return;
     const attempts = (voteSubscriptionRetryAttempts.get(key) || 0) + 1;
-    if (attempts > 8) {
-      GD.bus.emit('netwarn', '投票資料同步連續失敗，已停止自動重試；請重新整理頁面。');
+    if (attempts > 3) {
+      voteSubscriptionPermanentFailures.add(key);
+      GD.bus.emit('netwarn', '投票資料同步暫時失敗已達重試上限；可手動重新同步。');
       return;
     }
     voteSubscriptionRetryAttempts.set(key, attempts);
-    const delay = Math.min(15000, 500 * Math.pow(2, Math.min(attempts - 1, 5)));
-    const timer = setTimeout(() => {
+    const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempts, 600, 5000) : 600 * attempts;
+    voteSubscriptionRetryTimers.set(key, setTimeout(() => {
       voteSubscriptionRetryTimers.delete(key);
       const latest = room || bgRoom;
       const expectedStatus = phase === 'person' ? 'person_voting' : 'voting';
-      if (!latest || latest.roomId !== target.roomId || latest.gameId !== target.gameId || latest.status !== expectedStatus || Number(latest.currentRoundIdx) !== Number(target.currentRoundIdx)) return;
+      if (!latest || latest.roomId !== target.roomId || latest.gameId !== target.gameId ||
+          latest.status !== expectedStatus || Number(latest.currentRoundIdx) !== Number(target.currentRoundIdx)) return;
       if (phase === 'beast') {
         const rd = latest.rounds && latest.rounds[latest.currentRoundIdx];
         if (!rd || rd.voteResults) return;
@@ -735,11 +802,114 @@
         ? GD.RoomSecurity.ensureTrustedSeals(latest) : Promise.resolve(false);
       Promise.resolve(recover).catch(error => console.warn('[vote-retry] trusted seal recovery failed', error && error.message || error))
         .finally(() => syncRoundVoteSubscription(latest));
-    }, delay);
-    voteSubscriptionRetryTimers.set(key, timer);
+    }, delay));
+  }
+
+  function cancelStaleAutomaticRoundAdvanceTimers(target) {
+    const rd = target && target.status === 'voting' && target.rounds &&
+      target.rounds[target.currentRoundIdx];
+    const activeKey = rd && rd.voteResults
+      ? [target.roomId, target.gameId, Number(rd.roundNum)].join('|') : '';
+    for (const [key, timer] of automaticRoundAdvanceTimers.entries()) {
+      if (key !== activeKey) {
+        clearTimeout(timer);
+        automaticRoundAdvanceTimers.delete(key);
+      }
+    }
+  }
+
+  function maybeAdvanceSettledRound(target) {
+    const currentUid = auth && auth.currentUser && auth.currentUser.uid;
+    if (!currentUid || mode !== 'online' || !target ||
+        !GD.RoomSecurity || !GD.RoomSecurity.hasAuthority(target) || target.status !== 'voting') return;
+    const rd = target.rounds && target.rounds[target.currentRoundIdx];
+    if (!rd || !rd.voteResults || !GD.RoomSecurity.isBeastSealed(target, rd.roundNum)) return;
+    const expectedGameId = String(target.gameId || '');
+    const expectedRoundNum = Number(rd.roundNum);
+    const key = [target.roomId, expectedGameId, expectedRoundNum].join('|');
+    if (automaticRoundAdvanceInFlight.has(key) || automaticRoundAdvanceTimers.has(key) ||
+        automaticRoundAdvancePermanentFailures.has(key)) return;
+
+    // Eligible seats use ordered slots. Each room+game+round is attempted once
+    // per seat in the first sweep; only a transient error may schedule another
+    // bounded sweep after every seat has had a chance to take over.
+    const own = (target.players || []).find(player => player && !player.isBot &&
+      String(player.id || '') === String(Net.myId || ''));
+    if (!own) return;
+    const seatOrder = Number.isInteger(Number(own.seatIndex))
+      ? Math.max(0, Number(own.seatIndex))
+      : Math.max(0, (target.players || []).filter(player => player && !player.isBot)
+        .findIndex(player => String(player.id || '') === String(Net.myId || '')));
+    automaticRoundAdvanceTimers.set(key, setTimeout(() => {
+      automaticRoundAdvanceTimers.delete(key);
+      const latest = room || bgRoom;
+      const latestRound = latest && latest.rounds && latest.rounds[latest.currentRoundIdx];
+      if (!latest || latest.roomId !== target.roomId || latest.gameId !== expectedGameId ||
+          latest.status !== 'voting' || !latestRound || Number(latestRound.roundNum) !== expectedRoundNum ||
+          !latestRound.voteResults || !GD.RoomSecurity.isBeastSealed(latest, expectedRoundNum) ||
+          !GD.RoomSecurity.hasAuthority(latest)) return;
+      automaticRoundAdvanceInFlight.add(key);
+      let transientFailure = false;
+      Promise.resolve(GD.RoomSecurity.hasBeastSeal(latest, expectedRoundNum))
+        .then(sealed => {
+          if (!sealed) return false;
+          return Net.actOnRoom(latest, draft => {
+            if (String(draft.gameId || '') !== expectedGameId || draft.status !== 'voting' ||
+                Number(draft.currentRoundIdx) !== Number(latest.currentRoundIdx)) return false;
+            const current = draft.rounds && draft.rounds[draft.currentRoundIdx];
+            if (!current || Number(current.roundNum) !== expectedRoundNum || !current.voteResults ||
+                !GD.RoomSecurity.isBeastSealed(draft, expectedRoundNum)) return false;
+            return Engine.advance(draft);
+          }, undefined, { throwOnFinalError: true, maxOuterAttempts: 1, transactionMaxAttempts: 2 });
+        })
+        .then(advanced => {
+          if (advanced) {
+            automaticRoundAdvanceAttempts.delete(key);
+            automaticRoundAdvancePermanentFailures.delete(key);
+          }
+        })
+        .catch(error => {
+          const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: 'unknown', retryable: false };
+          if (!info.retryable) {
+            automaticRoundAdvancePermanentFailures.add(key);
+            GD.bus.emit('netwarn', `第 ${expectedRoundNum} 輪自動推進遭 Firestore 拒絕（${info.code}），已停止本回合自動重試；推進鎖已解除，可手動操作。`);
+          } else {
+            transientFailure = true;
+            GD.bus.emit('netwarn', `第 ${expectedRoundNum} 輪自動推進暫時失敗（${info.code}）；其他在線座位依序接手。`);
+          }
+          console.warn('[round-auto-advance] deferred', info.code);
+        })
+        .finally(() => {
+          automaticRoundAdvanceInFlight.delete(key);
+          if (!transientFailure || automaticRoundAdvancePermanentFailures.has(key)) return;
+          const attempts = (automaticRoundAdvanceAttempts.get(key) || 0) + 1;
+          automaticRoundAdvanceAttempts.set(key, attempts);
+          if (attempts > 2) {
+            automaticRoundAdvancePermanentFailures.add(key);
+            GD.bus.emit('netwarn', '自動推進暫時失敗已達重試上限；推進鎖已解除，可手動操作。');
+            return;
+          }
+          // Wait for the complete eight-seat sweep before retrying. This avoids
+          // synchronized cross-client retry bursts while retaining recovery if
+          // only one eligible player remains online.
+          const sweep = 8 * 1200 + (FirestoreRetry ? FirestoreRetry.retryDelay(attempts, 800, 5000) : 800);
+          automaticRoundAdvanceTimers.set(key, setTimeout(() => {
+            automaticRoundAdvanceTimers.delete(key);
+            const current = room || bgRoom;
+            const currentRound = current && current.rounds && current.rounds[current.currentRoundIdx];
+            if (current && current.roomId === target.roomId && current.gameId === expectedGameId &&
+                current.status === 'voting' && currentRound &&
+                Number(currentRound.roundNum) === expectedRoundNum && currentRound.voteResults) {
+              maybeAdvanceSettledRound(current);
+            }
+          }, sweep + seatOrder * 1200));
+        });
+    }, seatOrder * 1200));
   }
 
   function syncRoundVoteSubscription(target = room || bgRoom) {
+    cancelStaleAutomaticRoundAdvanceTimers(target);
+    if (target && target.status === 'voting') maybeAdvanceSettledRound(target);
     if (target && target.status === 'person_voting') {
       // A non-coordinator still restores their own private target after reload;
       // this is a single owner-only get, not a collection query.
@@ -756,13 +926,15 @@
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
     // Only the authenticated coordinator reads commitment markers. Other players
     // never query receipts or markers belonging to another seat.
-    if (!db || mode !== 'online' || !target || !currentUid || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target)) || target.status !== 'voting') {
+    if (!db || mode !== 'online' || !target || !currentUid || (!GD.RoomSecurity || !GD.RoomSecurity.hasAuthority(target)) || target.status !== 'voting') {
       stopRoundVoteSubscription();
       return;
     }
     const rd = target.rounds && target.rounds[target.currentRoundIdx];
     if (!rd || rd.voteResults) { stopRoundVoteSubscription(); return; }
     const sealed = !!(GD.RoomSecurity && GD.RoomSecurity.isBeastSealed(target, rd.roundNum));
+    const retryKey = [target.roomId, target.gameId, 'beast', Number(target.currentRoundIdx) || 0].join('|');
+    if (voteSubscriptionPermanentFailures.has(retryKey)) { stopRoundVoteSubscription(); return; }
     const key = `${roundVoteKey(target, rd)}|${sealed ? 'sealed-receipts' : 'commitment-markers'}`;
     if (key === watchedRoundVoteKey) {
       if (sealed) {
@@ -818,7 +990,9 @@
         console.warn('[net] round vote subscription failed', error && error.message);
         stopRoundVoteSubscription();
         scheduleVoteSubscriptionRetry(target, 'beast', error);
-        GD.bus.emit('netwarn', '投票票據同步暫時中斷；系統會自動重試，票據會保留。');
+        GD.bus.emit('netwarn', isFinalFirestoreError(error)
+          ? '投票票據讀取遭 Firestore 拒絕，已停止自動重試；修正後可手動重新整理。'
+          : '投票票據同步暫時中斷；僅對暫時性網路錯誤進行有限退避重試，票據會保留。');
       });
     } catch (error) {
       watchedRoundVoteKey = null;
@@ -858,49 +1032,68 @@
         target.status !== 'person_voting' || !Array.isArray(target.players) || target.players.length !== 8) return;
     const expectedGameId = String(target.gameId || '');
     if (!expectedGameId || String(target.personVoteSealGameId || '') === expectedGameId) return;
-
     const humanPlayers = target.players.filter(player => player && !player.isBot);
     const ids = committedIds instanceof Set ? committedIds : new Set(Object.keys(committedIds || {}));
     if (!humanPlayers.every(player => ids.has(String(player.id)))) return;
-    if (!target.players.filter(player => player && player.isBot)
-      .every(player => target.personVotes && target.personVotes[player.id])) return;
-
+    if (!target.players.filter(player => player && player.isBot).every(player => target.personVotes && target.personVotes[player.id])) return;
     const key = `${target.roomId}|${expectedGameId}|person`;
-    if (personVoteSealInFlight.has(key) || personVoteSealPermanentFailures.has(key)) return;
+    if (personVoteSealInFlight.has(key) || personVoteSealPermanentFailures.has(key) || personVoteSealRetryTimers.has(key)) return;
     personVoteSealInFlight.add(key);
+    let transientFailure = false;
     Net.actOnRoom(target, draft => {
       if (draft.gameId !== expectedGameId || draft.status !== 'person_voting' ||
           String(draft.personVoteSealGameId || '') === expectedGameId) return false;
       draft.personVoteSealGameId = expectedGameId;
       return true;
-    }, undefined, { throwOnFinalError: true }).then(ok => {
-      if (ok) { personVoteSealAttempts.delete(key); personVoteSealPermanentFailures.delete(key); }
+    }, undefined, { throwOnFinalError: true, maxOuterAttempts: 1, transactionMaxAttempts: 2 }).then(ok => {
+      if (ok) {
+        personVoteSealAttempts.delete(key);
+        personVoteSealPermanentFailures.delete(key);
+        const timer = personVoteSealRetryTimers.get(key);
+        if (timer) clearTimeout(timer);
+        personVoteSealRetryTimers.delete(key);
+      } else {
+        personVoteSealPermanentFailures.add(key);
+        GD.bus.emit('netwarn', '人物指認封存未獲伺服器確認，已停止自動重試；請使用保底結算重新操作。');
+      }
     }).catch(error => {
-      const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: String(error && error.code || 'unknown'), retryable: !isFinalFirestoreError(error) };
+      const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: 'unknown', retryable: false };
       console.error('[person-vote-seal] room phase marker write failed', { code: info.code, retryable: info.retryable, roomId: target.roomId });
       if (!info.retryable) {
         personVoteSealPermanentFailures.add(key);
         GD.bus.emit('netwarn', `Firestore 拒絕人物指認封存（${info.code}），已停止自動重試；指認結果仍未公開。`);
-      } else GD.bus.emit('netwarn', `人物指認封存暫時無法同步（${info.code}）；系統將採退避重試。`);
+      } else {
+        transientFailure = true;
+        GD.bus.emit('netwarn', `人物指認封存暫時無法同步（${info.code}）；系統將採退避重試。`);
+      }
     }).finally(() => {
       personVoteSealInFlight.delete(key);
       const latest = room || bgRoom;
-      if (latest && latest.gameId === expectedGameId && latest.status === 'person_voting' &&
-          String(latest.personVoteSealGameId || '') !== expectedGameId && !personVoteSealPermanentFailures.has(key)) {
-        const attempts = (personVoteSealAttempts.get(key) || 0) + 1;
-        personVoteSealAttempts.set(key, attempts);
-        if (attempts <= 6) {
-          const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempts) : Math.min(30000, 1000 * Math.pow(2, attempts - 1));
-          setTimeout(() => sealPersonVotes(latest, ids), delay);
-        } else GD.bus.emit('netwarn', '人物指認封存已達重試上限；請房主確認連線後手動重新整理。');
+      if (!transientFailure || !latest || latest.roomId !== target.roomId || latest.gameId !== expectedGameId ||
+          latest.status !== 'person_voting' || String(latest.personVoteSealGameId || '') === expectedGameId ||
+          personVoteSealPermanentFailures.has(key)) return;
+      const attempts = (personVoteSealAttempts.get(key) || 0) + 1;
+      personVoteSealAttempts.set(key, attempts);
+      if (attempts > 3) {
+        personVoteSealPermanentFailures.add(key);
+        GD.bus.emit('netwarn', '人物指認封存暫時失敗已達重試上限；操作已解除，可手動重新同步。');
+        return;
       }
+      const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempts, 800, 8000) : 800 * attempts;
+      personVoteSealRetryTimers.set(key, setTimeout(() => {
+        personVoteSealRetryTimers.delete(key);
+        const current = room || bgRoom;
+        if (current && current.roomId === target.roomId && current.gameId === expectedGameId &&
+            current.status === 'person_voting' && !personVoteSealPermanentFailures.has(key)) sealPersonVotes(current, ids);
+      }, delay));
     });
   }
 
   function maybeFinalizePersonVotes(target, receipts) {
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
-    if (!currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target)) || target.status !== 'person_voting' ||
-        !Array.isArray(target.players) || target.players.length !== 8 || !GD.RoomSecurity || !GD.RoomSecurity.isPersonSealed(target)) return;
+    if (!currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target)) ||
+        target.status !== 'person_voting' || !Array.isArray(target.players) || target.players.length !== 8 ||
+        !GD.RoomSecurity.isPersonSealed(target)) return;
     const cache = receipts || personVoteCache.get(String(target.gameId)) || {};
     const allReady = target.players.every(player => player && (player.isBot
       ? !!(target.personVotes && target.personVotes[player.id])
@@ -909,9 +1102,10 @@
 
     const expectedGameId = String(target.gameId);
     const key = `${target.roomId}|${expectedGameId}|person`;
-    if (personVoteFinalizeInFlight.has(key)) return;
+    if (personVoteFinalizeInFlight.has(key) || personVoteFinalizePermanentFailures.has(key)) return;
     personVoteFinalizeInFlight.add(key);
     const capturedReceipts = clone(cache);
+    let transientFailure = false;
     Net.actOnRoom(target, draft => {
       if (draft.gameId !== expectedGameId || draft.status !== 'person_voting' ||
           String(draft.personVoteSealGameId || '') !== expectedGameId) return false;
@@ -919,28 +1113,55 @@
         if (draft.personVotes && draft.personVotes[player.id]) continue;
         if (player.isBot) return false;
         const receipt = capturedReceipts[player.id];
-        if (!receipt || receipt.gameId !== expectedGameId || !receipt.targetId || receipt.targetId === player.id || !U.byId(draft, receipt.targetId)) return false;
-        if (!Engine.personVote(draft, player.id, receipt.targetId)) {
-          console.error('[person-vote-finalize] receipt rejected', { playerId: player.id, gameId: expectedGameId });
-          return false;
-        }
+        if (!receipt || receipt.gameId !== expectedGameId || !receipt.targetId ||
+            receipt.targetId === player.id || !U.byId(draft, receipt.targetId)) return false;
+        if (!Engine.personVote(draft, player.id, receipt.targetId)) return false;
       }
       return draft.status === 'gameover' && !!draft.gameOver;
-    }).then(ok => {
-      if (ok) personVoteFinalizeAttempts.delete(key);
-      else GD.bus.emit('netwarn', '人物指認票已封存，正在確認八份票單與最終計分；請不要重複投票。');
+    }, undefined, { throwOnFinalError: true, maxOuterAttempts: 1, transactionMaxAttempts: 2 }).then(ok => {
+      if (ok) {
+        personVoteFinalizeAttempts.delete(key);
+        personVoteFinalizePermanentFailures.delete(key);
+        const timer = personVoteFinalizeRetryTimers.get(key);
+        if (timer) clearTimeout(timer);
+        personVoteFinalizeRetryTimers.delete(key);
+      } else {
+        personVoteFinalizePermanentFailures.add(key);
+        GD.bus.emit('netwarn', '人物指認結算未獲伺服器確認，已停止自動重試；請使用保底結算重新操作。');
+      }
     }).catch(error => {
-      console.error('[person-vote-finalize] failed', error);
-      GD.bus.emit('netwarn', '人物指認票已封存，但最終計分同步遇到網路問題，系統會保留票據並重試。');
+      const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: 'unknown', retryable: false };
+      console.error('[person-vote-finalize] failed', { code: info.code, retryable: info.retryable, roomId: target.roomId });
+      if (!info.retryable) {
+        personVoteFinalizePermanentFailures.add(key);
+        GD.bus.emit('netwarn', `人物指認結算遭 Firestore 拒絕（${info.code}），已停止自動重試；可使用保底結算重新操作。`);
+      } else {
+        transientFailure = true;
+        GD.bus.emit('netwarn', `人物指認結算暫時遇到（${info.code}），將採有限退避重試。`);
+      }
     }).finally(() => {
       personVoteFinalizeInFlight.delete(key);
       const latest = room || bgRoom;
-      if (latest && latest.gameId === expectedGameId && latest.status === 'person_voting' &&
-          String(latest.personVoteSealGameId || '') === expectedGameId) {
-        const attempts = (personVoteFinalizeAttempts.get(key) || 0) + 1;
-        personVoteFinalizeAttempts.set(key, attempts);
-        if (attempts <= 5) setTimeout(() => maybeFinalizePersonVotes(latest, personVoteCache.get(expectedGameId) || capturedReceipts), 800 * attempts);
+      if (!transientFailure || personVoteFinalizePermanentFailures.has(key) ||
+          !latest || latest.gameId !== expectedGameId || latest.status !== 'person_voting' ||
+          String(latest.personVoteSealGameId || '') !== expectedGameId) return;
+      const attempts = (personVoteFinalizeAttempts.get(key) || 0) + 1;
+      personVoteFinalizeAttempts.set(key, attempts);
+      if (attempts > 3) {
+        GD.bus.emit('netwarn', '人物指認結算暫時失敗且已達重試上限；請使用保底結算重新操作。');
+        return;
       }
+      if (personVoteFinalizeRetryTimers.has(key)) return;
+      const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempts, 800, 5000) : 800 * attempts;
+      const timer = setTimeout(() => {
+        personVoteFinalizeRetryTimers.delete(key);
+        const current = room || bgRoom;
+        if (current && current.gameId === expectedGameId && current.status === 'person_voting' &&
+            String(current.personVoteSealGameId || '') === expectedGameId) {
+          maybeFinalizePersonVotes(current, personVoteCache.get(expectedGameId) || capturedReceipts);
+        }
+      }, delay);
+      personVoteFinalizeRetryTimers.set(key, timer);
     });
   }
 
@@ -953,6 +1174,8 @@
     const gameId = String(target.gameId || '');
     if (!gameId) { stopRoundVoteSubscription(); return; }
     const sealed = !!(GD.RoomSecurity && GD.RoomSecurity.isPersonSealed(target));
+    const retryKey = [target.roomId, target.gameId, 'person', Number(target.currentRoundIdx) || 0].join('|');
+    if (voteSubscriptionPermanentFailures.has(retryKey)) { stopRoundVoteSubscription(); return; }
     const key = `${gameId}|person|${sealed ? 'sealed-receipts' : 'commitment-markers'}`;
     if (key === watchedRoundVoteKey) {
       if (sealed) {
@@ -1020,7 +1243,9 @@
         console.warn('[net] person-vote subscription failed', error && error.message);
         stopRoundVoteSubscription();
         scheduleVoteSubscriptionRetry(target, 'person', error);
-        GD.bus.emit('netwarn', '人物指認票同步暫時中斷；系統會自動重試，票據會保留。');
+        GD.bus.emit('netwarn', isFinalFirestoreError(error)
+          ? '人物指認票讀取遭 Firestore 拒絕，已停止自動重試；修正後可手動重新整理。'
+          : '人物指認票同步暫時中斷；僅對暫時性網路錯誤進行有限退避重試，票據會保留。');
       });
     } catch (error) {
       watchedRoundVoteKey = null;
@@ -1045,8 +1270,34 @@
     if (manualVoteSettlementInFlight.has(guardKey)) return { ok: false, reason: '保底結算已在處理中，請稍候。' };
     manualVoteSettlementInFlight.add(guardKey);
     try {
-      if (normalizedPhase === 'beast') { const key = [target.roomId, target.gameId, round.roundNum].join('|'); voteSealPermanentFailures.delete(key); voteSealAttempts.delete(key); voteFinalizeAttempts.delete(key); }
-      else { const key = [target.roomId, target.gameId, 'person'].join('|'); personVoteSealPermanentFailures.delete(key); personVoteSealAttempts.delete(key); personVoteFinalizeAttempts.delete(key); }
+      if (normalizedPhase === 'beast') {
+        const key = [target.roomId, target.gameId, round.roundNum].join('|');
+        voteSealPermanentFailures.delete(key); voteSealAttempts.delete(key);
+        voteFinalizePermanentFailures.delete(key); voteFinalizeAttempts.delete(key);
+        const timer = voteFinalizeRetryTimers.get(key); if (timer) clearTimeout(timer);
+        voteFinalizeRetryTimers.delete(key);
+        automaticRoundAdvancePermanentFailures.delete(key);
+        automaticRoundAdvanceAttempts.delete(key);
+        const advanceTimer = automaticRoundAdvanceTimers.get(key);
+        if (advanceTimer) clearTimeout(advanceTimer);
+        automaticRoundAdvanceTimers.delete(key);
+        const subKey = [target.roomId, target.gameId, 'beast', Number(target.currentRoundIdx) || 0].join('|');
+        voteSubscriptionPermanentFailures.delete(subKey); voteSubscriptionRetryAttempts.delete(subKey);
+        const subTimer = voteSubscriptionRetryTimers.get(subKey); if (subTimer) clearTimeout(subTimer);
+        voteSubscriptionRetryTimers.delete(subKey);
+      } else {
+        const key = [target.roomId, target.gameId, 'person'].join('|');
+        personVoteSealPermanentFailures.delete(key); personVoteSealAttempts.delete(key);
+        personVoteFinalizePermanentFailures.delete(key); personVoteFinalizeAttempts.delete(key);
+        const timer = personVoteFinalizeRetryTimers.get(key); if (timer) clearTimeout(timer);
+        personVoteFinalizeRetryTimers.delete(key);
+        const subKey = [target.roomId, target.gameId, 'person', Number(target.currentRoundIdx) || 0].join('|');
+        voteSubscriptionPermanentFailures.delete(subKey); voteSubscriptionRetryAttempts.delete(subKey);
+        const subTimer = voteSubscriptionRetryTimers.get(subKey); if (subTimer) clearTimeout(subTimer);
+        voteSubscriptionRetryTimers.delete(subKey);
+        const sealTimer = personVoteSealRetryTimers.get(key); if (sealTimer) clearTimeout(sealTimer);
+        personVoteSealRetryTimers.delete(key);
+      }
       // Retry the existing trusted seal + immutable receipt pipeline only.
       if (typeof GD.RoomSecurity.retryTrustedSeals === 'function') await GD.RoomSecurity.retryTrustedSeals(target);
       stopRoundVoteSubscription();
@@ -1164,7 +1415,8 @@
       return { ok: false, reason: '房主的 Firebase 身分與房間同步資料不一致。請房主重新進入房間後再投票。' };
     }
     const currentRound = active.rounds && active.rounds[active.currentRoundIdx];
-    let trustedRoundSealed = !!(currentRound && Number(active.voteSealRound) === Number(currentRound.roundNum));
+    let trustedRoundSealed = !!(currentRound && GD.RoomSecurity &&
+      GD.RoomSecurity.isBeastSealed(active, currentRound.roundNum));
     if (mode === 'online' && currentRound && GD.RoomSecurity && typeof GD.RoomSecurity.hasBeastSeal === 'function') {
       try { trustedRoundSealed = await GD.RoomSecurity.hasBeastSeal(active, currentRound.roundNum); }
       catch (_) { return { ok: false, reason: '目前無法確認可信封票狀態；請檢查連線後重試。你的籌碼配置已保留。' }; }
@@ -1322,7 +1574,7 @@
   const PUBLIC_KEYS = [
     'roomId', 'gameId', 'status', 'mode', 'appVersion', 'closed', 'rev',
     'updatedAt', 'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason',
-    'hostId', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'voteSealRound', 'personVoteSealGameId', 'playerIds',
+    'hostId', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'personVoteSealGameId', 'playerIds',
     'turnStartTime', 'spectators', 'voteProgress'
   ];
 
@@ -1342,7 +1594,6 @@
       hostAuthUid: ((r.players || []).find(p => p && p.id === r.hostId && !p.isBot) || {}).authUid || '',
       playerAuth: (r.players || []).filter(p => p && !p.isBot && p.authUid).map(p => ({ id: p.id, uid: p.authUid })),
       currentRoundIdx: r.currentRoundIdx || 0,
-      voteSealRound: Number(r.voteSealRound) || 0,
       personVoteSealGameId: String(r.personVoteSealGameId || ''),
       playerIds: (r.players || []).map(p => p && p.id).filter(Boolean),
       turnStartTime: r.turnStartTime || Date.now(),
@@ -1357,6 +1608,9 @@
     };
 
     const secret = { ...r };
+    // Immutable roundSeals are the sole round-seal authority. Never persist
+    // the legacy voteSealRound projection, including inside encrypted _sealed.
+    delete secret.voteSealRound;
     const roster = Array.isArray(r.players) ? r.players : [];
     const seatIndexes = roster.map(player => Number(player && player.seatIndex));
     if (roster.length === 8 &&
@@ -1661,7 +1915,8 @@
     },
 
     actOnRoom(targetRoom, fn, targetMode = mode, options = {}) {
-      const p = chain.then(() => run(fn, targetRoom, targetMode, !!(options && options.throwOnFinalError)));
+      const p = chain.then(() => run(fn, targetRoom, targetMode,
+        !!(options && options.throwOnFinalError), options || {}));
       chain = p.catch(() => {});
       return p;
     },
@@ -1889,6 +2144,7 @@
     },
 
     leave(silent, hardStop = false, markLobbyWander = true) {
+      cancelPendingRetryTimers();
       stopSpectatorHeartbeat();
       if (!hardStop && room && isSpectatorSeat(room, Net.myId)) {
         const leavingRoom = room;
@@ -2314,7 +2570,10 @@
       // outer retry for a transient transport failure; nested 3x3 retries multiply
       // Commit/GetDocument traffic under the shared-room write contention.
       let lastTransactionError = null;
-      for (let attempt = 0; attempt < 2; attempt++) {
+      const maxOuterAttempts = Math.max(1, Math.min(2, Number(options && options.maxOuterAttempts) || 2));
+      const transactionMaxAttempts = Math.max(1, Math.min(2, Number(options && options.transactionMaxAttempts) || 2));
+      for (let attempt = 0; attempt < maxOuterAttempts; attempt++) {
+        if (lifecycleToken !== roomLifecycleToken) return false;
         try {
           const result = await db.runTransaction(async tx => {
             const snap = await tx.get(ref);
@@ -2545,6 +2804,9 @@
                 draft.players.some(player => String(player && player.id || '') === String(Net.myId)),
               draftHostMatchesPlayer: String(draft.hostId || '') === String(Net.myId)
             });
+            if (activeMode === 'online' && Array.isArray(draft.spectators)) {
+              draft.spectators = normalizeSpectatorPresence(draft.spectators);
+            }
             draft.rev = (base.rev || 0) + 1;
             draft.updatedAt = Date.now();
             const clean = clone(draft);
@@ -2552,7 +2814,7 @@
             return { aborted: false, clean };
           // Keep SDK-level retries bounded. A 429/resource-exhausted response is not
           // a useful conflict retry; ten internal attempts can amplify quota pressure.
-          }, { maxAttempts: 3 });
+          }, { maxAttempts: transactionMaxAttempts });
 
           if (!result || result.aborted) {
             logFreshRoom('transaction-result', {
@@ -2601,15 +2863,28 @@
             finalFirestoreError: isFinalFirestoreError(e)
           });
           if (isFinalFirestoreError(e)) {
-            console.warn('[net] 遠端交易被拒絕，不再重試：', e && (e.code || e.message));
-            if (room) GD.bus.emit('netwarn', 'Firestore 拒絕這次操作（權限或額度），已停止重試；請稍後再試。');
+            const info = FirestoreRetry ? FirestoreRetry.classify(e) : {
+              code: String(e && (e.code || e.message) || 'unknown'), retryable: false
+            };
+            console.warn('[net] 遠端交易遇到不可重試錯誤：', info.code);
+            const message = info.code === 'permission-denied'
+              ? 'Firestore 權限遭拒（permission-denied）；已停止自動重試並解除本次操作鎖，請修正 Rules／座位授權後手動重試。'
+              : info.code === 'resource-exhausted'
+                ? 'Firestore 額度或頻率限制（resource-exhausted）；已停止自動重試並解除本次操作鎖，請待額度恢復後手動重試。'
+                : `Firestore 操作不可重試（${info.code}）；已停止自動重試並解除本次操作鎖，請檢查狀態後手動重試。`;
+            if (room) GD.bus.emit('netwarn', message);
             if (throwFinalError) throw e;
             return false;
           }
-          console.warn(`[net] 遠端交易重試 (${attempt + 1}/3)：`, e && e.message);
-          if (attempt < 2) await sleep(300 * (attempt + 1) + Math.random() * 250);
+          if (lifecycleToken !== roomLifecycleToken) {
+            console.info('[net] transaction retry cancelled after room lifecycle changed');
+            break;
+          }
+          console.warn(`[net] 遠端交易重試 (${attempt + 1}/${maxOuterAttempts})：`, e && e.message);
+          if (attempt < maxOuterAttempts - 1) await sleep(300 * (attempt + 1) + Math.random() * 250);
         }
       }
+      if (lifecycleToken !== roomLifecycleToken) return false;
       if (room) GD.bus.emit('netwarn', '網路延遲過高，請再點擊一次確認動作');
       if (throwFinalError && lastTransactionError) throw lastTransactionError;
       return false;
@@ -2676,13 +2951,23 @@
 
   function subscribe(key) {
     stopRoundVoteSubscription();
+    const roomListenerKey = String(key);
+    const priorTimer = roomSubscriptionRetryTimers.get(roomListenerKey);
+    if (priorTimer) clearTimeout(priorTimer);
+    roomSubscriptionRetryTimers.delete(roomListenerKey);
+    roomSubscriptionRetryAttempts.delete(roomListenerKey);
+    roomSubscriptionPermanentFailures.delete(roomListenerKey);
+    if (unsub) { try { unsub(); } catch (_) {} unsub = null; }
     const subscriptionLifecycleToken = roomLifecycleToken;
     let resolveInitial, rejectInitial, initialSettled = false;
     const initialSnapshot = new Promise((resolve, reject) => {
       resolveInitial = resolve;
       rejectInitial = reject;
     });
-    unsub = db.doc(`${C.ROOM_COLLECTION}/${key}`).onSnapshot(snap => {
+    const attachRoomListener = () => {
+      if (subscriptionLifecycleToken !== roomLifecycleToken || roomSubscriptionPermanentFailures.has(roomListenerKey)) return;
+      let listener = null;
+      listener = db.doc(`${C.ROOM_COLLECTION}/${key}`).onSnapshot(snap => {
       if (subscriptionLifecycleToken !== roomLifecycleToken) return;
       const active = room || bgRoom;
       if (!snap.exists || !active) return;
@@ -2769,14 +3054,39 @@
         applyCachedRoundVotes(active);
         syncRoundVoteSubscription(active);
       }
-    }, err => {
-      if (!initialSettled) {
-        initialSettled = true;
-        rejectInitial(err);
-      } else {
-        console.warn('[net] 訂閱中斷', err && err.message);
-      }
-    });
+      }, err => {
+        if (unsub === listener) unsub = null;
+        const info = FirestoreRetry ? FirestoreRetry.classify(err) : {
+          code: String(err && (err.code || err.message) || 'unknown'), retryable: false
+        };
+        if (!info.retryable) {
+          roomSubscriptionPermanentFailures.add(roomListenerKey);
+          if (!initialSettled) { initialSettled = true; rejectInitial(err); }
+          GD.bus.emit('netwarn', `房間即時同步遭 Firestore 拒絕（${info.code}），已停止重試；房間資料保留，可重新加入後手動再試。`);
+          return;
+        }
+        if (roomSubscriptionRetryTimers.has(roomListenerKey)) return;
+        const attempts = (roomSubscriptionRetryAttempts.get(roomListenerKey) || 0) + 1;
+        if (attempts > 3) {
+          roomSubscriptionPermanentFailures.add(roomListenerKey);
+          if (!initialSettled) { initialSettled = true; rejectInitial(err); }
+          GD.bus.emit('netwarn', '房間即時同步暫時失敗已達重試上限；房間資料保留，可重新加入後手動再試。');
+          return;
+        }
+        roomSubscriptionRetryAttempts.set(roomListenerKey, attempts);
+        const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempts, 700, 5000) : 700 * attempts;
+        roomSubscriptionRetryTimers.set(roomListenerKey, setTimeout(() => {
+          roomSubscriptionRetryTimers.delete(roomListenerKey);
+          const latest = room || bgRoom;
+          if (subscriptionLifecycleToken === roomLifecycleToken && latest &&
+              String(latest.roomId || '') === String(key).replace(C.ROOM_PREFIX, '') &&
+              !roomSubscriptionPermanentFailures.has(roomListenerKey)) attachRoomListener();
+        }, delay));
+        if (initialSettled) GD.bus.emit('netwarn', `房間即時同步暫時中斷（${info.code}），將有限退避重連。`);
+      });
+      unsub = listener;
+    };
+    attachRoomListener();
     syncRoundVoteSubscription(room || bgRoom);
     return initialSnapshot;
   }

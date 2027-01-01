@@ -7,6 +7,7 @@
 (function (root) {
   'use strict';
   const GD = root.GD || (root.GD = {});
+  const FirestoreRetry = GD.FirestoreRetry || null;
   const KEY_PREFIX = 'gudong_v10_strategy_memory_v1:';
   const MAX_LOCAL_MATCHES = 30;
   const MAX_LOCAL_CARDS = 1800;
@@ -28,6 +29,8 @@
   let cache = null;
   const loadedRoles = new Set();
   const pendingArchives = new Map();
+  const cloudSyncRetryState = new Map();
+  const remoteLoadFailureState = new Map();
   let remoteLoadPromise = null;
 
   function ensureCache() {
@@ -264,12 +267,23 @@
     writeLocal(data);
   }
 
-  async function syncPending(api) {
+  async function syncPending(api, force = false) {
     ensureCache();
-    if (!api) return;
+    if (!api) return false;
     const namespace = cacheNamespace;
+    const retryState = cloudSyncRetryState.get(namespace) || { attempts: 0, nextAt: 0, terminal: false };
+    if (force) {
+      retryState.attempts = 0;
+      retryState.nextAt = 0;
+      retryState.terminal = false;
+    }
+    if (retryState.terminal || Date.now() < retryState.nextAt) {
+      cloudSyncRetryState.set(namespace, retryState);
+      return false;
+    }
     const targetCache = cache;
     const synced = new Set(targetCache.cloudSynced || []);
+    let complete = true;
     for (const match of (targetCache.matches || []).slice(0, MAX_LOCAL_MATCHES)) {
       if (!match || !match.gameId || synced.has(match.gameId)) continue;
       const prefix = safeId(match.gameId) + '_';
@@ -277,13 +291,39 @@
       try {
         await api.writeMatch(match, cards);
         synced.add(match.gameId);
+        retryState.attempts = 0;
+        retryState.nextAt = 0;
         targetCache.cloudSynced = [...synced].slice(-MAX_LOCAL_MATCHES * 2);
         writeLocal(targetCache, namespace);
       } catch (error) {
-        console.warn('[memory] pending cloud sync will retry later', error && error.code || error && error.message || 'unknown');
+        complete = false;
+        const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: 'unknown', retryable: false };
+        if (!info.retryable) {
+          retryState.terminal = true;
+          retryState.nextAt = 0;
+          console.warn('[memory] cloud sync stopped after permanent Firestore error', info.code);
+        } else {
+          retryState.attempts += 1;
+          retryState.terminal = retryState.attempts >= 3;
+          retryState.nextAt = retryState.terminal ? 0 : Date.now() +
+            (FirestoreRetry ? FirestoreRetry.retryDelay(retryState.attempts, 1000, 30000) : 1000);
+          console.warn('[memory] transient cloud sync failure; bounded backoff applies', info.code, retryState.attempts);
+        }
+        cloudSyncRetryState.set(namespace, retryState);
         break;
       }
     }
+    cloudSyncRetryState.set(namespace, retryState);
+    return complete;
+  }
+
+  async function retryPendingCloudSync() {
+    ensureCache();
+    const api = GD.Net && GD.Net.memoryAPI ? GD.Net.memoryAPI() : null;
+    remoteLoadFailureState.delete(cacheNamespace);
+    loadedRoles.clear();
+    remoteLoadPromise = null;
+    return syncPending(api, true);
   }
 
   async function loadRole(role) {
@@ -291,12 +331,26 @@
     if (loadedRoles.has(role)) return;
     const api = GD.Net && GD.Net.memoryAPI ? GD.Net.memoryAPI() : null;
     if (!api) return;
+    const loadFailure = remoteLoadFailureState.get(cacheNamespace);
+    const syncFailure = cloudSyncRetryState.get(cacheNamespace);
+    if (loadFailure && loadFailure.terminal) { loadedRoles.add(role); return; }
+    if (loadFailure && Date.now() < loadFailure.nextAt) return;
+    if (syncFailure && syncFailure.terminal) { loadedRoles.add(role); return; }
+    if (syncFailure && Date.now() < syncFailure.nextAt) return;
     loadedRoles.add(role);
     if (!remoteLoadPromise) {
       const namespace = cacheNamespace;
       const targetCache = cache;
       remoteLoadPromise = (async () => {
-        await syncPending(api);
+        const syncReady = await syncPending(api);
+        if (!syncReady) {
+          const state = cloudSyncRetryState.get(namespace);
+          if (cacheNamespace === namespace && state && !state.terminal) {
+            loadedRoles.delete(role);
+            remoteLoadPromise = null;
+          } else if (cacheNamespace === namespace) loadedRoles.add(role);
+          return false;
+        }
         if (cacheNamespace !== namespace) return false;
         const remote = await api.readCards('', MAX_REMOTE_CARDS);
         if (cacheNamespace !== namespace) return false;
@@ -306,10 +360,28 @@
           targetCache.cards = [...byId.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, MAX_LOCAL_CARDS);
           writeLocal(targetCache, namespace);
         }
+        remoteLoadFailureState.delete(namespace);
         return true;
       })().catch(error => {
-        if (cacheNamespace === namespace) { remoteLoadPromise = null; loadedRoles.clear(); }
-        console.warn('[memory] remote memory unavailable; using local cache', error && error.code || error && error.message || 'unknown');
+        const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: 'unknown', retryable: false };
+        if (cacheNamespace === namespace) {
+          const previous = remoteLoadFailureState.get(namespace) || { attempts: 0, nextAt: 0, terminal: false };
+          if (!info.retryable) {
+            previous.terminal = true;
+            previous.nextAt = 0;
+            loadedRoles.add(role);
+          } else {
+            previous.attempts += 1;
+            previous.terminal = previous.attempts >= 3;
+            previous.nextAt = previous.terminal ? 0 : Date.now() +
+              (FirestoreRetry ? FirestoreRetry.retryDelay(previous.attempts, 1000, 30000) : 1000);
+            if (!previous.terminal) loadedRoles.delete(role);
+            else loadedRoles.add(role);
+          }
+          remoteLoadFailureState.set(namespace, previous);
+          remoteLoadPromise = null;
+        }
+        console.warn('[memory] remote memory unavailable; local cache retained; retry policy', info.code, info.retryable);
         return false;
       });
     }
@@ -410,6 +482,6 @@
     return (cache.archived || []).includes(String(gameId || ''));
   }
 
-  GD.Memory = { promptContext, archive, isArchived, syncPending, _test: { makeArchive, makeCards, readLocal, mergeLocal, ensureCache, currentNamespace, MAX_LOCAL_MATCHES, MAX_LOCAL_CARDS, MAX_REMOTE_CARDS, MAX_CROSS_ROLE_CARDS, makeForensicCards, currentForensicSignals } };
+  GD.Memory = { promptContext, archive, isArchived, syncPending, retryPendingCloudSync, _test: { makeArchive, makeCards, readLocal, mergeLocal, ensureCache, currentNamespace, MAX_LOCAL_MATCHES, MAX_LOCAL_CARDS, MAX_REMOTE_CARDS, MAX_CROSS_ROLE_CARDS, makeForensicCards, currentForensicSignals } };
   if (typeof module !== 'undefined' && module.exports) module.exports = GD.Memory;
 })(typeof window !== 'undefined' ? window : global);

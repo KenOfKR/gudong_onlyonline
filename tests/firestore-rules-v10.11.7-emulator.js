@@ -8,13 +8,15 @@ const {
   assertSucceeds,
   assertFails
 } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, runTransaction, serverTimestamp, Timestamp } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, Timestamp } = require('firebase/firestore');
 
 const projectId = 'demo-gudong-vote-rules';
 const rules = fs.readFileSync(
   path.join(__dirname, '..', 'FIRESTORE-RULES-v10.11.17-COMPLETE.rules'),
   'utf8'
 );
+assert(!rules.includes('bindings.keys('),
+  'Trusted Root activeBindings must use bounded exact lookups, never enumerate map keys');
 
 const roomDocId = 'v9_room_4372';
 const roomId = '4372';
@@ -65,6 +67,7 @@ async function main() {
       lastActivityAt: Date.now()
     }));
 
+    console.log('[rules-emulator] section: legacy room_4746 lifecycle');
     // Reproduce the old index.html lifecycle exactly:
     // waiting -> roles writes the dealt roster/rounds/launch lock; after all
     // eight role confirmations, roles -> playing writes players/status/rounds;
@@ -170,6 +173,7 @@ async function main() {
     }
     await exerciseLegacyLifecycle(legacyRoomRef, legacyFixture, 'legacy4746', legacyFixture.lastActivityTime);
 
+    console.log('[rules-emulator] section: legacy active_room 8888');
     // The old site uses active_room for room code 8888; preserve that special
     // path too, rather than accidentally supporting only room_<four digits>.
     const legacy8888Ref = doc(legacyDb, 'GudongOnlineGame', 'active_room');
@@ -185,6 +189,7 @@ async function main() {
     await exerciseLegacyLifecycle(legacy8888Ref, legacy8888Fixture, 'legacy8888', legacy8888Fixture.lastActivityTime + 5000);
 
 
+    console.log('[rules-emulator] section: new v9 waiting-room updates');
     // The new v10.11.75 client creates v9_room_<code> documents. Exercise
     // its create + waiting-room join independently of the legacy exception.
     const newRoomUid = 'new-v9-room-auth-regression';
@@ -220,6 +225,7 @@ async function main() {
     // A v9 room without a trusted Root/Worker permit still cannot start.
     await assertFails(updateDoc(newRoomRef, { status: 'playing', rev: 2 }));
 
+    console.log('[rules-emulator] section: legacy-looking room with Trusted Root');
     // Legacy-looking room IDs must not gain the root-less exception if a
     // Trusted Root already exists for that document.
     await env.withSecurityRulesDisabled(async context => {
@@ -260,16 +266,28 @@ async function main() {
     }));
 
 
+    const roundPlayerIds = allPlayers.map(p => p.playerId);
+    const roundPlayerAuth = allPlayers.map(p => ({ id: p.playerId, uid: p.uid }));
+    const roundLobbyPlayers = allPlayers.map((p, seatIndex) => ({
+      id: p.playerId, name: 'Player ' + seatIndex, isBot: false,
+      seatStatus: 'active', seatIndex, replacedHumanId: '', reclaimable: false
+    }));
     await env.withSecurityRulesDisabled(async context => {
       const db = context.firestore();
       await setDoc(doc(db, 'GudongOnlineGame', roomDocId), {
         roomId,
         gameId,
         hostId: hostPlayerId,
-        playerIds: allPlayers.map(p => p.playerId),
+        playerIds: roundPlayerIds,
+        playerAuth: roundPlayerAuth,
+        lobbyPlayers: roundLobbyPlayers,
+        rev: 53,
+        lastActivityAt: 1796306033050,
         currentRoundIdx: 0,
         status: 'voting',
-        voteSealRound: 0
+        // Legacy client projection is deliberately stale: it must not authorize
+        // a transition or compete with the immutable roundSeal authority.
+        voteSealRound: 1
       });
       await setDoc(doc(db, 'GudongRoomSecurity', roomDocId), {
         roomId,
@@ -278,8 +296,13 @@ async function main() {
         generation,
         hostPlayerId,
         hostUid,
-        activePlayerIds: allPlayers.map(p => p.playerId),
-        activeBindings: Object.fromEntries(allPlayers.map(p => [p.playerId, p.uid]))
+        activePlayerIds: roundPlayerIds,
+        activeBindings: Object.fromEntries(allPlayers.map(p => [p.playerId, p.uid])),
+        activeUids: allPlayers.map(p => p.uid),
+        startPermit: {
+          schema: 1, roomId, hostUid, hostPlayerId,
+          expiresAt: Timestamp.fromMillis(Date.now() - 60_000)
+        }
       });
       // Current generation-scoped seat and UID documents are part of the
       // Rules contract; a Root's public active arrays alone are insufficient.
@@ -299,6 +322,21 @@ async function main() {
     const hostDb = env.authenticatedContext(hostUid).firestore();
     const attackerDb = env.authenticatedContext(attackerUid).firestore();
 
+    // Model the Worker-approved vacant-seat result: Worker/Admin has atomically
+    // written the applicant's active Root binding and generation-scoped Seat/UID
+    // documents. The browser may verify only its own binding and cannot mutate it.
+    const approvedSeatRef = doc(guestDb, 'GudongRoomSecurity', roomDocId,
+      'generations', generation, 'seats', guestPlayerId);
+    const approvedUidRef = doc(guestDb, 'GudongRoomSecurity', roomDocId,
+      'generations', generation, 'uids', guestUid);
+    await assertSucceeds(getDoc(doc(guestDb, 'GudongOnlineGame', roomDocId)));
+    await assertSucceeds(getDoc(approvedSeatRef));
+    await assertSucceeds(getDoc(approvedUidRef));
+    await assertFails(getDoc(doc(guestDb, 'GudongRoomSecurity', roomDocId,
+      'generations', generation, 'seats', hostPlayerId)));
+    await assertFails(updateDoc(approvedSeatRef, { active: false }));
+    await assertFails(updateDoc(approvedUidRef, { active: false }));
+
     const sealRef = doc(
       guestDb,
       'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
@@ -312,6 +350,9 @@ async function main() {
       'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey,
       'players', hostPlayerId
     );
+    const missingOwnReceipt = await assertSucceeds(getDoc(hostReceiptRef));
+    assert.equal(missingOwnReceipt.exists(), false,
+      'a bound player must be able to check a missing own receipt without a Rules null-resource error');
     await assertSucceeds(setDoc(hostReceiptRef, {
       gameId,
       roomId,
@@ -328,6 +369,14 @@ async function main() {
     }));
 
     await assertSucceeds(getDoc(hostReceiptRef));
+    const hostMarkerRef = doc(
+      hostDb,
+      'GudongOnlineGame', roomDocId, 'roundVoteCommitments', roundKey,
+      'players', hostPlayerId
+    );
+    const missingHostMarker = await assertSucceeds(getDoc(hostMarkerRef));
+    assert.equal(missingHostMarker.exists(), false,
+      'a bound player must be able to check a missing own commitment marker without a Rules null-resource error');
 
     // A valid seat must not be able to publish a commitment marker before its
     // own private receipt exists. The rule checks the matching immutable path.
@@ -340,8 +389,49 @@ async function main() {
       authUid: guestUid, submittedAt: 1796306033051, schema: 1
     }));
 
+    const nonHostUid = allPlayers.find(p => p.playerId !== hostPlayerId).uid;
+    const otherActiveUid = allPlayers.find(p => p.playerId !== hostPlayerId && p.uid !== nonHostUid).uid;
+    const nonHostDb = env.authenticatedContext(nonHostUid).firestore();
+    const otherActiveDb = env.authenticatedContext(otherActiveUid).firestore();
+
+    // A stale legacy voteSealRound projection is not a second authority:
+    // without all eight immutable markers it cannot authorize seal or advance.
+    await assertFails(setDoc(doc(
+      nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
+    ), {
+      roomId, gameId, roundNum: 1, sealedBy: nonHostUid,
+      sealedAt: serverTimestamp(), schema: 1
+    }));
+    await assertFails(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
+      status: 'playing', currentRoundIdx: 1, rev: 54
+    }), 'an eligible player must not advance before the eight immutable tickets are sealed');
+    await assertFails(getDoc(doc(
+      nonHostDb, 'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey,
+      'players', hostPlayerId
+    )));
+    // Seal identity is scoped to this exact room + game + next round.
+    // A valid active UID cannot transplant the seal to another room/game/round.
+    await assertFails(setDoc(doc(
+      nonHostDb, 'GudongRoomSecurity', 'v9_room_9999', 'roundSeals', roundKey
+    ), {
+      roomId, gameId, roundNum: 1, sealedBy: nonHostUid,
+      sealedAt: serverTimestamp(), schema: 1
+    }));
+    await assertFails(setDoc(doc(
+      nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', gameId + '_other_r1'
+    ), {
+      roomId, gameId: gameId + '_other', roundNum: 1, sealedBy: nonHostUid,
+      sealedAt: serverTimestamp(), schema: 1
+    }));
+    await assertFails(setDoc(doc(
+      nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', gameId + '_r2'
+    ), {
+      roomId, gameId, roundNum: 2, sealedBy: nonHostUid,
+      sealedAt: serverTimestamp(), schema: 1
+    }));
+
     // Full eight-player flow: all private receipts and commitment markers
-    // exist before the host creates the trusted round seal.
+    // exist before any active player may publish the seal-ready round number.
     for (const player of allPlayers) {
       const playerDb = env.authenticatedContext(player.uid).firestore();
       if (player.playerId !== hostPlayerId) {
@@ -366,20 +456,209 @@ async function main() {
       }));
     }
 
-    await env.withSecurityRulesDisabled(async context => {
-      await updateDoc(doc(context.firestore(), 'GudongOnlineGame', roomDocId), {
-        voteSealRound: 1
-      });
-    });
-
-    await assertSucceeds(setDoc(doc(
-      hostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
+    // Even with an otherwise valid receipt, clients cannot move its marker
+    // under an alternate path key for the same round/game.
+    await assertFails(setDoc(doc(
+      guestDb, 'GudongOnlineGame', roomDocId,
+      'roundVoteCommitments', 'attacker-chosen_r1', 'players', guestPlayerId
     ), {
-      roomId, gameId, roundNum: 1, sealedBy: hostUid,
-      sealedAt: serverTimestamp(), schema: 1
+      gameId, roomId, roundNum: 1,
+      playerId: guestPlayerId, receiptId: guestPlayerId,
+      authUid: guestUid, submittedAt: 1796306033051, schema: 1
     }));
 
-    await assertFails(getDoc(doc(
+    const trustedSealRef = doc(
+      nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
+    );
+    await assertSucceeds(setDoc(trustedSealRef, {
+      roomId, gameId, roundNum: 1, sealedBy: nonHostUid,
+      sealedAt: serverTimestamp(), schema: 1
+    }));
+    // Seal is write-once: the authorized active UID that created it still
+    // cannot mutate or remove the trusted proof.
+    await assertFails(updateDoc(trustedSealRef, { roundNum: 2 }));
+    await assertFails(deleteDoc(trustedSealRef));
+    // No Room voteSealRound field is written or consulted; the immutable
+    // eight-marker-backed roundSeal is the only round-advance proof.
+    const roundTwoPatch = { status: 'playing', currentRoundIdx: 1, rev: 54 };
+    // A seal is not a blanket permission to rewrite Room identity, roster,
+    // revision, or server-owned fields. Each negative attempt is made while the
+    // valid R1 seal exists and the Worker startPermit is already expired.
+    const rejectedR1Patches = [
+      ['roomId mutation', { ...roundTwoPatch, roomId: '9999' }],
+      ['hostId mutation', { ...roundTwoPatch, hostId: 'p_attacker' }],
+      ['gameId mutation', { ...roundTwoPatch, gameId: gameId + '_other' }],
+      ['round jump', { ...roundTwoPatch, currentRoundIdx: 2 }],
+      ['revision must be exactly +1', { ...roundTwoPatch, rev: 55 }],
+      ['playerIds mutation', { ...roundTwoPatch, playerIds: ['p_attacker', ...roundPlayerIds.slice(1)] }],
+      ['playerAuth mutation', { ...roundTwoPatch, playerAuth: [{ id: hostPlayerId, uid: attackerUid }, ...roundPlayerAuth.slice(1)] }],
+      ['lobbyPlayers mutation', { ...roundTwoPatch, lobbyPlayers: roundLobbyPlayers.map((seat, i) => i === 0 ? { ...seat, isBot: true } : seat) }],
+      ['server activity mutation', { ...roundTwoPatch, lastActivityAt: 1796306033999 }]
+    ];
+    for (const [label, patch] of rejectedR1Patches) {
+      await assertFails(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), patch), label);
+    }
+    // A seal cannot authorize an authenticated UID outside the Root's eight bindings.
+    await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), roundTwoPatch));
+
+    // A seal in room A must not authorize the same game/round in room B.
+    const otherRoomDocId = 'v9_room_9999';
+    await env.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      await setDoc(doc(adminDb, 'GudongOnlineGame', otherRoomDocId), {
+        roomId: '9999', gameId, hostId: hostPlayerId,
+        currentRoundIdx: 0, status: 'voting'
+      });
+      await setDoc(doc(adminDb, 'GudongRoomSecurity', otherRoomDocId), {
+        roomId: '9999', gameId, schema: 2,
+        activeUids: allPlayers.map(p => p.uid),
+        hostUid, hostPlayerId
+      });
+    });
+    await assertFails(updateDoc(doc(nonHostDb, 'GudongOnlineGame', otherRoomDocId), {
+      status: 'playing', currentRoundIdx: 1
+    }), 'a seal from another room must not authorize this room');
+
+    // An unbound UID must be denied while the room is still voting; checking
+    // after a legitimate transition would only test an idempotent no-op update.
+    await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), roundTwoPatch));
+    const attemptAdvance = db => runTransaction(db, async transaction => {
+      const ref = doc(db, 'GudongOnlineGame', roomDocId);
+      const snapshot = await transaction.get(ref);
+      const current = snapshot.data() || {};
+      if (current.status !== 'voting' || current.gameId !== gameId ||
+          Number(current.currentRoundIdx) !== 0) return false;
+      transaction.update(ref, roundTwoPatch);
+      return true;
+    });
+    console.log('[rules-emulator] before concurrent sealed round advance');
+    const race = await Promise.all([
+      attemptAdvance(nonHostDb),
+      attemptAdvance(otherActiveDb)
+    ]);
+    assert.equal(race.filter(Boolean).length, 1,
+      'concurrent eligible Firestore transactions must produce exactly one R1 -> R2 transition');
+    console.log('[rules-emulator] sealed round advance passed');
+    const advanced = (await getDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId))).data();
+    assert.equal(advanced.status, 'playing');
+    assert.equal(Number(advanced.voteSealRound), 1,
+      'a stale legacy voteSealRound projection is ignored, not promoted to a second authority');
+    assert.equal(Number(advanced.currentRoundIdx), 1,
+      'the losing transaction must re-read the committed state and not advance twice');
+    console.log('Firestore Rules automatic R1 -> R2 advance (host offline; concurrent players exactly once; attacker denied): PASS');
+
+    // Re-enter a voting-shaped R2 fixture without creating its R2 seal. The
+    // old R1 seal must not be replayable to advance R2.
+    await env.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'GudongOnlineGame', roomDocId), {
+        status: 'voting', currentRoundIdx: 1
+      });
+    });
+    await assertFails(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
+      status: 'playing', currentRoundIdx: 2, rev: 55
+    }), 'the prior R1 seal must not authorize an R2 transition');
+
+    // R2 -> R3: index 1 -> 2 requires its own immutable R2 seal and
+    // exactly the same Root/seat/roster/revision protections as R1 -> R2.
+    await env.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'GudongOnlineGame', roomDocId), {
+        status: 'voting', currentRoundIdx: 1
+      });
+    });
+    const r2Key = gameId + '_r2';
+    for (const player of allPlayers) {
+      const playerDb = env.authenticatedContext(player.uid).firestore();
+      await assertSucceeds(setDoc(doc(
+        playerDb, 'GudongOnlineGame', roomDocId,
+        'roundVoteReceipts', r2Key, 'players', player.playerId
+      ), {
+        gameId, roomId, roundNum: 2,
+        playerId: player.playerId, receiptId: player.playerId,
+        authUid: player.uid, playerName: 'Player',
+        colorId: 'black', ballot: { 馬: 1 }, totalSpent: 1,
+        submittedAt: 1796306033052, schema: 1
+      }));
+      await assertSucceeds(setDoc(doc(
+        playerDb, 'GudongOnlineGame', roomDocId,
+        'roundVoteCommitments', r2Key, 'players', player.playerId
+      ), {
+        gameId, roomId, roundNum: 2,
+        playerId: player.playerId, receiptId: player.playerId,
+        authUid: player.uid, submittedAt: 1796306033052, schema: 1
+      }));
+    }
+    await assertSucceeds(setDoc(doc(
+      nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', r2Key
+    ), { roomId, gameId, roundNum: 2, sealedBy: nonHostUid,
+      sealedAt: serverTimestamp(), schema: 1 }));
+    const r3Patch = { status: 'playing', currentRoundIdx: 2, rev: 55 };
+    await assertFails(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
+      ...r3Patch, currentRoundIdx: 1
+    }), 'R2 seal cannot authorize a wrong round index');
+    await assertFails(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
+      ...r3Patch, rev: 57
+    }), 'R2 advance must increment rev exactly once');
+    await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), r3Patch),
+      'R2 seal cannot authorize an unbound UID');
+    await assertSucceeds(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), r3Patch));
+    const afterR2 = (await getDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId))).data();
+    assert.equal(afterR2.status, 'playing');
+    assert.equal(afterR2.currentRoundIdx, 2);
+    assert.equal(afterR2.rev, 55);
+    console.log('Firestore Rules automatic R2 -> R3 advance (R2 seal; strict Root binding; exact index/rev): PASS');
+
+    // R3 terminal advance follows Engine.advance exactly: seal _r3,
+    // status becomes person_voting, currentRoundIdx remains 2.
+    await env.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'GudongOnlineGame', roomDocId), {
+        status: 'voting'
+      });
+    });
+    const r3Key = gameId + '_r3';
+    for (const player of allPlayers) {
+      const playerDb = env.authenticatedContext(player.uid).firestore();
+      await assertSucceeds(setDoc(doc(
+        playerDb, 'GudongOnlineGame', roomDocId,
+        'roundVoteReceipts', r3Key, 'players', player.playerId
+      ), {
+        gameId, roomId, roundNum: 3,
+        playerId: player.playerId, receiptId: player.playerId,
+        authUid: player.uid, playerName: 'Player',
+        colorId: 'black', ballot: { 馬: 1 }, totalSpent: 1,
+        submittedAt: 1796306033053, schema: 1
+      }));
+      await assertSucceeds(setDoc(doc(
+        playerDb, 'GudongOnlineGame', roomDocId,
+        'roundVoteCommitments', r3Key, 'players', player.playerId
+      ), {
+        gameId, roomId, roundNum: 3,
+        playerId: player.playerId, receiptId: player.playerId,
+        authUid: player.uid, submittedAt: 1796306033053, schema: 1
+      }));
+    }
+    await assertSucceeds(setDoc(doc(
+      nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', r3Key
+    ), { roomId, gameId, roundNum: 3, sealedBy: nonHostUid,
+      sealedAt: serverTimestamp(), schema: 1 }));
+    const terminalPatch = { status: 'person_voting', currentRoundIdx: 2, rev: 56 };
+    await assertFails(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
+      ...terminalPatch, status: 'playing'
+    }), 'R3 seal must end the beast-vote phase at person_voting');
+    await assertFails(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
+      ...terminalPatch, currentRoundIdx: 3
+    }), 'R3 terminal advance must retain final index 2');
+    await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), terminalPatch),
+      'R3 seal cannot authorize an unbound UID');
+    await assertSucceeds(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), terminalPatch));
+    const afterR3 = (await getDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId))).data();
+    assert.equal(afterR3.status, 'person_voting');
+    assert.equal(afterR3.currentRoundIdx, 2);
+    assert.equal(afterR3.rev, 56);
+    console.log('Firestore Rules automatic R3 terminal advance (R3 seal; person_voting; index remains 2): PASS');
+
+    // Once the immutable seal exists, all currently bound players may read
+    // the revealed ballots; before the seal, only each owner may read their own.
+    await assertSucceeds(getDoc(doc(
       guestDb,
       'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey,
       'players', hostPlayerId
@@ -473,6 +752,8 @@ async function main() {
       'personVoteReceipts', gameId, 'players', hostPlayerId
     )));
 
+    console.log('[rules-emulator] entering start gate after sealed round test');
+    console.log('[rules-emulator] section: start gate');
     // Start gate: no UI state can override a seven-human server roster.
     // Seed through the Admin bypass to model the exact server-authorized Root.
     const startRoomId = '9865';
@@ -492,6 +773,7 @@ async function main() {
     }));
     const startRoomRef = doc(hostDb, 'GudongOnlineGame', startRoomDocId);
     const startRootRef = doc(hostDb, 'GudongRoomSecurity', startRoomDocId);
+    const allLobby = makeLobbyPlayers(allPlayers);
 
     await env.withSecurityRulesDisabled(async context => {
       const adminDb = context.firestore();
@@ -510,7 +792,8 @@ async function main() {
         hostPlayerId: startHost.playerId, hostUid: startHost.uid,
         activeSeats: 7, pendingSeats: 1,
         activePlayerIds: sevenIds,
-        activeBindings: Object.fromEntries(seven.map(player => [player.playerId, player.uid]))
+        activeBindings: Object.fromEntries(seven.map(player => [player.playerId, player.uid])),
+        activeUids: seven.map(player => player.uid)
       });
     });
     await assertFails(updateDoc(startRoomRef, {
@@ -524,7 +807,6 @@ async function main() {
     await env.withSecurityRulesDisabled(async context => {
       const adminDb = context.firestore();
       const allAuth = allPlayers.map(player => ({ id: player.playerId, uid: player.uid }));
-      const allLobby = makeLobbyPlayers(allPlayers);
       await updateDoc(doc(adminDb, 'GudongOnlineGame', startRoomDocId), {
         playerIds: startPlayerIds,
         playerAuth: allAuth,
@@ -533,15 +815,17 @@ async function main() {
       await updateDoc(doc(adminDb, 'GudongRoomSecurity', startRoomDocId), {
         activeSeats: 8, pendingSeats: 0,
         activePlayerIds: startPlayerIds,
-        activeBindings: Object.fromEntries(allPlayers.map(player => [player.playerId, player.uid]))
+        activeBindings: Object.fromEntries(allPlayers.map(player => [player.playerId, player.uid])),
+        activeUids: allPlayers.map(player => player.uid)
       });
     });
     await assertFails(updateDoc(startRoomRef, {
       status: 'playing', gameId: startGameId, rev: 1
     }));
 
-    // Only the trusted host can use a Worker-issued permit bound to this exact
-    // eight-human physical roster, Room revision, and short expiry.
+    // Only the trusted host can use a fresh Worker-issued permit bound to
+    // this exact eight-human physical roster and short expiry. Unrelated Room
+    // revision drift does not invalidate an unchanged roster permit.
     await env.withSecurityRulesDisabled(async context => {
       const adminDb = context.firestore();
       const playerAuth = allPlayers.map(player => ({ id: player.playerId, uid: player.uid }));
@@ -560,6 +844,10 @@ async function main() {
     await assertFails(updateDoc(doc(guestDb, 'GudongOnlineGame', startRoomDocId), {
       status: 'playing', gameId: startGameId, rev: 1
     }));
+    await assertFails(updateDoc(startRoomRef, {
+      status: 'playing', gameId: startGameId, rev: 1,
+      lobbyPlayers: allLobby.map((seat, index) => index === 0 ? { ...seat, isBot: true } : seat)
+    }), 'a Worker permit cannot start with a bot substituted into a human seat');
     await assertSucceeds(updateDoc(startRoomRef, {
       status: 'playing', gameId: startGameId, rev: 1
     }));

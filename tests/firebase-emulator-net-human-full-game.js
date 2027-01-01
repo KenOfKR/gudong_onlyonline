@@ -1,0 +1,887 @@
+'use strict';
+
+// Real Firebase Emulator integration: the production Net module performs all
+// eight joins and every gameplay mutation against Firestore. This is deliberately
+// separate from tests/human-full-game-lifecycle-regression.js (Engine-only harness).
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const firebase = require('firebase/compat/app');
+require('firebase/compat/firestore');
+const {
+  initializeTestEnvironment
+} = require('@firebase/rules-unit-testing');
+const { doc, setDoc, Timestamp } = require('firebase/firestore');
+const {
+  initializeAuth,
+  connectAuthEmulator,
+  onAuthStateChanged,
+  signInAnonymously,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signOut,
+  inMemoryPersistence
+} = require('firebase/auth');
+
+const projectId = 'demo-gudong-vote-rules';
+const roomCode = '6842';
+const roomDocId = 'v9_room_' + roomCode;
+const generation = 'ci_net_human_full_game_v1';
+const password = 'CI-human-game-12345';
+const rules = fs.readFileSync(
+  path.join(__dirname, '..', 'FIRESTORE-RULES-v10.11.17-COMPLETE.rules'),
+  'utf8'
+);
+
+global.window = global;
+global.self = global;
+global.firebase = firebase;
+global.BroadcastChannel = undefined;
+const session = new Map();
+global.sessionStorage = {
+  getItem: key => session.has(key) ? session.get(key) : null,
+  setItem: (key, value) => session.set(key, String(value)),
+  removeItem: key => session.delete(key)
+};
+
+const tabAuthId = 'ci-net-human-full-game';
+const appName = 'gudong-tab-' + tabAuthId;
+session.set('gudong_v10_tab_auth_app', tabAuthId);
+session.set('gudong_v10_tab_pid', 'p_ci-human-1');
+
+const GD = require('./harness')();
+GD.FIREBASE_CONFIG.projectId = projectId;
+GD.FIREBASE_CONFIG.authDomain = projectId + '.firebaseapp.com';
+
+
+async function signInSeat(auth, identity, password) {
+  // Update the local seat identity before Auth emits its account-change event.
+  // Otherwise the shared single-client Emulator harness briefly tries to restore
+  // the previous seat's receipt using the incoming user's UID, which correctly
+  // fails the owner-only Firestore Rules check.
+  GD.Net.setMyId(identity.playerId);
+  await auth.signInWithEmailAndPassword(identity.email, password);
+  const activeUser = auth.currentUser;
+  assert.equal(String(activeUser && activeUser.uid || ''), identity.uid,
+    'active Net action must use the matching human seat Auth UID');
+  // Firebase Auth can switch accounts before the Firestore token provider has
+  // refreshed its cached credential. Force the new UID token before Net reads
+  // its private receipt/Seat/UID documents under Rules.
+  await activeUser.getIdToken(true);
+  // This single-process integration test switches eight Auth users through one
+  // Net instance. Each switched user must execute the same trusted post-join
+  // Seat/UID refresh that a separate real browser performs after Net.join.
+  const activeRoom = GD.Net.room();
+  assert.ok(activeRoom, 'the shared Net client must still be attached to the test room');
+  if (GD.RoomSecurity) {
+    assert.equal(await GD.RoomSecurity.afterJoin(activeRoom), true,
+      'each switched Auth user must complete the production trusted Seat/UID afterJoin flow');
+    assert.equal(GD.RoomSecurity.hasAuthority(activeRoom), true,
+      'each active human voter must hold a freshly verified own-seat binding before Net vote submission');
+  }
+}
+
+function decodeEmulatorRoom(raw) {
+  if (!raw || !raw._sealed) return raw || {};
+  const salt = String(raw.roomId || '') + String(raw.gameId || 'v9');
+  const binary = Buffer.from(String(raw._sealed), 'base64').toString('binary');
+  const encoded = decodeURIComponent(escape(binary));
+  let decoded = '';
+  for (let index = 0; index < encoded.length; index++) {
+    decoded += String.fromCharCode(encoded.charCodeAt(index) ^ salt.charCodeAt(index % salt.length));
+  }
+  const secret = JSON.parse(decoded);
+  const full = { ...secret };
+  [
+    'roomId', 'gameId', 'status', 'mode', 'appVersion', 'closed', 'rev',
+    'updatedAt', 'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason',
+    'hostId', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'voteSealRound',
+    'personVoteSealGameId', 'playerIds', 'turnStartTime', 'spectators', 'voteProgress'
+  ].forEach(key => {
+    if (raw[key] !== undefined) full[key] = raw[key];
+  });
+  return full;
+}
+
+function waitForAuthUser(auth, previousUid = '') {
+  if (auth.currentUser && String(auth.currentUser.uid) !== previousUid) {
+    return Promise.resolve(auth.currentUser);
+  }
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      stop();
+      reject(new Error('Firebase Auth Emulator did not provide a new authenticated user'));
+    }, 10000);
+    const stop = auth.onAuthStateChanged(user => {
+      if (!user || String(user.uid) === previousUid) return;
+      clearTimeout(timer);
+      stop();
+      resolve(user);
+    }, error => {
+      clearTimeout(timer);
+      stop();
+      reject(error);
+    });
+  });
+}
+
+async function main() {
+  const env = await initializeTestEnvironment({
+    projectId,
+    firestore: { rules }
+  });
+  let app = null;
+  let auth = null;
+  try {
+    // Create the named production Net app explicitly so only this app is
+    // connected to emulators; rules-unit-testing keeps its own isolated app.
+    app = firebase.initializeApp(GD.FIREBASE_CONFIG, appName);
+    // Initialize Auth before constructing the compat Firestore client. The
+    // Firestore credential provider must observe the same modular Auth instance
+    // that the production Net adapter uses when this test switches eight UIDs.
+    const modularAuth = initializeAuth(app._delegate || app, { persistence: inMemoryPersistence });
+    connectAuthEmulator(modularAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
+    app.firestore().useEmulator('127.0.0.1', 8080);
+    const authAdapter = {
+      get currentUser() { return modularAuth.currentUser; },
+      onAuthStateChanged(callback, error) { return onAuthStateChanged(modularAuth, callback, error); },
+      signInAnonymously() { return signInAnonymously(modularAuth); },
+      createUserWithEmailAndPassword(email, password) {
+        return createUserWithEmailAndPassword(modularAuth, email, password);
+      },
+      signInWithEmailAndPassword(email, password) {
+        return signInWithEmailAndPassword(modularAuth, email, password);
+      },
+      signOut() { return signOut(modularAuth); },
+      setPersistence() { return Promise.resolve(true); }
+    };
+    app.auth = () => authAdapter;
+    assert.equal(await GD.Net.init(), true, 'production Net.init must connect to Firebase Emulator');
+    auth = GD.Net.authService();
+    await waitForAuthUser(auth);
+
+    const identities = [];
+    for (let index = 0; index < 8; index++) {
+      const playerId = 'p_ci-human-' + (index + 1);
+      const email = playerId + '@gudong-ci.invalid';
+      const credential = await auth.createUserWithEmailAndPassword(email, password);
+      const uid = String(credential.user.uid);
+      await credential.user.getIdToken(true);
+      GD.Net.setMyId(playerId);
+      const joined = await GD.Net.join({
+        code: roomCode,
+        name: '真人測試' + (index + 1),
+        asMode: 'online',
+        fillBots: false,
+        requireExistingRoom: index > 0
+      });
+      assert.equal(joined.roomId, roomCode, 'Net.join must return the real Firestore room');
+      assert.ok(joined.players.some(player => player.id === playerId && player.authUid === uid),
+        'each distinct Firebase Auth user must own its joined human seat');
+      identities.push({ playerId, uid, email });
+    }
+
+    assert.equal(new Set(identities.map(item => item.uid)).size, 8,
+      'eight seats must have eight distinct Firebase Auth UIDs');
+
+    // Restore the original host account and re-enter through Net so the actual
+    // online client state and Firestore snapshot are aligned before starting.
+    const host = identities[0];
+    await signInSeat(auth, host, password);
+    const room = await GD.Net.join({
+      code: roomCode,
+      name: '真人測試1',
+      asMode: 'online',
+      fillBots: false,
+      requireExistingRoom: true
+    });
+    assert.equal(room.players.length, 8);
+    assert.ok(room.players.every(player => !player.isBot), 'room must contain eight human seats and zero bots');
+    assert.equal(new Set(room.players.map(player => player.authUid)).size, 8);
+
+    const roomRef = GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId);
+    const roomSnap = await roomRef.get();
+    assert.ok(roomSnap.exists, 'Net.join must have persisted the room in Firestore Emulator');
+    const publicRoom = roomSnap.data();
+    const playerIds = identities.map(item => item.playerId);
+    assert.deepEqual(publicRoom.playerIds, playerIds);
+    assert.equal(publicRoom.playerAuth.length, 8);
+    assert.equal(publicRoom.lobbyPlayers.length, 8);
+
+    // Seed the same trusted Root/seat/UID shape that the Worker owns in production.
+    // Admin access is used only for test fixtures; all room/game writes below go
+    // through the real Net client under the configured Firestore Rules.
+    const bindings = Object.fromEntries(identities.map(item => [item.playerId, item.uid]));
+    const permit = {
+      schema: 1,
+      roomId: roomCode,
+      hostUid: host.uid,
+      hostPlayerId: host.playerId,
+      expiresAt: Timestamp.fromMillis(Date.now() + 5 * 60 * 1000),
+      playerIds: publicRoom.playerIds,
+      playerAuth: publicRoom.playerAuth,
+      lobbyPlayers: publicRoom.lobbyPlayers
+    };
+    await env.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      await setDoc(doc(adminDb, 'GudongRoomSecurity', roomDocId), {
+        schema: 2,
+        roomId: roomCode,
+        generation,
+        hostUid: host.uid,
+        hostPlayerId: host.playerId,
+        activeSeats: 8,
+        pendingSeats: 0,
+        activePlayerIds: playerIds,
+        activeBindings: bindings,
+        activeUids: identities.map(item => item.uid),
+        startPermit: permit
+      });
+      for (const identity of identities) {
+        const seat = {
+          roomId: roomCode,
+          playerId: identity.playerId,
+          authUid: identity.uid,
+          generation,
+          schema: 2,
+          active: true
+        };
+        await setDoc(doc(adminDb, 'GudongRoomSecurity', roomDocId,
+          'generations', generation, 'seats', identity.playerId), seat);
+        await setDoc(doc(adminDb, 'GudongRoomSecurity', roomDocId,
+          'generations', generation, 'uids', identity.uid), {
+          ...seat,
+          playerId: identity.playerId
+        });
+      }
+    });
+
+    await signInSeat(auth, host, password);
+    const started = await GD.Net.act(draft => GD.Engine.start(draft));
+    assert.equal(started, true, 'Net transaction must start the eight-human Firestore room');
+    assert.equal(GD.Net.room().status, 'playing');
+    // The Worker start permit is intentionally expired after the initial start.
+    // R1 -> R2 is a trusted sealed-round advance, not a second game start.
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .set({ startPermit: { ...permit, expiresAt: Timestamp.fromMillis(Date.now() - 60000) } }, { merge: true });
+    });
+
+    // The test provisions the trusted Root/Seat/UID fixture with Rules disabled,
+    // just as the Worker does in production. Load the production RoomSecurity
+    // module only after the eight fixture joins and game start, so this
+    // Firestore Emulator test does not send emulator ID tokens to the deployed
+    // Cloudflare Worker (which correctly rejects non-production Firebase tokens).
+    // Subsequent signInSeat calls execute the real afterJoin verification.
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .set({ gameId: String(GD.Net.room().gameId || '') }, { merge: true });
+    });
+    // Preserve the underlying Net join before RoomSecurity wraps it. This Emulator-only
+    // integration uses seeded trusted Root/Seat/UID fixtures and intentionally has no
+    // production Worker URL; use the underlying Firestore join only to reattach the
+    // coordinator subscription, while all seat verification still runs via afterJoin.
+    const joinForEmulatorSubscription = GD.Net.join.bind(GD.Net);
+    GD.CONFIG.ROOM_AUTH_URL = '';
+    require('../js/room-security.js');
+
+    // Reproduce the formal same-UID/multiple-tab observer case through the real
+    // Net join/write path. Two distinct per-tab IDs must collapse to one public
+    // presence row for the same authenticated UID.
+    const observerEmail = 'ci-same-uid-observer@gudong-ci.invalid';
+    const observerCredential = await auth.createUserWithEmailAndPassword(observerEmail, password);
+    const observerUid = String(observerCredential.user.uid);
+    await observerCredential.user.getIdToken(true);
+    for (const observerId of ['obs_ci_same_uid_tab_a', 'obs_ci_same_uid_tab_b']) {
+      GD.Net.setMyId(observerId);
+      await joinForEmulatorSubscription({
+        code: roomCode, name: '同 UID 觀戰者', asMode: 'online',
+        spectatorOnly: true, fillBots: false, requireExistingRoom: true
+      });
+    }
+    const sameUidPresenceSnapshot = await roomRef.get();
+    const sameUidPresence = (sameUidPresenceSnapshot.data().spectators || [])
+      .filter(item => String(item && item.uid || '') === observerUid);
+    assert.equal(sameUidPresence.length, 1,
+      'two observer tabs authenticated as the same UID must persist only one public spectator row');
+    assert.equal(sameUidPresence[0].id, 'obs_ci_same_uid_tab_b',
+      'the latest active observer tab must own the canonical presence row');
+
+    for (const identity of identities) {
+      await signInSeat(auth, identity, password);
+    }
+
+    for (let round = 1; round <= 3; round++) {
+      let safety = 0;
+      while (GD.Net.room().status === 'playing') {
+        assert.ok(++safety <= 8, 'inspection/action loop must terminate');
+        const current = GD.Net.room();
+        const playerId = current.currentTurnPlayerId;
+        const currentRound = GD.U.curRound(current);
+        const player = GD.U.byId(current, playerId);
+        const quota = GD.Rules.inspectQuota(player);
+        const actingIdentity = identities.find(identity => identity.playerId === playerId);
+        await signInSeat(auth, actingIdentity, password);
+        const committed = await GD.Net.act(draft => {
+          const rd = GD.U.curRound(draft);
+          const log = GD.Engine.log(draft, playerId);
+          for (const beast of rd.beasts) {
+            if (log.inspect.length >= quota) break;
+            assert.ok(GD.Engine.inspect(draft, playerId, beast.name),
+              'Net/Firestore human inspection must resolve');
+          }
+          log.step = 'c';
+          const next = draft.players.find(candidate => !rd.passOrder.includes(candidate.id));
+          return GD.Engine.pass(draft, playerId, next && next.id);
+        });
+        assert.equal(committed, true, 'inspection and turn handoff must commit through Net');
+        assert.equal(Number(GD.U.curRound(GD.Net.room()).roundNum), round);
+      }
+
+      const roundState = GD.U.curRound(GD.Net.room());
+      assert.equal(GD.Net.room().status, 'discussion');
+      assert.equal(roundState.speechOrder.length, 8);
+      for (const playerId of [...roundState.speechOrder]) {
+        const speakerIdentity = identities.find(identity => identity.playerId === playerId);
+        await signInSeat(auth, speakerIdentity, password);
+        const spoken = await GD.Net.act(draft => GD.Engine.speak(draft, playerId, {
+          text: 'Firebase Emulator 真人完整一局：公開查驗觀察與推論。',
+          source: 'human'
+        }));
+        assert.equal(spoken, true, 'human speech must commit through Net/Firestore');
+      }
+
+      assert.equal(GD.Net.room().status, 'voting');
+      const beasts = GD.U.curRound(GD.Net.room()).beasts;
+      for (const player of GD.Net.room().players) {
+        const voterIdentity = identities.find(identity => identity.playerId === player.id);
+        await signInSeat(auth, voterIdentity, password);
+        const restoreState = await GD.Net.restoreOwnVoteReceipt(GD.Net.room(), 'beast', true);
+        assert.ok(['none', 'submitted'].includes(restoreState),
+          'each human voter must finish own-receipt recovery before submitting; state=' + restoreState);
+        const voted = await GD.Net.submitVote({
+          [beasts[0].name]: 1
+        });
+        assert.equal(voted && voted.ok, true,
+          'each human beast ballot must use the production private receipt + commitment pipeline; result=' + JSON.stringify(voted));
+        assert.equal(voted.serverConfirmed, true,
+          'each human beast ballot must receive server confirmation');
+      }
+      // The coordinator is a separate live client in production. This test
+      // reuses one Net instance while switching Auth UIDs, so explicitly return
+      // to the trusted host and run the same production settlement retry.
+      await signInSeat(auth, host, password);
+      // The harness switches eight UIDs through one Auth/Net instance, unlike
+      // production where the coordinator remains a separate authenticated client.
+      // Re-enter as the host so Net.join reattaches the coordinator-only marker
+      // subscription; the production listener must publish aggregate progress
+      // from the eight real commitment documents before settlement is retried.
+      const coordinatorRoom = await joinForEmulatorSubscription({
+        code: roomCode,
+        name: '真人測試1',
+        asMode: 'online',
+        fillBots: false,
+        requireExistingRoom: true
+      });
+      assert.equal(coordinatorRoom.roomId, roomCode,
+        'host reconnect must restore the production coordinator room subscription');
+      let publishedProgress = null;
+      for (let attempt = 0; attempt < 60; attempt++) {
+        const latest = GD.Net.room();
+        const progress = latest && latest.voteProgress;
+        if (progress && progress.phase === 'beast' &&
+            Number(progress.roundNum) === round &&
+            Number(progress.submittedCount) === 8 &&
+            Number(progress.totalCount) === 8 &&
+            Number(progress.pendingCount) === 0) {
+          publishedProgress = progress;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      assert.ok(publishedProgress,
+        'coordinator subscription must publish eight committed human ballots before settlement; progress=' +
+        JSON.stringify(GD.Net.room() && GD.Net.room().voteProgress || null));
+      const roundRetry = await GD.Net.retryVoteSettlement('beast');
+      if (!roundRetry || !roundRetry.ok) {
+        // Failure-only diagnostics use the Emulator's rules-disabled fixture
+        // context for observation only. They never write or substitute votes.
+        let diagnostic = {
+          phase: 'beast', round, retryResult: roundRetry,
+          localStatus: GD.Net.room().status,
+          localGameId: GD.Net.room().gameId || '',
+          localRoomId: GD.Net.room().roomId || '',
+          localCurrentRoundIdx: GD.Net.room().currentRoundIdx,
+          localRoundNum: (GD.U.curRound(GD.Net.room()) || {}).roundNum,
+          localVoteProgress: GD.Net.room().voteProgress || null,
+          localCoordinator: GD.RoomSecurity.isCoordinator(GD.Net.room()),
+          localAuthority: GD.RoomSecurity.hasAuthority(GD.Net.room()),
+          authUid: String(auth.currentUser && auth.currentUser.uid || ''),
+          netPlayerId: String(GD.Net.myId || ''),
+          hostId: GD.Net.room().hostId || ''
+        };
+        await env.withSecurityRulesDisabled(async context => {
+          const adminDb = context.firestore();
+          const [rootSnap, roomStateSnap, receiptSnap, markerSnap] = await Promise.all([
+            adminDb.doc('GudongRoomSecurity/' + roomDocId).get(),
+            adminDb.doc('GudongOnlineGame/' + roomDocId).get(),
+            adminDb.collection('GudongOnlineGame').doc(roomDocId)
+              .collection('roundVoteReceipts').doc(String(GD.Net.room().gameId) + '_r' + round)
+              .collection('players').get(),
+            adminDb.collection('GudongOnlineGame').doc(roomDocId)
+              .collection('roundVoteCommitments').doc(String(GD.Net.room().gameId) + '_r' + round)
+              .collection('players').get()
+          ]);
+          const root = rootSnap.exists ? rootSnap.data() || {} : {};
+          const persisted = roomStateSnap.exists ? roomStateSnap.data() || {} : {};
+          const current = GD.U.curRound(GD.Net.room()) || {};
+          const identity = identities.find(item => item.playerId === String(GD.Net.myId)) || null;
+          const seat = (GD.Net.room().players || []).find(item => String(item.id) === String(GD.Net.myId)) || null;
+          const summarizeRows = snapshot => snapshot.docs.map(item => {
+            const row = item.data() || {};
+            return {
+              id: item.id, playerId: row.playerId || '', receiptId: row.receiptId || '',
+              authUid: row.authUid || '', roomId: row.roomId || '', gameId: row.gameId || '',
+              roundNum: row.roundNum, schema: row.schema,
+              submittedAt: row.submittedAt || null,
+              totalSpent: Object.prototype.hasOwnProperty.call(row, 'totalSpent') ? row.totalSpent : undefined
+            };
+          });
+          diagnostic = {
+            ...diagnostic,
+            localStatus: GD.Net.room().status,
+            localPhase: GD.Net.room().phase || '', localGameId: GD.Net.room().gameId || '',
+            localRoomId: GD.Net.room().roomId || '', localCurrentRoundIdx: GD.Net.room().currentRoundIdx,
+            localVoteProgress: GD.Net.room().voteProgress || null,
+            localVoteSealRound: GD.Net.room().voteSealRound || 0,
+            localCoordinator: GD.RoomSecurity.isCoordinator(GD.Net.room()),
+            localAuthority: GD.RoomSecurity.hasAuthority(GD.Net.room()),
+            authUid: String(auth.currentUser && auth.currentUser.uid || ''),
+            netPlayerId: String(GD.Net.myId || ''),
+            seatId: seat && seat.id || '', seatAuthUid: seat && seat.authUid || '',
+            hostId: GD.Net.room().hostId || '',
+            expectedIdentityUid: identity && identity.uid || '',
+            retryResult: roundRetry,
+            root: {
+              exists: rootSnap.exists, schema: root.schema, roomId: root.roomId,
+              hostUid: root.hostUid, hostPlayerId: root.hostPlayerId, gameId: root.gameId,
+              generation: root.generation, forcedClosed: root.forcedClosed === true,
+              activeSeats: root.activeSeats, pendingSeats: root.pendingSeats,
+              activePlayerIds: root.activePlayerIds || [], activeBindings: root.activeBindings || {}
+            },
+            persistedRoom: {
+              exists: roomStateSnap.exists, roomId: persisted.roomId, gameId: persisted.gameId,
+              status: persisted.status, hostId: persisted.hostId,
+              currentRoundIdx: persisted.currentRoundIdx, voteProgress: persisted.voteProgress || null,
+              voteSealRound: persisted.voteSealRound || 0, forcedClosed: persisted.forcedClosed === true,
+              playerIds: persisted.playerIds || []
+            },
+            localRound: {
+              roundNum: current.roundNum, votesCount: Object.keys(current.votes || {}).length,
+              voteResultsPresent: !!current.voteResults,
+              votePhaseAudit: current.votePhaseAudit || null
+            },
+            receipts: summarizeRows(receiptSnap),
+            commitments: summarizeRows(markerSnap)
+          };
+        });
+        console.error('[full-game] trusted beast settlement diagnostic', JSON.stringify(diagnostic));
+      }
+      assert.equal(roundRetry && roundRetry.ok, true,
+        'trusted coordinator must seal and finalize the eight immutable round receipts; result=' + JSON.stringify(roundRetry));
+
+      // retryVoteSettlement reports that the trusted seal/finalize pipeline was
+      // queued; its Firestore transaction and room subscription complete
+      // asynchronously. Wait for the persisted result and then for Net to
+      // observe that same settled round before asserting or advancing.
+      let persistedSettledRound = null;
+      let observedSettledRound = null;
+      const settlementDeadline = Date.now() + 20000;
+      while (Date.now() < settlementDeadline) {
+        const snapshot = await roomRef.get();
+        const persistedRoom = snapshot.exists ? decodeEmulatorRoom(snapshot.data() || {}) : {};
+        // A trusted finalizer can finish the round before this test's polling
+        // continuation resumes. Engine.advance appends the next round and moves
+        // currentRoundIdx, so looking only at rounds[currentRoundIdx] loses the
+        // just-settled round and falsely reports a missing result.
+        const persistedRound = Array.isArray(persistedRoom.rounds)
+          ? persistedRoom.rounds.find(item => Number(item && item.roundNum) === Number(round))
+          : null;
+        if (persistedRound && persistedRound.voteResults &&
+            persistedRound.votePhaseAudit && persistedRound.votePhaseAudit.status === 'tallied' &&
+            Object.keys(persistedRound.votes || {}).length === 8) {
+          persistedSettledRound = persistedRound;
+          const latestRoom = GD.Net.room();
+          const latestRound = latestRoom && Array.isArray(latestRoom.rounds)
+            ? latestRoom.rounds.find(item => Number(item && item.roundNum) === Number(round))
+            : null;
+          if (latestRound && latestRound.voteResults &&
+              latestRound.votePhaseAudit && latestRound.votePhaseAudit.status === 'tallied' &&
+              Object.keys(latestRound.votes || {}).length === 8) {
+            observedSettledRound = latestRound;
+            break;
+          }
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      if (!persistedSettledRound) {
+        const failureSnapshot = await roomRef.get();
+        const failureRoom = failureSnapshot.exists ? decodeEmulatorRoom(failureSnapshot.data() || {}) : {};
+        const failureRootSnapshot = await GD.Net.firestore().collection('GudongRoomSecurity').doc(roomDocId).get();
+        const failureRoot = failureRootSnapshot.exists ? failureRootSnapshot.data() || {} : {};
+        let failureMarkers = null;
+        let failureReceipts = null;
+        // Collection listing is intentionally restricted by production Rules.
+        // Use the Emulator's rules-disabled fixture context for read-only
+        // diagnostics only; this context never writes or submits ballots.
+        let ownUidRecord = null;
+        let ownSeatRecord = null;
+        let trustedRoundSeal = null;
+        await env.withSecurityRulesDisabled(async context => {
+          const diagnosticDb = context.firestore();
+          const roundKey = String(failureRoom.gameId || '') + '_r' + String(round);
+          const uid = String(auth.currentUser && auth.currentUser.uid || '');
+          const playerId = String(GD.Net.myId || '');
+          const [markerSnapshot, receiptSnapshot, uidSnapshot, seatSnapshot, sealSnapshot] = await Promise.all([
+            diagnosticDb.collection('GudongOnlineGame').doc(roomDocId)
+              .collection('roundVoteCommitments').doc(roundKey).collection('players').get(),
+            diagnosticDb.collection('GudongOnlineGame').doc(roomDocId)
+              .collection('roundVoteReceipts').doc(roundKey).collection('players').get(),
+            diagnosticDb.collection('GudongRoomSecurity').doc(roomDocId)
+              .collection('generations').doc(String(failureRoot.generation || '')).collection('uids').doc(uid).get(),
+            diagnosticDb.collection('GudongRoomSecurity').doc(roomDocId)
+              .collection('generations').doc(String(failureRoot.generation || '')).collection('seats').doc(playerId).get(),
+            diagnosticDb.collection('GudongRoomSecurity').doc(roomDocId)
+              .collection('roundSeals').doc(roundKey).get()
+          ]);
+          failureMarkers = markerSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+          failureReceipts = receiptSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+          ownUidRecord = uidSnapshot.exists ? uidSnapshot.data() : null;
+          ownSeatRecord = seatSnapshot.exists ? seatSnapshot.data() : null;
+          trustedRoundSeal = sealSnapshot.exists ? sealSnapshot.data() : null;
+        });
+        console.error('[full-game] beast seal persisted-state diagnostic', JSON.stringify({
+          round, retryResult: roundRetry, authUid: String(auth.currentUser && auth.currentUser.uid || ''),
+          netPlayerId: String(GD.Net.myId || ''),
+          localCoordinator: GD.RoomSecurity.isCoordinator(GD.Net.room()),
+          localAuthority: GD.RoomSecurity.hasAuthority(GD.Net.room()),
+          root: {
+            exists: failureRootSnapshot.exists, schema: failureRoot.schema, roomId: failureRoot.roomId,
+            gameId: failureRoot.gameId, generation: failureRoot.generation,
+            hostUid: failureRoot.hostUid, hostPlayerId: failureRoot.hostPlayerId,
+            activePlayerIds: failureRoot.activePlayerIds || [], activeBindings: failureRoot.activeBindings || {}
+          },
+          persistedRoom: {
+            exists: failureSnapshot.exists, roomId: failureRoom.roomId, gameId: failureRoom.gameId,
+            status: failureRoom.status, hostId: failureRoom.hostId,
+            currentRoundIdx: failureRoom.currentRoundIdx, voteSealRound: failureRoom.voteSealRound,
+            voteProgress: failureRoom.voteProgress || null
+          },
+          persistedRound: Array.isArray(failureRoom.rounds)
+            ? failureRoom.rounds.find(item => Number(item && item.roundNum) === Number(round)) || null
+            : null,
+          persistedRoundKeys: Array.isArray(failureRoom.rounds)
+            ? failureRoom.rounds.map(item => Number(item && item.roundNum) || null) : null,
+          localRound: GD.U.curRound(GD.Net.room()),
+          commitmentMarkers: failureMarkers,
+          receipts: failureReceipts,
+          ownUidRecord,
+          ownSeatRecord,
+          trustedRoundSeal
+        }));
+      }
+      assert.ok(persistedSettledRound,
+        'trusted seal pipeline must persist the eight-ballot beast result; persisted=' +
+        JSON.stringify(persistedSettledRound));
+      assert.ok(observedSettledRound,
+        'Net subscription must observe the persisted eight-ballot beast result before advancing');
+      const settledRound = observedSettledRound;
+      assert.equal(Object.keys(settledRound.votes).length, 8);
+      assert.equal(settledRound.votePhaseAudit.status, 'tallied');
+      // Verify the immutable trusted seal itself, not only the public phase marker.
+      let trustedBeastSeal = null;
+      await env.withSecurityRulesDisabled(async context => {
+        const gameKey = String(GD.Net.room().gameId || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const sealSnapshot = await context.firestore()
+          .doc('GudongRoomSecurity/' + roomDocId + '/roundSeals/' + gameKey + '_r' + round).get();
+        trustedBeastSeal = sealSnapshot.exists ? sealSnapshot.data() : null;
+      });
+      assert.ok(trustedBeastSeal, 'each beast round must have an immutable trusted round seal');
+      assert.equal(trustedBeastSeal.gameId, GD.Net.room().gameId);
+      assert.equal(Number(trustedBeastSeal.roundNum), round);
+      assert.equal(trustedBeastSeal.sealedBy, host.uid);
+      const advanceDeadline = Date.now() + 12000;
+      while (Date.now() < advanceDeadline) {
+        const latest = GD.Net.room();
+        const latestRound = latest && GD.U.curRound(latest);
+        const latestRoundNum = Number(latestRound && latestRound.roundNum) || 0;
+        if ((round < 3 && latest && latest.status === 'playing' && latestRoundNum === round + 1) ||
+            (round === 3 && latest && latest.status === 'person_voting')) break;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      const activeRound = GD.U.curRound(GD.Net.room());
+      const activeRoundNum = Number(activeRound && activeRound.roundNum) || 0;
+      if (round < 3) {
+        assert.equal(GD.Net.room().status, 'playing',
+          'a sealed/tallied round must automatically enter the next playing phase without a host click');
+        assert.equal(activeRoundNum, round + 1,
+          'automatic progression must advance exactly one round');
+        assert.equal(GD.Net.room().currentRoundIdx, round,
+          'automatic progression must not skip or repeat a round');
+      } else {
+        assert.equal(GD.Net.room().status, 'person_voting',
+          'the final beast round must automatically enter person voting');
+      }
+      if (round < 3) {
+        assert.equal(GD.Net.room().status, 'playing');
+        assert.equal(Number(GD.U.curRound(GD.Net.room()).roundNum), round + 1);
+        assert.equal(GD.Net.room().currentRoundIdx, round);
+      } else {
+        assert.equal(GD.Net.room().status, 'person_voting');
+      }
+    }
+
+    for (let index = 0; index < 8; index++) {
+      const voterIdentity = identities[index];
+      const target = identities[(index + 1) % 8].playerId;
+      await signInSeat(auth, voterIdentity, password);
+      const restoreState = await GD.Net.restoreOwnVoteReceipt(GD.Net.room(), 'person', true);
+      assert.ok(['none', 'submitted'].includes(restoreState),
+        'each final voter must finish own person-receipt recovery before submitting; state=' + restoreState);
+      const submitted = await GD.Net.submitPersonVote(target);
+      assert.equal(submitted && submitted.ok, true,
+        'each final human identification vote must use the production Net receipt/commitment pipeline; result=' + JSON.stringify(submitted));
+      assert.equal(submitted.serverConfirmed, true,
+        'each final human identification vote must receive server confirmation');
+    }
+
+    // The real client finalizes immutable person-vote receipts from the trusted
+    // coordinator account. Re-authenticate the host and request the existing
+    // trusted seal retry rather than bypassing receipts with Engine.personVote.
+    await signInSeat(auth, host, password);
+    const personCoordinatorRoom = await joinForEmulatorSubscription({
+      code: roomCode, name: '真人測試1', asMode: 'online', fillBots: false, requireExistingRoom: true
+    });
+    assert.equal(personCoordinatorRoom.roomId, roomCode,
+      'host reconnect must restore the production person-vote coordinator subscription');
+    let personProgress = null;
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const latest = GD.Net.room();
+      const progress = latest && latest.voteProgress;
+      if (progress && progress.phase === 'person' &&
+          String(progress.gameId || '') === String(latest.gameId || '') &&
+          Number(progress.submittedCount) === 8 && Number(progress.totalCount) === 8 &&
+          Number(progress.pendingCount) === 0) {
+        personProgress = progress;
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(personProgress,
+      'coordinator subscription must publish eight confirmed person ballots before sealing; progress=' +
+      JSON.stringify(GD.Net.room() && GD.Net.room().voteProgress || null));
+    // The coordinator subscription may have sealed and finalized the person
+    // phase while the test was reconnecting the host. Retry only if the room is
+    // still in person_voting; if it is already gameover, the assertions below
+    // independently verify the immutable seal, eight receipts and final state.
+    const beforePersonRetrySnapshot = await roomRef.get();
+    const beforePersonRetryRoom = beforePersonRetrySnapshot.exists
+      ? beforePersonRetrySnapshot.data() || {} : {};
+    const clientStatusBeforePersonRetry = String(GD.Net.room() && GD.Net.room().status || '');
+    console.log('[full-game] person settlement pre-retry state', JSON.stringify({
+      firestoreStatus: String(beforePersonRetryRoom.status || ''),
+      clientStatus: clientStatusBeforePersonRetry,
+      firestoreGameId: String(beforePersonRetryRoom.gameId || ''),
+      clientGameId: String(GD.Net.room() && GD.Net.room().gameId || ''),
+      progress: GD.Net.room() && GD.Net.room().voteProgress || null
+    }));
+    if (beforePersonRetryRoom.status === 'person_voting' && clientStatusBeforePersonRetry === 'person_voting') {
+      const retry = await GD.Net.retryVoteSettlement('person');
+      console.log('[full-game] person settlement retry result', JSON.stringify(retry));
+      assert.equal(retry && retry.ok, true,
+        'trusted host must be able to retry/finalize the eight confirmed person-vote receipts; result=' + JSON.stringify(retry));
+      assert.equal(retry && retry.ok, true,
+        'trusted host must be able to retry/finalize the eight confirmed person-vote receipts');
+    } else {
+      // The Firestore read and Net subscription can straddle the trusted
+      // coordinator's automatic finalization. Do not call the phase-guarded
+      // retry against a client snapshot that has already moved on; instead
+      // wait for the authoritative room document and client subscription to
+      // converge on gameover. A non-final state still fails below.
+      let settledSnapshot = beforePersonRetrySnapshot;
+      const settleDeadline = Date.now() + 20000;
+      while (Date.now() < settleDeadline) {
+        if (settledSnapshot.exists && settledSnapshot.data().status === 'gameover') break;
+        await new Promise(resolve => setTimeout(resolve, 100));
+        settledSnapshot = await roomRef.get();
+      }
+      const settledRoom = settledSnapshot.exists ? settledSnapshot.data() || {} : {};
+      assert.equal(settledRoom.status, 'gameover',
+        'person settlement may already finish, but must never skip directly to another phase; firestore=' +
+        JSON.stringify({ status: settledRoom.status || '', gameId: settledRoom.gameId || '' }));
+      assert.equal(GD.Net.room().status, 'gameover',
+        'Net subscription must observe automatic trusted person settlement before fallback retry; client=' +
+        JSON.stringify({ status: GD.Net.room().status || '', gameId: GD.Net.room().gameId || '' }));
+      console.log('[full-game] person settlement already finalized by trusted coordinator');
+    }
+
+    let finalData = null;
+    const finalDeadline = Date.now() + 20000;
+    while (Date.now() < finalDeadline) {
+      const finalSnap = await roomRef.get();
+      if (finalSnap.exists && finalSnap.data().status === 'gameover') {
+        finalData = finalSnap.data();
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(finalData, 'Firestore Emulator must persist the completed human game');
+    assert.equal(GD.Net.room().status, 'gameover',
+      'production Net client must observe the completed human game');
+    assert.ok(GD.Net.room().gameOver, 'final score must be calculated');
+    // Read-only Emulator inspection confirms all eight person receipts and the
+    // trusted person seal. No Admin context writes or substitutes any ballot.
+    let trustedPersonSeal = null;
+    let persistedPersonReceipts = [];
+    await env.withSecurityRulesDisabled(async context => {
+      const diagnosticDb = context.firestore();
+      const gameId = String(GD.Net.room().gameId || '');
+      const [sealSnapshot, receiptSnapshot] = await Promise.all([
+        diagnosticDb.doc('GudongRoomSecurity/' + roomDocId + '/personVoteSeals/' + gameId).get(),
+        diagnosticDb.collection('GudongOnlineGame').doc(roomDocId)
+          .collection('personVoteReceipts').doc(gameId).collection('players').get()
+      ]);
+      trustedPersonSeal = sealSnapshot.exists ? sealSnapshot.data() : null;
+      persistedPersonReceipts = receiptSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    });
+    assert.ok(trustedPersonSeal, 'the eight person votes must be covered by an immutable trusted person seal');
+    assert.equal(trustedPersonSeal.gameId, GD.Net.room().gameId);
+    assert.equal(trustedPersonSeal.sealedBy, host.uid);
+    assert.equal(persistedPersonReceipts.length, 8, 'all eight immutable person receipts must persist');
+    assert.equal(new Set(persistedPersonReceipts.map(receipt => receipt.playerId)).size, 8);
+    assert.ok(persistedPersonReceipts.every(receipt =>
+      receipt.gameId === GD.Net.room().gameId &&
+      identities.some(identity => identity.playerId === receipt.playerId && identity.uid === receipt.authUid)));
+    assert.ok(Number(finalData.rev) > Number(publicRoom.rev || 0));
+
+
+    // Separate Emulator fixture: a new UID has already been approved for a
+    // vacant seat in an active game. The real Net join + RoomSecurity afterJoin
+    // must let that UID sit back in the exact seat under deployed Rules.
+    const approvedRoomCode = '6843';
+    const approvedRoomDocId = 'v9_room_' + approvedRoomCode;
+    const approvedGeneration = generation;
+    const approvedPlayerId = 'p_ci-approved-midgame';
+    const approvedEmail = 'ci-approved-midgame@gudong-ci.invalid';
+    const unapprovedEmail = 'ci-unapproved-midgame@gudong-ci.invalid';
+    const approvedCredential = await auth.createUserWithEmailAndPassword(approvedEmail, password);
+    const approvedUid = String(approvedCredential.user.uid);
+    await approvedCredential.user.getIdToken(true);
+    const unapprovedCredential = await auth.createUserWithEmailAndPassword(unapprovedEmail, password);
+    const unapprovedUid = String(unapprovedCredential.user.uid);
+    await unapprovedCredential.user.getIdToken(true);
+    const approvedRoomRef = GD.Net.firestore().doc('GudongOnlineGame/' + approvedRoomDocId);
+    const approvedRootRef = GD.Net.firestore().doc('GudongRoomSecurity/' + approvedRoomDocId);
+    await env.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      const adminRoomRef = doc(adminDb, 'GudongOnlineGame', approvedRoomDocId);
+      const adminRootRef = doc(adminDb, 'GudongRoomSecurity', approvedRoomDocId);
+      const roomHost = identities[0];
+      const hostSeat = {
+        roomId: approvedRoomCode, playerId: roomHost.playerId, authUid: roomHost.uid,
+        generation: approvedGeneration, schema: 2, active: true
+      };
+      const approvedSeat = {
+        roomId: approvedRoomCode, playerId: approvedPlayerId, authUid: approvedUid,
+        generation: approvedGeneration, schema: 2, active: true
+      };
+      await setDoc(adminRoomRef, {
+        roomId: approvedRoomCode, gameId: 'game_approved_midgame',
+        appVersion: '10.12.4',
+        status: 'discussion', phase: 'discussion', rev: 1,
+        updatedAt: Date.now(), lastActivityAt: Date.now(),
+        hostId: roomHost.playerId, hostAuthUid: roomHost.uid,
+        playerIds: [roomHost.playerId, approvedPlayerId],
+        playerAuth: [
+          { id: roomHost.playerId, uid: roomHost.uid },
+          { id: approvedPlayerId, uid: approvedUid }
+        ],
+        lobbyPlayers: [
+          { id: roomHost.playerId, name: '房主', isBot: false, seatStatus: 'active', seatIndex: 0 },
+          { id: approvedPlayerId, name: '中途接座', isBot: false, seatStatus: 'active', seatIndex: 1 }
+        ],
+        players: [
+          { id: roomHost.playerId, name: '房主', authUid: roomHost.uid, isBot: false, seatStatus: 'active', seatIndex: 0 },
+          { id: approvedPlayerId, name: '中途接座', authUid: approvedUid, isBot: false, seatStatus: 'active', seatIndex: 1 }
+        ],
+        spectators: []
+      });
+      await setDoc(adminRootRef, {
+        schema: 2, roomId: approvedRoomCode, gameId: 'game_approved_midgame',
+        generation: approvedGeneration, hostUid: roomHost.uid, hostPlayerId: roomHost.playerId,
+        activeSeats: 2, pendingSeats: 0,
+        activePlayerIds: [roomHost.playerId, approvedPlayerId],
+        activeBindings: { [roomHost.playerId]: roomHost.uid, [approvedPlayerId]: approvedUid }
+      });
+      for (const [playerId, uid, seat] of [
+        [roomHost.playerId, roomHost.uid, hostSeat],
+        [approvedPlayerId, approvedUid, approvedSeat]
+      ]) {
+        await setDoc(doc(adminDb, 'GudongRoomSecurity', approvedRoomDocId,
+          'generations', approvedGeneration, 'seats', playerId), seat);
+        await setDoc(doc(adminDb, 'GudongRoomSecurity', approvedRoomDocId,
+          'generations', approvedGeneration, 'uids', uid), { ...seat, playerId });
+      }
+    });
+
+    await GD.Net.leave(true, true);
+    GD.Net.setMyId(approvedPlayerId);
+    await auth.signInWithEmailAndPassword(approvedEmail, password);
+    await auth.currentUser.getIdToken(true);
+    const approvedJoined = await joinForEmulatorSubscription({
+      code: approvedRoomCode, name: '中途接座', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    assert.ok(approvedJoined.players.some(player =>
+      player.id === approvedPlayerId && player.authUid === approvedUid),
+      'approved mid-game UID must sit back in the exact approved seat');
+    assert.equal(await GD.RoomSecurity.afterJoin(approvedJoined), true,
+      'approved mid-game UID must pass the real server-read Seat/UID/Root verification');
+    assert.equal(GD.RoomSecurity.hasAuthority(approvedJoined), true,
+      'approved mid-game UID must hold an active trusted seat binding');
+    const approvedSeatRead = await GD.Net.firestore().doc(
+      'GudongRoomSecurity/' + approvedRoomDocId + '/generations/' +
+      approvedGeneration + '/seats/' + approvedPlayerId
+    ).get();
+    assert.equal(approvedSeatRead.exists, true,
+      'Firestore Rules must allow the approved UID to read its own active seat');
+    const approvedPersisted = await approvedRoomRef.get();
+    assert.equal((approvedPersisted.data().spectators || []).some(item =>
+      String(item.uid || '') === approvedUid), false,
+      'the approved UID must no longer persist as a spectator after sitting back');
+
+    await auth.signInWithEmailAndPassword(unapprovedEmail, password);
+    await auth.currentUser.getIdToken(true);
+    await assert.rejects(
+      GD.Net.firestore().doc('GudongRoomSecurity/' + approvedRoomDocId +
+        '/generations/' + approvedGeneration + '/seats/' + approvedPlayerId).get(),
+      error => error && error.code === 'permission-denied',
+      'an unapproved UID must not read or impersonate another player seat'
+    );
+    console.log('Firebase Emulator approved mid-game UID seat recovery (approved join + Rules allow; unapproved seat access denied): PASS');
+
+    console.log('Firebase Emulator Net/Firestore human full-game lifecycle (8 distinct Auth UIDs; join → start → inspect → speech → vote → settlement): PASS');
+  } finally {
+    try { await GD.Net.leave(true, true); } catch (_) {}
+    try {
+      const activeApp = app || firebase.apps.find(item => item.name !== '[DEFAULT]');
+      if (activeApp) await activeApp.delete();
+    } catch (_) {}
+    await env.cleanup();
+  }
+}
+
+main().catch(error => {
+  console.error('Firebase Emulator Net/Firestore human full-game lifecycle: FAIL', error);
+  process.exitCode = 1;
+});

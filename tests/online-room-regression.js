@@ -64,7 +64,73 @@ assert(refresh.indexOf('watchOwnBinding(room)') > refresh.indexOf('registerOwnSe
 assert(refresh.indexOf('watchActiveSeals(room)') > refresh.indexOf('watchOwnBinding(room)'),
   'refresh must attach/prune seal listener after local binding validation');
 
-// A closed cloud room must never be presented as a local Solo fallback.
+// Seat identity and host succession are separate, type-safe capabilities.
+const seatIdentityHelpers = body(board, '  function normalizedSeatIndex(player) {', '  function isVerifiedActiveHumanSeat(player) {');
+const seatIdentity = vm.runInNewContext('(function(){' + seatIdentityHelpers + 'return { normalizedSeatIndex, isOccupiedHumanSeat };})()');
+assert.strictEqual(seatIdentity.normalizedSeatIndex({ seatIndex: '3' }), 3);
+assert.strictEqual(seatIdentity.isOccupiedHumanSeat({ id: 'p_a', seatIndex: '3', seatStatus: 'active' }), true);
+assert.strictEqual(seatIdentity.isOccupiedHumanSeat({ id: 'p_a', seatIndex: 3, seatStatus: 'vacant' }), false);
+assert.strictEqual(seatIdentity.isOccupiedHumanSeat({ id: 'bot_a', seatIndex: 3, isBot: true }), false);
+assert(board.includes('isVerifiedActiveHumanSeat(me) && !isTrustedCoordinator'));
+const ovalRenderer = body(board, '  function renderOval(room, me, rd) {', '  function renderColors');
+assert(!ovalRenderer.includes("String(room.hostId || '') === String(p.id || '') ? ' 👑' : ''"),
+  'human oval renderer must not receive the MUSE-only host badge');
+const museSeatRenderer = body(board, '  function renderMuseTerminal(room, me, rd) {', '  function renderIntel');
+assert(museSeatRenderer.includes("String(room.hostId || '') === String(player.id || '') ? ' <em class=\"muse-host-badge\" title=\"房主\">👑</em>' : ''"),
+  'MUSE seat list must show the host badge without changing the human renderer');
+assert(board.includes("seatStatus === 'vacant' && !isPlayer"));
+assert(board.includes("closest('.gd-seat-request-btn')") && board.includes('handleSeatRequest(request.getAttribute'));
+assert(board.includes("closest('.gd-seat-approve-btn')") && board.includes('handleSeatReview(!!approve'));
+const claimFlow = body(security, '  async function submitAuthorityTransferRequest(room)', '  async function rejectAuthorityTransferRequest(room)');
+const staleBranchStart = claimFlow.indexOf('if (trustedHostUid === uid || staleEnough)');
+const staleBranchEnd = claimFlow.indexOf('return true;', staleBranchStart);
+const staleClaim = claimFlow.slice(staleBranchStart, staleBranchEnd);
+assert(staleClaim.includes("workerRequest('/v1/authority/transfer'") && !staleClaim.includes('Net.act('));
+const acceptFlow = body(security, '  async function acceptAuthorityTransferRequest(room)', '  async function rejectAuthorityTransferRequest(room)');
+assert(acceptFlow.includes("workerRequest('/v1/authority/transfer'") && !acceptFlow.includes('Net.act('));
+const workerTransfer = body(worker, 'async function transferAuthority(', '\nasync function rejectAuthorityTransfer(');
+assert(workerTransfer.includes('staleTakeover') && workerTransfer.includes('HOST_STALE_MS'));
+assert(workerTransfer.includes('patchWrite(env, rootDocPath(code)') && workerTransfer.includes('patchWrite(env, roomDocPath(code)'));
+const seatApproval = body(worker, 'async function approveSeatTakeover(', '\nasync function approveSeatTakeoverWithRetry(');
+const compactSeatApproval = seatApproval.replace(/\s+/g, '');
+assert(compactSeatApproval.includes('room.spectators=removeSpectatorPresenceForUid(') &&
+  compactSeatApproval.includes('constwrites=[patchWrite(env,roomDocPath(code)') &&
+  compactSeatApproval.includes('patchWrite(env,rootDocPath(code),') &&
+  compactSeatApproval.includes('awaitfirestoreCommit(env,token,writes)'),
+  'approval must atomically persist Room + Root + Seat/UID bindings and remove all observer sessions for the applicant UID');
+const approvedPromotion = body(security, "  let observerPromotionKey = '';", "  // Read-only, runs once after /v1/seat/activate");
+assert(approvedPromotion.includes("workerRequest('/v1/seat/ensure'") &&
+  approvedPromotion.includes('Security.activateOwnSeat') &&
+  approvedPromotion.includes('Security.afterJoin') &&
+  approvedPromotion.includes('reservation.active !== true'),
+  'approved observer must pass Worker ensure + activate before its session is promoted');
+const hostReconcile = body(security, '  async function reconcileJoinedHostAuthority(room)', '\n  const HOST_TRANSFER_REQUEST_TTL_MS');
+assert(hostReconcile.includes('rootData.hostPlayerId') &&
+  hostReconcile.includes('rootData.hostUid') &&
+  hostReconcile.includes('rootData.activeBindings') &&
+  hostReconcile.includes('draft.hostId = trustedHostId') &&
+  hostReconcile.includes('draft.hostAuthUid = trustedHostUid'),
+  'public host marker must be repaired from the active trusted Root binding, never from a client claim');
+const hostJoinOrder = security.indexOf('await reconcileJoinedHostAuthority(Net.room() || joined)');
+assert(hostJoinOrder >= 0 && hostJoinOrder < security.indexOf('await Security.afterJoin(Net.room() || joined)'),
+  'trusted host marker reconciliation must complete before post-join authority is published');
+const autoAdvanceSource = body(net, '  function maybeAdvanceSettledRound(target) {', '\n  function syncRoundVoteSubscription(');
+assert(autoAdvanceSource.includes('GD.RoomSecurity.hasAuthority(target)') &&
+  autoAdvanceSource.includes('GD.RoomSecurity.hasBeastSeal(latest, expectedRoundNum)') &&
+  autoAdvanceSource.includes('Number(draft.currentRoundIdx) !== Number(latest.currentRoundIdx)') &&
+  autoAdvanceSource.includes('return Engine.advance(draft)'),
+  'automatic progression must require an active trusted seat, a sealed/tallied round and an exact round guard');
+assert(net.includes('Engine.advance(draft)') && net.includes('retryVoteSettlement(phase)'),
+  'automatic progression must coexist with the existing manual recovery control');
+const ownSeatFallback = body(security, '  function hasOwnPublicHumanSeat(', '\n  async function waitForFirebaseUser(');
+assert(security.includes("'賽局已開始，新帳號尚未取得房主批准的座位授權。'"),
+  'an unapproved mid-game UID must be allowed into read-only spectator mode so it can request an approved vacant seat');
+assert(ownSeatFallback.includes('roomData.playerIds') && ownSeatFallback.includes('bindings.entries()'),
+  'UID-bound playerAuth plus playerIds must block observer fallback even when the player projection is incomplete');
+
+assert(rules.includes('function isTrustedRoundAdvance') && rules.includes('isTrustedRoundAdvance()'));
+
+
 const lobby = body(net, '    async _readLobby() {', '\n  };');
 assert(lobby.includes('cloudRoomDocIds.add(d.id);'),
   'lobby must remember cloud documents even when they are closed');
@@ -313,7 +379,7 @@ assert.match(net, /catch \(error\) \{\s*room = null;\s*throw error;/,
 const joinErrorHandler = body(home, '    } catch (e) {', '    } finally {');
 assert.match(joinErrorHandler, /const raw = String\(e && \(e\.message \|\| e\.code\) \|\| e \|\| '未知錯誤'\)/,
   'the join UI must preserve the original exception message/code before categorizing it');
-assert.match(joinErrorHandler, /MUSE 加入失敗（\$\{category\}）：\$\{raw\}/,
+assert.match(joinErrorHandler, /MUSE \$\{source\}失敗（\$\{category\}）：\$\{raw\}/,
   'the MUSE join error notice must include the original error message');
 assert.match(joinErrorHandler, /UI\.toast\('加入失敗：' \+ raw/,
   'the human join error notice must include the original error message');
@@ -835,6 +901,8 @@ function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
   const readRetrySource = body(net, '  async function readWithRetry(', '\n\n  // A spectator');
   const readWithRetry = vm.runInNewContext('(' + readRetrySource + ')', {
     withTimeout: promise => promise,
+    FirestoreRetry: require('../js/core/firestore-retry.js'),
+    AbortController: undefined,
     isFinalFirestoreError: error => String(error && error.code || '') === 'permission-denied',
     sleep: async () => {},
     console: { warn() {} }
@@ -842,11 +910,15 @@ function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
   let transientReadAttempts = 0;
   const recoveredRoom = await readWithRetry(() => {
     transientReadAttempts += 1;
-    if (transientReadAttempts === 1) throw new Error('timeout');
+    if (transientReadAttempts === 1) {
+      const error = new Error('unavailable');
+      error.code = 'unavailable';
+      throw error;
+    }
     return Promise.resolve({ roomId: '6337' });
   }, 15000, '房間');
   assert.strictEqual(transientReadAttempts, 2,
-    'a transient room-read timeout must retry exactly once');
+    'a transient unavailable room-read error must retry exactly once');
   assert.strictEqual(recoveredRoom.roomId, '6337',
     'a retried room read must keep the originally requested room identity');
   let deniedReadAttempts = 0;

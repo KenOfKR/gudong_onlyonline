@@ -424,7 +424,7 @@ function makeRoomRoot(code, playerId, uid, pendingUntil, generation, reinitializ
     roomDocId: ROOM_PREFIX + code, roomId: code, gameId: '',
     hostPlayerId: playerId, hostUid: uid, heartbeatAt: timestampNow(), lastActivityAt: Date.now(),
     schema: 2, forcedClosed: false,
-    activeSeats: 0, pendingSeats: 1, activePlayerIds: [], activeBindings: {},
+    activeSeats: 0, pendingSeats: 1, activePlayerIds: [], activeBindings: {}, activeUids: [],
     reservationExpiresAt: pendingUntil, reservationUid: uid, reservationPlayerId: playerId
   };
   if (generation) root.generation = generation;
@@ -433,6 +433,11 @@ function makeRoomRoot(code, playerId, uid, pendingUntil, generation, reinitializ
   root.reinitializedFromUpdateTime = reinitializedFromUpdateTime || '';
   return root;
 }
+function activeUidList(bindings) {
+  const source = bindings && typeof bindings === 'object' && !Array.isArray(bindings) ? bindings : {};
+  return Array.from(new Set(Object.values(source).map(value => String(value || '')).filter(Boolean))).sort();
+}
+
 function timestampMs(value) {
   const numeric = Number(value);
   if (Number.isFinite(numeric) && numeric > 0) return numeric;
@@ -492,6 +497,7 @@ async function forceCloseRoom(env, token, code, roomSnap, rootSnap, now = Date.n
     pendingSeats: 0,
     activePlayerIds: [],
     activeBindings: {},
+    activeUids: [],
     reservationExpiresAt: 0,
     reservationUid: '',
     reservationPlayerId: '',
@@ -679,10 +685,10 @@ async function requireProjectConfig(env) {
   if (!env.FIREBASE_SERVICE_ACCOUNT) throw new HttpError(503, 'Worker 尚未設定 FIREBASE_SERVICE_ACCOUNT Secret。');
 }
 
-async function ensureSeat(request, env, uid, body) {
+async function ensureSeat(request, env, uid, body, tokenOverride) {
   const code = validateRoomCode(body.roomCode);
   await requireProjectConfig(env);
-  const token = await getAdminToken(env);
+  const token = tokenOverride || await getAdminToken(env);
   const roomPath = roomDocPath(code);
   const rootPath = rootDocPath(code);
   const roomSnap = await firestoreGet(env, token, roomPath);
@@ -918,6 +924,13 @@ async function ensureSeat(request, env, uid, body) {
       const bindingBefore = root.activeBindings && String(root.activeBindings[playerId] || '') === uid;
       if (wasAlreadyActive && Number(seat.data.pendingUntil || 0) === 0 &&
           Number(mapped.data.pendingUntil || 0) === 0 && activeIdsBefore.map(String).includes(playerId) && bindingBefore) {
+        const activeUids = activeUidList(root.activeBindings);
+        const currentActiveUids = Array.isArray(root.activeUids) ? root.activeUids.map(String).sort() : [];
+        if (JSON.stringify(currentActiveUids) !== JSON.stringify(activeUids)) {
+          await firestoreCommit(env, token, [
+            patchWrite(env, rootPath, { activeUids }, rootSnap.updateTime)
+          ]);
+        }
         return { roomCode: code, playerId: playerId, active: true, reservation: false, isNewRoom: false, alreadyActive: true };
       }
       const wasPending = Number(seat.data.pendingUntil || 0) > now;
@@ -930,7 +943,8 @@ async function ensureSeat(request, env, uid, body) {
           activeSeats: Math.max(0, Number(root.activeSeats || 0)) + (wasAlreadyActive ? 0 : 1),
           pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
           activePlayerIds: activeIds,
-          activeBindings: activeBindings
+          activeBindings: activeBindings,
+          activeUids: activeUidList(activeBindings)
         }, rootSnap.updateTime),
         patchWrite(env, seatDocPath(code, playerId, generation), activeSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid, generation), activeUid, mapped.updateTime)
@@ -954,7 +968,8 @@ async function ensureSeat(request, env, uid, body) {
       await firestoreCommit(env, token, [
         patchWrite(env, rootPath, {
           activeSeats: activeSeats, pendingSeats: pendingSeats,
-          activePlayerIds: activePlayerIds, activeBindings: activeBindings
+          activePlayerIds: activePlayerIds, activeBindings: activeBindings,
+          activeUids: activeUidList(activeBindings)
         }, rootSnap.updateTime),
         patchWrite(env, seatDocPath(code, playerId, generation), pendingSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid, generation), pendingUid, mapped.updateTime)
@@ -978,7 +993,8 @@ async function ensureSeat(request, env, uid, body) {
       await firestoreCommit(env, token, [
         patchWrite(env, rootPath, {
           activeSeats: activeSeats, pendingSeats: pendingSeats,
-          activePlayerIds: activePlayerIds, activeBindings: activeBindings
+          activePlayerIds: activePlayerIds, activeBindings: activeBindings,
+          activeUids: activeUidList(activeBindings)
         }, rootSnap.updateTime),
         patchWrite(env, seatDocPath(code, playerId, generation), pendingSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid, generation), pendingUid, mapped.updateTime)
@@ -996,7 +1012,7 @@ async function ensureSeat(request, env, uid, body) {
     throw new HttpError(409, '這個名稱已在房間內使用。請使用原本登入的帳號，或更換玩家名稱後再加入。');
   }
 
-  if (room.status !== 'waiting') throw new HttpError(409, '賽局已開始，新帳號不能中途加入。');
+  if (room.status !== 'waiting') throw new HttpError(403, '賽局已開始，新帳號尚未取得房主批准的座位授權。', false, 'SEAT_APPROVAL_REQUIRED');
   const seatDocs = await firestoreList(env, token, seatCollectionPath(code, generation), 1000);
   const trustedActiveCount = Array.isArray(root.activePlayerIds)
     ? root.activePlayerIds.length : Number(root.activeSeats || 0);
@@ -1078,6 +1094,7 @@ async function activateSeat(env, token, uid, code) {
       pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
       activePlayerIds: activePlayerIds,
       activeBindings: activeBindings,
+          activeUids: activeUidList(activeBindings),
       lastActivityAt,
       botTakeoverApprovals: Object.fromEntries(Object.entries(root.botTakeoverApprovals || {})
         .filter(([, approval]) => String(approval && approval.humanId || '') !== playerId))
@@ -1142,7 +1159,8 @@ async function deactivateSeat(env, token, uid, code) {
       activeSeats: Math.max(0, Number(root.activeSeats || 0) - (wasActive ? 1 : 0)),
       pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
       activePlayerIds: activePlayerIds,
-      activeBindings: activeBindings
+      activeBindings: activeBindings,
+          activeUids: activeUidList(activeBindings)
     }, rootSnap.updateTime),
     patchWrite(env, seatDocPath(code, playerId, generation), Object.assign({}, seatSnap.data, {
       active: false, pendingUntil: 0, reclaimable: reclaimable,
@@ -1212,7 +1230,8 @@ const seatSnap = await firestoreGet(env, token, seatDocPath(code, targetPlayerId
       activeSeats: Math.max(0, Number(root.activeSeats || 0) - (wasActive ? 1 : 0)),
       pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
       activePlayerIds: activePlayerIds,
-      activeBindings: activeBindings
+      activeBindings: activeBindings,
+          activeUids: activeUidList(activeBindings)
     }, rootSnap.updateTime),
     patchWrite(env, seatDocPath(code, targetPlayerId, generation), Object.assign({}, seatSnap.data, {
       active: false, pendingUntil: 0, reclaimable: reclaimable,
@@ -1444,7 +1463,7 @@ async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
  delete bindings[targetId];
  await firestoreCommit(env,token,[
   patchWrite(env,roomDocPath(code),packRoomPatch(room),ctx.roomSnap.updateTime),
-  patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,activeSeats:Math.max(0,Number(ctx.root.activeSeats||0)-1),activePlayerIds:ids.filter(id=>id!==targetId),activeBindings:bindings},ctx.rootSnap.updateTime),
+  patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,activeSeats:Math.max(0,Number(ctx.root.activeSeats||0)-1),activePlayerIds:ids.filter(id=>id!==targetId),activeBindings:bindings,activeUids:activeUidList(bindings)},ctx.rootSnap.updateTime),
   patchWrite(env,seatDocPath(code,targetId,ctx.generation),Object.assign({},ss.data,{active:false,pendingUntil:0,rejoinAllowed:false,reclaimable:false,revokedByHost:true,vacatedAt:now}),ss.updateTime),
   patchWrite(env,uidDocPath(code,oldUid,ctx.generation),Object.assign({},us.data,{active:false,pendingUntil:0,revokedByHost:true,vacatedAt:now}),us.updateTime)
  ]);
@@ -1514,10 +1533,16 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
   firestoreGet(env,token,uidDocPath(code,applicantUid,ctx.generation)),firestoreGet(env,token,seatDocPath(code,newId,ctx.generation)),
   oldUid?firestoreGet(env,token,seatDocPath(code,oldId,ctx.generation)):Promise.resolve(null),
   oldUid?firestoreGet(env,token,uidDocPath(code,oldUid,ctx.generation)):Promise.resolve(null)]);
+ if(newUid&&(Number(newUid.data.schema)!==2||!generationMatches(newUid.data,ctx.generation)||
+  String(newUid.data.roomId||'')!==code||String(newUid.data.authUid||'')!==applicantUid||
+  String(newUid.data.playerId||'')!==newId))
+  throw new HttpError(409,'申請者既有 UID 綁定與本次座位不一致，拒絕覆寫。',false,'REQUEST_EXPIRED');
  if(newUid&&newUid.data.active===true)
   throw new HttpError(409,'申請者目前仍有有效座位，不能同時取得第二個座位。',false,'REQUEST_EXPIRED');
- if(newSeat&&(newSeat.data.active===true||(String(newSeat.data.authUid||'')&&String(newSeat.data.authUid||'')!==applicantUid)))
-  throw new HttpError(409,'申請者玩家 ID 已由其他有效身分占用。',false,'REQUEST_EXPIRED');
+ if(newSeat&&(Number(newSeat.data.schema)!==2||!generationMatches(newSeat.data,ctx.generation)||
+  String(newSeat.data.roomId||'')!==code||String(newSeat.data.playerId||'')!==newId||
+  String(newSeat.data.authUid||'')!==applicantUid||newSeat.data.active===true))
+  throw new HttpError(409,'申請者玩家 ID 已由其他有效身分占用或綁定資料不一致。',false,'REQUEST_EXPIRED');
  if(oldUid&&(!oldSeat||!oldUidSnap||!generationMatches(oldSeat.data,ctx.generation)||!generationMatches(oldUidSnap.data,ctx.generation)||Number(oldSeat.data.schema)!==2||Number(oldUidSnap.data.schema)!==2||
   String(oldSeat.data.roomId||'')!==code||String(oldSeat.data.playerId||'')!==oldId||String(oldSeat.data.authUid||'')!==oldUid||
   String(oldUidSnap.data.roomId||'')!==code||String(oldUidSnap.data.playerId||'')!==oldId||String(oldUidSnap.data.authUid||'')!==oldUid||
@@ -1529,7 +1554,13 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
  migratePlayerIdInRoom(room,seatId,newId);
  room.playerAuth=(Array.isArray(room.playerAuth)?room.playerAuth:[]).filter(r=>r&&String(r.id||'')!==seatId&&String(r.id||'')!==newId&&String(r.uid||'')!==applicantUid);
  room.playerAuth.push({id:newId,uid:applicantUid});
- ['playerIds','humanPlayerIds'].forEach(k=>{if(Array.isArray(room[k])){room[k]=room[k].map(String).filter(id=>id!==seatId&&id!==newId);room[k].push(newId);}});
+ const publicIds=Array.isArray(room.playerIds)?room.playerIds.map(String):
+  (Array.isArray(room.players)?room.players.filter(Boolean).map(player=>String(player.id||'')).filter(Boolean):[]);
+ room.playerIds=publicIds.filter(id=>id!==seatId&&id!==newId);room.playerIds.push(newId);
+ if(Array.isArray(room.humanPlayerIds)){
+  room.humanPlayerIds=room.humanPlayerIds.map(String).filter(id=>id!==seatId&&id!==newId);
+  room.humanPlayerIds.push(newId);
+ }
  room.spectators=removeSpectatorPresenceForUid(room.spectators,applicantUid,newId,seatId,request.observerId,request.legacyObserverId);
  const requests=Object.assign({},room.seatTakeoverRequests||{});delete requests[seatId];room.seatTakeoverRequests=requests;
  const decisions=Object.assign({},room.seatTakeoverDecisions||{});
@@ -1547,7 +1578,7 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
  const cooldowns=Object.assign({},ctx.root.takeoverCooldowns||{});delete cooldowns[applicantUid];
  const seatData={roomId:code,playerId:newId,authUid:applicantUid,active:true,pendingUntil:0,rejoinAllowed:false,schema:2};if(ctx.generation)seatData.generation=ctx.generation;
  const writes=[patchWrite(env,roomDocPath(code),packRoomPatch(room),ctx.roomSnap.updateTime),
-  patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,activeSeats:Math.max(0,Number(ctx.root.activeSeats||0)+1),activePlayerIds:ids,activeBindings:bindings,takeoverCooldowns:cooldowns},ctx.rootSnap.updateTime)];
+  patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,activeSeats:Math.max(0,Number(ctx.root.activeSeats||0)+1),activePlayerIds:ids,activeBindings:bindings,activeUids:activeUidList(bindings),takeoverCooldowns:cooldowns},ctx.rootSnap.updateTime)];
  if(newSeat)writes.push(patchWrite(env,seatDocPath(code,newId,ctx.generation),seatData,newSeat.updateTime));
  else writes.push(createWrite(env,seatDocPath(code,newId,ctx.generation),seatData));
  if(newUid)writes.push(patchWrite(env,uidDocPath(code,applicantUid,ctx.generation),Object.assign({},seatData),newUid.updateTime));
@@ -1629,55 +1660,59 @@ async function heartbeat(env, token, uid, code) {
 }
 
 async function transferAuthority(env, token, uid, code, newHostPlayerId) {
-  if (!/^p_[A-Za-z0-9_-]{1,100}$/.test(newHostPlayerId)) {
-    throw new HttpError(400, '新房主座位 ID 格式錯誤。');
-  }
-  const [roomSnap, rootSnap] = await Promise.all([
-    firestoreGet(env, token, roomDocPath(code)),
-    firestoreGet(env, token, rootDocPath(code))
-  ]);
+  if (!/^p_[A-Za-z0-9_-]{1,100}$/.test(newHostPlayerId)) throw new HttpError(400, '新房主座位 ID 格式錯誤。');
+  const [roomSnap, rootSnap] = await Promise.all([firestoreGet(env, token, roomDocPath(code)), firestoreGet(env, token, rootDocPath(code))]);
   if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到房間授權。');
-  const room = roomSnap.data || {};
-  const root = rootSnap.data || {};
+  const room = decodeRoomDocument(roomSnap.data || {}), root = rootSnap.data || {};
   const generation = rootGeneration(root);
-  if (String(room.hostId || '') !== newHostPlayerId) {
-    throw new HttpError(409, '公開房主欄位與移交目標不一致。');
-  }
-const targetSeat = await firestoreGet(env, token, seatDocPath(code, newHostPlayerId, generation));
-  if (!targetSeat || !generationMatches(targetSeat.data, generation) ||
-      targetSeat.data.active !== true ||
-      String(targetSeat.data.roomId || '') !== code ||
-      String(targetSeat.data.playerId || '') !== newHostPlayerId) {
+  if (Number(root.schema) !== 2 || String(root.gameId || '') !== String(room.gameId || ''))
+    throw new HttpError(409, '房間與可信授權版本不一致，拒絕移交。', false, 'HOST_AUTHORITY_MISMATCH');
+  const target = (room.players || []).find(p => p && !p.isBot && String(p.id || '') === newHostPlayerId && String(p.seatStatus || 'active') === 'active');
+  if (!target) throw new HttpError(403, '新房主不是目前有效的真人座位。');
+  const targetSeat = await firestoreGet(env, token, seatDocPath(code, newHostPlayerId, generation));
+  if (!targetSeat || !generationMatches(targetSeat.data, generation) || targetSeat.data.active !== true ||
+      String(targetSeat.data.roomId || '') !== code || String(targetSeat.data.playerId || '') !== newHostPlayerId)
     throw new HttpError(403, '新房主沒有有效的人類座位綁定。');
-  }
   const targetUid = String(targetSeat.data.authUid || '');
-  if (!hasRoomPlayerId(room, newHostPlayerId) || !isHumanPlayer(room, newHostPlayerId, targetUid)) {
-    throw new HttpError(403, '移交目標不是房間內的真人座位。');
-  }
+  const publicUid = String(target.authUid || '');
+  if (!targetUid || (publicUid && publicUid !== targetUid) ||
+      !Array.isArray(root.activePlayerIds) || !root.activePlayerIds.map(String).includes(newHostPlayerId) ||
+      !root.activeBindings || String(root.activeBindings[newHostPlayerId] || '') !== targetUid ||
+      !hasRoomPlayerId(room, newHostPlayerId) || !isHumanPlayer(room, newHostPlayerId, targetUid))
+    throw new HttpError(403, '移交目標不是 Root／Room／UID 綁定一致的真人座位。');
   const targetUidSnap = await firestoreGet(env, token, uidDocPath(code, targetUid, generation));
-  if (!targetUidSnap || !generationMatches(targetUidSnap.data, generation) ||
-      targetUidSnap.data.active !== true ||
+  if (!targetUidSnap || !generationMatches(targetUidSnap.data, generation) || targetUidSnap.data.active !== true ||
       String(targetUidSnap.data.playerId || '') !== newHostPlayerId ||
-      String(targetUidSnap.data.authUid || '') !== targetUid ||
-      String(targetUidSnap.data.roomId || '') !== code) {
+      String(targetUidSnap.data.authUid || '') !== targetUid || String(targetUidSnap.data.roomId || '') !== code)
     throw new HttpError(403, '新房主 UID 與座位綁定不一致。');
-  }
   const currentHost = String(root.hostUid || '') === uid;
   const heartbeatMs = Date.parse(root.heartbeatAt || '') || 0;
-  const isStaleTakeover = !currentHost && heartbeatMs > 0 &&
-    Date.now() - heartbeatMs > HOST_STALE_MS && targetUid === uid;
-  if (!currentHost && !isStaleTakeover) {
-    throw new HttpError(403, '只有目前房主或逾時後的有效座位持有人可以移交協調權。');
+  const staleTakeover = !currentHost && heartbeatMs > 0 && Date.now() - heartbeatMs > HOST_STALE_MS &&
+    targetUid === uid && String(room.hostId || '') === String(root.hostPlayerId || '');
+  const pending = room.hostTransferRequest;
+  const pendingFresh = !!(pending && pending.requestId && pending.playerId && pending.authUid &&
+    Number(pending.requestedAt) > 0 && Date.now() - Number(pending.requestedAt) <= 120000 &&
+    Number(pending.requestedAt) <= Date.now() + 30000);
+  const requestedHandoff = currentHost && String(room.hostId || '') === String(root.hostPlayerId || '') &&
+    pendingFresh && String(pending.playerId) === newHostPlayerId && String(pending.authUid) === targetUid;
+  const alreadyPublishedHandoff = currentHost && String(room.hostId || '') === newHostPlayerId;
+  if (!staleTakeover && !requestedHandoff && !alreadyPublishedHandoff)
+    throw new HttpError(403, '只有目前房主或逾時後的有效座位持有人可以接任；一般移交必須先由房主核准。', false, 'HOST_TAKEOVER_NOT_AUTHORIZED');
+  // Public Room and trusted Root change in one Firestore commit; stale claimants never publish first.
+  const now = Date.now();
+  room.hostId = newHostPlayerId; room.hostAuthUid = targetUid;
+  if (pendingFresh && String(pending.playerId) === newHostPlayerId && String(pending.authUid) === targetUid) {
+    room.hostTransferDecision = { requestId: String(pending.requestId), playerId: newHostPlayerId,
+      authUid: targetUid, status: 'approved', updatedAt: now };
+    delete room.hostTransferRequest;
   }
+  room.updatedAt = now; room.rev = Math.max(0, Number(room.rev || 0)) + 1;
   await firestoreCommit(env, token, [
-    patchWrite(env, rootDocPath(code), {
-      hostPlayerId: newHostPlayerId,
-      hostUid: targetUid,
-      gameId: String(room.gameId || ''),
-      heartbeatAt: timestampNow()
-    }, rootSnap.updateTime)
+    patchWrite(env, rootDocPath(code), { hostPlayerId: newHostPlayerId, hostUid: targetUid,
+      gameId: String(room.gameId || ''), heartbeatAt: timestampNow() }, rootSnap.updateTime),
+    patchWrite(env, roomDocPath(code), packRoomPatch(room), roomSnap.updateTime)
   ]);
-  return { roomCode: code, hostPlayerId: newHostPlayerId, transferred: true };
+  return { roomCode: code, hostPlayerId: newHostPlayerId, hostUid: targetUid, transferred: true, atomic: true };
 }
 
 async function rejectAuthorityTransfer(env, token, uid, code, requestId) {
@@ -1823,7 +1858,8 @@ async function approveBotTakeover(env, token, uid, code, botId) {
       activeSeats: Math.max(0, Number(root.activeSeats || 0) - (hadActiveBinding ? 1 : 0)),
       pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (hadPendingReservation ? 1 : 0)),
       activePlayerIds,
-      activeBindings: activeBindingsBefore
+      activeBindings: activeBindingsBefore,
+      activeUids: activeUidList(activeBindingsBefore)
     }, rootSnap.updateTime),
     patchWrite(env, seatDocPath(code, humanId, generation), Object.assign({}, targetSeatSnap.data, {
       active: false, pendingUntil: 0, reclaimable: true, rejoinAllowed: true, reclaimPending: false
@@ -1876,6 +1912,110 @@ async function syncGame(env, token, uid, code, requestedGameId) {
   return { roomCode: code, gameId: gameId, synced: true };
 }
 
+
+function musePublicProjection(room, viewerId) {
+  const players = Array.isArray(room && room.players) ? room.players : [];
+  const viewer = players.find(player => player && String(player.id || '') === String(viewerId || ''));
+  if (!viewer || viewer.isBot === true || String(viewer.seatStatus || 'active') !== 'active') {
+    throw new HttpError(403, 'MUSE 只允許已啟用的本人真人座位讀取投影。', false, 'MUSE_SEAT_NOT_ACTIVE');
+  }
+  const round = Array.isArray(room.rounds) ? room.rounds[Number(room.currentRoundIdx || 0)] : null;
+  const seatOf = id => {
+    const player = players.find(item => item && String(item.id || '') === String(id || ''));
+    return player && Number.isInteger(Number(player.seatIndex)) ? Number(player.seatIndex) + 1 : null;
+  };
+  const seats = Array.from({ length: 8 }, (_, index) => {
+    const player = players.find(item => item && Number(item.seatIndex) === index);
+    if (!player) return { seat:index + 1, name:'', color:'', bot:false, away:false };
+    return {
+      seat:index + 1,
+      name:String(player.name || '').slice(0, 48),
+      color:String(player.color || player.colorName || '').slice(0, 24),
+      bot:player.isBot === true,
+      away:String(player.seatStatus || 'active') === 'away'
+    };
+  });
+  const beasts = (round && Array.isArray(round.beasts) ? round.beasts : []).map(beast => ({
+    name:String(beast && beast.name || '').slice(0, 40)
+  }));
+  const speeches = (round && Array.isArray(round.speeches) ? round.speeches : []).map(speech => ({
+    speakerName:String(speech && (speech.actorNameAtTime || speech.speakerName) || '').slice(0, 48),
+    text:String(speech && (speech.text || speech.content) || '').slice(0, 4000)
+  }));
+  return {
+    roomCode:String(room.roomId || ''),
+    appVersion:String(room.appVersion || ''),
+    status:String(room.status || ''),
+    round:Number(round && round.roundNum || 0),
+    currentTurnSeat:seatOf(room.currentTurnPlayerId),
+    currentSpeakerSeat:seatOf(room.currentSpeakerId),
+    viewerSeat:Number(viewer.seatIndex) + 1,
+    seats, beasts, speeches
+  };
+}
+
+function museR3ServerGate(input, context) {
+  const values = input && typeof input === 'object' ? input : {};
+  const ctx = context && typeof context === 'object' ? context : {};
+  const missing = [];
+  if (!['真', '贗'].includes(String(values.pan1R1 || ''))) missing.push('盤1-R1 真偽');
+  if (!['真', '贗'].includes(String(values.pan1R2 || ''))) missing.push('盤1-R2 真偽');
+  const seatIds = Array.isArray(ctx.seatIds) ? ctx.seatIds.map(String) : [];
+  if (!(String(values.pan2 || '') === '無' ||
+      (seatIds.includes(String(values.pan2 || '')) && String(values.pan2) !== String(ctx.viewerId || '')))) {
+    missing.push('盤2 對象');
+  }
+  if (!String(values.pan3 || '').trim()) missing.push('盤3 查驗記錄');
+  const budget = Number(values.pan4Budget);
+  const available = Number(ctx.availableChips);
+  if (!String(values.pan4Budget == null ? '' : values.pan4Budget).trim() ||
+      !Number.isInteger(budget) || budget < 0 || !Number.isFinite(available) || budget > available) {
+    missing.push('盤4 籌碼預算');
+  }
+  const ballotUsed = Number(ctx.ballotUsed || 0);
+  if (Number.isFinite(budget) && ballotUsed > budget) missing.push('盤4 籌碼預算（低於已配置籌碼）');
+  const beastNames = Array.isArray(ctx.beastNames) ? ctx.beastNames.map(String) : [];
+  if (!String(values.pan4Target || '').trim() || !beastNames.includes(String(values.pan4Target || ''))) {
+    missing.push('盤4 投放目標');
+  }
+  return { ok: missing.length === 0, missing };
+}
+
+async function loadMuseSeatContext(env, token, uid, code, requestedGameId) {
+  const [roomSnap, rootSnap] = await Promise.all([
+    firestoreGet(env, token, roomDocPath(code)), firestoreGet(env, token, rootDocPath(code))
+  ]);
+  if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到 MUSE 房間或可信座位授權。', false, 'MUSE_ROOM_MISSING');
+  const raw = roomSnap.data || {}, root = rootSnap.data || {};
+  assertRoomJoinable(raw, root);
+  if (isRoomIdle(raw, root, Date.now())) throw new HttpError(409, 'MUSE 房間已逾時，請重新整理大廳。', false, 'MUSE_ROOM_IDLE');
+  const room = decodeRoomDocument(raw);
+  const gameId = requireActiveGame(room, root, requestedGameId);
+  const generation = rootGeneration(root);
+  const uidSnap = await firestoreGet(env, token, uidDocPath(code, uid, generation));
+  if (!uidSnap || !generationMatches(uidSnap.data, generation) || uidSnap.data.active !== true ||
+      String(uidSnap.data.authUid || '') !== uid || String(uidSnap.data.roomId || '') !== code) {
+    throw new HttpError(403, 'MUSE 帳號沒有有效的本人座位授權。', false, 'MUSE_UID_NOT_ACTIVE');
+  }
+  const playerId = String(uidSnap.data.playerId || '');
+  const seatSnap = await firestoreGet(env, token, seatDocPath(code, playerId, generation));
+  const player = (room.players || []).find(item => item && String(item.id || '') === playerId);
+  const activeIds = Array.isArray(root.activePlayerIds) ? root.activePlayerIds.map(String) : [];
+  if (!seatSnap || !generationMatches(seatSnap.data, generation) || seatSnap.data.active !== true ||
+      String(seatSnap.data.authUid || '') !== uid || String(seatSnap.data.playerId || '') !== playerId ||
+      !activeIds.includes(playerId) || !root.activeBindings || String(root.activeBindings[playerId] || '') !== uid ||
+      !player || player.isBot === true || String(player.seatStatus || 'active') !== 'active') {
+    throw new HttpError(403, 'MUSE 本人座位未啟用或已撤銷。', false, 'MUSE_SEAT_NOT_ACTIVE');
+  }
+  return { roomSnap, rootSnap, room, root, gameId, generation, playerId };
+}
+
+async function getMuseProjection(env, token, uid, code, requestedGameId) {
+  const ctx = await loadMuseSeatContext(env, token, uid, code, requestedGameId);
+  const projection = musePublicProjection(ctx.room, ctx.playerId);
+  // This release deliberately does not read shared-room private state.
+  return { musePublic: projection, musePrivate: null, confirmed: true, serverReadback: false };
+}
 
 function publicLobbyPlayer(player) {
   return {
@@ -2109,7 +2249,6 @@ async function authorizeRoomStart(env, token, uid, code) {
     roomId: String(code),
     hostUid: String(uid),
     hostPlayerId: String(root.hostPlayerId),
-    roomRev: Math.max(0, Number(room.rev || 0)),
     playerIds: expected.playerIds,
     playerAuth: expected.playerAuth,
     lobbyPlayers: expected.lobbyPlayers,
@@ -2594,6 +2733,8 @@ async function handleRequest(request, env) {
       result = await transferAuthority(env, token, uid, code, String(body.newHostPlayerId || ''));
     } else if (route === '/v1/authority/reject-transfer') {
       result = await rejectAuthorityTransfer(env, token, uid, code, String(body.requestId || ''));
+    } else if (route === '/v1/muse/projection') {
+      result = await getMuseProjection(env, token, uid, code, body.gameId);
     } else if (route === '/v1/authority/sync-game') {
       result = await syncGame(env, token, uid, code, body.gameId);
     } else {
@@ -2673,8 +2814,14 @@ export const __test = Object.freeze({
   releaseSeatWithRetry,
   requestSeatTakeoverWithRetry,
   approveSeatTakeoverWithRetry,
+  ensureSeatWithToken: (env, uid, body) => ensureSeat(null, env, uid, body, 'test-token'),
+  activateSeat,
   rejectSeatTakeoverWithRetry,
-  rejectAuthorityTransfer
+  rejectAuthorityTransfer,
+  musePublicProjection,
+  museR3ServerGate,
+  loadMuseSeatContext,
+  getMuseProjection
 });
 
 export default {

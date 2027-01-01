@@ -96,6 +96,24 @@ service cloud.firestore {
         && authority.get('hostPlayerId', '') == room.get('hostId', '')
         && authority.get('roomId', '') == room.get('roomId', '');
     }
+    // Round settlement only needs to prove that the caller's UID is one of
+    // the eight Worker-owned active Root bindings and that the bound seat remains
+    // in the public roster. Avoid re-reading the UID + Seat documents eight times
+    // alongside the eight immutable ballot markers (Rules expression budget).
+    // Round settlement needs only the caller's Worker-owned active Root
+    // binding and its continued presence in the public roster. This avoids
+    // repeating UID/Seat document checks alongside all eight ballot markers.
+    // The Worker atomically writes this UID document with the Root binding
+    // and public roster. It is the minimal trusted proof needed for round work;
+    // private Seat reads remain protected by isBoundRoomUser elsewhere.
+    function isRootActiveRoundPlayer(authority) {
+      let activeUids = authority.get('activeUids', []);
+      return request.auth != null
+        && activeUids is list
+        && activeUids.size() == 8
+        && activeUids.hasAny([request.auth.uid]);
+    }
+
     function roundSealPath(roomDocId, roundKey) {
       return /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/roundSeals/$(roundKey);
     }
@@ -137,6 +155,18 @@ service cloud.firestore {
       return personMarkerDataMatches(marker, playerId, expectedUid, expectedGameId);
     }
 
+    function allCurrentRoundMarkerDocsExist(roomDocId, roundKey, people) {
+      return people is list && people.size() == 8
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[0]))
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[1]))
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[2]))
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[3]))
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[4]))
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[5]))
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[6]))
+        && exists(/databases/$(database)/documents/GudongOnlineGame/$(roomDocId)/roundVoteCommitments/$(roundKey)/players/$(people[7]));
+    }
+
     function allCurrentRoundMarkersPresent(roomDocId, roundKey, room, authority) {
       let people = authority.get('activePlayerIds', []);
       let bindings = authority.get('activeBindings', {});
@@ -146,15 +176,18 @@ service cloud.firestore {
       return authority.get('schema', 0) == 2
         && authority.get('gameId', '') == expectedGameId
         && people is list && people.size() == 8
-        && bindings is map && bindings.keys().size() == 8
-        && bindings.keys().hasAny([people[0]])
-        && bindings.keys().hasAny([people[1]])
-        && bindings.keys().hasAny([people[2]])
-        && bindings.keys().hasAny([people[3]])
-        && bindings.keys().hasAny([people[4]])
-        && bindings.keys().hasAny([people[5]])
-        && bindings.keys().hasAny([people[6]])
-        && bindings.keys().hasAny([people[7]])
+        // Exact map lookups below prove all eight expected bindings without
+        // enumerating map keys, which can exhaust the Rules expression budget.
+        && people.toSet().size() == 8
+        && bindings is map
+        && bindings.get(people[0], '') is string && bindings.get(people[0], '').size() > 0
+        && bindings.get(people[1], '') is string && bindings.get(people[1], '').size() > 0
+        && bindings.get(people[2], '') is string && bindings.get(people[2], '').size() > 0
+        && bindings.get(people[3], '') is string && bindings.get(people[3], '').size() > 0
+        && bindings.get(people[4], '') is string && bindings.get(people[4], '').size() > 0
+        && bindings.get(people[5], '') is string && bindings.get(people[5], '').size() > 0
+        && bindings.get(people[6], '') is string && bindings.get(people[6], '').size() > 0
+        && bindings.get(people[7], '') is string && bindings.get(people[7], '').size() > 0
         && roundMarkerMatches(roomDocId, roundKey, people[0], bindings.get(people[0], ''), expectedGameId, expectedRoundNum)
         && roundMarkerMatches(roomDocId, roundKey, people[1], bindings.get(people[1], ''), expectedGameId, expectedRoundNum)
         && roundMarkerMatches(roomDocId, roundKey, people[2], bindings.get(people[2], ''), expectedGameId, expectedRoundNum)
@@ -173,15 +206,18 @@ service cloud.firestore {
       return authority.get('schema', 0) == 2
         && authority.get('gameId', '') == expectedGameId
         && people is list && people.size() == 8
-        && bindings is map && bindings.keys().size() == 8
-        && bindings.keys().hasAny([people[0]])
-        && bindings.keys().hasAny([people[1]])
-        && bindings.keys().hasAny([people[2]])
-        && bindings.keys().hasAny([people[3]])
-        && bindings.keys().hasAny([people[4]])
-        && bindings.keys().hasAny([people[5]])
-        && bindings.keys().hasAny([people[6]])
-        && bindings.keys().hasAny([people[7]])
+        // Exact map lookups below prove all eight expected bindings without
+        // enumerating map keys, which can exhaust the Rules expression budget.
+        && people.toSet().size() == 8
+        && bindings is map
+        && bindings.get(people[0], '') is string && bindings.get(people[0], '').size() > 0
+        && bindings.get(people[1], '') is string && bindings.get(people[1], '').size() > 0
+        && bindings.get(people[2], '') is string && bindings.get(people[2], '').size() > 0
+        && bindings.get(people[3], '') is string && bindings.get(people[3], '').size() > 0
+        && bindings.get(people[4], '') is string && bindings.get(people[4], '').size() > 0
+        && bindings.get(people[5], '') is string && bindings.get(people[5], '').size() > 0
+        && bindings.get(people[6], '') is string && bindings.get(people[6], '').size() > 0
+        && bindings.get(people[7], '') is string && bindings.get(people[7], '').size() > 0
         && personMarkerMatches(roomDocId, gameId, people[0], bindings.get(people[0], ''), expectedGameId)
         && personMarkerMatches(roomDocId, gameId, people[1], bindings.get(people[1], ''), expectedGameId)
         && personMarkerMatches(roomDocId, gameId, people[2], bindings.get(people[2], ''), expectedGameId)
@@ -203,17 +239,16 @@ service cloud.firestore {
         && authority.get('forcedClosed', false) == false
         && room.get('forcedClosed', false) == false
         && authority.get('schema', 0) == 2
-        && authority.get('hostUid', '') == request.auth.uid
-        && authority.get('hostPlayerId', '') == room.get('hostId', '')
+        && isRootActiveRoundPlayer(authority)
         && authority.get('roomId', '') == room.get('roomId', '')
         && authority.get('gameId', '') == room.get('gameId', '')
+        && roundKey == room.get('gameId', '') + '_r' + string(room.get('currentRoundIdx', 0) + 1)
         && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]$')
         && request.resource.data.keys().hasOnly(['roomId', 'gameId', 'roundNum', 'sealedBy', 'sealedAt', 'schema'])
         && request.resource.data.roomId == room.get('roomId', '')
         && request.resource.data.gameId == room.get('gameId', '')
         && request.resource.data.roundNum is int
         && request.resource.data.roundNum == room.get('currentRoundIdx', 0) + 1
-        && room.get('voteSealRound', 0) == request.resource.data.roundNum
         && request.resource.data.sealedBy == request.auth.uid
         && request.resource.data.sealedAt == request.time
         && room.get('status', '') == 'voting'
@@ -450,9 +485,12 @@ service cloud.firestore {
         return (resource.data.get('forcedClosed', false) == true) || trustedRootForceClosed();
       }
       function roomServerFieldsUnchanged() {
-        return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason', 'appVersion'
-        ]);
+        let missing = ['__SERVER_FIELD_MISSING__'];
+        return request.resource.data.get('lastActivityAt', missing) == resource.data.get('lastActivityAt', missing)
+          && request.resource.data.get('forcedClosed', missing) == resource.data.get('forcedClosed', missing)
+          && request.resource.data.get('forceClosedAt', missing) == resource.data.get('forceClosedAt', missing)
+          && request.resource.data.get('forceCloseReason', missing) == resource.data.get('forceCloseReason', missing)
+          && request.resource.data.get('appVersion', missing) == resource.data.get('appVersion', missing);
       }
       // Legacy gudong_online uses room_<four digits>; room 8888 uses active_room.
       // Preserve the legacy client contract only for its original room IDs and only while no Trusted Root exists.
@@ -502,58 +540,150 @@ service cloud.firestore {
           && request.resource.data.get('status', 'waiting') != 'waiting';
       }
       function isStartingGameplay() {
-        // Every transition into the actual Engine.start status requires a
-        // fresh Worker permit, even if a client first forged another status.
-        return resource.data.get('status', '') != 'playing'
-          && request.resource.data.get('status', '') == 'playing';
+        // A new game starts from the waiting lobby or changes gameId. A normal
+        // voting -> playing transition within the same game is Engine.advance,
+        // not a new start, and must not consume the five-minute Worker permit.
+        return request.resource.data.get('status', '') == 'playing'
+          && (resource.data.get('status', '') == 'waiting'
+            || request.resource.data.get('gameId', '') != resource.data.get('gameId', ''));
       }
-      function hasValidWorkerStartPermit() {
+      function isVotingLifecycleUpdate() {
+        return resource.data.get('status', '') == 'voting'
+          && (request.resource.data.get('status', '') != 'voting'
+            || request.resource.data.get('currentRoundIdx', 0) != resource.data.get('currentRoundIdx', 0));
+      }
+      function isTrustedRoundAdvance() {
+        let gameId = resource.data.get('gameId', '');
+        let roundNum = resource.data.get('currentRoundIdx', 0) + 1;
+        let sealKey = gameId + '_r' + string(roundNum);
+        let sealRef = roundSealPath(roomId, sealKey);
         let authority = get(securityPath(roomId)).data;
-        let permit = authority.get('startPermit', {});
-        let ids = permit.get('playerIds', []);
+        let seal = exists(sealRef) ? get(sealRef).data : {};
         let activeIds = authority.get('activePlayerIds', []);
         let bindings = authority.get('activeBindings', {});
-        return roomSecurityExists()
-          && request.auth != null
+        let activeUids = authority.get('activeUids', []);
+        let callerBinding = exists(uidPath(roomId, request.auth.uid))
+          ? get(uidPath(roomId, request.auth.uid)).data : {};
+        return request.auth != null
+          && resource.data.get('status', '') == 'voting'
+          && gameId is string && gameId.size() > 0
+          && request.resource.data.get('gameId', '') == gameId
+          && roundNum >= 1 && roundNum <= 3
+          // R1/R2 increment the zero-based index; R3 ends in person_voting
+          // without advancing the index beyond the final round (index 2).
+          && request.resource.data.get('currentRoundIdx', -1) == (roundNum < 3 ? roundNum : 2)
+          && request.resource.data.get('hostId', '') == resource.data.get('hostId', '')
+          && resource.data.get('forcedClosed', false) != true
+          && request.resource.data.get('forcedClosed', false) != true
+          && request.resource.data.get('lastActivityAt', null) == resource.data.get('lastActivityAt', null)
+          && request.resource.data.get('forceClosedAt', null) == resource.data.get('forceClosedAt', null)
+          && request.resource.data.get('forceCloseReason', '') == resource.data.get('forceCloseReason', '')
+          && request.resource.data.get('appVersion', '') == resource.data.get('appVersion', '')
+          && authority.get('forcedClosed', false) != true
+          && authority.get('schema', 0) == 2
+          && authority.get('gameId', '') == gameId
+          && activeUids is list
+          && activeUids.size() == 8
+          && activeUids.toSet().size() == 8
+          && activeUids.hasAny([request.auth.uid])
+          && exists(sealRef)
+          && seal.get('gameId', '') == gameId
+          && seal.get('roundNum', 0) == roundNum
+          // Every sealed round transition uses the same strict authority
+          // contract. R3's Engine.advance ends voting at person_voting while
+          // retaining currentRoundIdx == 2; it does not create a fourth round.
+          && request.resource.data.get('status', '') == (roundNum < 3 ? 'playing' : 'person_voting')
+          && request.resource.data.get('roomId', '') == resource.data.get('roomId', '')
+          && authority.get('roomId', '') == resource.data.get('roomId', '')
+          && authority.get('hostPlayerId', '') == resource.data.get('hostId', '')
+          && activeIds is list && activeIds.size() == 8
+          && activeIds.toSet().size() == 8
+          && bindings is map
+          && callerBinding.get('schema', 0) == 2
+          && callerBinding.get('authUid', '') == request.auth.uid
+          && callerBinding.get('active', false) == true
+          && callerBinding.get('roomId', '') == resource.data.get('roomId', '')
+          && callerBinding.get('generation', '') == authority.get('generation', '')
+          && activeIds.hasAny([callerBinding.get('playerId', '')])
+          && bindings.get(callerBinding.get('playerId', ''), '') == request.auth.uid
+          && resource.data.get('playerIds', []) is list
+          && resource.data.get('playerIds', []).size() == 8
+          && request.resource.data.get('playerIds', []) == resource.data.get('playerIds', [])
+          && request.resource.data.get('playerAuth', []) == resource.data.get('playerAuth', [])
+          && request.resource.data.get('lobbyPlayers', []) == resource.data.get('lobbyPlayers', [])
+          && request.resource.data.get('rev', -1) == resource.data.get('rev', 0) + 1
+          && roomServerFieldsUnchanged();
+      }
+      // Compare only identity and seat-authority fields. Recursive equality
+      // over three eight-row maps expands beyond the Rules expression budget.
+      // Validate the eight identity rows individually instead of recursively
+      // comparing two arrays of maps; this keeps the Worker permit below the
+      // Firestore Rules expression ceiling.
+      function lobbySeatMatches(lobby, ids, seatIndex) {
+        let seat = lobby[seatIndex];
+        return seat is map
+          && seat.get('id', '') == ids[seatIndex]
+          && seat.get('isBot', true) == false
+          && seat.get('seatStatus', '') == 'active'
+          && seat.get('seatIndex', -1) == seatIndex;
+      }
+      function lobbyRosterMatches(lobby, ids) {
+        return lobby is list && lobby.size() == 8
+          && lobbySeatMatches(lobby, ids, 0)
+          && lobbySeatMatches(lobby, ids, 1)
+          && lobbySeatMatches(lobby, ids, 2)
+          && lobbySeatMatches(lobby, ids, 3)
+          && lobbySeatMatches(lobby, ids, 4)
+          && lobbySeatMatches(lobby, ids, 5)
+          && lobbySeatMatches(lobby, ids, 6)
+          && lobbySeatMatches(lobby, ids, 7);
+      }
+
+      function hasValidWorkerStartPermit() {
+        let authority = get(securityPath(roomId)).data;
+        // A cleared or malformed permit is an ordinary denial, not a Rules
+        // evaluation error. Firestore Map.get() cannot be called on null.
+        let rawPermit = authority.get('startPermit', {});
+        let permit = rawPermit is map ? rawPermit : {};
+        let ids = permit.get('playerIds', []);
+        let activeIds = authority.get('activePlayerIds', []);
+        let activeUids = authority.get('activeUids', []);
+        let bindings = authority.get('activeBindings', {});
+        let activeSet = activeIds is list ? activeIds.toSet() : [];
+        let idSet = ids is list ? ids.toSet() : [];
+        return request.auth != null
           && authority.get('schema', 0) == 2
           && authority.get('roomId', '') == resource.data.roomId
           && authority.get('forcedClosed', false) != true
           && authority.get('hostUid', '') == request.auth.uid
           && authority.get('hostPlayerId', '') == resource.data.hostId
           && request.resource.data.hostId == resource.data.hostId
+          && request.resource.data.get('status', '') == 'playing'
+          && permit.get('schema', 0) == 1
+          && permit.get('roomId', '') == resource.data.roomId
+          && request.resource.data.get('roomId', '') == resource.data.get('roomId', '')
+          && permit.get('hostUid', '') == request.auth.uid
+          && permit.get('hostPlayerId', '') == resource.data.hostId
+          && permit.get('expiresAt', timestamp.date(1970, 1, 1)) is timestamp
+          && permit.get('expiresAt', timestamp.date(1970, 1, 1)) > request.time
           && authority.get('activeSeats', 0) == 8
           && authority.get('pendingSeats', 0) == 0
           && activeIds is list
           && activeIds.size() == 8
-          && activeIds.toSet().size() == 8
-          && bindings is map
-          && bindings.keys().size() == 8
+          && activeSet.size() == 8
+          && activeUids is list
+          && activeUids.size() == 8
+          && activeUids.toSet().size() == 8
+          && activeUids.hasAny([request.auth.uid])
           && ids is list
           && ids.size() == 8
-          && ids.toSet().size() == 8
-          && activeIds.toSet() == ids.toSet()
-          && permit.get('schema', 0) == 1
-          && permit.get('roomId', '') == resource.data.roomId
-          && request.resource.data.get('status', '') == 'playing'
-          && permit.get('hostUid', '') == request.auth.uid
-          && permit.get('hostPlayerId', '') == resource.data.hostId
-          // Do not bind the permit to the whole room revision: observer/presence
-          // heartbeats can increment rev while the eight-seat roster stays stable.
-          // The playerIds/playerAuth/lobbyPlayers equality checks below seal the roster.
-          && permit.get('expiresAt', timestamp.date(1970, 1, 1)) is timestamp
-          && permit.get('expiresAt', timestamp.date(1970, 1, 1)) > request.time
-          && permit.get('playerAuth', []) is list
-          && permit.get('playerAuth', []).size() == 8
-          && permit.get('lobbyPlayers', []) is list
-          && permit.get('lobbyPlayers', []).size() == 8
-          // Confirm the roster is unchanged since the Worker issued the permit.
-          // This replaces the overly broad whole-document roomRev equality.
-          && resource.data.get('playerIds', []) == ids
-          && resource.data.get('playerAuth', []) == permit.get('playerAuth', [])
-          && resource.data.get('lobbyPlayers', []) == permit.get('lobbyPlayers', [])
+          && idSet.size() == 8
+          && activeSet == idSet
+          // The permit is roster-bound, not revision-bound: unrelated presence
+          // or observer writes must not invalidate an unchanged eight-seat roster.
           && request.resource.data.get('playerIds', []) == ids
           && request.resource.data.get('playerAuth', []) == permit.get('playerAuth', [])
-          && request.resource.data.get('lobbyPlayers', []) == permit.get('lobbyPlayers', [])
+          && lobbyRosterMatches(request.resource.data.get('lobbyPlayers', []), ids)
           && request.resource.data.get('rev', 0) == resource.data.get('rev', 0) + 1;
       }
 
@@ -564,11 +694,39 @@ service cloud.firestore {
           'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason'
         ])
         && (isLegacyRoomCreate() || isNewV9RoomCreate());
+      // One update gate uses conditional dispatch so a request evaluates only
+      // its matching lifecycle branch; independent allow-update clauses would
+      // accumulate expression cost across legacy, voting, ordinary and start paths.
       allow update: if request.auth != null
-        && !roomForceClosed()
-        && roomServerFieldsUnchanged()
-        && (isLegacyRootlessRoomUpdate()
-          || (!(isLeavingWaitingLobby() || isStartingGameplay()) || hasValidWorkerStartPermit()));
+        && (
+          isLegacyRoomDocumentId()
+            ? (
+              isLegacyRootlessRoomUpdate()
+              && resource.data.get('forcedClosed', false) != true
+              && request.resource.data.get('forcedClosed', false) != true
+              && roomServerFieldsUnchanged()
+              && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0)
+            )
+            : (
+              isVotingLifecycleUpdate()
+                ? (
+                  isTrustedRoundAdvance()
+                  && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0)
+                )
+                : (
+                  !roomForceClosed()
+                  && roomServerFieldsUnchanged()
+                  && request.resource.data.get('currentRoundIdx', 0) == resource.data.get('currentRoundIdx', 0)
+                  && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0)
+                  && (
+                    (isLeavingWaitingLobby() || isStartingGameplay())
+                      ? hasValidWorkerStartPermit()
+                      : true
+                  )
+                )
+            )
+        );
+
       allow delete: if request.auth != null && !roomForceClosed();
 
       match /private/{playerId} {
@@ -624,12 +782,24 @@ service cloud.firestore {
             && request.resource.data.roomId == room.get('roomId', '')
             && request.resource.data.roundNum is int
             && request.resource.data.roundNum == room.get('currentRoundIdx', 0) + 1
+            && roundKey == room.get('gameId', '') + '_r' + string(request.resource.data.roundNum)
             && room.get('status', '') == 'voting'
             && !exists(roundSealPath(roomId, roundKey))
             && request.resource.data.schema == 1;
         }
-        allow get: if isRoomCoordinator(roomId) || isBoundRoomPlayer(roomId, playerDocId);
-        allow list: if isRoomCoordinator(roomId)
+        // Markers expose submission presence only, never ballot direction. Keep
+        // the point-read rule lightweight: round-seal validation already reads
+        // all eight immutable markers and must stay within Rules access-call limits.
+        // A bound player must be able to check their own missing marker
+        // before its transaction creates it. Existing markers retain the
+        // lightweight current-game/current-round read contract.
+        allow get: if request.auth != null && (
+          (resource == null && isBoundRoomUser(roomId))
+          || (resource != null && resource.data != null
+            && resource.data.gameId == roomData(roomId).gameId
+            && resource.data.roundNum == roomData(roomId).currentRoundIdx + 1)
+        );
+        allow list: if isBoundRoomUser(roomId)
           && resource.data.gameId == roomData(roomId).gameId
           && resource.data.roundNum == roomData(roomId).currentRoundIdx + 1;
         // The receipt's own create/update rules validate its complete identity.
@@ -647,10 +817,30 @@ service cloud.firestore {
       // Phase B: a player's own ballot can be read by that player; the real
       // coordinator can list ballots only after a trusted roundSeal exists.
       match /roundVoteReceipts/{roundKey}/players/{playerDocId} {
+        function isActiveRoundReceiptReader() {
+          let authority = get(securityPath(roomId)).data;
+          let room = get(roomPath(roomId)).data;
+          // Coordinator receipt reads require an existing receipt. A missing
+          // own-receipt lookup is authorized separately by the bound seat rule.
+          return request.auth != null
+            && resource != null
+            && resource.data != null
+            && authority.get('schema', 0) == 2
+            && authority.get('roomId', '') == room.get('roomId', '')
+            && authority.get('gameId', '') == room.get('gameId', '')
+            && isRootActiveRoundPlayer(authority)
+            && resource.data.roomId == room.get('roomId', '')
+            && resource.data.gameId == room.get('gameId', '')
+            && resource.data.roundNum is int
+            && roundKey == room.get('gameId', '') + '_r' + string(resource.data.roundNum);
+        }
         function hasTrustedSeal() {
-          return exists(roundSealPath(roomId, roundKey))
-            && get(roundSealPath(roomId, roundKey)).data.gameId == roomData(roomId).gameId
-            && get(roundSealPath(roomId, roundKey)).data.roundNum == resource.data.roundNum;
+          let sealRef = roundSealPath(roomId, roundKey);
+          return resource != null
+            && resource.data != null
+            && exists(sealRef)
+            && get(sealRef).data.gameId == resource.data.gameId
+            && get(sealRef).data.roundNum == resource.data.roundNum;
         }
         function validRoundSubmission() {
           let authority = exists(securityPath(roomId)) ? get(securityPath(roomId)).data : {};
@@ -665,17 +855,19 @@ service cloud.firestore {
             && request.resource.data.roomId == room.get('roomId', '')
             && request.resource.data.roundNum is int
             && request.resource.data.roundNum == room.get('currentRoundIdx', 0) + 1
+            && roundKey == room.get('gameId', '') + '_r' + string(request.resource.data.roundNum)
             && room.get('status', '') == 'voting'
             && !exists(roundSealPath(roomId, roundKey))
             && request.resource.data.schema == 1;
         }
-        allow get: if isBoundRoomPlayer(roomId, playerDocId)
-          || (isRoomCoordinator(roomId) && hasTrustedSeal());
-        allow list: if isRoomCoordinator(roomId)
-          && exists(roundSealPath(roomId, roundKey))
-          && get(roundSealPath(roomId, roundKey)).data.gameId == roomData(roomId).gameId
-          && resource.data.gameId == roomData(roomId).gameId
-          && resource.data.roundNum == get(roundSealPath(roomId, roundKey)).data.roundNum;
+        // A bound player may check their own receipt path before submitting;
+        // Firestore must return a normal non-existent snapshot, not evaluate
+        // resource.data on a missing document.
+        allow get: if isBoundRoomUser(roomId)
+          && (resource == null
+            || (resource.data != null && resource.data.authUid == request.auth.uid));
+        allow get: if isActiveRoundReceiptReader() && hasTrustedSeal();
+        allow list: if isActiveRoundReceiptReader() && hasTrustedSeal();
         allow create: if validRoundSubmission()
           && request.resource.data.submittedAt is int
           && request.resource.data.ballot is map

@@ -34,6 +34,9 @@
   const gameOverSealCache = new Set();
   const authorityWatchers = new Map();
   const sealWatchers = new Map();
+  const listenerRetryAttempts = new Map();
+  const listenerRetryTimers = new Map();
+  const listenerPermanentFailures = new Set();
   const verifiedBindingGenerations = new Map();
   const beastSealCache = new Set();
   const personSealCache = new Set();
@@ -84,6 +87,7 @@
       OWN_SEAT_REJOIN_REJECTION,
       '原座位目前無法恢復，改以唯讀觀戰身分重新加入。',
       '此座位目前沒有有效的重新加入或 Bot 取回授權。',
+      '賽局已開始，新帳號尚未取得房主批准的座位授權。',
       'Firebase UID 與座位綁定不一致，已拒絕使用此座位。'
     ];
     return !!(error && (status === 403 || status === 409) &&
@@ -119,12 +123,17 @@
       .filter(item => item && item.id && item.uid)
       .map(item => [String(item.id), String(item.uid)]));
     const lists = [roomData.lobbyPlayers, roomData.players].filter(Array.isArray);
+    const listedIds = new Set([
+      ...(Array.isArray(roomData.playerIds) ? roomData.playerIds.map(String) : []),
+      ...lists.flat().filter(Boolean).map(player => String(player.id || ''))
+    ]);
     return lists.some(players => players.some(player => {
       if (!player || player.isBot === true || String(player.seatStatus || 'active') === 'vacant') return false;
       const playerId = String(player.id || '');
       if (!playerId) return false;
       return String(player.authUid || '') === wantedUid || bindings.get(playerId) === wantedUid;
-    }));
+    })) || [...bindings.entries()].some(([playerId, boundUid]) =>
+      boundUid === wantedUid && listedIds.has(playerId));
   }
 
   async function waitForFirebaseUser(timeoutMs = 20000) {
@@ -539,10 +548,48 @@
     return was !== valid;
   }
 
+  function clearListenerRetry(key, resetFailure = false) {
+    const timer = listenerRetryTimers.get(key);
+    if (timer) root.clearTimeout(timer);
+    listenerRetryTimers.delete(key);
+    listenerRetryAttempts.delete(key);
+    if (resetFailure) listenerPermanentFailures.delete(key);
+  }
+
+  function scheduleSecurityListenerRetry(key, room, error, attach) {
+    const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: 'unknown', retryable: false };
+    if (!info.retryable) {
+      listenerPermanentFailures.add(key);
+      clearListenerRetry(key);
+      warn(`可信授權／封票監聽遭 Firestore 拒絕（${info.code}），已停止自動重掛；房間維持 fail-closed，請檢查權限／額度後手動重新加入。`);
+      return false;
+    }
+    if (listenerPermanentFailures.has(key) || listenerRetryTimers.has(key)) return false;
+    const attempt = (listenerRetryAttempts.get(key) || 0) + 1;
+    if (attempt > 3) {
+      listenerPermanentFailures.add(key);
+      warn(`可信授權／封票監聽暫時中斷（${info.code}）已達重掛上限；請手動重新加入。`);
+      return false;
+    }
+    listenerRetryAttempts.set(key, attempt);
+    const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempt, 600, 5000) : 600 * attempt;
+    listenerRetryTimers.set(key, root.setTimeout(() => {
+      listenerRetryTimers.delete(key);
+      const latest = Net.room() || Net.bgRoom();
+      if (!latest || String(latest.roomId || '') !== String(room.roomId || '') ||
+          (room.gameId && String(latest.gameId || '') !== String(room.gameId || '')) ||
+          listenerPermanentFailures.has(key)) return;
+      attach(latest);
+    }, delay));
+    warn(`可信授權／封票監聽暫時中斷（${info.code}），將有限退避重掛。`);
+    return true;
+  }
+
   function watchAuthority(room) {
     if (!room || !db()) return;
     const key = docId(room.roomId);
-    if (authorityWatchers.has(key)) return;
+    const retryKey = `authority|${key}`;
+    if (authorityWatchers.has(key) || listenerPermanentFailures.has(retryKey)) return;
     const ref = rootRef(room);
     const off = ref.onSnapshot(snapshot => {
       const previous = authorityCache.get(key) || null;
@@ -593,8 +640,10 @@
         if (Net.retryPersonVoteSeal) Net.retryPersonVoteSeal(latest);
         void ensureTrustedSeals(latest);
       }
-    }, error => warn('可信投票授權監聽中斷；票據讀取會保持 fail-closed。' +
-      (error && error.message ? `（${error.message}）` : '')));
+    }, error => {
+      authorityWatchers.delete(key);
+      scheduleSecurityListenerRetry(retryKey, room, error, latest => watchAuthority(latest));
+    });
     authorityWatchers.set(key, off);
   }
 
@@ -686,10 +735,11 @@
         lastError = new Error('Worker 已回覆啟用，但可信 Root 尚未反映本人座位；正在重新確認。');
       } catch (error) {
         lastError = error;
-        // Do not retry permanent identity/schema mismatches as if they were
-        // propagation delay. Network/unavailable errors may be transient.
-        const code = String(error && error.code || '');
-        if (/permission-denied|unauthenticated|invalid-argument|not-found/i.test(code)) throw error;
+        // Stop immediately for every non-transient Firestore failure, including
+        // permission-denied and quota/resource-exhausted. Only the shared strict
+        // transient allowlist may consume another server read.
+        const info = FirestoreRetry ? FirestoreRetry.classify(error) : { retryable: false };
+        if (!info.retryable) throw error;
       }
     }
     throw new Error('座位啟用後仍無法從 Firebase 伺服器確認本人授權；為避免錯誤進入觀戰模式，請保留目前房間狀態並稍後重試。' +
@@ -806,14 +856,18 @@
           (!desired || watchKey !== desired.watchKey)) {
         try { off(); } catch (_) {}
         sealWatchers.delete(watchKey);
+        clearListenerRetry(`seal|${watchKey}`, true);
       }
     }
-    if (!desired || sealWatchers.has(desired.watchKey)) return;
+    const retryKey = desired && `seal|${desired.watchKey}`;
+    if (!desired || sealWatchers.has(desired.watchKey) || listenerPermanentFailures.has(retryKey)) return;
     const off = desired.ref.onSnapshot(snapshot => {
       const exists = !!(snapshot.exists && desired.validate(snapshot.data() || {}));
       updateSealCacheAndRefreshRoom(room, desired.cache, desired.key, exists);
-    }, error => warn('可信封票狀態監聽中斷；投票會保持安全鎖定。' +
-      (error && error.message ? `（${error.message}）` : '')));
+    }, error => {
+      sealWatchers.delete(desired.watchKey);
+      scheduleSecurityListenerRetry(retryKey, room, error, latest => watchActiveSeals(latest));
+    });
     sealWatchers.set(desired.watchKey, off);
   }
 
@@ -869,13 +923,13 @@
             return; // Another tab/coordinator attempt already created this exact seal.
           }
           tx.set(sealRef, data); // Rules enforce create-only and validate current trusted state.
-        }, { maxAttempts: 3 });
+        }, { maxAttempts: 2 });
         return;
       } catch (error) {
         const code = FirestoreRetry && FirestoreRetry.errorCode
           ? FirestoreRetry.errorCode(error)
           : String(error && (error.code || error.message) || '').toLowerCase();
-        if (!['failed-precondition', 'already-exists', 'aborted'].includes(code)) throw error;
+        if (!['already-exists', 'aborted'].includes(code)) throw error;
 
         // A second tab may have won the create-only race. Read back the one
         // immutable target; if it is the same seal, treat the operation as success.
@@ -883,18 +937,20 @@
         try {
           const latestSeal = await sealRef.get();
           if (latestSeal.exists) concurrentSeal = latestSeal.data() || {};
-        } catch (_) {
-          // Keep retrying the create conflict; the next attempt re-reads sealRef
-          // in its transaction and still cannot overwrite an existing document.
+        } catch (readError) {
+          // Do not hide a permission/quota failure from the read-back. The
+          // outer trusted-seal classifier must see it and stop immediately.
+          throw readError;
         }
         if (concurrentSeal) {
           if (matchesExpectedSeal(concurrentSeal)) return;
           throw mismatchError();
         }
 
+        if (code !== 'aborted') throw error;
         lastConflict = error;
-        if (attempt < 4) {
-          const delay = Math.min(800, 100 * Math.pow(2, attempt - 1));
+        if (attempt < 2) {
+          const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempt, 200, 800) : 200 * attempt;
           await new Promise(resolve => root.setTimeout(resolve, delay));
           continue;
         }
@@ -917,7 +973,7 @@
   }
 
   function allBeastBallotsReady(room, roundNum, committedIds) {
-    if (!room || room.status !== 'voting' || Number(room.voteSealRound) !== Number(roundNum)) return false;
+    if (!room || room.status !== 'voting') return false;
     const rd = room.rounds && room.rounds[room.currentRoundIdx];
     if (!rd || Number(rd.roundNum) !== Number(roundNum) || rd.voteResults || !(committedIds instanceof Set)) return false;
     // IDs-only snapshot cache: never query the commitment collection again here,
@@ -940,8 +996,11 @@
 
   function sealPhaseKey(room) {
     if (!room || !room.roomId || !room.gameId) return '';
-    if (room.status === 'voting' && Number(room.voteSealRound) > 0)
-      return `${room.roomId}|${room.gameId}|beast|${Number(room.voteSealRound)}`;
+    if (room.status === 'voting') {
+      const round = room.rounds && room.rounds[room.currentRoundIdx];
+      if (round && Number(round.roundNum) > 0)
+        return `${room.roomId}|${room.gameId}|beast|${Number(round.roundNum)}`;
+    }
     if (room.status === 'person_voting' && String(room.personVoteSealGameId || '') === String(room.gameId))
       return `${room.roomId}|${room.gameId}|person`;
     if (room.status === 'gameover' && String(room.personVoteSealGameId || '') === String(room.gameId))
@@ -960,7 +1019,8 @@
   function recordSealFailure(room, phaseKey, error, stage) {
     const info = FirestoreRetry ? FirestoreRetry.classify(error) : {
       code: String(error && (error.code || error.message) || 'unknown'),
-      retryable: !/permission-denied|missing or insufficient permissions|unauthenticated|invalid-argument|not-found|resource-exhausted|quota/i.test(String(error && (error.code || error.message) || ''))
+      retryable: ['unavailable', 'deadline-exceeded', 'aborted'].some(token =>
+        String(error && (error.code || error.message) || '').toLowerCase().includes(token))
     };
     const attempt = (sealRetryAttempts.get(phaseKey) || 0) + 1;
     sealRetryAttempts.set(phaseKey, attempt);
@@ -978,11 +1038,14 @@
       warn(`可信封票建立遭 Firestore 拒絕（${info.code}，${stage}）；已停止自動重試，票向仍保持隱藏。請檢查 Rules／授權資料。`);
       return;
     }
-    if (attempt > 6 || sealRetryTimers.has(phaseKey)) {
-      if (attempt > 6) warn(`可信封票暫時失敗（${info.code}），已達重試上限；票向仍保持隱藏。`);
+    if (attempt > 3 || sealRetryTimers.has(phaseKey)) {
+      if (attempt > 3) {
+        sealFailureState.set(phaseKey, { terminal: true, code: info.code, stage, exhausted: true });
+        warn(`可信封票暫時失敗（${info.code}），已達重試上限；票向仍保持隱藏。`);
+      }
       return;
     }
-    const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempt) : Math.min(30000, 1000 * Math.pow(2, attempt - 1));
+    const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempt, 800, 8000) : Math.min(8000, 800 * Math.pow(2, attempt - 1));
     const timer = root.setTimeout(() => {
       sealRetryTimers.delete(phaseKey);
       const latest = Net.room() || Net.bgRoom();
@@ -993,10 +1056,13 @@
   }
 
   async function ensureTrustedSeals(room) {
-    if (!room || Net.mode() !== 'online' || !Security.isCoordinator(room)) return false;
+    if (!room || Net.mode() !== 'online' || !Security.hasAuthority(room)) return false;
     const phaseKey = sealPhaseKey(room);
     if (!phaseKey) return true;
-    if (room.status === 'voting' && beastSealCache.has(beastSealKey(room, room.voteSealRound))) return true;
+    if (room.status === 'voting') {
+      const currentRound = room.rounds && room.rounds[room.currentRoundIdx];
+      if (currentRound && beastSealCache.has(beastSealKey(room, currentRound.roundNum))) return true;
+    }
     if (room.status === 'person_voting' && personSealCache.has(personSealKey(room))) return true;
     if (room.status === 'gameover' && gameOverSealCache.has(phaseKey)) return true;
     const failure = sealFailureState.get(phaseKey);
@@ -1010,11 +1076,10 @@
         if (room.status === 'voting') {
           const rd = room.rounds && room.rounds[room.currentRoundIdx];
           const ids = rd && Net.getRoundCommitmentIds ? Net.getRoundCommitmentIds(room, rd.roundNum) : null;
-          if (!rd || Number(rd.roundNum) !== Number(room.voteSealRound) ||
-              !allBeastBallotsReady(room, room.voteSealRound, ids)) return false;
+          if (!rd || !allBeastBallotsReady(room, rd.roundNum, ids)) return false;
           stage = 'create-round-seal';
-          await createSeal(room, 'beast', roundKey(room, room.voteSealRound), room.voteSealRound);
-          updateSealCacheAndRefreshRoom(room, beastSealCache, beastSealKey(room, room.voteSealRound), true);
+          await createSeal(room, 'beast', roundKey(room, rd.roundNum), rd.roundNum);
+          updateSealCacheAndRefreshRoom(room, beastSealCache, beastSealKey(room, rd.roundNum), true);
         } else if (room.status === 'person_voting') {
           const ids = Net.getPersonCommitmentIds ? Net.getPersonCommitmentIds(room) : null;
           if (!allPersonVotesReady(room, ids)) return false;
@@ -1092,7 +1157,28 @@
     const isCurrentUid = trustedHostUid === currentUid;
     const staleEnough = heartbeatAt > 0 && Date.now() - heartbeatAt > 25000;
     if (isCurrentUid || staleEnough) {
-      await transferAuthority({ hostId: trustedHostId }, room);
+      // A stale-host claimant is the current authenticated seated player, not
+      // necessarily the public room.hostId (which may still point at the dead host).
+      const ownPlayer = (room.players || []).find(player => player && !player.isBot &&
+        String(player.id || '') === String(Net.myId || '') &&
+        String(player.seatStatus || 'active') === 'active');
+      const targetId = isCurrentUid ? String(room.hostId || '') : String(ownPlayer && ownPlayer.id || '');
+      const target = (room.players || []).find(player => player && !player.isBot &&
+        String(player.id || '') === targetId && String(player.seatStatus || 'active') === 'active');
+      const targetBinding = (room.playerAuth || []).find(binding =>
+        binding && String(binding.id || '') === targetId);
+      const targetUid = String(target && target.authUid ||
+        targetBinding && targetBinding.uid ||
+        (targetId === String(room.hostId || '') ? room.hostAuthUid : '') || '');
+      if (!target || !targetUid || (!isCurrentUid && targetUid !== currentUid)) return false;
+      const result = await workerRequest('/v1/authority/transfer', {
+        roomCode: String(room.roomId), newHostPlayerId: targetId
+      });
+      if (!result || result.transferred !== true || result.atomic !== true ||
+          String(result.hostPlayerId || '') !== targetId || String(result.hostUid || '') !== targetUid) {
+        throw new Error('Worker 未確認房間與可信 Root 原子接任。');
+      }
+      await waitForTrustedHost(room, targetId, targetUid, 10);
       return true;
     }
 
@@ -1208,25 +1294,14 @@
     // A different account may self-take over only after the heartbeat is stale;
     // the Worker remains the final authority and enforces its own stale window.
     if (trustedHostUid === uid || staleEnough) {
-      const committed = await Net.act(draft => {
-        const self = (draft.players || []).find(item =>
-          item && !item.isBot && String(item.id || '') === String(player.id) &&
-          String(item.authUid || '') === uid
-        );
-        if (!self || String(draft.roomId || '') !== String(active.roomId)) return false;
-        draft.hostId = String(player.id);
-        draft.hostAuthUid = uid;
-        delete draft.hostTransferRequest;
-        return true;
+      const result = await workerRequest('/v1/authority/transfer', {
+        roomCode: String(active.roomId), newHostPlayerId: String(player.id)
       });
-      if (!committed) throw new Error('無法更新公開房主欄位，請重新整理房間後再試。');
-      try {
-        await waitForTrustedHost(active, player.id, uid, 10);
-        return true;
-      } catch (error) {
-        await restorePublicHostAfterFailedHandoff(active, trustedHostId, trustedHostUid, player.id);
-        throw new Error('可信房主尚未授權接任；公開房主欄位已嘗試回復，請稍後再試。');
-      }
+      if (!result || result.transferred !== true || result.atomic !== true ||
+          String(result.hostPlayerId || '') !== String(player.id) || String(result.hostUid || '') !== uid)
+        throw new Error('Worker 未確認公開房主與可信 Root 原子接任。');
+      await waitForTrustedHost(active, player.id, uid, 10);
+      return true;
     }
 
     const trustedHostPlayer = (active.players || []).find(item =>
@@ -1277,66 +1352,21 @@
 
   async function acceptAuthorityTransferRequest(room) {
     const active = Net.room() || Net.bgRoom() || room;
-    if (!active || Net.mode() !== 'online' || !db()) {
-      throw new Error('目前沒有可處理的線上房間。');
-    }
-    const uid = nowUid();
-    const rootSnapshot = await rootRef(active).get();
-    if (!rootSnapshot.exists) throw new Error('找不到房間可信授權 Root，無法移交房主。');
-    const rootData = rootSnapshot.data() || {};
-    authorityCache.set(docId(active.roomId), rootData);
-    if (!Security.isCoordinator(active) || !Security.hasAuthority(active)) {
-      throw new Error('只有目前可信任房主可以同意接任申請。');
-    }
-
+    if (!active || Net.mode() !== 'online' || !db()) throw new Error('目前沒有可處理的線上房間。');
+    if (!Security.isCoordinator(active) || !Security.hasAuthority(active)) throw new Error('只有目前可信任房主可以同意接任申請。');
     const request = freshHostTransferRequest(active);
     if (!request) throw new Error('接任申請已逾時或不存在，請對方重新申請。');
-    const targetId = String(request.playerId);
-    const targetUid = String(request.authUid);
-    const target = (active.players || []).find(item =>
-      item && !item.isBot && String(item.id || '') === targetId &&
-      String(item.authUid || '') === targetUid
-    );
-    const activeTarget = Array.isArray(rootData.activePlayerIds) &&
-      rootData.activePlayerIds.map(String).includes(targetId) &&
-      rootData.activeBindings &&
-      String(rootData.activeBindings[targetId] || '') === targetUid;
-    if (!target || !activeTarget) {
-      throw new Error('申請者已離開房間或座位授權已失效，拒絕移交。');
-    }
-
-    const oldHostId = String(rootData.hostPlayerId || '');
-    const oldHostUid = String(rootData.hostUid || '');
-    if (String(active.hostId || '') !== oldHostId || oldHostUid !== uid) {
-      throw new Error('公開房主與可信房主不同步，請先重新整理房間。');
-    }
-
-    const committed = await Net.act(draft => {
-      const latestRequest = freshHostTransferRequest(draft);
-      const latestTarget = (draft.players || []).find(item =>
-        item && !item.isBot && String(item.id || '') === targetId &&
-        String(item.authUid || '') === targetUid
-      );
-      if (!latestRequest || String(latestRequest.requestId) !== String(request.requestId) ||
-          String(draft.hostId || '') !== oldHostId || !latestTarget) return false;
-      draft.hostId = targetId;
-      draft.hostAuthUid = targetUid;
-      draft.hostTransferDecision = {
-        requestId: String(request.requestId), playerId: targetId,
-        authUid: targetUid, status: 'approved', updatedAt: Date.now()
-      };
-      delete draft.hostTransferRequest;
-      return true;
-    });
-    if (!committed) throw new Error('接任申請已改變或房間狀態已更新，請重新整理後再試。');
-
-    try {
-      await waitForTrustedHost(active, targetId, targetUid, 10);
-      return true;
-    } catch (error) {
-      await restorePublicHostAfterFailedHandoff(active, oldHostId, oldHostUid, targetId);
-      throw new Error('Worker 尚未確認移交；已嘗試恢復原房主，請檢查授權服務後重試。');
-    }
+    const targetId = String(request.playerId), targetUid = String(request.authUid);
+    const target = (active.players || []).find(item => item && !item.isBot &&
+      String(item.id || '') === targetId && String(item.authUid || '') === targetUid &&
+      String(item.seatStatus || 'active') === 'active');
+    if (!target) throw new Error('申請者已離開房間或座位授權已失效，拒絕移交。');
+    const result = await workerRequest('/v1/authority/transfer', { roomCode: String(active.roomId), newHostPlayerId: targetId });
+    if (!result || result.transferred !== true || result.atomic !== true ||
+        String(result.hostPlayerId || '') !== targetId || String(result.hostUid || '') !== targetUid)
+      throw new Error('Worker 未確認房間與可信 Root 原子移交。');
+    await waitForTrustedHost(active, targetId, targetUid, 10);
+    return true;
   }
 
   async function rejectAuthorityTransferRequest(room) {
@@ -1436,6 +1466,10 @@
         return true;
       }
       const activeKey = docId(room.roomId);
+      clearListenerRetry(`authority|${activeKey}`, true);
+      for (const retryKey of [...listenerPermanentFailures]) {
+        if (retryKey.startsWith('seal|') && retryKey.includes(`|${room.roomId}|`)) clearListenerRetry(retryKey, true);
+      }
       for (const [key, off] of authorityWatchers.entries()) {
         if (key !== activeKey) { try { off(); } catch (_) {} authorityWatchers.delete(key); authorityCache.delete(key); }
       }
@@ -1478,6 +1512,15 @@
       const key = sealPhaseKey(room);
       if (!key) return Promise.resolve(false);
       clearSealRetry(key);
+      if (room) {
+        const rootKey = docId(room.roomId);
+        clearListenerRetry(`authority|${rootKey}`, true);
+        for (const retryKey of [...listenerPermanentFailures]) {
+          if (retryKey.startsWith('seal|') && retryKey.includes(`|${room.roomId}|`)) clearListenerRetry(retryKey, true);
+        }
+        watchAuthority(room);
+        watchActiveSeals(room);
+      }
       return ensureTrustedSeals(room);
     },
     hasAuthority(room) {
@@ -1682,6 +1725,10 @@
       sealRetryAttempts.clear();
       sealRetryTimers.forEach(timer => { try { root.clearTimeout(timer); } catch (_) {} });
       sealRetryTimers.clear();
+      listenerRetryTimers.forEach(timer => { try { root.clearTimeout(timer); } catch (_) {} });
+      listenerRetryTimers.clear();
+      listenerRetryAttempts.clear();
+      listenerPermanentFailures.clear();
       gameOverPrereqChecked.clear();
       boundKeys.clear();
       verifiedBindingGenerations.clear();
@@ -2010,6 +2057,7 @@
   // its obs_* session ID. Promote that tab to the trusted UID-bound player ID
   // as soon as the room snapshot exposes the approved seat.
   let observerPromotionKey = '';
+  const observerPromotionPending = new Set();
   GD.bus.on('room', target => {
     if (!target || !/^obs_/.test(String(Net.myId || ''))) return;
     const uid = nowUid();
@@ -2019,17 +2067,39 @@
     if (!seated || !/^p_[A-Za-z0-9_-]{1,100}$/.test(String(seated.id || ''))) return;
     const oldObserverId = String(Net.myId || '');
     const key = String(target.roomId || '') + ':' + uid + ':' + String(seated.id);
-    if (observerPromotionKey === key) return;
-    observerPromotionKey = key;
-    Net.setMyId(String(seated.id));
-    Net.act(draft => {
-      const before = Array.isArray(draft.spectators) ? draft.spectators : [];
-      draft.spectators = before.filter(spec => spec &&
-        String(spec.uid || '') !== uid && String(spec.id || '') !== oldObserverId);
-      return draft.spectators.length !== before.length;
-    }).catch(error => console.warn('[room-security] approved seat observer cleanup failed', error));
-    Security.afterJoin(target).catch(error =>
-      console.warn('[room-security] approved seat security refresh deferred', error));
+    if (observerPromotionKey === key || observerPromotionPending.has(key)) return;
+    observerPromotionPending.add(key);
+    // Approval is authoritative, but the observer tab must independently
+    // re-enter the Worker ensure/activate path before it becomes a player.
+    // This closes the gap where the public Room changed but the tab retained
+    // its old observer session and never acquired a verified seat binding.
+    (async () => {
+      try {
+        const reservation = await workerRequest('/v1/seat/ensure', {
+          roomCode: String(target.roomId || ''),
+          displayName: String(seated.name || '玩家')
+        });
+        if (!reservation || reservation.active !== true ||
+            String(reservation.roomCode || '') !== String(target.roomId || '') ||
+            String(reservation.playerId || '') !== String(seated.id || '')) {
+          throw new Error('Worker 未確認已批准的 UID／座位綁定，暫不提升觀戰工作階段。');
+        }
+        Net.setMyId(String(seated.id));
+        await Security.activateOwnSeat(Net.room() || target);
+        await Net.act(draft => {
+          const before = Array.isArray(draft.spectators) ? draft.spectators : [];
+          draft.spectators = before.filter(spec => spec &&
+            String(spec.uid || '') !== uid && String(spec.id || '') !== oldObserverId);
+          return draft.spectators.length !== before.length;
+        });
+        await Security.afterJoin(Net.room() || target);
+        observerPromotionKey = key;
+      } catch (error) {
+        console.warn('[room-security] approved seat promotion deferred; observer identity retained', error);
+      } finally {
+        observerPromotionPending.delete(key);
+      }
+    })();
   });
 
   // Read-only, runs once after /v1/seat/activate is refused (the 403 text is shared by
@@ -2151,7 +2221,6 @@
   const originalActOnRoom = Net.actOnRoom.bind(Net);
   Net.actOnRoom = async (target, fn, targetMode, options) => {
     const before = target ? { roomId: target.roomId, gameId: target.gameId, hostId: target.hostId,
-      voteSealRound: Number(target.voteSealRound) || 0,
       personVoteSealGameId: String(target.personVoteSealGameId || ''), status: target.status,
       humanPlayerIds: (target.players || []).filter(player => player && !player.isBot).map(player => String(player.id)) } : null;
     const ok = await originalActOnRoom(target, fn, targetMode, options);
@@ -2176,7 +2245,6 @@
   Net.act = async (fn, options = {}) => {
     const active = Net.room() || Net.bgRoom();
     const before = active ? { roomId: active.roomId, gameId: active.gameId, hostId: active.hostId,
-      voteSealRound: Number(active.voteSealRound) || 0,
       personVoteSealGameId: String(active.personVoteSealGameId || ''), status: active.status,
       humanPlayerIds: (active.players || []).filter(player => player && !player.isBot).map(player => String(player.id)) } : null;
     const ok = await originalAct(fn, options);

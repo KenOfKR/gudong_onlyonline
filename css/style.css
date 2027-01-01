@@ -1266,6 +1266,11 @@ body.muse-mode #gdFloatPlayer {
   background:rgba(3,13,21,.98) !important; border-color:#2acbb9 !important;
   box-shadow:0 8px 28px rgba(0,0,0,.62),0 0 16px rgba(25,214,192,.22) !important;
 }
+@media (min-width:1201px) {
+  body.muse-mode:has(#home:not([hidden])) #gdFloatPlayer {
+    left:auto !important; right:24px !important;
+  }
+}
 body.muse-mode #gdFloatPlayer #gdFloatHeader { border-bottom-color:#287f80 !important; }
 body.muse-mode #gdFloatPlayer #gdFloatHeader span,
 body.muse-mode #gdFloatPlayer #bgmCurTime,
@@ -1283,16 +1288,15 @@ body.muse-mode #gdLyricsDetails > div {
 .muse-feature-guide-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
 .muse-feature-guide-list span { padding:5px 8px; color:#dffff9; background:#102a35; border:1px solid #287f80; border-radius:5px; font-weight:800; }
 .muse-panel-placeholder { padding:8px; color:#b8d8d2; border:1px dashed #429b94; background:rgba(6,25,35,.65); }
+body:not(.muse-mode) #museConsole { display:none; }
 body.muse-mode #museConsole:not([hidden]) {
-  display:block !important; position:fixed !important; z-index:80 !important;
-  top:92px !important; right:18px !important;
-  width:min(560px,calc(100vw - 36px)) !important;
-  max-width:calc(100vw - 36px) !important;
-  max-height:calc(100dvh - 100px) !important; overflow:auto !important;
-  box-sizing:border-box; padding:14px;
+  display:block !important; position:relative !important; inset:auto !important;
+  z-index:auto !important; width:100% !important; max-width:none !important;
+  max-height:none !important; overflow:visible !important; box-sizing:border-box;
+  margin:12px 0 16px; padding:14px;
   color:#e2fbf7 !important; background:rgba(3,13,21,.98) !important;
   border:2px solid #2acbb9 !important; border-radius:10px;
-  box-shadow:0 12px 36px rgba(0,0,0,.7),0 0 22px rgba(25,214,192,.22) !important;
+  box-shadow:0 8px 22px rgba(0,0,0,.28),0 0 14px rgba(25,214,192,.14) !important;
   font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
 }
 body.muse-mode #museConsole[hidden] { display:none !important; }
@@ -1335,4 +1339,168 @@ body.muse-mode #museConsoleToggle[hidden], body.muse-mode.muse-console-open #mus
   body.muse-mode #museConsole:not([hidden]) { display:none !important; }
   body.muse-mode #museConsoleToggle { display:none !important; }
   body.muse-mode .muse-frame { display:none !important; }
+}
+
+/* MUSE uses the terminal's canonical deduplicated spectator list, not the legacy badges. */
+body.muse-mode #bRoom > span.xs,
+body.muse-mode #bRoom > .session-spectator-badge { display:none !important; }
+
+/* MUSE-only hard hide for risky legacy quick phrases. Human mode is untouched. */
+body.muse-mode #quick [data-arg^="我被偷襲"],
+body.muse-mode #quick [data-arg$="】真，"],
+body.muse-mode #quick [data-arg$="】假，"],
+body.muse-mode #quick [data-arg*="裸報"],
+body.muse-mode #quick [data-arg*="危險"] { display:none !important; }
+
+/* v10.12.4 — MUSE top terminal workspace; human layout remains untouched. */
+body:not(.muse-mode) .muse-terminal { display:none; }
+body.muse-mode .muse-terminal { display:none; margin:0 0 12px; padding:10px 12px; color:#dffcf7; background:linear-gradient(145deg,#07141d,#0b202b); border:1.5px solid #2acbb9; border-radius:9px; box-shadow:0 5px 18px rgba(0,0,0,.3); }
+body.muse-mode #museTerminalTop { display:block; }
+body.muse-mode .muse-terminal-head { display:flex; align-items:center; justify-content:space-between; gap:8px; color:#8ef4e4; font-weight:900; letter-spacing:.06em; }
+body.muse-mode .muse-terminal-turn { font-size:clamp(18px,2vw,25px); font-weight:1000; color:#dffcf7; }
+body.muse-mode .muse-terminal-status { display:flex; flex-wrap:wrap; gap:5px 12px; padding:6px 0; border-bottom:1px solid rgba(142,244,228,.3); font:700 11px/1.5 ui-monospace,Consolas,monospace; }
+body.muse-mode .muse-terminal-status b { white-space:nowrap; }
+body.muse-mode .muse-terminal-lamp { color:#86efac; }
+body.muse-mode .muse-terminal-grid { display:grid; grid-template-columns:minmax(220px,1.05fr) minmax(190px,.85fr) minmax(220px,1fr) minmax(180px,.8fr); gap:8px; margin-top:8px; }
+body.muse-mode .muse-terminal-cell { min-width:0; padding:7px 8px; border:1px solid rgba(142,244,228,.28); border-radius:6px; background:rgba(2,10,16,.48); }
+body.muse-mode .muse-terminal-cell h3 { margin:0 0 5px; color:#8ef4e4; font-size:11px; letter-spacing:.06em; }
+body.muse-mode .muse-terminal-seat-list { list-style:none; display:grid; grid-template-columns:1fr; gap:2px; padding:0; margin:0; }
+body.muse-mode .muse-terminal-seat-list li { display:grid; grid-template-columns:18px 10px minmax(0,1fr) auto; align-items:center; gap:5px; min-height:20px; font-size:11px; border-bottom:1px dotted rgba(142,244,228,.12); }
+body.muse-mode .muse-terminal-seat-list li i { width:9px; height:9px; border-radius:50%; background:var(--seat-color,#64748b); }
+body.muse-mode .muse-terminal-seat-list li small { color:#9cbab8; font-size:9px; }
+body.muse-mode .muse-terminal-seat-list li.is-active { color:#fff; background:rgba(185,28,28,.22); }
+body.muse-mode .muse-terminal-seat-list li.is-me span { font-weight:1000; color:#fff; }
+body.muse-mode .muse-terminal-list { margin:0; padding-left:17px; font-size:11px; }
+body.muse-mode .muse-terminal-list li { margin:2px 0; }
+body.muse-mode .muse-terminal-beasts { display:flex; flex-wrap:wrap; gap:4px; }
+body.muse-mode .muse-terminal-beasts span { padding:2px 5px; border:1px solid rgba(142,244,228,.28); border-radius:4px; font-size:10px; }
+body.muse-mode .muse-terminal-private { display:flex; align-items:center; gap:6px; margin-top:6px; }
+body.muse-mode .muse-terminal-private-content { margin-top:5px; }
+body.muse-mode .muse-terminal-private-content textarea { width:100%; min-height:42px; resize:vertical; color:#eafffb; background:#07141d; border:1px solid #2acbb9; border-radius:5px; padding:5px; }
+body.muse-mode .muse-terminal-machine { margin-top:7px; padding:5px 7px; overflow-wrap:anywhere; color:#8ef4e4; background:#02080c; border:1px solid rgba(142,244,228,.25); font:10px/1.4 ui-monospace,Consolas,monospace; }
+body.muse-mode .muse-terminal.is-my-turn { border-color:#ff3434; box-shadow:0 0 0 2px rgba(255,52,52,.28),0 0 20px rgba(255,52,52,.35); animation:musePerimeterAlert 1s infinite; }
+body.muse-mode .muse-terminal.is-my-turn .muse-terminal-turn { color:#ff3434; animation:musePerimeterAlert 1s infinite; }
+@media (min-width:961px) { body.muse-mode #museTerminalTop { max-height:none; overflow:visible; } }
+@media (max-width:960px) { body.muse-mode #museTerminalTop { display:none !important; } }
+
+/* MUSE-only four-step public speech composer */
+body.muse-mode .muse-speech-composer{display:flex;flex-direction:column;gap:5px}
+body.muse-mode .muse-speech-composer label{font-size:11px;font-weight:800;color:var(--ink)}
+body.muse-mode .muse-speech-composer textarea{width:100%;min-height:34px;resize:vertical;border:1px solid var(--edge);border-radius:6px;padding:6px;background:var(--paper);color:var(--ink);font:inherit}
+body.muse-mode .muse-speech-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto;padding:7px;border:1px dashed var(--edge);border-radius:6px;background:rgba(0,0,0,.04);font:11px/1.45 ui-monospace,monospace}
+
+/* v10.12.4 MUSE workspace: 45% seats, 30% public flow, 25% operations. */
+body.muse-mode #museTerminalStatus { min-height:48px; box-sizing:border-box; align-items:center; }
+body.muse-mode .muse-terminal-grid {
+  grid-template-columns:minmax(0,45fr) minmax(0,30fr) minmax(0,25fr);
+  align-items:start;
+}
+body.muse-mode .muse-terminal-left { grid-column:1; display:grid; grid-template-rows:auto auto; gap:6px; min-width:0; }
+body.muse-mode .muse-terminal-center { grid-column:2; min-width:0; }
+body.muse-mode .muse-terminal-right { grid-column:3; display:grid; grid-template-rows:auto auto auto; gap:6px; min-width:0; }
+body.muse-mode .muse-terminal-seat-list { grid-template-columns:repeat(2,minmax(0,1fr)); }
+body.muse-mode .muse-terminal-seat-list li[data-muse-seat] { cursor:pointer; }
+body.muse-mode .muse-terminal-seat-list li[data-muse-seat]:hover { background:rgba(42,203,185,.16); }
+body.muse-mode .muse-terminal-personal-marker { display:inline-flex; margin-left:4px; padding:0 4px; border-radius:3px; color:#061923; background:#ffe36e; font-style:normal; font-weight:1000; }
+body.muse-mode .muse-terminal-marker-tools { margin-top:7px; padding-top:6px; border-top:1px solid rgba(142,244,228,.24); }
+body.muse-mode .muse-terminal-marker-buttons { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
+body.muse-mode .muse-terminal-marker-buttons button[aria-pressed="true"] { color:#061923 !important; background:#ffe36e !important; border-color:#ffe36e !important; }
+body.muse-mode .muse-terminal-handoff { margin-top:7px; padding-top:6px; border-top:1px solid rgba(142,244,228,.24); }
+body.muse-mode #museTerminalHandoff { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
+body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-top,
+body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-bottom { height:8px; }
+body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-left,
+body.muse-mode:has(#museTerminalTop[data-phase="waiting"]) .muse-frame-right { width:8px; }
+@media (max-width:1200px) and (min-width:961px) {
+  body.muse-mode .muse-terminal-grid { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+  body.muse-mode .muse-terminal-left { grid-column:1; }
+  body.muse-mode .muse-terminal-center { grid-column:2; }
+  body.muse-mode .muse-terminal-right { grid-column:1 / -1; grid-template-columns:repeat(3,minmax(0,1fr)); grid-template-rows:auto; }
+}
+
+body.muse-mode #museR3GateStatus[data-blocked="1"] { display:block; padding:5px 7px; color:#fff; background:#74191e; border:1px solid #ff5757; font-weight:900; }
+
+@media (min-width:1201px) and (max-height:700px) {
+  body.muse-mode #museTerminalTop { max-height:none; overflow:visible; }
+  body.muse-mode .muse-terminal-cell { padding:5px 6px; }
+  body.muse-mode .muse-terminal-grid { gap:6px; }
+  body.muse-mode .muse-terminal-seat-list li { min-height:18px; font-size:10px; }
+  body.muse-mode .muse-terminal-speech-cell textarea { min-height:28px; }
+}
+
+/* v10.12.4 MUSE live-test follow-up: privacy, spectator dedupe and local event units. */
+body.muse-mode #quick [data-arg^="我被偷襲"],
+body.muse-mode #quick [data-arg$="】真，"],
+body.muse-mode #quick [data-arg$="】假，"] {
+  display:none !important;
+}
+body.muse-mode .muse-terminal-spectators,
+body.muse-mode .muse-terminal-seat-actions {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:5px;
+  margin-top:6px;
+  padding:6px 7px;
+  border:1px solid rgba(142,244,228,.25);
+  border-radius:6px;
+  color:#b9d8df;
+  background:rgba(4,18,30,.55);
+  font-size:11px;
+}
+body.muse-mode .muse-terminal-timeline {
+  margin-top:7px;
+  border:1px solid rgba(142,244,228,.25);
+  border-radius:7px;
+  background:rgba(4,18,30,.48);
+}
+body.muse-mode .muse-terminal-timeline > summary {
+  padding:7px 9px;
+  color:#9ef2e6;
+  font-weight:900;
+  cursor:pointer;
+}
+body.muse-mode .muse-terminal-event-round {
+  margin:5px;
+  padding:5px;
+  border-top:1px solid rgba(142,244,228,.2);
+}
+body.muse-mode .muse-terminal-event-round h4 {
+  margin:3px 0 6px;
+  color:#f7d88b;
+  font-size:12px;
+}
+body.muse-mode .muse-terminal-event-unit {
+  margin:5px 0;
+  padding:6px;
+  border:1px solid rgba(142,244,228,.16);
+  border-radius:5px;
+  background:rgba(0,0,0,.18);
+  font-size:11px;
+}
+body.muse-mode .muse-terminal-event-unit p {
+  margin:3px 0;
+  overflow-wrap:anywhere;
+}
+body.muse-mode .muse-terminal-event-unit p span {
+  color:#8ee4d8;
+  font-weight:900;
+}
+body.muse-mode .muse-terminal-event-unit label {
+  display:block;
+  margin-top:5px;
+  color:#9ef2e6;
+  font-size:10px;
+}
+body.muse-mode .muse-terminal-event-unit textarea {
+  display:block;
+  width:100%;
+  min-height:34px;
+  margin-top:3px;
+  padding:5px;
+  color:#e7f7f8;
+  border:1px solid rgba(142,244,228,.28);
+  border-radius:4px;
+  background:rgba(0,0,0,.28);
+  font:inherit;
 }
