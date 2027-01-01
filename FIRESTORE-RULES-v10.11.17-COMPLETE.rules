@@ -625,27 +625,6 @@ service cloud.firestore {
       // Validate the eight identity rows individually instead of recursively
       // comparing two arrays of maps; this keeps the Worker permit below the
       // Firestore Rules expression ceiling.
-      function playerAuthSeatMatches(authList, ids, bindings, seatIndex) {
-        let playerId = ids[seatIndex];
-        let entry = authList[seatIndex];
-        let expectedUid = bindings.get(playerId, '');
-        return entry is map
-          && entry.get('id', '') == playerId
-          && expectedUid is string
-          && expectedUid.size() > 0
-          && entry.get('uid', '') == expectedUid;
-      }
-      function playerAuthRosterMatches(authList, ids, bindings) {
-        return authList is list && authList.size() == 8
-          && playerAuthSeatMatches(authList, ids, bindings, 0)
-          && playerAuthSeatMatches(authList, ids, bindings, 1)
-          && playerAuthSeatMatches(authList, ids, bindings, 2)
-          && playerAuthSeatMatches(authList, ids, bindings, 3)
-          && playerAuthSeatMatches(authList, ids, bindings, 4)
-          && playerAuthSeatMatches(authList, ids, bindings, 5)
-          && playerAuthSeatMatches(authList, ids, bindings, 6)
-          && playerAuthSeatMatches(authList, ids, bindings, 7);
-      }
       function lobbySeatMatches(lobby, ids, seatIndex) {
         let seat = lobby[seatIndex];
         return seat is map
@@ -705,8 +684,8 @@ service cloud.firestore {
           && activeSet == idSet
           && resource.data.get('playerIds', []) == ids
           && request.resource.data.get('playerIds', []) == ids
-          && playerAuthRosterMatches(resource.data.get('playerAuth', []), ids, bindings)
-          && request.resource.data.get('playerAuth', []) == resource.data.get('playerAuth', [])
+          && resource.data.get('playerAuth', []) == permit.get('playerAuth', [])
+          && request.resource.data.get('playerAuth', []) == permit.get('playerAuth', [])
           && lobbyRosterMatches(resource.data.get('lobbyPlayers', []), ids)
           && lobbyRosterMatches(request.resource.data.get('lobbyPlayers', []), ids)
           && request.resource.data.get('rev', 0) == resource.data.get('rev', 0) + 1;
