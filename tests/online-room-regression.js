@@ -72,7 +72,12 @@ assert.strictEqual(seatIdentity.isOccupiedHumanSeat({ id: 'p_a', seatIndex: '3',
 assert.strictEqual(seatIdentity.isOccupiedHumanSeat({ id: 'p_a', seatIndex: 3, seatStatus: 'vacant' }), false);
 assert.strictEqual(seatIdentity.isOccupiedHumanSeat({ id: 'bot_a', seatIndex: 3, isBot: true }), false);
 assert(board.includes('isVerifiedActiveHumanSeat(me) && !isTrustedCoordinator'));
-assert(board.includes("String(room.hostId || '') === String(p.id || '') ? ' 👑' : ''"));
+const ovalRenderer = body(board, '  function renderOval(room, me, rd) {', '  function renderColors');
+assert(!ovalRenderer.includes("String(room.hostId || '') === String(p.id || '') ? ' 👑' : ''"),
+  'human oval renderer must not receive the MUSE-only host badge');
+const museSeatRenderer = body(board, '  function renderMuseTerminal(room, me, rd) {', '  function renderIntel');
+assert(museSeatRenderer.includes("String(room.hostId || '') === String(player.id || '') ? ' <em class=\"muse-host-badge\" title=\"房主\">👑</em>' : ''"),
+  'MUSE seat list must show the host badge without changing the human renderer');
 assert(board.includes("seatStatus === 'vacant' && !isPlayer"));
 assert(board.includes("closest('.gd-seat-request-btn')") && board.includes('handleSeatRequest(request.getAttribute'));
 assert(board.includes("closest('.gd-seat-approve-btn')") && board.includes('handleSeatReview(!!approve'));
