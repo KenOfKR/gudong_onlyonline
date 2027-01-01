@@ -896,6 +896,8 @@ function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
   const readRetrySource = body(net, '  async function readWithRetry(', '\n\n  // A spectator');
   const readWithRetry = vm.runInNewContext('(' + readRetrySource + ')', {
     withTimeout: promise => promise,
+    FirestoreRetry: require('../js/core/firestore-retry.js'),
+    AbortController: undefined,
     isFinalFirestoreError: error => String(error && error.code || '') === 'permission-denied',
     sleep: async () => {},
     console: { warn() {} }
@@ -903,11 +905,15 @@ function oldFullRoom(closed, updatedAt, status = 'waiting', playerCount = 8) {
   let transientReadAttempts = 0;
   const recoveredRoom = await readWithRetry(() => {
     transientReadAttempts += 1;
-    if (transientReadAttempts === 1) throw new Error('timeout');
+    if (transientReadAttempts === 1) {
+      const error = new Error('unavailable');
+      error.code = 'unavailable';
+      throw error;
+    }
     return Promise.resolve({ roomId: '6337' });
   }, 15000, '房間');
   assert.strictEqual(transientReadAttempts, 2,
-    'a transient room-read timeout must retry exactly once');
+    'a transient unavailable room-read error must retry exactly once');
   assert.strictEqual(recoveredRoom.roomId, '6337',
     'a retried room read must keep the originally requested room identity');
   let deniedReadAttempts = 0;
