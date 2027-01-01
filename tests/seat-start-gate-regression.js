@@ -284,9 +284,9 @@ assert(startRules.includes("resource.data.get('playerIds', []) == ids") &&
   startRules.includes("lobbyRosterMatches(permit.get('lobbyPlayers', []), ids)") &&
   startRules.includes("request.resource.data.get('playerAuth', []) == permit.get('playerAuth', [])") &&
   startRules.includes("lobbyRosterMatches(request.resource.data.get('lobbyPlayers', []), ids)") &&
-  rules.includes("seat.get('isBot', true) == false") &&
-  rules.includes("seat.get('seatStatus', '') == 'active'") &&
-  rules.includes("seat.get('seatIndex', -1) == seatIndex"),
+  /function lobbySeatMatches\([\s\S]*?seat\.get\('isBot', true\) == false/.test(rules) &&
+  /function lobbySeatMatches\([\s\S]*?seat\.get\('seatStatus', ''\) == 'active'/.test(rules) &&
+  /function lobbySeatMatches\([\s\S]*?seat\.get\('seatIndex', -1\) == seatIndex/.test(rules),
   'Firestore Rules must compare the current and proposed eight-seat identity/status/index roster with bounded field checks');
 
 // The frontend gate relies on the Worker's existing UID/Seat checks; guard
