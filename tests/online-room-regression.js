@@ -243,6 +243,11 @@ assert(board.includes('GD.RoomSecurity.hasAuthority(room)') &&
   consoleUi.includes('preflightStart(active)') &&
   consoleUi.includes('isPreflightCurrent(r, preflight)'),
   'online start control and click handler must require the trusted active host seat and Worker permit');
+const onlineStartHandler = body(consoleUi, "UI.on('startNow'", "UI.on('skill'");
+assert(onlineStartHandler.includes('throwOnFinalError: true') &&
+  onlineStartHandler.includes('if (!started)') &&
+  onlineStartHandler.includes('開局未完成：伺服器交易未提交'),
+  'failed online starts must surface the original Firestore error and a visible fallback instead of silently doing nothing');
 assert(board.includes('lobbyAway') && board.includes('readySeatIndexes') &&
   board.includes('dataset.onlineHost') && board.includes('dataset.onlineLobby') &&
   board.includes('暫離／狀態待確認'),
