@@ -350,6 +350,9 @@ async function main() {
       'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey,
       'players', hostPlayerId
     );
+    const missingOwnReceipt = await assertSucceeds(getDoc(hostReceiptRef));
+    assert.equal(missingOwnReceipt.exists(), false,
+      'a bound player must be able to check a missing own receipt without a Rules null-resource error');
     await assertSucceeds(setDoc(hostReceiptRef, {
       gameId,
       roomId,
