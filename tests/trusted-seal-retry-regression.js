@@ -325,13 +325,16 @@ assert(net.includes('!!(options && options.throwOnFinalError), options || {}'),
 
 
 assert(memory.includes('cloudSyncRetryState') &&
+  memory.includes('remoteLoadFailureState') &&
   memory.includes('FirestoreRetry.classify(error)') &&
-  memory.includes('retryPendingCloudSync'),
+  memory.includes('retryPendingCloudSync') &&
+  memory.includes('return complete;'),
   'background memory sync must latch permanent Firestore errors and expose an explicit manual retry');
 assert(net.includes('function cancelPendingRetryTimers()') &&
   net.includes('automaticRoundAdvanceTimers, voteFinalizeRetryTimers, personVoteFinalizeRetryTimers') &&
   net.includes('firestoreRetryControllers.forEach(controller =>') &&
-  net.includes('cancelPendingRetryTimers();'),
+  net.includes('cancelPendingRetryTimers();') &&
+  net.includes('transaction retry cancelled after room lifecycle changed'),
   'leaving a room must cancel scheduled retry timers');
 const immutableWriter = body(net, '  async function writeImmutableVoteDoc(', '  async function writeRoundBallotReceipt(');
 const ballotWriter = body(net, '  async function writeRoundBallotReceipt(', '  function sameBallot(');
