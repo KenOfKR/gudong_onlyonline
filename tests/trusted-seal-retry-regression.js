@@ -317,6 +317,25 @@ assert(autoAdvance.includes('automaticRoundAdvanceTimers') &&
   autoAdvance.includes('maxOuterAttempts: 1') &&
   autoAdvance.includes('transactionMaxAttempts: 2'),
   'automatic round advance must use cancellable per-room scheduling, seat-order staggering, and a reduced transaction budget');
+const memory = fs.readFileSync(path.join(root, 'js/bot/memory.js'), 'utf8');
+
+assert(memory.includes('cloudSyncRetryState') &&
+  memory.includes('FirestoreRetry.classify(error)') &&
+  memory.includes('retryPendingCloudSync'),
+  'background memory sync must latch permanent Firestore errors and expose an explicit manual retry');
+assert(net.includes('function cancelPendingRetryTimers()') &&
+  net.includes('automaticRoundAdvanceTimers, voteFinalizeRetryTimers, personVoteFinalizeRetryTimers') &&
+  net.includes('cancelPendingRetryTimers();'),
+  'leaving a room must cancel scheduled retry timers');
+const immutableWriter = body(net, '  async function writeImmutableVoteDoc(', '  async function writeRoundBallotReceipt(');
+const ballotWriter = body(net, '  async function writeRoundBallotReceipt(', '  function sameBallot(');
+assert(immutableWriter.includes('FirestoreRetry.classify(error).retryable') &&
+  ballotWriter.includes('FirestoreRetry.classify(error).retryable'),
+  'immutable receipts and ballot transactions must use the strict shared transient allowlist');
+assert(beastFinalize.includes('voteFinalizeInFlight.delete(key)') &&
+  personFinalize.includes('personVoteFinalizeInFlight.delete(key)'),
+  'failed settlement must always release the in-flight lock');
+
 const manualReset = body(net, '  async function retryVoteSettlement(phase) {', '  async function submitPersonVote(');
 assert(manualReset.includes('voteFinalizePermanentFailures.delete(key)') &&
   manualReset.includes('personVoteFinalizePermanentFailures.delete(key)') &&
