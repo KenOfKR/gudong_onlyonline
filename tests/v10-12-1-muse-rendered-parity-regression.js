@@ -30,6 +30,54 @@ function startServer(){
   });
   return new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(server)));
 }
+async function verifyRuntimeModeToggle(browser, port, outDir){
+  const context=await browser.newContext({viewport:{width:1366,height:900},deviceScaleFactor:1});
+  await context.addInitScript(()=>{ try { localStorage.clear(); } catch (_) {} });
+  const page=await context.newPage();
+  const consoleErrors=[];
+  page.on('pageerror',error=>consoleErrors.push(String(error)));
+  await page.goto('http://127.0.0.1:'+port+'/index.html',{waitUntil:'networkidle'});
+  await page.waitForFunction(()=>!!window.GD && !!document.getElementById('btnMuseMode'),{},{timeout:15000});
+  await page.evaluate(()=>{
+    document.getElementById('home').hidden=true;
+    document.getElementById('board').hidden=false;
+    document.getElementById('board').dataset.tab='table';
+    document.getElementById('board').dataset.myTurn='0';
+  });
+  await page.locator('#btnMuseMode').click();
+  await page.waitForFunction(()=>document.body.classList.contains('muse-mode'));
+  const revealed=await page.evaluate(()=>['.muse-frame','#museConsole','#museTerminalTop'].map(selector=>{
+    const el=document.querySelector(selector),r=el.getBoundingClientRect(),s=getComputedStyle(el);
+    return {selector,hidden:el.hidden,inlineDisplay:el.style.getPropertyValue('display'),
+      display:s.display,visibility:s.visibility,position:s.position,width:r.width,height:r.height,
+      textVisible:!!(el.textContent.trim())&&s.display!=='none'&&s.visibility!=='hidden'&&r.width>0&&r.height>0};
+  }));
+  const detail=revealed.find(x=>x.selector==='#museConsole');
+  assert.ok(revealed.every(x=>!x.hidden&&x.inlineDisplay===''&&x.display!=='none'&&x.width>0&&x.height>0),
+    'formal applyMuseMode(true) must reveal all MUSE nodes in Chromium: '+JSON.stringify(revealed));
+  assert.equal(detail.position,'relative','MUSE detail panel must remain position:relative, not a drawer');
+  assert.ok(detail.textVisible,'MUSE detail panel must render visible content');
+  await page.screenshot({path:path.join(outDir,'runtime-muse-mode-visible.png'),fullPage:true});
+  await page.locator('#btnMuseMode').click();
+  await page.waitForFunction(()=>!document.body.classList.contains('muse-mode'));
+  const hidden=await page.evaluate(()=>['.muse-frame','#museConsole','#museTerminalTop'].map(selector=>{
+    const el=document.querySelector(selector),r=el.getBoundingClientRect(),s=getComputedStyle(el);
+    return {selector,hidden:el.hidden,inlineDisplay:el.style.getPropertyValue('display'),
+      display:s.display,width:r.width,height:r.height,textVisible:!!el.textContent.trim()&&s.display!=='none'&&r.width>0&&r.height>0};
+  }));
+  assert.ok(hidden.every(x=>x.hidden&&x.inlineDisplay==='none'&&x.display==='none'&&x.width===0&&x.height===0&&!x.textVisible),
+    'formal human-mode transition must fail-closed hide MUSE nodes: '+JSON.stringify(hidden));
+  const visibleText=await page.evaluate(()=>Array.from(document.querySelectorAll('.muse-frame,#museConsole,#museTerminalTop')).some(el=>{
+    const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+    return s.display!=='none'&&s.visibility!=='hidden'&&r.width>0&&r.height>0&&el.textContent.trim().length>0;
+  }));
+  assert.equal(visibleText,false,'human mode must not expose MUSE text');
+  await page.screenshot({path:path.join(outDir,'runtime-human-mode-hidden.png'),fullPage:true});
+  await context.close();
+  if(consoleErrors.length) throw new Error('Runtime mode toggle page errors: '+consoleErrors.join(' | '));
+  console.log('MUSE runtime Chromium visibility PASS: applyMuseMode(true) '+JSON.stringify(revealed)+'; human mode '+JSON.stringify(hidden));
+}
+
 async function setup(page,mode,place){
   await page.evaluate(async ({mode,place})=>{
     const home=document.getElementById('home'),board=document.getElementById('board');
@@ -111,6 +159,7 @@ function compare(a,b,label){
   const server=await startServer(),port=server.address().port,browser=await chromium.launch({headless:true});
   const evidence={version:'10.12.4',engine:'Playwright Chromium',liveFirebase:false,viewports:[],frame:{},turnBlink:'CSS trigger PASS; live player turn UNTESTED'};
   try{
+    await verifyRuntimeModeToggle(browser,port,outDir);
     for(const vp of viewports){
       const page=await browser.newPage({viewport:{width:vp.width,height:vp.height},deviceScaleFactor:1});
       await page.route('https://**/*',r=>r.abort());
