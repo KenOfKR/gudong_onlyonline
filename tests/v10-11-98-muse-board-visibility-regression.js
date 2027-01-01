@@ -12,8 +12,11 @@ const board = read('js/ui/board.js');
 
 assert.match(html, /<main id="home">/);
 assert.match(html, /<section id="board" hidden/);
-assert.match(html, /id="museConsole"/);
-assert.doesNotMatch(html, /id="museConsole"[^>]*hidden/, 'retained MUSE panels must not be hard-hidden in the document');
+for (const [selector, marker] of [['.muse-frame', 'class="muse-frame"'], ['#museConsole', 'id="museConsole"'], ['#museTerminalTop', 'id="museTerminalTop"']]) {
+  const node = html.match(new RegExp('<[^>]*' + marker + '[^>]*>'));
+  assert.ok(node && /\\bhidden(?:\\s|=|>)/.test(node[0]) && /style="display:none!important;"/.test(node[0]),
+    selector + ' must start fail-closed with hidden and inline display:none!important');
+}
 assert(!html.includes('id="museConsoleToggle"'), 'MUSE drawer control must not exist in the human DOM');
 
 const start = home.indexOf('const applyMuseMode = enabled => {');
@@ -31,8 +34,18 @@ const body = {
 
 // Keep every DOM stub used by the MUSE VM in one fixture. The VM probe
 // reads portraitNode directly, so it must also be an explicit context global.
+const makeHiddenNode = () => ({
+  hidden: true,
+  style: {
+    value: 'display:none!important;',
+    removeProperty(name) { if (name === 'display') this.value = ''; },
+    setProperty(name, value, priority) { if (name === 'display') this.value = value + (priority === 'important' ? '!important;' : ';'); }
+  }
+});
 const museFixture = {
-  terminal: { hidden: true },
+  frame: makeHiddenNode(),
+  terminal: makeHiddenNode(),
+  terminalTop: makeHiddenNode(),
   modeButton: { textContent: '', setAttribute() {} },
   drawerButton: { hidden: true },
   homeNode: { hidden: false },
@@ -50,6 +63,12 @@ const document = {
   documentElement: { dataset: {} },
   body,
   querySelectorAll() { return []; },
+  querySelector(selector) {
+    if (selector === '.muse-frame') return museFixture.frame;
+    if (selector === '#museConsole') return museFixture.terminal;
+    if (selector === '#museTerminalTop') return museFixture.terminalTop;
+    return null;
+  },
   createElement() {
     return {
       dataset: {},
@@ -102,7 +121,10 @@ assert.equal(result.enabled, true);
 assert.equal(result.museSpeechLoadRequested, true, 'MUSE mode must request the MUSE-only speech module');
 assert.equal(result.speechControlsRestoreCalled, true, 'leaving MUSE mode must restore the prior speech control state');
 assert.equal(result.panelVisible, true, 'MUSE mode must show retained panels in normal document flow');
-assert.equal(museFixture.terminal.hidden, true, 'retained panels are hidden again when returning to human mode');
+for (const [name, node] of Object.entries({frame:museFixture.frame, console:museFixture.terminal, terminalTop:museFixture.terminalTop})) {
+  assert.equal(node.hidden, true, name + ' must be hidden again when returning to human mode');
+  assert.equal(node.style.value, 'none!important;', name + ' must restore inline fail-closed display:none!important in human mode');
+}
 assert.ok(museFixture.galleryToggle, 'MUSE lobby pause control is created only when MUSE mode is enabled');
 assert.equal(result.galleryText, '暫停輪播');
 assert.equal(result.removed, true, 'MUSE-only gallery control is removed in human mode');
