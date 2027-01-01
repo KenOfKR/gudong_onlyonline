@@ -917,7 +917,7 @@
       const isMe = String(player.id) === viewerId;
       return `<div class="muse-seat-card ${current ? 'is-current' : ''} ${isMe ? 'is-me' : ''}">
         <span class="muse-seat-color" style="background:${color.hex};color:${color.text}">${U.esc(color.short || color.name || '色')}</span>
-        <span class="muse-seat-name"><b>${String(seatIndex+1).padStart(2,'0')} · ${U.esc(player.name || '未命名')}${isMe ? ' <em class="muse-me-badge">我</em>' : ''}</b><small>${player.seatStatus === 'away' ? '暫離' : player.isBot ? 'BOT' : '真人'} · ${U.esc(color.name || '')}</small></span>
+        <span class="muse-seat-name"><b>${String(seatIndex+1).padStart(2,'0')} · ${U.esc(player.name || '未命名')}${String(room.hostId || '') === String(player.id || '') ? ' <em class="muse-host-badge" title="房主">👑</em>' : ''}${isMe ? ' <em class="muse-me-badge">我</em>' : ''}</b><small>${player.seatStatus === 'away' ? '暫離' : player.isBot ? 'BOT' : '真人'} · ${U.esc(color.name || '')}</small></span>
         <button type="button" class="muse-suspect-toggle ${suspect ? 'is-suspect' : ''}" data-muse-suspect="${U.esc(String(player.id))}" data-muse-suspect-scope="${U.esc(suspicionKey)}" aria-pressed="${suspect ? 'true' : 'false'}">${suspect ? '★ 嫌疑' : '＋ 嫌疑'}</button>
       </div>`;
     }).join(''));
