@@ -92,6 +92,12 @@ assert.match(roomRules, /legacyRoomCodeMatches\(request\.resource\.data\)/,
   'legacy root updates must preserve the room-code/document-ID binding');
 assert.match(roomRules, /afterRoom\.get\('hostAuthUid',\s*''\) == request\.auth\.uid/,
   'legacy private role transaction must authorize the original host through getAfter');
+assert.equal((updateRule.match(/allow update:/g) || []).length, 0,
+  'room lifecycle updates must use one short-circuit dispatch to stay within the Rules expression budget');
+assert.match(updateRule, /isVotingLifecycleUpdate\(\)\s*\?\s*\(/,
+  'voting lifecycle updates must short-circuit directly to sealed-round authorization');
+assert.match(updateRule, /isStartingGameplay\(\)\s*\)\s*\?\s*hasValidWorkerStartPermit\(\)/,
+  'only leaving-lobby or new-game transitions may evaluate the Worker permit'); 
 assert.match(updateRule, /hasValidWorkerStartPermit\(\)/,
   'v9 and other non-legacy transitions must retain the Worker permit gate');
 assert.match(roomRules, /request\.resource\.data\.get\('status',\s*''\)\s*==\s*'playing'/,
