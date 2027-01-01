@@ -1643,9 +1643,10 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
       String(targetSeat.data.roomId || '') !== code || String(targetSeat.data.playerId || '') !== newHostPlayerId)
     throw new HttpError(403, '新房主沒有有效的人類座位綁定。');
   const targetUid = String(targetSeat.data.authUid || '');
-  const targetRoomUid = String(target.authUid || ((room.playerAuth || []).find(binding =>
-    binding && String(binding.id || '') === newHostPlayerId) || {}).uid || '');
-  if (!targetUid || targetRoomUid !== targetUid ||
+  const publicBinding = (room.playerAuth || []).find(binding =>
+    binding && String(binding.id || '') === newHostPlayerId);
+  const publicUid = String(target.authUid || publicBinding && publicBinding.uid || '');
+  if (!targetUid || (publicUid && publicUid !== targetUid) ||
       !Array.isArray(root.activePlayerIds) || !root.activePlayerIds.map(String).includes(newHostPlayerId) ||
       !root.activeBindings || String(root.activeBindings[newHostPlayerId] || '') !== targetUid ||
       !hasRoomPlayerId(room, newHostPlayerId) || !isHumanPlayer(room, newHostPlayerId, targetUid))
