@@ -37,8 +37,11 @@ async function setup(page,mode,place){
     board.dataset.tab='table'; board.dataset.myTurn='0';
     document.body.classList.toggle('muse-mode',mode==='muse');
     const activeMuseRoom=mode==='muse'&&place==='room';
-    const terminal=document.getElementById('museTerminalTop'); if(terminal)terminal.hidden=!activeMuseRoom;
-    const detailPanels=document.getElementById('museConsole'); if(detailPanels)detailPanels.hidden=!activeMuseRoom;
+    for(const selector of ['.muse-frame','#museConsole','#museTerminalTop']){
+      const node=document.querySelector(selector);if(!node)continue;
+      if(activeMuseRoom){node.hidden=false;node.style.removeProperty('display');}
+      else{node.hidden=true;node.style.setProperty('display','none','important');}
+    }
     const obsoleteDrawer=document.getElementById('museConsoleToggle'); if(obsoleteDrawer)obsoleteDrawer.remove();
     let galleryToggle=document.getElementById('museGalleryToggle');
     if(mode==='muse'&&place==='lobby'&&!galleryToggle){galleryToggle=document.createElement('button');galleryToggle.id='museGalleryToggle';galleryToggle.className='btn muse-gallery-toggle';galleryToggle.textContent='暫停輪播';galleryToggle.setAttribute('aria-pressed','false');galleryToggle.dataset.act='museGalleryToggle';document.getElementById('gPortrait').appendChild(galleryToggle);}
@@ -114,6 +117,44 @@ function compare(a,b,label){
       await page.route('**/*.js*',r=>r.abort());
       await page.goto('http://127.0.0.1:'+port+'/index.html',{waitUntil:'domcontentloaded'});
       await page.evaluate(()=>document.fonts.ready);
+      if(vp.name==='desktop-1366x650'){
+        const failedCss=await browser.newPage({viewport:{width:vp.width,height:vp.height},deviceScaleFactor:1});
+        await failedCss.route('**/css/style.css*',route=>route.abort());
+        await failedCss.route('**/*.js*',route=>route.abort());
+        await failedCss.goto('http://127.0.0.1:'+port+'/index.html',{waitUntil:'domcontentloaded'});
+        const cssFailure=await failedCss.evaluate(()=>['.muse-frame','#museConsole','#museTerminalTop'].map(selector=>{
+          const el=document.querySelector(selector),r=el.getBoundingClientRect(),s=getComputedStyle(el);
+          return {selector,hidden:el.hidden,inlineDisplay:el.style.getPropertyValue('display'),inlinePriority:el.style.getPropertyPriority('display'),display:s.display,width:r.width,height:r.height,textVisible:!!(r.width&&r.height&&s.visibility!=='hidden')};
+        }));
+        assert.ok(cssFailure.every(x=>x.hidden&&x.inlineDisplay==='none'&&x.inlinePriority==='important'&&x.display==='none'&&x.width===0&&x.height===0&&!x.textVisible),
+          'stylesheet failure must keep every MUSE DOM node hidden and out of flow: '+JSON.stringify(cssFailure));
+        await failedCss.close();
+
+        const overridePage=await browser.newPage({viewport:{width:vp.width,height:vp.height},deviceScaleFactor:1});
+        await overridePage.route('https://**/*',r=>r.abort());
+        await overridePage.route('**/*.js*',r=>r.abort());
+        await overridePage.goto('http://127.0.0.1:'+port+'/index.html',{waitUntil:'domcontentloaded'});
+        await setup(overridePage,'human','room');
+        const beforeOverride=await measure(overridePage,roomSelectors);
+        await overridePage.addStyleTag({content:'.muse-frame,#museConsole,#museTerminalTop{display:block!important;visibility:visible!important}'});
+        const overrideState=await overridePage.evaluate(()=>['.muse-frame','#museConsole','#museTerminalTop'].map(selector=>{
+          const el=document.querySelector(selector),r=el.getBoundingClientRect(),s=getComputedStyle(el);
+          return {selector,hidden:el.hidden,display:s.display,width:r.width,height:r.height};
+        }));
+        const afterOverride=await measure(overridePage,roomSelectors);
+        assert.ok(overrideState.every(x=>x.hidden&&x.display==='none'&&x.width===0&&x.height===0),
+          'CSS display override must not reveal MUSE DOM: '+JSON.stringify(overrideState));
+        assert.deepEqual(afterOverride,beforeOverride,'CSS override must not change human room geometry');
+        await setup(overridePage,'muse','room');
+        const museReveal=await overridePage.evaluate(()=>['.muse-frame','#museConsole','#museTerminalTop'].map(selector=>{
+          const el=document.querySelector(selector),r=el.getBoundingClientRect(),s=getComputedStyle(el);
+          return {selector,hidden:el.hidden,display:s.display,width:r.width,height:r.height};
+        }));
+        assert.ok(museReveal.every(x=>!x.hidden&&x.display!=='none'&&x.width>0&&x.height>0),
+          'MUSE room mode must explicitly reveal all MUSE DOM: '+JSON.stringify(museReveal));
+        await overridePage.close();
+        console.log('MUSE fail-closed CSS fault injection PASS: stylesheet failure / forced display override / MUSE reveal');
+      }
       const states={};
       let galleryToggle=null;
       for(const place of ['lobby','room']){
