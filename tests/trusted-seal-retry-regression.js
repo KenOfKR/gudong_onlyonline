@@ -113,9 +113,11 @@ assert(net.includes('async readCards(role, limit = 120)') &&
   net.includes('Math.min(120, Number(limit) || 120)'),
   'memory API must enforce the remote-card read cap');
 const activeSeals = body(security,'  function watchActiveSeals(room) {','  async function createSeal(');
-assert(activeSeals.includes('Security.isCoordinator(room)') &&
-  activeSeals.includes('watchKey !== desired.watchKey'),
-  'only the coordinator must keep a single current-phase seal listener');
+assert(activeSeals.includes('const coordinator = !!room.gameId && Security.hasAuthority(room);') &&
+  activeSeals.includes('if (coordinator && room.status ===') &&
+  activeSeals.includes('watchKey !== desired.watchKey') &&
+  activeSeals.includes('sealWatchers.has(desired.watchKey)'),
+  'only the trusted coordinator must keep one current-phase seal listener');
 const beastSeal=body(net,'  function sealRoundVotes(','  function maybeFinalizeRoundVotes(');
 const personSeal=body(net,'  function sealPersonVotes(','  function maybeFinalizePersonVotes(');
 assert(!/ensureTrustedSeals\(target\)/.test(beastSeal), 'beast phase must have one trusted seal trigger');
