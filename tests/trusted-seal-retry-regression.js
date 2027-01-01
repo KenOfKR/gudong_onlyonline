@@ -1,5 +1,12 @@
 'use strict';
 
+
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const retry = require('../js/core/firestore-retry');
+
 (async function verifyBoundedRetryHelper() {
   let calls = 0;
   const delays = [];
@@ -40,11 +47,6 @@
   assert.strictEqual(cancelledAttempts, 1, 'cancellation must stop before the next retry attempt');
   console.log('Firestore strict classification + bounded/backoff/cancellable retry PASS');
 })().catch(error => { console.error(error); process.exitCode = 1; });
-
-const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
-const retry = require('../js/core/firestore-retry');
 assert.deepStrictEqual(retry.classify({ code: 'permission-denied' }), { code: 'permission-denied', retryable: false });
 assert.strictEqual(retry.classify(new Error('Missing or insufficient permissions')).retryable, false);
 assert.strictEqual(retry.classify({ code: 'resource-exhausted' }).retryable, false);
