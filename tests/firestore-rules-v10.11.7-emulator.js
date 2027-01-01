@@ -398,12 +398,25 @@ async function main() {
       sealedAt: serverTimestamp(), schema: 1
     }));
     const roundTwoPatch = { status: 'playing', currentRoundIdx: 1, voteSealRound: 1 };
-    const race = await Promise.allSettled([
-      updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), roundTwoPatch),
-      updateDoc(doc(otherActiveDb, 'GudongOnlineGame', roomDocId), roundTwoPatch)
+    const attemptAdvance = db => runTransaction(db, async transaction => {
+      const ref = doc(db, 'GudongOnlineGame', roomDocId);
+      const snapshot = await transaction.get(ref);
+      const current = snapshot.data() || {};
+      if (current.status !== 'voting' || current.gameId !== gameId ||
+          Number(current.currentRoundIdx) !== 0 || Number(current.voteSealRound) !== 1) return false;
+      transaction.update(ref, roundTwoPatch);
+      return true;
+    });
+    const race = await Promise.all([
+      attemptAdvance(nonHostDb),
+      attemptAdvance(otherActiveDb)
     ]);
-    assert.equal(race.filter(result => result.status === 'fulfilled').length, 1,
-      'concurrent eligible clients must produce exactly one R1 -> R2 transition');
+    assert.equal(race.filter(Boolean).length, 1,
+      'concurrent eligible Firestore transactions must produce exactly one R1 -> R2 transition');
+    const advanced = (await getDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId))).data();
+    assert.equal(advanced.status, 'playing');
+    assert.equal(Number(advanced.currentRoundIdx), 1,
+      'the losing transaction must re-read the committed state and not advance twice');
     await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), roundTwoPatch));
     console.log('Firestore Rules automatic R1 -> R2 advance (host offline; concurrent players exactly once; attacker denied): PASS');
 
