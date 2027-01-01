@@ -245,6 +245,7 @@ service cloud.firestore {
         && request.resource.data.sealedBy == request.auth.uid
         && request.resource.data.sealedAt == request.time
         && room.get('status', '') == 'voting'
+        && allCurrentRoundMarkersPresent(roomDocId, roundKey, room, authority)
         && request.resource.data.schema == 1;
     }
 
