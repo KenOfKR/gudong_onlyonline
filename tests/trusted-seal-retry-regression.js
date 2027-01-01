@@ -1,4 +1,46 @@
 'use strict';
+
+(async function verifyBoundedRetryHelper() {
+  let calls = 0;
+  const delays = [];
+  const result = await retry.runWithRetry(async () => {
+    calls++;
+    if (calls < 3) { const error = new Error('temporary'); error.code = 'unavailable'; throw error; }
+    return 'ok';
+  }, { maxAttempts: 3, baseMs: 1, maxMs: 4, onRetry: info => delays.push(info.delayMs) });
+  assert.strictEqual(result, 'ok');
+  assert.strictEqual(calls, 3);
+  assert.deepStrictEqual(delays, [1, 2]);
+
+  for (const code of ['permission-denied', 'resource-exhausted']) {
+    let attempts = 0;
+    await assert.rejects(retry.runWithRetry(async () => {
+      attempts++;
+      const error = new Error(code); error.code = code; throw error;
+    }, { maxAttempts: 5, baseMs: 1 }));
+    assert.strictEqual(attempts, 1, code + ' must stop after the first attempt');
+  }
+
+  let transientAttempts = 0;
+  await assert.rejects(retry.runWithRetry(async () => {
+    transientAttempts++;
+    const error = new Error('still unavailable'); error.code = 'unavailable'; throw error;
+  }, { maxAttempts: 3, baseMs: 1 }));
+  assert.strictEqual(transientAttempts, 3, 'transient retries must respect the hard attempt cap');
+
+  const controller = new AbortController();
+  let cancelledAttempts = 0;
+  const pending = retry.runWithRetry(async () => {
+    cancelledAttempts++;
+    const error = new Error('unavailable'); error.code = 'unavailable'; throw error;
+  }, { maxAttempts: 4, baseMs: 1000, signal: controller.signal });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  controller.abort();
+  await assert.rejects(pending, error => error && error.name === 'AbortError');
+  assert.strictEqual(cancelledAttempts, 1, 'cancellation must stop before the next retry attempt');
+  console.log('Firestore strict classification + bounded/backoff/cancellable retry PASS');
+})().catch(error => { console.error(error); process.exitCode = 1; });
+
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -7,8 +49,12 @@ assert.deepStrictEqual(retry.classify({ code: 'permission-denied' }), { code: 'p
 assert.strictEqual(retry.classify(new Error('Missing or insufficient permissions')).retryable, false);
 assert.strictEqual(retry.classify({ code: 'resource-exhausted' }).retryable, false);
 assert.strictEqual(retry.classify({ code: 'unavailable' }).retryable, true);
-assert.strictEqual(retry.classify({ code: 'failed-precondition' }).retryable, true,
-  'room transaction version conflicts must be retried against a fresh snapshot');
+assert.strictEqual(retry.classify({ code: 'failed-precondition' }).retryable, false,
+  'failed-precondition is not a transient retry code');
+assert.strictEqual(retry.classify({ code: 'internal' }).retryable, false);
+assert.strictEqual(retry.classify({ code: 'unknown' }).retryable, false);
+assert.strictEqual(retry.classify({ code: 'timeout' }).retryable, false);
+assert.strictEqual(retry.classify({ code: 'aborted' }).retryable, true);
 assert.strictEqual(retry.classify({ code: 'deadline-exceeded' }).retryable, true);
 assert.strictEqual(retry.retryDelay(1), 1000);
 assert.strictEqual(retry.retryDelay(2), 2000);
