@@ -29,10 +29,22 @@
   const docId = code => C.ROOM_PREFIX + code;
   const sleep = ms => new Promise(res => setTimeout(res, ms));
 
+  function cancelPendingRetryTimers() {
+    const timerMaps = [
+      automaticRoundAdvanceTimers, voteFinalizeRetryTimers, personVoteFinalizeRetryTimers,
+      voteSubscriptionRetryTimers, ownVoteMarkerRepairTimers
+    ];
+    timerMaps.forEach(map => {
+      if (!map) return;
+      map.forEach(timer => { try { clearTimeout(timer); } catch (_) {} });
+      map.clear();
+    });
+  }
+
   async function drainPendingRoomActions() {
-    // A hard leave removes listeners and room pointers, but does not cancel
-    // transactions already queued on chain. Drain until completing tasks stop
-    // appending follow-up actions before installing the next room object.
+    // A hard leave removes listeners and room pointers and cancels every
+    // scheduled retry before draining already-running transactions.
+    cancelPendingRetryTimers();
     while (true) {
       const pending = chain;
       try { await pending; } catch (_) {}
@@ -2039,6 +2051,7 @@
     },
 
     leave(silent, hardStop = false, markLobbyWander = true) {
+      cancelPendingRetryTimers();
       stopSpectatorHeartbeat();
       if (!hardStop && room && isSpectatorSeat(room, Net.myId)) {
         const leavingRoom = room;
