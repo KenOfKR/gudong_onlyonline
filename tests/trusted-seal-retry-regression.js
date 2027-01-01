@@ -63,6 +63,7 @@ assert.strictEqual(retry.retryDelay(2), 2000);
 assert.strictEqual(retry.retryDelay(6), 30000);
 assert.strictEqual(retry.retryDelay(9), 30000);
 const root = path.join(__dirname, '..');
+const firestoreRules = fs.readFileSync(path.join(root, 'FIRESTORE-RULES-v10.11.17-COMPLETE.rules'), 'utf8');
 const security = fs.readFileSync(path.join(root, 'js/room-security.js'), 'utf8');
 const net = fs.readFileSync(path.join(root, 'js/net.js'), 'utf8');
 const memory = fs.readFileSync(path.join(root, 'js/bot/memory.js'), 'utf8');
@@ -150,6 +151,12 @@ assert(createSeal.includes("if (code !== 'aborted') throw error;") &&
   'only aborted conflicts may retry; failed-precondition must stop immediately');
 assert(createSeal.includes("retryError.code = 'aborted'"),
   'exhausted seal write conflicts must enter the shared backoff retry path');
+
+const startPermitGuard = body(firestoreRules, 'function hasValidWorkerStartPermit() {', '      allow read:');
+assert(startPermitGuard.includes("let permit = rawPermit is map ? rawPermit : {};") &&
+  startPermitGuard.includes("let rawPermit = authority.get('startPermit', {});"),
+  'null or malformed Worker startPermit must be denied safely without Rules null-map evaluation errors');
+
 
 const restore=body(net,'  async function restoreOwnVoteReceipt(','  // Publish only aggregate submission counts.');
 assert(restore.includes('restoreOwnVoteCommitmentMarker'),
