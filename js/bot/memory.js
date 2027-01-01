@@ -318,6 +318,9 @@
   async function retryPendingCloudSync() {
     ensureCache();
     const api = GD.Net && GD.Net.memoryAPI ? GD.Net.memoryAPI() : null;
+    remoteLoadFailureState.delete(cacheNamespace);
+    loadedRoles.clear();
+    remoteLoadPromise = null;
     return syncPending(api, true);
   }
 
