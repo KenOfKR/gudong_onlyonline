@@ -394,6 +394,15 @@ async function main() {
       sealedAt: serverTimestamp(), schema: 1
     }));
 
+    const roundTwoRoomRef = doc(hostDb, 'GudongOnlineGame', roomDocId);
+    await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), {
+      status: 'playing', currentRoundIdx: 1, voteSealRound: 1
+    }));
+    await assertSucceeds(updateDoc(roundTwoRoomRef, {
+      status: 'playing', currentRoundIdx: 1, voteSealRound: 1
+    }));
+    console.log('Firestore Rules trusted R1 settlement -> R2 advance (host allowed; unrelated UID denied): PASS');
+
     await assertFails(getDoc(doc(
       guestDb,
       'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey,

@@ -484,3 +484,90 @@ test('new mid-game UID must be approved before ensure succeeds, then recovers th
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test('temporarily departed UID re-enters its exact existing human seat during an active game', async () => {
+  const originalFetch = globalThis.fetch;
+  const code = '4791', generation = 'generation_rejoin_20270101';
+  const playerId = 'p_return_4791', uid = 'uid_return_4791';
+  const hostId = 'p_host_4791', hostUid = 'uid_host_4791';
+  const roomPath = 'GudongOnlineGame/v9_room_' + code;
+  const rootPath = 'GudongRoomSecurity/v9_room_' + code;
+  const seatPath = rootPath + '/generations/' + generation + '/seats/' + playerId;
+  const uidPath = rootPath + '/generations/' + generation + '/uids/' + uid;
+  const now = Date.now();
+  const docs = new Map([
+    [roomPath, {
+      roomId: code, gameId: 'game_rejoin', appVersion: '10.12.4',
+      status: 'discussion', updatedAt: now, lastActivityAt: now,
+      hostId, hostAuthUid: hostUid,
+      playerIds: [hostId, playerId],
+      playerAuth: [{ id: hostId, uid: hostUid }, { id: playerId, uid }],
+      players: [
+        { id: hostId, name: '房主', authUid: hostUid, seatIndex: 0, seatStatus: 'active', isBot: false },
+        { id: playerId, name: '暫離玩家', authUid: uid, seatIndex: 1, seatStatus: 'active', isBot: false }
+      ],
+      lobbyPlayers: [
+        { id: hostId, name: '房主', seatIndex: 0, seatStatus: 'active', isBot: false },
+        { id: playerId, name: '暫離玩家', seatIndex: 1, seatStatus: 'active', isBot: false }
+      ]
+    }],
+    [rootPath, {
+      schema: 2, roomId: code, gameId: 'game_rejoin', generation,
+      hostPlayerId: hostId, hostUid, lastActivityAt: now, heartbeatAt: now,
+      activeSeats: 1, pendingSeats: 0, activePlayerIds: [hostId],
+      activeBindings: { [hostId]: hostUid }
+    }],
+    [seatPath, {
+      schema: 2, generation, roomId: code, playerId, authUid: uid,
+      active: false, pendingUntil: 0, rejoinAllowed: true
+    }],
+    [uidPath, {
+      schema: 2, generation, roomId: code, playerId, authUid: uid,
+      active: false, pendingUntil: 0, rejoinAllowed: true
+    }]
+  ]);
+  const commits = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.endsWith(':commit')) {
+      const payload = JSON.parse(init.body || '{}');
+      commits.push(payload);
+      for (const write of payload.writes || []) {
+        if (write.delete) {
+          docs.delete(decodeURIComponent(write.delete.split('/documents/')[1]));
+          continue;
+        }
+        const path = decodeURIComponent(write.update.name.split('/documents/')[1]);
+        const incoming = __test.decodeFields(write.update.fields || {});
+        docs.set(path, { ...(docs.get(path) || {}), ...incoming });
+      }
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    const marker = '/documents/', at = url.indexOf(marker);
+    const path = at >= 0 ? decodeURIComponent(url.slice(at + marker.length).split('?')[0]) : '';
+    const data = docs.get(path);
+    if (!data) return new Response('{}', { status: 404 });
+    return new Response(JSON.stringify({
+      name: path, updateTime: '2027-01-01T00:00:00.000Z',
+      fields: __test.encodeFields(data)
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const result = await __test.ensureSeatWithToken(
+      { FIREBASE_PROJECT_ID: 'gudong-test', FIREBASE_API_KEY: 'test-key', FIREBASE_SERVICE_ACCOUNT: 'test-only' },
+      uid, { roomCode: code, displayName: '暫離玩家' }
+    );
+    assert.equal(result.active, true);
+    assert.equal(result.playerId, playerId, 'rejoin must recover the original UID-bound seat');
+    assert.equal(docs.get(seatPath).active, true);
+    assert.equal(docs.get(uidPath).active, true);
+    const root = docs.get(rootPath);
+    assert.ok(root.activePlayerIds.includes(playerId));
+    assert.equal(root.activeBindings[playerId], uid);
+    assert.equal(commits.length, 1, 'seat + UID + Root reactivation must be one atomic commit');
+    assert.equal((docs.get(roomPath).spectators || []).some(item => item.uid === uid), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

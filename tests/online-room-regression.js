@@ -87,14 +87,28 @@ const workerTransfer = body(worker, 'async function transferAuthority(', '\nasyn
 assert(workerTransfer.includes('staleTakeover') && workerTransfer.includes('HOST_STALE_MS'));
 assert(workerTransfer.includes('patchWrite(env, rootDocPath(code)') && workerTransfer.includes('patchWrite(env, roomDocPath(code)'));
 const seatApproval = body(worker, 'async function approveSeatTakeover(', '\nasync function approveSeatTakeoverWithRetry(');
-assert(seatApproval.includes('removeSpectatorPresenceForUid') && seatApproval.includes('patchWrite(env, rootDocPath(code)') &&
-  seatApproval.includes('patchWrite(env, roomDocPath(code)'));
+const compactSeatApproval = seatApproval.replace(/\\s+/g, '');
+assert(compactSeatApproval.includes('room.spectators=removeSpectatorPresenceForUid(') &&
+  compactSeatApproval.includes('constwrites=[patchWrite(env,roomDocPath(code)') &&
+  compactSeatApproval.includes('patchWrite(env,rootDocPath(code),') &&
+  compactSeatApproval.includes('awaitfirestoreCommit(env,token,writes)'),
+  'approval must atomically persist Room + Root + Seat/UID bindings and remove all observer sessions for the applicant UID');
 const approvedPromotion = body(security, "  let observerPromotionKey = '';", "  // Read-only, runs once after /v1/seat/activate");
 assert(approvedPromotion.includes("workerRequest('/v1/seat/ensure'") &&
   approvedPromotion.includes('Security.activateOwnSeat') &&
   approvedPromotion.includes('Security.afterJoin') &&
   approvedPromotion.includes('reservation.active !== true'),
   'approved observer must pass Worker ensure + activate before its session is promoted');
+const hostReconcile = body(security, '  async function reconcileJoinedHostAuthority(room)', '\\n  const HOST_TRANSFER_REQUEST_TTL_MS');
+assert(hostReconcile.includes('rootData.hostPlayerId') &&
+  hostReconcile.includes('rootData.hostUid') &&
+  hostReconcile.includes('rootData.activeBindings') &&
+  hostReconcile.includes('draft.hostId = trustedHostId') &&
+  hostReconcile.includes('draft.hostAuthUid = trustedHostUid'),
+  'public host marker must be repaired from the active trusted Root binding, never from a client claim');
+const hostJoinOrder = security.indexOf('await reconcileJoinedHostAuthority(Net.room() || joined)');
+assert(hostJoinOrder >= 0 && hostJoinOrder < security.indexOf('await Security.afterJoin(Net.room() || joined)'),
+  'trusted host marker reconciliation must complete before post-join authority is published');
 const ownSeatFallback = body(security, '  function hasOwnPublicHumanSeat(', '\n  async function waitForFirebaseUser(');
 assert(security.includes("'賽局已開始，新帳號尚未取得房主批准的座位授權。'"),
   'an unapproved mid-game UID must be allowed into read-only spectator mode so it can request an approved vacant seat');

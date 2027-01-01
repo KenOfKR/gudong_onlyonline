@@ -783,6 +783,7 @@ async function main() {
       };
       await setDoc(adminRoomRef, {
         roomId: approvedRoomCode, gameId: 'game_approved_midgame',
+        appVersion: '10.12.4',
         status: 'discussion', phase: 'discussion', rev: 1,
         updatedAt: Date.now(), lastActivityAt: Date.now(),
         hostId: roomHost.playerId, hostAuthUid: roomHost.uid,
