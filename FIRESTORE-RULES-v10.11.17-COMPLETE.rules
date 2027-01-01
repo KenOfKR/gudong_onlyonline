@@ -647,8 +647,9 @@ service cloud.firestore {
         let permit = rawPermit is map ? rawPermit : {};
         let ids = permit.get('playerIds', []);
         let activeIds = authority.get('activePlayerIds', []);
-        let activeUids = authority.get('activeUids', []);
         let bindings = authority.get('activeBindings', {});
+        let currentGameId = resource.data.get('gameId', '');
+        let normalizedCurrentGameId = currentGameId == null ? '' : currentGameId;
         let activeSet = activeIds is list ? activeIds.toSet() : [];
         let idSet = ids is list ? ids.toSet() : [];
         return request.auth != null
@@ -657,6 +658,10 @@ service cloud.firestore {
           && authority.get('forcedClosed', false) != true
           && authority.get('hostUid', '') == request.auth.uid
           && authority.get('hostPlayerId', '') == resource.data.hostId
+          && bindings is map
+          && activeIds is list
+          && activeIds.hasAny([resource.data.hostId])
+          && bindings.get(resource.data.hostId, '') == request.auth.uid
           && request.resource.data.hostId == resource.data.hostId
           && request.resource.data.get('status', '') == 'playing'
           && permit.get('schema', 0) == 1
@@ -664,6 +669,7 @@ service cloud.firestore {
           && request.resource.data.get('roomId', '') == resource.data.get('roomId', '')
           && permit.get('hostUid', '') == request.auth.uid
           && permit.get('hostPlayerId', '') == resource.data.hostId
+          && permit.get('priorGameId', '') == normalizedCurrentGameId
           && permit.get('expiresAt', timestamp.date(1970, 1, 1)) is timestamp
           && permit.get('expiresAt', timestamp.date(1970, 1, 1)) > request.time
           && authority.get('activeSeats', 0) == 8
@@ -671,10 +677,6 @@ service cloud.firestore {
           && activeIds is list
           && activeIds.size() == 8
           && activeSet.size() == 8
-          && activeUids is list
-          && activeUids.size() == 8
-          && activeUids.toSet().size() == 8
-          && activeUids.hasAny([request.auth.uid])
           && ids is list
           && ids.size() == 8
           && idSet.size() == 8

@@ -1709,6 +1709,10 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
   room.updatedAt = now; room.rev = Math.max(0, Number(room.rev || 0)) + 1;
   await firestoreCommit(env, token, [
     patchWrite(env, rootDocPath(code), { hostPlayerId: newHostPlayerId, hostUid: targetUid,
+      // Refresh the denormalized UID projection in the same atomic succession
+      // commit. activeBindings remains canonical; activeUids must not retain the
+      // previous host's stale snapshot after the handoff.
+      activeUids: activeUidList(root.activeBindings),
       gameId: String(room.gameId || ''), heartbeatAt: timestampNow() }, rootSnap.updateTime),
     patchWrite(env, roomDocPath(code), packRoomPatch(room), roomSnap.updateTime)
   ]);
@@ -2249,6 +2253,9 @@ async function authorizeRoomStart(env, token, uid, code) {
     roomId: String(code),
     hostUid: String(uid),
     hostPlayerId: String(root.hostPlayerId),
+    // Bind this start permit to the game currently stored in the Room. A
+    // later gameId transition makes this permit unusable for replay.
+    priorGameId: String(room.gameId || ''),
     playerIds: expected.playerIds,
     playerAuth: expected.playerAuth,
     lobbyPlayers: expected.lobbyPlayers,

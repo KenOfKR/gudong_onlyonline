@@ -278,6 +278,20 @@ assert(rulesStart >= 0 && rulesEnd > rulesStart, 'Firestore start-permit Rules f
 const startRules = rules.slice(rulesStart, rulesEnd);
 assert(startRules.includes("let bindings = authority.get('activeBindings', {})"),
   'start permit must verify that the trusted active seat binding projection is a map');
+assert(startRules.includes("bindings.get(resource.data.hostId, '') == request.auth.uid"),
+  'the current host UID must resolve to the current hostPlayerId in canonical Root bindings');
+assert(!startRules.includes('activeUids'),
+  'start authorization must not reject a valid successor because a denormalized activeUids index is stale');
+assert(startRules.includes("permit.get('priorGameId', '') == normalizedCurrentGameId") &&
+  startRules.includes("let normalizedCurrentGameId = currentGameId == null ? '' : currentGameId"),
+  'a start permit must be bound to the normalized Room gameId it was issued against');
+assert(worker.includes("priorGameId: String(room.gameId || '')"),
+  'Worker start authorization must stamp the prior Room gameId into its permit');
+const transferStart = worker.indexOf('async function transferAuthority(');
+const transferEnd = worker.indexOf('async function rejectAuthorityTransfer(', transferStart);
+assert(transferStart >= 0 && transferEnd > transferStart &&
+  worker.slice(transferStart, transferEnd).includes('activeUids: activeUidList(root.activeBindings)'),
+  'host succession must refresh the denormalized activeUids projection from canonical activeBindings in the same Root commit');
 assert(!startRules.includes("permit.get('roomRev', -1) == resource.data.get('rev', 0)"),
   'Firestore Rules must not invalidate the permit on unrelated room revision changes');
 assert(!startRules.includes("permit.get('roomRev', -1) == resource.data.get('rev', 0)") &&

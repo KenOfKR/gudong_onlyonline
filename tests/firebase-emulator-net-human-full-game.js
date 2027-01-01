@@ -203,6 +203,16 @@ async function main() {
     const roomSnap = await roomRef.get();
     assert.ok(roomSnap.exists, 'Net.join must have persisted the room in Firestore Emulator');
     const publicRoom = roomSnap.data();
+    console.log('[full-game] start gate pre-state', JSON.stringify({
+      room: {
+        roomId: publicRoom.roomId, gameId: publicRoom.gameId, status: publicRoom.status,
+        rev: publicRoom.rev, hostId: publicRoom.hostId, hostAuthUid: publicRoom.hostAuthUid,
+        appVersion: publicRoom.appVersion, lastActivityAt: publicRoom.lastActivityAt,
+        forceClosedAt: publicRoom.forceClosedAt, forceCloseReason: publicRoom.forceCloseReason,
+        currentRoundIdx: publicRoom.currentRoundIdx, voteSealRound: publicRoom.voteSealRound,
+        playerIds: publicRoom.playerIds, playerAuth: publicRoom.playerAuth, lobbyPlayers: publicRoom.lobbyPlayers
+      }
+    }));
     const playerIds = identities.map(item => item.playerId);
     assert.deepEqual(publicRoom.playerIds, playerIds);
     assert.equal(publicRoom.playerAuth.length, 8);
@@ -217,6 +227,7 @@ async function main() {
       roomId: roomCode,
       hostUid: host.uid,
       hostPlayerId: host.playerId,
+      priorGameId: String(publicRoom.gameId || ''),
       expiresAt: Timestamp.fromMillis(Date.now() + 5 * 60 * 1000),
       playerIds: publicRoom.playerIds,
       playerAuth: publicRoom.playerAuth,
@@ -257,6 +268,15 @@ async function main() {
     });
 
     await signInSeat(auth, host, password);
+    const startRootSnapshot = await GD.Net.firestore().doc('GudongRoomSecurity/' + roomDocId).get();
+    const startRootData = startRootSnapshot.data() || {};
+    console.log('[full-game] start gate trusted root', JSON.stringify({
+      roomId: startRootData.roomId, gameId: startRootData.gameId,
+      hostUid: startRootData.hostUid, hostPlayerId: startRootData.hostPlayerId,
+      activeSeats: startRootData.activeSeats, pendingSeats: startRootData.pendingSeats,
+      activePlayerIds: startRootData.activePlayerIds, activeBindings: startRootData.activeBindings,
+      activeUids: startRootData.activeUids, startPermit: startRootData.startPermit
+    }));
     const started = await GD.Net.act(draft => GD.Engine.start(draft));
     assert.equal(started, true, 'Net transaction must start the eight-human Firestore room');
     assert.equal(GD.Net.room().status, 'playing');
