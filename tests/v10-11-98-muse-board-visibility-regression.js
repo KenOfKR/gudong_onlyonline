@@ -8,6 +8,20 @@ const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const css = read('css/style.css');
 const html = read('index.html');
 const home = read('js/ui/home.js');
+
+const renderedParity = read('tests/v10-12-1-muse-rendered-parity-regression.js');
+const packageScripts = JSON.parse(read('package.json')).scripts;
+assert.ok(packageScripts.test.includes('node tests/v10-12-1-muse-rendered-parity-regression.js'),
+  'release gate must execute real Chromium two-state MUSE visibility checks');
+assert.ok(renderedParity.includes("await page.locator('#btnMuseMode').click()") &&
+  renderedParity.includes('formal applyMuseMode(true) must reveal all MUSE nodes in Chromium') &&
+  renderedParity.includes("detail.position,'relative'") &&
+  renderedParity.includes('x.width>0&&x.height>0'),
+  'Chromium must verify official MUSE reveal, positive geometry and non-drawer normal flow');
+assert.ok(renderedParity.includes('formal human-mode transition must fail-closed hide MUSE nodes:') &&
+  renderedParity.includes('stylesheet failure must keep every MUSE DOM node hidden and out of flow:') &&
+  renderedParity.includes('CSS display override must not reveal MUSE DOM:'),
+  'Chromium must retain human-mode hiding and CSS failure/override fault injection');
 const board = read('js/ui/board.js');
 
 assert.match(html, /<main id="home">/);
