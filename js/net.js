@@ -1770,7 +1770,7 @@
     onlineAvailable: () => !!db && !!auth && !!auth.currentUser,
     firebaseStatus: () => ({
       available: !!db && !!auth && !!auth.currentUser,
-      pending: !!authReady && !!db && !!auth && !auth.currentUser && !firebaseAuthError,
+      pending: !firebaseInitError && !firebaseAuthError && (!db || !auth || !auth.currentUser),
       error: firebaseInitError || firebaseAuthError
     }),
     submitVote(ballot) { return submitVote(ballot); },
