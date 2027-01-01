@@ -104,7 +104,7 @@ const promotionBlock = security.slice(promotionStart, promotionEnd);
 assert.ok(promotionStart >= 0 && promotionEnd > promotionStart, 'the existing trusted observer promotion listener must remain present');
 assert.match(promotionBlock,/String\(player\.authUid \|\| ''\) === uid/,'observer promotion must match the authenticated Firebase UID, not nickname or observer ID');
 assert.match(promotionBlock,/Net\.setMyId\(String\(seated\.id\)\)/,'approved spectator must be promoted from obs_* to the Worker-issued player ID');
-assert.match(promotionBlock,/Security\.afterJoin\(target\)/,'promoted seat must complete the existing server-backed Seat/UID authorization refresh');
+assert.match(promotionBlock,/Security\.afterJoin\(Net\.room\(\) \|\| target\)/,'promoted seat must complete the existing server-backed Seat/UID authorization refresh using the latest room snapshot');
 assert.match(promotionBlock,/observerPromotionKey === key/,'observer promotion must be idempotent per room, UID and approved seat');
 assert.match(workerTests,/seat approval removes every observer session for the applicant UID/,'Worker regression must cover duplicate spectator-session cleanup after approval');
 assert.match(workerTests,/removeSpectatorPresenceForUid/,'Worker cleanup must remove all applicant spectator records, not only the latest tab');
