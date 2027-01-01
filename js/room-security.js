@@ -34,6 +34,9 @@
   const gameOverSealCache = new Set();
   const authorityWatchers = new Map();
   const sealWatchers = new Map();
+  const listenerRetryAttempts = new Map();
+  const listenerRetryTimers = new Map();
+  const listenerPermanentFailures = new Set();
   const verifiedBindingGenerations = new Map();
   const beastSealCache = new Set();
   const personSealCache = new Set();
@@ -545,10 +548,48 @@
     return was !== valid;
   }
 
+  function clearListenerRetry(key, resetFailure = false) {
+    const timer = listenerRetryTimers.get(key);
+    if (timer) root.clearTimeout(timer);
+    listenerRetryTimers.delete(key);
+    listenerRetryAttempts.delete(key);
+    if (resetFailure) listenerPermanentFailures.delete(key);
+  }
+
+  function scheduleSecurityListenerRetry(key, room, error, attach) {
+    const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: 'unknown', retryable: false };
+    if (!info.retryable) {
+      listenerPermanentFailures.add(key);
+      clearListenerRetry(key);
+      warn(`可信授權／封票監聽遭 Firestore 拒絕（${info.code}），已停止自動重掛；房間維持 fail-closed，請檢查權限／額度後手動重新加入。`);
+      return false;
+    }
+    if (listenerPermanentFailures.has(key) || listenerRetryTimers.has(key)) return false;
+    const attempt = (listenerRetryAttempts.get(key) || 0) + 1;
+    if (attempt > 3) {
+      listenerPermanentFailures.add(key);
+      warn(`可信授權／封票監聽暫時中斷（${info.code}）已達重掛上限；請手動重新加入。`);
+      return false;
+    }
+    listenerRetryAttempts.set(key, attempt);
+    const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempt, 600, 5000) : 600 * attempt;
+    listenerRetryTimers.set(key, root.setTimeout(() => {
+      listenerRetryTimers.delete(key);
+      const latest = Net.room() || Net.bgRoom();
+      if (!latest || String(latest.roomId || '') !== String(room.roomId || '') ||
+          (room.gameId && String(latest.gameId || '') !== String(room.gameId || '')) ||
+          listenerPermanentFailures.has(key)) return;
+      attach(latest);
+    }, delay));
+    warn(`可信授權／封票監聽暫時中斷（${info.code}），將有限退避重掛。`);
+    return true;
+  }
+
   function watchAuthority(room) {
     if (!room || !db()) return;
     const key = docId(room.roomId);
-    if (authorityWatchers.has(key)) return;
+    const retryKey = `authority|${key}`;
+    if (authorityWatchers.has(key) || listenerPermanentFailures.has(retryKey)) return;
     const ref = rootRef(room);
     const off = ref.onSnapshot(snapshot => {
       const previous = authorityCache.get(key) || null;
@@ -599,8 +640,10 @@
         if (Net.retryPersonVoteSeal) Net.retryPersonVoteSeal(latest);
         void ensureTrustedSeals(latest);
       }
-    }, error => warn('可信投票授權監聽中斷；票據讀取會保持 fail-closed。' +
-      (error && error.message ? `（${error.message}）` : '')));
+    }, error => {
+      authorityWatchers.delete(key);
+      scheduleSecurityListenerRetry(retryKey, room, error, latest => watchAuthority(latest));
+    });
     authorityWatchers.set(key, off);
   }
 
@@ -813,14 +856,18 @@
           (!desired || watchKey !== desired.watchKey)) {
         try { off(); } catch (_) {}
         sealWatchers.delete(watchKey);
+        clearListenerRetry(`seal|${watchKey}`, true);
       }
     }
-    if (!desired || sealWatchers.has(desired.watchKey)) return;
+    const retryKey = desired && `seal|${desired.watchKey}`;
+    if (!desired || sealWatchers.has(desired.watchKey) || listenerPermanentFailures.has(retryKey)) return;
     const off = desired.ref.onSnapshot(snapshot => {
       const exists = !!(snapshot.exists && desired.validate(snapshot.data() || {}));
       updateSealCacheAndRefreshRoom(room, desired.cache, desired.key, exists);
-    }, error => warn('可信封票狀態監聽中斷；投票會保持安全鎖定。' +
-      (error && error.message ? `（${error.message}）` : '')));
+    }, error => {
+      sealWatchers.delete(desired.watchKey);
+      scheduleSecurityListenerRetry(retryKey, room, error, latest => watchActiveSeals(latest));
+    });
     sealWatchers.set(desired.watchKey, off);
   }
 
@@ -876,7 +923,7 @@
             return; // Another tab/coordinator attempt already created this exact seal.
           }
           tx.set(sealRef, data); // Rules enforce create-only and validate current trusted state.
-        }, { maxAttempts: 3 });
+        }, { maxAttempts: 2 });
         return;
       } catch (error) {
         const code = FirestoreRetry && FirestoreRetry.errorCode
@@ -900,9 +947,10 @@
           throw mismatchError();
         }
 
+        if (code !== 'aborted') throw error;
         lastConflict = error;
         if (attempt < 2) {
-          const delay = Math.min(800, 100 * Math.pow(2, attempt - 1));
+          const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempt, 200, 800) : 200 * attempt;
           await new Promise(resolve => root.setTimeout(resolve, delay));
           continue;
         }
@@ -990,11 +1038,14 @@
       warn(`可信封票建立遭 Firestore 拒絕（${info.code}，${stage}）；已停止自動重試，票向仍保持隱藏。請檢查 Rules／授權資料。`);
       return;
     }
-    if (attempt > 6 || sealRetryTimers.has(phaseKey)) {
-      if (attempt > 6) warn(`可信封票暫時失敗（${info.code}），已達重試上限；票向仍保持隱藏。`);
+    if (attempt > 3 || sealRetryTimers.has(phaseKey)) {
+      if (attempt > 3) {
+        sealFailureState.set(phaseKey, { terminal: true, code: info.code, stage, exhausted: true });
+        warn(`可信封票暫時失敗（${info.code}），已達重試上限；票向仍保持隱藏。`);
+      }
       return;
     }
-    const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempt) : Math.min(30000, 1000 * Math.pow(2, attempt - 1));
+    const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempt, 800, 8000) : Math.min(8000, 800 * Math.pow(2, attempt - 1));
     const timer = root.setTimeout(() => {
       sealRetryTimers.delete(phaseKey);
       const latest = Net.room() || Net.bgRoom();
@@ -1415,6 +1466,10 @@
         return true;
       }
       const activeKey = docId(room.roomId);
+      clearListenerRetry(`authority|${activeKey}`, true);
+      for (const retryKey of [...listenerPermanentFailures]) {
+        if (retryKey.startsWith('seal|') && retryKey.includes(`|${room.roomId}|`)) clearListenerRetry(retryKey, true);
+      }
       for (const [key, off] of authorityWatchers.entries()) {
         if (key !== activeKey) { try { off(); } catch (_) {} authorityWatchers.delete(key); authorityCache.delete(key); }
       }
@@ -1457,6 +1512,15 @@
       const key = sealPhaseKey(room);
       if (!key) return Promise.resolve(false);
       clearSealRetry(key);
+      if (room) {
+        const rootKey = docId(room.roomId);
+        clearListenerRetry(`authority|${rootKey}`, true);
+        for (const retryKey of [...listenerPermanentFailures]) {
+          if (retryKey.startsWith('seal|') && retryKey.includes(`|${room.roomId}|`)) clearListenerRetry(retryKey, true);
+        }
+        watchAuthority(room);
+        watchActiveSeals(room);
+      }
       return ensureTrustedSeals(room);
     },
     hasAuthority(room) {
@@ -1661,6 +1725,10 @@
       sealRetryAttempts.clear();
       sealRetryTimers.forEach(timer => { try { root.clearTimeout(timer); } catch (_) {} });
       sealRetryTimers.clear();
+      listenerRetryTimers.forEach(timer => { try { root.clearTimeout(timer); } catch (_) {} });
+      listenerRetryTimers.clear();
+      listenerRetryAttempts.clear();
+      listenerPermanentFailures.clear();
       gameOverPrereqChecked.clear();
       boundKeys.clear();
       verifiedBindingGenerations.clear();
