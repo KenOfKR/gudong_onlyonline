@@ -242,6 +242,8 @@ assert(board.includes("UI.on('retry-settlement'"), 'fallback button must be wire
         retryTrustedSeals: async () => { calls.retry++; await retryGate; }
       } },
       manualVoteSettlementInFlight: new Set(),
+      automaticRoundAdvancePermanentFailures: new Set(), automaticRoundAdvanceAttempts: new Map(),
+      automaticRoundAdvanceTimers: new Map(),
       voteSealPermanentFailures: new Set(), voteSealAttempts: new Map(), voteFinalizeAttempts: new Map(),
       voteFinalizePermanentFailures: new Set(), voteFinalizeRetryTimers: new Map(),
       personVoteSealPermanentFailures: new Set(), personVoteSealAttempts: new Map(),
@@ -383,6 +385,10 @@ assert(net.includes('personVoteSealRetryTimers, voteSubscriptionRetryTimers, roo
   'leave must cancel every settlement and listener retry timer');
 
 const manualReset = body(net, '  async function retryVoteSettlement(phase) {', '  async function submitPersonVote(');
+assert(manualReset.includes('automaticRoundAdvancePermanentFailures.delete(key)') &&
+  manualReset.includes('automaticRoundAdvanceAttempts.delete(key)') &&
+  manualReset.includes('automaticRoundAdvanceTimers.delete(key)'),
+  'manual retry must release a terminal automatic-advance latch');
 assert(manualReset.includes('voteFinalizePermanentFailures.delete(key)') &&
   manualReset.includes('personVoteFinalizePermanentFailures.delete(key)') &&
   manualReset.includes('voteFinalizeRetryTimers.delete(key)') &&
