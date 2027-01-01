@@ -507,7 +507,7 @@
       if (String(draft.gameId || '') !== progress.gameId || draft.status !== expectedStatus) return false;
       draft.voteProgress = progress;
       return true;
-    }, mode, { throwOnFinalError: true }).then(ok => {
+    }, mode, { throwOnFinalError: true, maxOuterAttempts: 1, transactionMaxAttempts: 2 }).then(ok => {
       if (!ok && voteProgressPublicationState.get(key) === signature) voteProgressPublicationState.delete(key);
     }).catch(error => {
       if (voteProgressPublicationState.get(key) === signature) voteProgressPublicationState.delete(key);
@@ -695,7 +695,7 @@
         if (!Engine.vote(draft, player.id, receipt.ballot || {})) return false;
       }
       return !!current.voteResults;
-    }, undefined, { throwOnFinalError: true }).then(ok => {
+    }, undefined, { throwOnFinalError: true, maxOuterAttempts: 1, transactionMaxAttempts: 2 }).then(ok => {
       if (ok) {
         voteFinalizeAttempts.delete(key);
         voteFinalizePermanentFailures.delete(key);
@@ -986,7 +986,7 @@
           String(draft.personVoteSealGameId || '') === expectedGameId) return false;
       draft.personVoteSealGameId = expectedGameId;
       return true;
-    }, undefined, { throwOnFinalError: true }).then(ok => {
+    }, undefined, { throwOnFinalError: true, maxOuterAttempts: 1, transactionMaxAttempts: 2 }).then(ok => {
       if (ok) {
         personVoteSealAttempts.delete(key);
         personVoteSealPermanentFailures.delete(key);
@@ -1045,7 +1045,7 @@
         if (!Engine.personVote(draft, player.id, receipt.targetId)) return false;
       }
       return draft.status === 'gameover' && !!draft.gameOver;
-    }, undefined, { throwOnFinalError: true }).then(ok => {
+    }, undefined, { throwOnFinalError: true, maxOuterAttempts: 1, transactionMaxAttempts: 2 }).then(ok => {
       if (ok) {
         personVoteFinalizeAttempts.delete(key);
         personVoteFinalizePermanentFailures.delete(key);
