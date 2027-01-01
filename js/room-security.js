@@ -1100,7 +1100,11 @@
       const targetId = isCurrentUid ? String(room.hostId || '') : String(ownPlayer && ownPlayer.id || '');
       const target = (room.players || []).find(player => player && !player.isBot &&
         String(player.id || '') === targetId && String(player.seatStatus || 'active') === 'active');
-      const targetUid = String(target && target.authUid || room.hostAuthUid || '');
+      const targetBinding = (room.playerAuth || []).find(binding =>
+        binding && String(binding.id || '') === targetId);
+      const targetUid = String(target && target.authUid ||
+        targetBinding && targetBinding.uid ||
+        (targetId === String(room.hostId || '') ? room.hostAuthUid : '') || '');
       if (!target || !targetUid || (!isCurrentUid && targetUid !== currentUid)) return false;
       const result = await workerRequest('/v1/authority/transfer', {
         roomCode: String(room.roomId), newHostPlayerId: targetId

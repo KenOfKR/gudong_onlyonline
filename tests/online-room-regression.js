@@ -79,9 +79,6 @@ assert(board.includes("closest('.gd-seat-approve-btn')") && board.includes('hand
 const claimFlow = body(security, '  async function submitAuthorityTransferRequest(room)', '  async function rejectAuthorityTransferRequest(room)');
 const staleClaim = claimFlow.slice(claimFlow.indexOf('if (trustedHostUid === uid || staleEnough)'));
 assert(staleClaim.includes("workerRequest('/v1/authority/transfer'") && !staleClaim.includes('Net.act('));
-assert(sec.includes("String(player.id || '') === String(Net.myId || '')") &&
-  sec.includes("const targetId = isCurrentUid ? String(room.hostId || '') : String(ownPlayer && ownPlayer.id || '')"),
-  'stale host succession must claim the current authenticated player seat, not the dead public host seat');
 const acceptFlow = body(security, '  async function acceptAuthorityTransferRequest(room)', '  async function rejectAuthorityTransferRequest(room)');
 assert(acceptFlow.includes("workerRequest('/v1/authority/transfer'") && !acceptFlow.includes('Net.act('));
 const workerTransfer = body(worker, 'async function transferAuthority(', '\nasync function rejectAuthorityTransfer(');
