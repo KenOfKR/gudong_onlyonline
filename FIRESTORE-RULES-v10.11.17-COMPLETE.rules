@@ -633,7 +633,7 @@ service cloud.firestore {
       // Validate the eight identity rows individually instead of recursively
       // comparing two arrays of maps; this keeps the Worker permit below the
       // Firestore Rules expression ceiling.
-      function playerAuthSeatMatches(authList, ids, bindings, activeUids, seatIndex) {
+      function playerAuthSeatMatches(authList, ids, bindings, seatIndex) {
         let playerId = ids[seatIndex];
         let entry = authList[seatIndex];
         let expectedUid = bindings.get(playerId, '');
@@ -641,19 +641,18 @@ service cloud.firestore {
           && entry.get('id', '') == playerId
           && expectedUid is string
           && expectedUid.size() > 0
-          && activeUids.hasAny([expectedUid])
           && entry.get('uid', '') == expectedUid;
       }
-      function playerAuthRosterMatches(authList, ids, bindings, activeUids) {
+      function playerAuthRosterMatches(authList, ids, bindings) {
         return authList is list && authList.size() == 8
-          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 0)
-          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 1)
-          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 2)
-          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 3)
-          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 4)
-          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 5)
-          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 6)
-          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 7);
+          && playerAuthSeatMatches(authList, ids, bindings, 0)
+          && playerAuthSeatMatches(authList, ids, bindings, 1)
+          && playerAuthSeatMatches(authList, ids, bindings, 2)
+          && playerAuthSeatMatches(authList, ids, bindings, 3)
+          && playerAuthSeatMatches(authList, ids, bindings, 4)
+          && playerAuthSeatMatches(authList, ids, bindings, 5)
+          && playerAuthSeatMatches(authList, ids, bindings, 6)
+          && playerAuthSeatMatches(authList, ids, bindings, 7);
       }
       function lobbySeatMatches(lobby, ids, seatIndex) {
         let seat = lobby[seatIndex];
@@ -706,6 +705,7 @@ service cloud.firestore {
           && activeUids is list
           && activeUids.size() == 8
           && activeUids.toSet().size() == 8
+          && activeUids.hasAny([request.auth.uid])
           && bindings is map
           && ids is list
           && ids.size() == 8
@@ -713,8 +713,8 @@ service cloud.firestore {
           && activeSet == idSet
           && resource.data.get('playerIds', []) == ids
           && request.resource.data.get('playerIds', []) == ids
-          && playerAuthRosterMatches(resource.data.get('playerAuth', []), ids, bindings, activeUids)
-          && playerAuthRosterMatches(request.resource.data.get('playerAuth', []), ids, bindings, activeUids)
+          && playerAuthRosterMatches(resource.data.get('playerAuth', []), ids, bindings)
+          && request.resource.data.get('playerAuth', []) == resource.data.get('playerAuth', [])
           && lobbyRosterMatches(resource.data.get('lobbyPlayers', []), ids)
           && lobbyRosterMatches(request.resource.data.get('lobbyPlayers', []), ids)
           && request.resource.data.get('rev', 0) == resource.data.get('rev', 0) + 1;
