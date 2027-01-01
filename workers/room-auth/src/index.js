@@ -679,10 +679,10 @@ async function requireProjectConfig(env) {
   if (!env.FIREBASE_SERVICE_ACCOUNT) throw new HttpError(503, 'Worker 尚未設定 FIREBASE_SERVICE_ACCOUNT Secret。');
 }
 
-async function ensureSeat(request, env, uid, body) {
+async function ensureSeat(request, env, uid, body, tokenOverride) {
   const code = validateRoomCode(body.roomCode);
   await requireProjectConfig(env);
-  const token = await getAdminToken(env);
+  const token = tokenOverride || await getAdminToken(env);
   const roomPath = roomDocPath(code);
   const rootPath = rootDocPath(code);
   const roomSnap = await firestoreGet(env, token, roomPath);
@@ -996,7 +996,7 @@ async function ensureSeat(request, env, uid, body) {
     throw new HttpError(409, '這個名稱已在房間內使用。請使用原本登入的帳號，或更換玩家名稱後再加入。');
   }
 
-  if (room.status !== 'waiting') throw new HttpError(409, '賽局已開始，新帳號不能中途加入。');
+  if (room.status !== 'waiting') throw new HttpError(403, '賽局已開始，新帳號尚未取得房主批准的座位授權。', false, 'SEAT_APPROVAL_REQUIRED');
   const seatDocs = await firestoreList(env, token, seatCollectionPath(code, generation), 1000);
   const trustedActiveCount = Array.isArray(root.activePlayerIds)
     ? root.activePlayerIds.length : Number(root.activeSeats || 0);
@@ -1514,10 +1514,16 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
   firestoreGet(env,token,uidDocPath(code,applicantUid,ctx.generation)),firestoreGet(env,token,seatDocPath(code,newId,ctx.generation)),
   oldUid?firestoreGet(env,token,seatDocPath(code,oldId,ctx.generation)):Promise.resolve(null),
   oldUid?firestoreGet(env,token,uidDocPath(code,oldUid,ctx.generation)):Promise.resolve(null)]);
+ if(newUid&&(Number(newUid.data.schema)!==2||!generationMatches(newUid.data,ctx.generation)||
+  String(newUid.data.roomId||'')!==code||String(newUid.data.authUid||'')!==applicantUid||
+  String(newUid.data.playerId||'')!==newId))
+  throw new HttpError(409,'申請者既有 UID 綁定與本次座位不一致，拒絕覆寫。',false,'REQUEST_EXPIRED');
  if(newUid&&newUid.data.active===true)
   throw new HttpError(409,'申請者目前仍有有效座位，不能同時取得第二個座位。',false,'REQUEST_EXPIRED');
- if(newSeat&&(newSeat.data.active===true||(String(newSeat.data.authUid||'')&&String(newSeat.data.authUid||'')!==applicantUid)))
-  throw new HttpError(409,'申請者玩家 ID 已由其他有效身分占用。',false,'REQUEST_EXPIRED');
+ if(newSeat&&(Number(newSeat.data.schema)!==2||!generationMatches(newSeat.data,ctx.generation)||
+  String(newSeat.data.roomId||'')!==code||String(newSeat.data.playerId||'')!==newId||
+  String(newSeat.data.authUid||'')!==applicantUid||newSeat.data.active===true))
+  throw new HttpError(409,'申請者玩家 ID 已由其他有效身分占用或綁定資料不一致。',false,'REQUEST_EXPIRED');
  if(oldUid&&(!oldSeat||!oldUidSnap||!generationMatches(oldSeat.data,ctx.generation)||!generationMatches(oldUidSnap.data,ctx.generation)||Number(oldSeat.data.schema)!==2||Number(oldUidSnap.data.schema)!==2||
   String(oldSeat.data.roomId||'')!==code||String(oldSeat.data.playerId||'')!==oldId||String(oldSeat.data.authUid||'')!==oldUid||
   String(oldUidSnap.data.roomId||'')!==code||String(oldUidSnap.data.playerId||'')!==oldId||String(oldUidSnap.data.authUid||'')!==oldUid||
@@ -2783,6 +2789,8 @@ export const __test = Object.freeze({
   releaseSeatWithRetry,
   requestSeatTakeoverWithRetry,
   approveSeatTakeoverWithRetry,
+  ensureSeatWithToken: (env, uid, body) => ensureSeat(null, env, uid, body, 'test-token'),
+  activateSeat,
   rejectSeatTakeoverWithRetry,
   rejectAuthorityTransfer,
   musePublicProjection,

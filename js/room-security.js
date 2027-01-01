@@ -1975,6 +1975,7 @@
   // its obs_* session ID. Promote that tab to the trusted UID-bound player ID
   // as soon as the room snapshot exposes the approved seat.
   let observerPromotionKey = '';
+  const observerPromotionPending = new Set();
   GD.bus.on('room', target => {
     if (!target || !/^obs_/.test(String(Net.myId || ''))) return;
     const uid = nowUid();
@@ -1984,17 +1985,39 @@
     if (!seated || !/^p_[A-Za-z0-9_-]{1,100}$/.test(String(seated.id || ''))) return;
     const oldObserverId = String(Net.myId || '');
     const key = String(target.roomId || '') + ':' + uid + ':' + String(seated.id);
-    if (observerPromotionKey === key) return;
-    observerPromotionKey = key;
-    Net.setMyId(String(seated.id));
-    Net.act(draft => {
-      const before = Array.isArray(draft.spectators) ? draft.spectators : [];
-      draft.spectators = before.filter(spec => spec &&
-        String(spec.uid || '') !== uid && String(spec.id || '') !== oldObserverId);
-      return draft.spectators.length !== before.length;
-    }).catch(error => console.warn('[room-security] approved seat observer cleanup failed', error));
-    Security.afterJoin(target).catch(error =>
-      console.warn('[room-security] approved seat security refresh deferred', error));
+    if (observerPromotionKey === key || observerPromotionPending.has(key)) return;
+    observerPromotionPending.add(key);
+    // Approval is authoritative, but the observer tab must independently
+    // re-enter the Worker ensure/activate path before it becomes a player.
+    // This closes the gap where the public Room changed but the tab retained
+    // its old observer session and never acquired a verified seat binding.
+    (async () => {
+      try {
+        const reservation = await workerRequest('/v1/seat/ensure', {
+          roomCode: String(target.roomId || ''),
+          displayName: String(seated.name || '玩家')
+        });
+        if (!reservation || reservation.active !== true ||
+            String(reservation.roomCode || '') !== String(target.roomId || '') ||
+            String(reservation.playerId || '') !== String(seated.id || '')) {
+          throw new Error('Worker 未確認已批准的 UID／座位綁定，暫不提升觀戰工作階段。');
+        }
+        Net.setMyId(String(seated.id));
+        await Security.activateOwnSeat(Net.room() || target);
+        await Net.act(draft => {
+          const before = Array.isArray(draft.spectators) ? draft.spectators : [];
+          draft.spectators = before.filter(spec => spec &&
+            String(spec.uid || '') !== uid && String(spec.id || '') !== oldObserverId);
+          return draft.spectators.length !== before.length;
+        });
+        await Security.afterJoin(Net.room() || target);
+        observerPromotionKey = key;
+      } catch (error) {
+        console.warn('[room-security] approved seat promotion deferred; observer identity retained', error);
+      } finally {
+        observerPromotionPending.delete(key);
+      }
+    })();
   });
 
   // Read-only, runs once after /v1/seat/activate is refused (the 403 text is shared by
