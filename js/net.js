@@ -2777,10 +2777,15 @@
             if (throwFinalError) throw e;
             return false;
           }
-          console.warn(`[net] 遠端交易重試 (${attempt + 1}/3)：`, e && e.message);
-          if (attempt < 2) await sleep(300 * (attempt + 1) + Math.random() * 250);
+          if (lifecycleToken !== roomLifecycleToken) {
+            console.info('[net] transaction retry cancelled after room lifecycle changed');
+            break;
+          }
+          console.warn(`[net] 遠端交易重試 (${attempt + 1}/${maxOuterAttempts})：`, e && e.message);
+          if (attempt < maxOuterAttempts - 1) await sleep(300 * (attempt + 1) + Math.random() * 250);
         }
       }
+      if (lifecycleToken !== roomLifecycleToken) return false;
       if (room) GD.bus.emit('netwarn', '網路延遲過高，請再點擊一次確認動作');
       if (throwFinalError && lastTransactionError) throw lastTransactionError;
       return false;
