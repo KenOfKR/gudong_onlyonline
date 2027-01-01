@@ -680,8 +680,9 @@ service cloud.firestore {
           && request.resource.data.get('playerIds', []) == ids
           && resource.data.get('playerAuth', []) == permit.get('playerAuth', [])
           && request.resource.data.get('playerAuth', []) == permit.get('playerAuth', [])
-          // Validate the proposed roster that will become live; Root-bound
-          // playerIds and the current auth projection already pin the source.
+          // Validate both the current source roster and the proposed live roster.
+          // The helper compares only identity/status/index fields per seat.
+          && lobbyRosterMatches(resource.data.get('lobbyPlayers', []), ids)
           && lobbyRosterMatches(request.resource.data.get('lobbyPlayers', []), ids)
           && request.resource.data.get('rev', 0) == resource.data.get('rev', 0) + 1;
       }
