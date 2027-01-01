@@ -547,6 +547,104 @@ async function main() {
       status: 'playing', currentRoundIdx: 2, rev: 55
     }), 'the prior R1 seal must not authorize an R2 transition');
 
+    // R2 -> R3: index 1 -> 2 requires its own immutable R2 seal and
+    // exactly the same Root/seat/roster/revision protections as R1 -> R2.
+    await env.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'GudongOnlineGame', roomDocId), {
+        status: 'voting', currentRoundIdx: 1
+      });
+    });
+    const r2Key = gameId + '_r2';
+    for (const player of allPlayers) {
+      const playerDb = env.authenticatedContext(player.uid).firestore();
+      await assertSucceeds(setDoc(doc(
+        playerDb, 'GudongOnlineGame', roomDocId,
+        'roundVoteReceipts', r2Key, 'players', player.playerId
+      ), {
+        gameId, roomId, roundNum: 2,
+        playerId: player.playerId, receiptId: player.playerId,
+        authUid: player.uid, playerName: 'Player',
+        colorId: 'black', ballot: { 馬: 1 }, totalSpent: 1,
+        submittedAt: 1796306033052, schema: 1
+      }));
+      await assertSucceeds(setDoc(doc(
+        playerDb, 'GudongOnlineGame', roomDocId,
+        'roundVoteCommitments', r2Key, 'players', player.playerId
+      ), {
+        gameId, roomId, roundNum: 2,
+        playerId: player.playerId, receiptId: player.playerId,
+        authUid: player.uid, submittedAt: 1796306033052, schema: 1
+      }));
+    }
+    await assertSucceeds(setDoc(doc(
+      nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', r2Key
+    ), { roomId, gameId, roundNum: 2, sealedBy: nonHostUid,
+      sealedAt: serverTimestamp(), schema: 1 }));
+    const r3Patch = { status: 'playing', currentRoundIdx: 2, rev: 55 };
+    await assertFails(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
+      ...r3Patch, currentRoundIdx: 1
+    }), 'R2 seal cannot authorize a wrong round index');
+    await assertFails(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
+      ...r3Patch, rev: 57
+    }), 'R2 advance must increment rev exactly once');
+    await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), r3Patch),
+      'R2 seal cannot authorize an unbound UID');
+    await assertSucceeds(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), r3Patch));
+    const afterR2 = (await getDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId))).data();
+    assert.equal(afterR2.status, 'playing');
+    assert.equal(afterR2.currentRoundIdx, 2);
+    assert.equal(afterR2.rev, 55);
+    console.log('Firestore Rules automatic R2 -> R3 advance (R2 seal; strict Root binding; exact index/rev): PASS');
+
+    // R3 terminal advance follows Engine.advance exactly: seal _r3,
+    // status becomes person_voting, currentRoundIdx remains 2.
+    await env.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'GudongOnlineGame', roomDocId), {
+        status: 'voting'
+      });
+    });
+    const r3Key = gameId + '_r3';
+    for (const player of allPlayers) {
+      const playerDb = env.authenticatedContext(player.uid).firestore();
+      await assertSucceeds(setDoc(doc(
+        playerDb, 'GudongOnlineGame', roomDocId,
+        'roundVoteReceipts', r3Key, 'players', player.playerId
+      ), {
+        gameId, roomId, roundNum: 3,
+        playerId: player.playerId, receiptId: player.playerId,
+        authUid: player.uid, playerName: 'Player',
+        colorId: 'black', ballot: { 馬: 1 }, totalSpent: 1,
+        submittedAt: 1796306033053, schema: 1
+      }));
+      await assertSucceeds(setDoc(doc(
+        playerDb, 'GudongOnlineGame', roomDocId,
+        'roundVoteCommitments', r3Key, 'players', player.playerId
+      ), {
+        gameId, roomId, roundNum: 3,
+        playerId: player.playerId, receiptId: player.playerId,
+        authUid: player.uid, submittedAt: 1796306033053, schema: 1
+      }));
+    }
+    await assertSucceeds(setDoc(doc(
+      nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', r3Key
+    ), { roomId, gameId, roundNum: 3, sealedBy: nonHostUid,
+      sealedAt: serverTimestamp(), schema: 1 }));
+    const terminalPatch = { status: 'person_voting', currentRoundIdx: 2, rev: 56 };
+    await assertFails(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
+      ...terminalPatch, status: 'playing'
+    }), 'R3 seal must end the beast-vote phase at person_voting');
+    await assertFails(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
+      ...terminalPatch, currentRoundIdx: 3
+    }), 'R3 terminal advance must retain final index 2');
+    await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), terminalPatch),
+      'R3 seal cannot authorize an unbound UID');
+    await assertSucceeds(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), terminalPatch));
+    const afterR3 = (await getDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId))).data();
+    assert.equal(afterR3.status, 'person_voting');
+    assert.equal(afterR3.currentRoundIdx, 2);
+    assert.equal(afterR3.rev, 56);
+    console.log('Firestore Rules automatic R3 terminal advance (R3 seal; person_voting; index remains 2): PASS');
+
     // Once the immutable seal exists, all currently bound players may read
     // the revealed ballots; before the seal, only each owner may read their own.
     await assertSucceeds(getDoc(doc(
