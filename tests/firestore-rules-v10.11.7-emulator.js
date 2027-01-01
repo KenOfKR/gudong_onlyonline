@@ -621,6 +621,10 @@ async function main() {
     await assertFails(updateDoc(doc(guestDb, 'GudongOnlineGame', startRoomDocId), {
       status: 'playing', gameId: startGameId, rev: 1
     }));
+    await assertFails(updateDoc(startRoomRef, {
+      status: 'playing', gameId: startGameId, rev: 1,
+      lobbyPlayers: allLobby.map((seat, index) => index === 0 ? { ...seat, isBot: true } : seat)
+    }), 'a Worker permit cannot start with a bot substituted into a human seat');
     await assertSucceeds(updateDoc(startRoomRef, {
       status: 'playing', gameId: startGameId, rev: 1
     }));
