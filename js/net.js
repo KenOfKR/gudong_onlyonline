@@ -34,6 +34,10 @@
       automaticRoundAdvanceTimers, voteFinalizeRetryTimers, personVoteFinalizeRetryTimers,
       voteSubscriptionRetryTimers, ownVoteMarkerRepairTimers
     ];
+    firestoreRetryControllers.forEach(controller => {
+      try { controller.abort(); } catch (_) {}
+    });
+    firestoreRetryControllers.clear();
     timerMaps.forEach(map => {
       if (!map) return;
       map.forEach(timer => { try { clearTimeout(timer); } catch (_) {} });
@@ -173,6 +177,7 @@
   const personVoteFinalizeRetryTimers = new Map();
   const voteSubscriptionRetryAttempts = new Map();
   const voteSubscriptionRetryTimers = new Map();
+  const firestoreRetryControllers = new Set();
 
   function roundVoteKey(target, rd) {
     const game = String(target.gameId || target.roomId || 'game').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -511,81 +516,78 @@
     return true;
   }
 
-  async function writeImmutableVoteDoc(ref, payload, matchesExisting, label) {
-    let lastError = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const result = await db.runTransaction(async tx => {
-          const snap = await tx.get(ref);
-          if (snap.exists) {
-            const previous = snap.data() || {};
-            return matchesExisting(previous)
-              ? { ok: true, duplicate: true }
-              : { ok: false, reason: `本輪已存在不同的${label}紀錄；請勿重複送出。` };
-          }
-          tx.set(ref, payload);
-          return { ok: true, duplicate: false };
-        }, { maxAttempts: 3 });
-        if (!result || !result.ok) return { ok: false, reason: result && result.reason || `伺服器沒有接受${label}。` };
-        return { ok: true, duplicate: !!result.duplicate };
-      } catch (error) {
-        lastError = error;
-        const code = String(error && (error.code || error.message) || '').toLowerCase();
-        const retryable = FirestoreRetry ? FirestoreRetry.classify(error).retryable : false;
-        if (!retryable || attempt >= 1) break;
-        await sleep(FirestoreRetry ? FirestoreRetry.retryDelay(attempt + 1, 250, 1000) : 250);
-      }
+  async function runFirestoreWriteWithRetry(operation) {
+    if (!FirestoreRetry || typeof FirestoreRetry.runWithRetry !== 'function') return operation();
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    if (controller) firestoreRetryControllers.add(controller);
+    try {
+      return await FirestoreRetry.runWithRetry(operation, {
+        maxAttempts: 2, baseMs: 250, maxMs: 1000,
+        signal: controller && controller.signal
+      });
+    } finally {
+      if (controller) firestoreRetryControllers.delete(controller);
     }
-    console.error(`[vote-submit] ${label} write failed`, lastError);
-    return { ok: false, error: lastError };
+  }
+
+  async function writeImmutableVoteDoc(ref, payload, matchesExisting, label) {
+    try {
+      const result = await runFirestoreWriteWithRetry(() => db.runTransaction(async tx => {
+        const snap = await tx.get(ref);
+        if (snap.exists) {
+          const previous = snap.data() || {};
+          return matchesExisting(previous)
+            ? { ok: true, duplicate: true }
+            : { ok: false, reason: `本輪已存在不同的${label}紀錄；請勿重複送出。` };
+        }
+        tx.set(ref, payload);
+        return { ok: true, duplicate: false };
+      }, { maxAttempts: 3 }));
+      if (!result || !result.ok) return { ok: false, reason: result && result.reason || `伺服器沒有接受${label}。` };
+      return { ok: true, duplicate: !!result.duplicate };
+    } catch (error) {
+      console.error(`[vote-submit] ${label} write failed`, error);
+      return { ok: false, error };
+    }
   }
 
   async function writeRoundBallotReceipt(active, rd, receipt, ref) {
     const roomRef = db.doc(`${C.ROOM_COLLECTION}/${docId(active.roomId)}`);
-    let lastError = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const result = await db.runTransaction(async tx => {
-          // Read the parent seal in the same transaction as the receipt; If the
-          // coordinator seals concurrently, Firestore retries and this update
-          // is rejected after observing the seal.
-          const sealRef = roundSealRef(active, rd);
-          const [roomSnap, receiptSnap, sealSnap] = await Promise.all([tx.get(roomRef), tx.get(ref), tx.get(sealRef)]);
-          if (!roomSnap.exists) return { ok: false, reason: '房間已不存在，投票沒有送出。' };
-          const serverRoom = unpackRoom(roomSnap.data());
-          const serverRound = serverRoom && serverRoom.rounds && serverRoom.rounds[serverRoom.currentRoundIdx];
-          if (!serverRoom || serverRoom.gameId !== receipt.gameId || serverRoom.status !== 'voting' ||
-              !serverRound || Number(serverRound.roundNum) !== Number(receipt.roundNum) || sealSnap.exists) {
-            return { ok: false, reason: '可信封票證明已成立或房間階段已變更，不能再修改投票。' };
-          }
-          if (receiptSnap.exists) {
-            const previous = receiptSnap.data() || {};
-            const identityMatches = previous.gameId === receipt.gameId && previous.roomId === receipt.roomId &&
-              Number(previous.roundNum) === Number(receipt.roundNum) && String(previous.playerId) === String(receipt.playerId) &&
-              String(previous.authUid || '') === String(receipt.authUid || '');
-            if (!identityMatches) return { ok: false, reason: '本輪已存在不同身分的票據，拒絕覆蓋。' };
-            if (sameBallot(previous.ballot, receipt.ballot)) return { ok: true, duplicate: true };
-            if (Number(previous.totalSpent) > 0) return { ok: false, reason: '本輪已有實際籌碼投票，不能再次更改。' };
-            // Preserve legacy behavior: an initial zero-chip abstention can be
-            // replaced until the round seal commits; a positive ballot is final.
-            tx.set(ref, receipt);
-            return { ok: true, duplicate: false, replacedAbstention: true };
-          }
+    try {
+      const result = await runFirestoreWriteWithRetry(() => db.runTransaction(async tx => {
+        // Read the parent seal in the same transaction as the receipt; if the
+        // coordinator seals concurrently, Firestore retries and rejects the late ballot.
+        const sealRef = roundSealRef(active, rd);
+        const [roomSnap, receiptSnap, sealSnap] = await Promise.all([
+          tx.get(roomRef), tx.get(ref), tx.get(sealRef)
+        ]);
+        if (!roomSnap.exists) return { ok: false, reason: '房間已不存在，投票沒有送出。' };
+        const serverRoom = unpackRoom(roomSnap.data());
+        const serverRound = serverRoom && serverRoom.rounds && serverRoom.rounds[serverRoom.currentRoundIdx];
+        if (!serverRoom || serverRoom.gameId !== receipt.gameId || serverRoom.status !== 'voting' ||
+            !serverRound || Number(serverRound.roundNum) !== Number(receipt.roundNum) || sealSnap.exists) {
+          return { ok: false, reason: '可信封票證明已成立或房間階段已變更，不能再修改投票。' };
+        }
+        if (receiptSnap.exists) {
+          const previous = receiptSnap.data() || {};
+          const identityMatches = previous.gameId === receipt.gameId && previous.roomId === receipt.roomId &&
+            Number(previous.roundNum) === Number(receipt.roundNum) && String(previous.playerId) === String(receipt.playerId) &&
+            String(previous.authUid || '') === String(receipt.authUid || '');
+          if (!identityMatches) return { ok: false, reason: '本輪已存在不同身分的票據，拒絕覆蓋。' };
+          if (sameBallot(previous.ballot, receipt.ballot)) return { ok: true, duplicate: true };
+          if (Number(previous.totalSpent) > 0) return { ok: false, reason: '本輪已有實際籌碼投票，不能再次更改。' };
           tx.set(ref, receipt);
-          return { ok: true, duplicate: false };
-        }, { maxAttempts: 3 });
-        if (!result || !result.ok) return { ok: false, reason: result && result.reason || '伺服器沒有接受投票。' };
-        return { ok: true, duplicate: !!result.duplicate, replacedAbstention: !!result.replacedAbstention };
-      } catch (error) {
-        lastError = error;
-        const code = String(error && (error.code || error.message) || '').toLowerCase();
-        const retryable = FirestoreRetry ? FirestoreRetry.classify(error).retryable : false;
-        if (!retryable || attempt >= 1) break;
-        await sleep(FirestoreRetry ? FirestoreRetry.retryDelay(attempt + 1, 250, 1000) : 250);
-      }
+          return { ok: true, duplicate: false, replacedAbstention: true };
+        }
+        tx.set(ref, receipt);
+        return { ok: true, duplicate: false };
+      }, { maxAttempts: 3 }));
+      if (!result || !result.ok) return { ok: false, reason: result && result.reason || '伺服器沒有接受投票。' };
+      return { ok: true, duplicate: !!result.duplicate, replacedAbstention: !!result.replacedAbstention };
+    } catch (error) {
+      console.error('[vote-submit] receipt write failed', error);
+      return { ok: false, error };
     }
-    console.error('[vote-submit] receipt write failed', lastError);
-    return { ok: false, error: lastError };
   }
 
   function sameBallot(a, b) {
