@@ -653,6 +653,7 @@ service cloud.firestore {
         || (!isVotingLifecycleUpdate()
           && !roomForceClosed()
           && roomServerFieldsUnchanged()
+          && request.resource.data.get('currentRoundIdx', 0) == resource.data.get('currentRoundIdx', 0)
           && (isLegacyRootlessRoomUpdate()
             || (!(isLeavingWaitingLobby() || isStartingGameplay()) || hasValidWorkerStartPermit()))
           && (!(request.resource.data.get('voteSealRound', 0) != resource.data.get('voteSealRound', 0))
