@@ -125,6 +125,37 @@ service cloud.firestore {
         );
     }
 
+    function isBoundRoundActor(roomDocId, room, authority) {
+      let uid = request.auth != null ? request.auth.uid : '';
+      let generation = authority.get('generation', '');
+      let identityRef = generation == ''
+        ? /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/uids/$(uid)
+        : /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/generations/$(generation)/uids/$(uid);
+      let identityExists = request.auth != null && exists(identityRef);
+      let identity = identityExists ? get(identityRef).data : {};
+      let playerId = identity.get('playerId', '');
+      let seatRef = generation == ''
+        ? /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/seats/$(playerId)
+        : /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/generations/$(generation)/seats/$(playerId);
+      let seatExists = identityExists && exists(seatRef);
+      let seat = seatExists ? get(seatRef).data : {};
+      return request.auth != null && identityExists && seatExists
+        && identity.get('schema', 0) == 2
+        && identity.get('generation', '') == generation
+        && identity.get('roomId', '') == room.get('roomId', '')
+        && identity.get('authUid', '') == uid
+        && identity.get('active', false) == true
+        && seat.get('schema', 0) == 2
+        && seat.get('generation', '') == generation
+        && seat.get('roomId', '') == room.get('roomId', '')
+        && seat.get('playerId', '') == playerId
+        && seat.get('authUid', '') == uid
+        && seat.get('active', false) == true
+        && authority.get('activePlayerIds', []).hasAny([playerId])
+        && authority.get('activeBindings', {}).get(playerId, '') == uid
+        && room.get('playerIds', []).hasAny([playerId]);
+    }
+
     function roundSealPath(roomDocId, roundKey) {
       return /databases/$(database)/documents/GudongRoomSecurity/$(roomDocId)/roundSeals/$(roundKey);
     }
@@ -563,7 +594,7 @@ service cloud.firestore {
           && authority.get('schema', 0) == 2
           && authority.get('roomId', '') == resource.data.get('roomId', '')
           && authority.get('gameId', '') == gameId
-          && isRootActiveRoundPlayer(authority);
+          && isBoundRoundActor(roomId, resource.data, authority);
       }
 
       function isTrustedRoundAdvance() {
@@ -586,7 +617,7 @@ service cloud.firestore {
           && authority.get('schema', 0) == 2
           && authority.get('roomId', '') == resource.data.get('roomId', '')
           && authority.get('gameId', '') == gameId
-          && isRootActiveRoundPlayer(authority)
+          && isBoundRoundActor(roomId, resource.data, authority)
           && sealExists
           && seal.get('roomId', '') == resource.data.get('roomId', '')
           && seal.get('gameId', '') == gameId
