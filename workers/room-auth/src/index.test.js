@@ -218,6 +218,33 @@ test('start roster comparison reports the exact changed public roster field', ()
   assert.deepEqual(result.differences.map(item => item.field), ['lobbyPlayers[0].name']);
 });
 
+test('start permit emits explicit isBot=false for humans with omitted legacy flag', () => {
+  const players = Array.from({ length: 8 }, (_, index) => ({
+    id: 'p_omitted_bot_' + index,
+    name: '真人' + index,
+    authUid: 'uid_omitted_bot_' + index,
+    seatStatus: 'active',
+    seatIndex: index
+    // Legacy human rows may omit isBot; startEligibility treats them as humans.
+  }));
+  const room = {
+    roomId: '6636', status: 'waiting', closed: false, rev: 32,
+    hostId: players[0].id, players
+  };
+  const root = {
+    schema: 2, roomId: '6636', gameId: '',
+    hostPlayerId: players[0].id, hostUid: players[0].authUid,
+    activeSeats: 8, pendingSeats: 0,
+    activePlayerIds: players.map(player => player.id),
+    activeBindings: Object.fromEntries(players.map(player => [player.id, player.authUid]))
+  };
+  assert.equal(__test.startEligibility(room, root, players[0].authUid).humanCount, 8);
+  const projection = __test.startRosterProjection(room);
+  assert.deepEqual(projection.lobbyPlayers.map(player => player.isBot),
+    Array(8).fill(false),
+    'every human permit row must carry an explicit false so Rules do not apply the bot default');
+});
+
 test('duplicate human display name blocks a second identity in a waiting room', () => {
   const room = { lobbyPlayers: [
     { id: 'p_existing', name: '炭治郎', isBot: false },
