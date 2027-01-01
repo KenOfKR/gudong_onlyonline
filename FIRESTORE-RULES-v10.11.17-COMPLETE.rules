@@ -814,7 +814,11 @@ service cloud.firestore {
         function isActiveRoundReceiptReader() {
           let authority = get(securityPath(roomId)).data;
           let room = get(roomPath(roomId)).data;
+          // Coordinator receipt reads require an existing receipt. A missing
+          // own-receipt lookup is authorized separately by the bound seat rule.
           return request.auth != null
+            && resource != null
+            && resource.data != null
             && authority.get('schema', 0) == 2
             && authority.get('roomId', '') == room.get('roomId', '')
             && authority.get('gameId', '') == room.get('gameId', '')
@@ -826,7 +830,9 @@ service cloud.firestore {
         }
         function hasTrustedSeal() {
           let sealRef = roundSealPath(roomId, roundKey);
-          return exists(sealRef)
+          return resource != null
+            && resource.data != null
+            && exists(sealRef)
             && get(sealRef).data.gameId == resource.data.gameId
             && get(sealRef).data.roundNum == resource.data.roundNum;
         }
@@ -848,8 +854,10 @@ service cloud.firestore {
             && !exists(roundSealPath(roomId, roundKey))
             && request.resource.data.schema == 1;
         }
-        allow get: if isActiveRoundReceiptReader()
-          && resource.data.authUid == request.auth.uid;
+        // A bound player may check their own receipt path before submitting;
+        // Firestore must return a normal non-existent snapshot, not evaluate
+        // resource.data on a missing document.
+        allow get: if isBoundRoomPlayer(roomId, playerDocId);
         allow get: if isActiveRoundReceiptReader() && hasTrustedSeal();
         allow list: if isActiveRoundReceiptReader() && hasTrustedSeal();
         allow create: if validRoundSubmission()
