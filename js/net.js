@@ -2772,8 +2772,16 @@
             finalFirestoreError: isFinalFirestoreError(e)
           });
           if (isFinalFirestoreError(e)) {
-            console.warn('[net] 遠端交易被拒絕，不再重試：', e && (e.code || e.message));
-            if (room) GD.bus.emit('netwarn', 'Firestore 拒絕這次操作（權限或額度），已停止重試；請稍後再試。');
+            const info = FirestoreRetry ? FirestoreRetry.classify(e) : {
+              code: String(e && (e.code || e.message) || 'unknown'), retryable: false
+            };
+            console.warn('[net] 遠端交易遇到不可重試錯誤：', info.code);
+            const message = info.code === 'permission-denied'
+              ? 'Firestore 權限遭拒（permission-denied）；已停止自動重試並解除本次操作鎖，請修正 Rules／座位授權後手動重試。'
+              : info.code === 'resource-exhausted'
+                ? 'Firestore 額度或頻率限制（resource-exhausted）；已停止自動重試並解除本次操作鎖，請待額度恢復後手動重試。'
+                : `Firestore 操作不可重試（${info.code}）；已停止自動重試並解除本次操作鎖，請檢查狀態後手動重試。`;
+            if (room) GD.bus.emit('netwarn', message);
             if (throwFinalError) throw e;
             return false;
           }
@@ -2946,11 +2954,17 @@
         syncRoundVoteSubscription(active);
       }
     }, err => {
+      const info = FirestoreRetry ? FirestoreRetry.classify(err) : {
+        code: String(err && (err.code || err.message) || 'unknown'), retryable: false
+      };
       if (!initialSettled) {
         initialSettled = true;
         rejectInitial(err);
       } else {
-        console.warn('[net] 訂閱中斷', err && err.message);
+        console.warn('[net] 訂閱中斷', info.code);
+        GD.bus.emit('netwarn', info.retryable
+          ? `房間即時同步暫時中斷（${info.code}）；目前資料保留，請手動重新整理以重新連線。`
+          : `房間即時同步遭 Firestore 拒絕（${info.code}）；監聽已停止，資料保留且不會自動重試，請檢查權限／額度後手動重新整理。`);
       }
     });
     syncRoundVoteSubscription(room || bgRoom);
