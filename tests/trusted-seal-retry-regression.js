@@ -94,10 +94,13 @@ assert(!progressPublisher.includes("GD.bus.emit('room'") && !progressPublisher.i
   'vote progress must rely on Net.commit after the shared-room transaction');
 const markerWriter = body(net,'  async function writeImmutableVoteDoc(','  async function writeRoundBallotReceipt(');
 const receiptWriter = body(net,'  async function writeRoundBallotReceipt(','  function sameBallot(');
-assert(markerWriter.includes('attempt < 2') && markerWriter.includes('maxAttempts: 3'),
-  'immutable marker retries must be bounded');
-assert(receiptWriter.includes('attempt < 2') && receiptWriter.includes('maxAttempts: 3'),
-  'ballot receipt retries must be bounded');
+assert(markerWriter.includes('runFirestoreWriteWithRetry') && markerWriter.includes('maxAttempts: 3'),
+  'immutable marker transactions must use bounded shared transient retries');
+assert(receiptWriter.includes('runFirestoreWriteWithRetry') && receiptWriter.includes('maxAttempts: 3'),
+  'ballot receipt transactions must use bounded shared transient retries');
+const writeRetry = body(net, '  async function runFirestoreWriteWithRetry(', '  async function writeImmutableVoteDoc(');
+assert(writeRetry.includes('maxAttempts: 2') && writeRetry.includes('signal: controller && controller.signal'),
+  'vote write backoff must be capped and cancellable on room leave');
 assert(!net.includes('const confirmedSnap = await receiptRef.get()'),
   'successful own receipt write must not immediately read the same document');
 assert(memory.includes('const MAX_REMOTE_CARDS = 120;') &&
@@ -327,6 +330,7 @@ assert(memory.includes('cloudSyncRetryState') &&
   'background memory sync must latch permanent Firestore errors and expose an explicit manual retry');
 assert(net.includes('function cancelPendingRetryTimers()') &&
   net.includes('automaticRoundAdvanceTimers, voteFinalizeRetryTimers, personVoteFinalizeRetryTimers') &&
+  net.includes('firestoreRetryControllers.forEach(controller =>') &&
   net.includes('cancelPendingRetryTimers();'),
   'leaving a room must cancel scheduled retry timers');
 const immutableWriter = body(net, '  async function writeImmutableVoteDoc(', '  async function writeRoundBallotReceipt(');
