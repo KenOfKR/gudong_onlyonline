@@ -827,20 +827,6 @@ async function main() {
           .map(player => player.uid).concat(['stale-old-session-uid'])
       });
     });
-    // The old host and an ordinary non-host cannot use the successor permit.
-    await assertFails(updateDoc(doc(hostDb, 'GudongOnlineGame', startRoomDocId), {
-      status: 'playing', gameId: startGameId, rev: 1
-    }), 'old host cannot reclaim or start after succession');
-    await assertFails(updateDoc(doc(hostDb, 'GudongOnlineGame', startRoomDocId), {
-      hostId: oldStartHost.playerId, status: 'playing', gameId: startGameId, rev: 1
-    }), 'old host cannot rewrite the Room hostId to reclaim authority');
-    await assertFails(updateDoc(doc(nonHostStartDb, 'GudongOnlineGame', startRoomDocId), {
-      status: 'playing', gameId: startGameId, rev: 1
-    }), 'non-successor cannot start');
-    await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', startRoomDocId), {
-      status: 'playing', gameId: startGameId, rev: 1
-    }));
-
     // Only the trusted host can use a fresh Worker-issued permit bound to
     // this exact eight-human physical roster and short expiry. Unrelated Room
     // revision drift does not invalidate an unchanged roster permit.
@@ -859,6 +845,19 @@ async function main() {
         startPermit: permit
       });
     });
+    // The old host and an ordinary non-host cannot use the successor permit.
+    await assertFails(updateDoc(doc(hostDb, 'GudongOnlineGame', startRoomDocId), {
+      status: 'playing', gameId: startGameId, rev: 1
+    }), 'old host cannot reclaim or start after succession');
+    await assertFails(updateDoc(doc(hostDb, 'GudongOnlineGame', startRoomDocId), {
+      hostId: oldStartHost.playerId, status: 'playing', gameId: startGameId, rev: 1
+    }), 'old host cannot rewrite the Room hostId to reclaim authority');
+    await assertFails(updateDoc(doc(nonHostStartDb, 'GudongOnlineGame', startRoomDocId), {
+      status: 'playing', gameId: startGameId, rev: 1
+    }), 'non-successor cannot start');
+    await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', startRoomDocId), {
+      status: 'playing', gameId: startGameId, rev: 1
+    }));
     // A permit copied into another room must fail even when the host, roster,
     // generation, and gameId-shaped payload otherwise look identical.
     const replayRoomId = '9866';
@@ -886,9 +885,9 @@ async function main() {
     await assertFails(updateDoc(doc(successorDb, 'GudongOnlineGame', replayRoomDocId), {
       status: 'playing', gameId: startGameId, rev: 1
     }), 'a permit from another room must not authorize this room');
-    await assertFails(updateDoc(doc(guestDb, 'GudongOnlineGame', startRoomDocId), {
+    await assertFails(updateDoc(doc(nonHostStartDb, 'GudongOnlineGame', startRoomDocId), {
       status: 'playing', gameId: startGameId, rev: 1
-    }));
+    }), 'non-successor remains denied');
     await assertFails(updateDoc(startRoomRef, {
       status: 'playing', gameId: startGameId, rev: 1,
       lobbyPlayers: allLobby.map((seat, index) => index === 0 ? { ...seat, isBot: true } : seat)
