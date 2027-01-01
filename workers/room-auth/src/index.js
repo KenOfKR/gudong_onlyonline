@@ -1463,7 +1463,7 @@ async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
  delete bindings[targetId];
  await firestoreCommit(env,token,[
   patchWrite(env,roomDocPath(code),packRoomPatch(room),ctx.roomSnap.updateTime),
-  patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,activeSeats:Math.max(0,Number(ctx.root.activeSeats||0)-1),activePlayerIds:ids.filter(id=>id!==targetId),activeBindings:bindings},ctx.rootSnap.updateTime),
+  patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,activeSeats:Math.max(0,Number(ctx.root.activeSeats||0)-1),activePlayerIds:ids.filter(id=>id!==targetId),activeBindings:bindings,activeUids:activeUidList(bindings)},ctx.rootSnap.updateTime),
   patchWrite(env,seatDocPath(code,targetId,ctx.generation),Object.assign({},ss.data,{active:false,pendingUntil:0,rejoinAllowed:false,reclaimable:false,revokedByHost:true,vacatedAt:now}),ss.updateTime),
   patchWrite(env,uidDocPath(code,oldUid,ctx.generation),Object.assign({},us.data,{active:false,pendingUntil:0,revokedByHost:true,vacatedAt:now}),us.updateTime)
  ]);
@@ -1578,7 +1578,7 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
  const cooldowns=Object.assign({},ctx.root.takeoverCooldowns||{});delete cooldowns[applicantUid];
  const seatData={roomId:code,playerId:newId,authUid:applicantUid,active:true,pendingUntil:0,rejoinAllowed:false,schema:2};if(ctx.generation)seatData.generation=ctx.generation;
  const writes=[patchWrite(env,roomDocPath(code),packRoomPatch(room),ctx.roomSnap.updateTime),
-  patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,activeSeats:Math.max(0,Number(ctx.root.activeSeats||0)+1),activePlayerIds:ids,activeBindings:bindings,takeoverCooldowns:cooldowns},ctx.rootSnap.updateTime)];
+  patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,activeSeats:Math.max(0,Number(ctx.root.activeSeats||0)+1),activePlayerIds:ids,activeBindings:bindings,activeUids:activeUidList(bindings),takeoverCooldowns:cooldowns},ctx.rootSnap.updateTime)];
  if(newSeat)writes.push(patchWrite(env,seatDocPath(code,newId,ctx.generation),seatData,newSeat.updateTime));
  else writes.push(createWrite(env,seatDocPath(code,newId,ctx.generation),seatData));
  if(newUid)writes.push(patchWrite(env,uidDocPath(code,applicantUid,ctx.generation),Object.assign({},seatData),newUid.updateTime));
