@@ -279,7 +279,8 @@ async function main() {
         hostPlayerId,
         hostUid,
         activePlayerIds: allPlayers.map(p => p.playerId),
-        activeBindings: Object.fromEntries(allPlayers.map(p => [p.playerId, p.uid]))
+        activeBindings: Object.fromEntries(allPlayers.map(p => [p.playerId, p.uid])),
+        activeUids: allPlayers.map(p => p.uid)
       });
       // Current generation-scoped seat and UID documents are part of the
       // Rules contract; a Root's public active arrays alone are insufficient.

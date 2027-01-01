@@ -424,7 +424,7 @@ function makeRoomRoot(code, playerId, uid, pendingUntil, generation, reinitializ
     roomDocId: ROOM_PREFIX + code, roomId: code, gameId: '',
     hostPlayerId: playerId, hostUid: uid, heartbeatAt: timestampNow(), lastActivityAt: Date.now(),
     schema: 2, forcedClosed: false,
-    activeSeats: 0, pendingSeats: 1, activePlayerIds: [], activeBindings: {},
+    activeSeats: 0, pendingSeats: 1, activePlayerIds: [], activeBindings: {}, activeUids: [],
     reservationExpiresAt: pendingUntil, reservationUid: uid, reservationPlayerId: playerId
   };
   if (generation) root.generation = generation;
@@ -433,6 +433,11 @@ function makeRoomRoot(code, playerId, uid, pendingUntil, generation, reinitializ
   root.reinitializedFromUpdateTime = reinitializedFromUpdateTime || '';
   return root;
 }
+function activeUidList(bindings) {
+  const source = bindings && typeof bindings === 'object' && !Array.isArray(bindings) ? bindings : {};
+  return Array.from(new Set(Object.values(source).map(value => String(value || '')).filter(Boolean))).sort();
+}
+
 function timestampMs(value) {
   const numeric = Number(value);
   if (Number.isFinite(numeric) && numeric > 0) return numeric;
@@ -492,6 +497,7 @@ async function forceCloseRoom(env, token, code, roomSnap, rootSnap, now = Date.n
     pendingSeats: 0,
     activePlayerIds: [],
     activeBindings: {},
+    activeUids: [],
     reservationExpiresAt: 0,
     reservationUid: '',
     reservationPlayerId: '',
@@ -918,6 +924,13 @@ async function ensureSeat(request, env, uid, body, tokenOverride) {
       const bindingBefore = root.activeBindings && String(root.activeBindings[playerId] || '') === uid;
       if (wasAlreadyActive && Number(seat.data.pendingUntil || 0) === 0 &&
           Number(mapped.data.pendingUntil || 0) === 0 && activeIdsBefore.map(String).includes(playerId) && bindingBefore) {
+        const activeUids = activeUidList(root.activeBindings);
+        const currentActiveUids = Array.isArray(root.activeUids) ? root.activeUids.map(String).sort() : [];
+        if (JSON.stringify(currentActiveUids) !== JSON.stringify(activeUids)) {
+          await firestoreCommit(env, token, [
+            patchWrite(env, rootPath, { activeUids }, rootSnap.updateTime)
+          ]);
+        }
         return { roomCode: code, playerId: playerId, active: true, reservation: false, isNewRoom: false, alreadyActive: true };
       }
       const wasPending = Number(seat.data.pendingUntil || 0) > now;
@@ -930,7 +943,8 @@ async function ensureSeat(request, env, uid, body, tokenOverride) {
           activeSeats: Math.max(0, Number(root.activeSeats || 0)) + (wasAlreadyActive ? 0 : 1),
           pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
           activePlayerIds: activeIds,
-          activeBindings: activeBindings
+          activeBindings: activeBindings,
+          activeUids: activeUidList(activeBindings)
         }, rootSnap.updateTime),
         patchWrite(env, seatDocPath(code, playerId, generation), activeSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid, generation), activeUid, mapped.updateTime)
@@ -954,7 +968,8 @@ async function ensureSeat(request, env, uid, body, tokenOverride) {
       await firestoreCommit(env, token, [
         patchWrite(env, rootPath, {
           activeSeats: activeSeats, pendingSeats: pendingSeats,
-          activePlayerIds: activePlayerIds, activeBindings: activeBindings
+          activePlayerIds: activePlayerIds, activeBindings: activeBindings,
+          activeUids: activeUidList(activeBindings)
         }, rootSnap.updateTime),
         patchWrite(env, seatDocPath(code, playerId, generation), pendingSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid, generation), pendingUid, mapped.updateTime)
@@ -978,7 +993,8 @@ async function ensureSeat(request, env, uid, body, tokenOverride) {
       await firestoreCommit(env, token, [
         patchWrite(env, rootPath, {
           activeSeats: activeSeats, pendingSeats: pendingSeats,
-          activePlayerIds: activePlayerIds, activeBindings: activeBindings
+          activePlayerIds: activePlayerIds, activeBindings: activeBindings,
+          activeUids: activeUidList(activeBindings)
         }, rootSnap.updateTime),
         patchWrite(env, seatDocPath(code, playerId, generation), pendingSeat, seat.updateTime),
         patchWrite(env, uidDocPath(code, uid, generation), pendingUid, mapped.updateTime)
@@ -1078,6 +1094,7 @@ async function activateSeat(env, token, uid, code) {
       pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
       activePlayerIds: activePlayerIds,
       activeBindings: activeBindings,
+          activeUids: activeUidList(activeBindings),
       lastActivityAt,
       botTakeoverApprovals: Object.fromEntries(Object.entries(root.botTakeoverApprovals || {})
         .filter(([, approval]) => String(approval && approval.humanId || '') !== playerId))
@@ -1142,7 +1159,8 @@ async function deactivateSeat(env, token, uid, code) {
       activeSeats: Math.max(0, Number(root.activeSeats || 0) - (wasActive ? 1 : 0)),
       pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
       activePlayerIds: activePlayerIds,
-      activeBindings: activeBindings
+      activeBindings: activeBindings,
+          activeUids: activeUidList(activeBindings)
     }, rootSnap.updateTime),
     patchWrite(env, seatDocPath(code, playerId, generation), Object.assign({}, seatSnap.data, {
       active: false, pendingUntil: 0, reclaimable: reclaimable,
@@ -1212,7 +1230,8 @@ const seatSnap = await firestoreGet(env, token, seatDocPath(code, targetPlayerId
       activeSeats: Math.max(0, Number(root.activeSeats || 0) - (wasActive ? 1 : 0)),
       pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
       activePlayerIds: activePlayerIds,
-      activeBindings: activeBindings
+      activeBindings: activeBindings,
+          activeUids: activeUidList(activeBindings)
     }, rootSnap.updateTime),
     patchWrite(env, seatDocPath(code, targetPlayerId, generation), Object.assign({}, seatSnap.data, {
       active: false, pendingUntil: 0, reclaimable: reclaimable,
@@ -1839,7 +1858,8 @@ async function approveBotTakeover(env, token, uid, code, botId) {
       activeSeats: Math.max(0, Number(root.activeSeats || 0) - (hadActiveBinding ? 1 : 0)),
       pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (hadPendingReservation ? 1 : 0)),
       activePlayerIds,
-      activeBindings: activeBindingsBefore
+      activeBindings: activeBindingsBefore,
+      activeUids: activeUidList(activeBindingsBefore)
     }, rootSnap.updateTime),
     patchWrite(env, seatDocPath(code, humanId, generation), Object.assign({}, targetSeatSnap.data, {
       active: false, pendingUntil: 0, reclaimable: true, rejoinAllowed: true, reclaimPending: false
