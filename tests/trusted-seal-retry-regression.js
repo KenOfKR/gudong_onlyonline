@@ -317,7 +317,7 @@ assert(autoAdvance.includes('automaticRoundAdvanceTimers') &&
   autoAdvance.includes('maxOuterAttempts: 1') &&
   autoAdvance.includes('transactionMaxAttempts: 2'),
   'automatic round advance must use cancellable per-room scheduling, seat-order staggering, and a reduced transaction budget');
-const memory = fs.readFileSync(path.join(root, 'js/bot/memory.js'), 'utf8');
+
 
 assert(memory.includes('cloudSyncRetryState') &&
   memory.includes('FirestoreRetry.classify(error)') &&
