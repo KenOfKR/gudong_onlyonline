@@ -971,7 +971,8 @@
   function recordSealFailure(room, phaseKey, error, stage) {
     const info = FirestoreRetry ? FirestoreRetry.classify(error) : {
       code: String(error && (error.code || error.message) || 'unknown'),
-      retryable: !/permission-denied|missing or insufficient permissions|unauthenticated|invalid-argument|not-found|resource-exhausted|quota/i.test(String(error && (error.code || error.message) || ''))
+      retryable: ['unavailable', 'deadline-exceeded', 'aborted'].some(token =>
+        String(error && (error.code || error.message) || '').toLowerCase().includes(token))
     };
     const attempt = (sealRetryAttempts.get(phaseKey) || 0) + 1;
     sealRetryAttempts.set(phaseKey, attempt);
