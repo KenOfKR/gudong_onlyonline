@@ -243,7 +243,8 @@ service cloud.firestore {
         && authority.get('roomId', '') == room.get('roomId', '')
         && authority.get('gameId', '') == room.get('gameId', '')
         && roundKey == room.get('gameId', '') + '_r' + string(room.get('currentRoundIdx', 0) + 1)
-        && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]
+        && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]')
+        && request.resource.data.keys().hasOnly(['roomId', 'gameId', 'roundNum', 'sealedBy', 'sealedAt', 'schema'])
         && request.resource.data.roomId == room.get('roomId', '')
         && request.resource.data.gameId == room.get('gameId', '')
         && request.resource.data.roundNum is int
