@@ -626,7 +626,7 @@
     }
     
     // ★ 關鍵防呆：判斷目前使用者是否在座位上（排除已轉觀戰的幽靈狀態）
-    const isPlayer = me && typeof me.seatIndex === 'number';
+    const isPlayer = me && isOccupiedHumanSeat(me);
     const ownBeastVotePending = !!(isPlayer && room.status === 'voting' &&
       !(rd && rd.votes && rd.votes[me.id] !== undefined) &&
       !(typeof Net.ownVoteStatus === 'function' && Net.ownVoteStatus(room, 'beast') === 'submitted'));
@@ -1036,7 +1036,7 @@
     const backupBySeat = new Map((Array.isArray(room.seatBackup) ? room.seatBackup : [])
       .filter(player => player && Number.isInteger(Number(player.seatIndex)))
       .map(player => [Number(player.seatIndex), player]));
-    const isPlayer = me && isOccupiedHumanSeat(me);
+    const isPlayer = me && typeof me.seatIndex === 'number';
     const mySeat = isPlayer ? me.seatIndex : 0; // ★ 防止觀戰者抽出 NaN 導致圓形崩潰
     
     let centerContentHtml = '', ovalRevealKey = '';
