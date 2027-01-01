@@ -2150,7 +2150,6 @@
   const originalActOnRoom = Net.actOnRoom.bind(Net);
   Net.actOnRoom = async (target, fn, targetMode, options) => {
     const before = target ? { roomId: target.roomId, gameId: target.gameId, hostId: target.hostId,
-      voteSealRound: Number(target.voteSealRound) || 0,
       personVoteSealGameId: String(target.personVoteSealGameId || ''), status: target.status,
       humanPlayerIds: (target.players || []).filter(player => player && !player.isBot).map(player => String(player.id)) } : null;
     const ok = await originalActOnRoom(target, fn, targetMode, options);
@@ -2175,7 +2174,6 @@
   Net.act = async (fn, options = {}) => {
     const active = Net.room() || Net.bgRoom();
     const before = active ? { roomId: active.roomId, gameId: active.gameId, hostId: active.hostId,
-      voteSealRound: Number(active.voteSealRound) || 0,
       personVoteSealGameId: String(active.personVoteSealGameId || ''), status: active.status,
       humanPlayerIds: (active.players || []).filter(player => player && !player.isBot).map(player => String(player.id)) } : null;
     const ok = await originalAct(fn, options);
