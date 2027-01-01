@@ -369,6 +369,14 @@ async function main() {
     }));
 
     await assertSucceeds(getDoc(hostReceiptRef));
+    const hostMarkerRef = doc(
+      hostDb,
+      'GudongOnlineGame', roomDocId, 'roundVoteCommitments', roundKey,
+      'players', hostPlayerId
+    );
+    const missingHostMarker = await assertSucceeds(getDoc(hostMarkerRef));
+    assert.equal(missingHostMarker.exists(), false,
+      'a bound player must be able to check a missing own commitment marker without a Rules null-resource error');
 
     // A valid seat must not be able to publish a commitment marker before its
     // own private receipt exists. The rule checks the matching immutable path.
