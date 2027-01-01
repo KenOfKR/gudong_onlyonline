@@ -401,6 +401,9 @@ async function main() {
       sealedAt: serverTimestamp(), schema: 1
     }));
     const roundTwoPatch = { status: 'playing', currentRoundIdx: 1, voteSealRound: 1 };
+    // An unbound UID must be denied while the room is still voting; checking
+    // after a legitimate transition would only test an idempotent no-op update.
+    await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), roundTwoPatch));
     const attemptAdvance = db => runTransaction(db, async transaction => {
       const ref = doc(db, 'GudongOnlineGame', roomDocId);
       const snapshot = await transaction.get(ref);
@@ -420,7 +423,6 @@ async function main() {
     assert.equal(advanced.status, 'playing');
     assert.equal(Number(advanced.currentRoundIdx), 1,
       'the losing transaction must re-read the committed state and not advance twice');
-    await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), roundTwoPatch));
     console.log('Firestore Rules automatic R1 -> R2 advance (host offline; concurrent players exactly once; attacker denied): PASS');
 
     // Once the immutable seal exists, all currently bound players may read
