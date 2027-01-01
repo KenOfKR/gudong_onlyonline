@@ -119,12 +119,17 @@
       .filter(item => item && item.id && item.uid)
       .map(item => [String(item.id), String(item.uid)]));
     const lists = [roomData.lobbyPlayers, roomData.players].filter(Array.isArray);
+    const listedIds = new Set([
+      ...(Array.isArray(roomData.playerIds) ? roomData.playerIds.map(String) : []),
+      ...lists.flat().filter(Boolean).map(player => String(player.id || ''))
+    ]);
     return lists.some(players => players.some(player => {
       if (!player || player.isBot === true || String(player.seatStatus || 'active') === 'vacant') return false;
       const playerId = String(player.id || '');
       if (!playerId) return false;
       return String(player.authUid || '') === wantedUid || bindings.get(playerId) === wantedUid;
-    }));
+    })) || [...bindings.entries()].some(([playerId, boundUid]) =>
+      boundUid === wantedUid && listedIds.has(playerId));
   }
 
   async function waitForFirebaseUser(timeoutMs = 20000) {

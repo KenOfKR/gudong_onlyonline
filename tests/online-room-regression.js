@@ -89,6 +89,16 @@ assert(workerTransfer.includes('patchWrite(env, rootDocPath(code)') && workerTra
 const seatApproval = body(worker, 'async function approveSeatTakeover(', '\nasync function approveSeatTakeoverWithRetry(');
 assert(seatApproval.includes('removeSpectatorPresenceForUid') && seatApproval.includes('patchWrite(env, rootDocPath(code)') &&
   seatApproval.includes('patchWrite(env, roomDocPath(code)'));
+const approvedPromotion = body(security, "  let observerPromotionKey = '';", "  // Read-only, runs once after /v1/seat/activate");
+assert(approvedPromotion.includes("workerRequest('/v1/seat/ensure'") &&
+  approvedPromotion.includes('Security.activateOwnSeat') &&
+  approvedPromotion.includes('Security.afterJoin') &&
+  approvedPromotion.includes('reservation.active !== true'),
+  'approved observer must pass Worker ensure + activate before its session is promoted');
+const ownSeatFallback = body(security, '  function hasOwnPublicHumanSeat(', '\n  async function waitForFirebaseUser(');
+assert(ownSeatFallback.includes('roomData.playerIds') && ownSeatFallback.includes('bindings.entries()'),
+  'UID-bound playerAuth plus playerIds must block observer fallback even when the player projection is incomplete');
+
 assert(rules.includes('function isTrustedRoundAdvance') && rules.includes('isTrustedRoundAdvance()'));
 
 

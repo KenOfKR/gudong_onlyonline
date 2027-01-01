@@ -367,3 +367,118 @@ test('stale trusted host succession atomically updates public Room and Root', as
     assert.equal(rootPatch.hostUid, newUid);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test('new mid-game UID must be approved before ensure succeeds, then recovers the exact approved seat', async () => {
+  const originalFetch = globalThis.fetch;
+  const code = '4687', generation = 'generation_test_20270101';
+  const hostId = 'p_host_4687', hostUid = 'uid_host_4687', applicantUid = 'uid_new_4687';
+  const roomPath = 'GudongOnlineGame/v9_room_' + code;
+  const rootPath = 'GudongRoomSecurity/v9_room_' + code;
+  const docs = new Map([
+    [roomPath, {
+      roomId: code, gameId: 'game_mid_join', status: 'discussion', rev: 9,
+      updatedAt: Date.now(), lastActivityAt: Date.now(),
+      hostId, hostAuthUid: hostUid, playerIds: [hostId, 'p_vacant_4687'],
+      playerAuth: [{ id: hostId, uid: hostUid }],
+      players: [
+        { id: hostId, name: '房主', authUid: hostUid, seatIndex: 0, seatStatus: 'active', isBot: false },
+        { id: 'p_vacant_4687', name: '空位', seatIndex: 1, seatStatus: 'vacant', isBot: false }
+      ],
+      spectators: [{ id: 'obs_new_4687', uid: applicantUid, name: '新帳號' }]
+    }],
+    [rootPath, {
+      schema: 2, roomId: code, gameId: 'game_mid_join', generation,
+      hostPlayerId: hostId, hostUid, heartbeatAt: Date.now(), lastActivityAt: Date.now(),
+      activeSeats: 1, pendingSeats: 0, activePlayerIds: [hostId],
+      activeBindings: { [hostId]: hostUid },
+      vacantSeats: {
+        p_vacant_4687: {
+          seatId: 'p_vacant_4687', oldPlayerId: 'p_vacant_4687',
+          oldPlayerName: '離席玩家', oldUid: '', seatIndex: 1,
+          gameId: 'game_mid_join', vacatedAt: Date.now()
+        }
+      }
+    }],
+    [rootPath + '/generations/' + generation + '/seats/' + hostId, {
+      schema: 2, generation, roomId: code, playerId: hostId, authUid: hostUid,
+      active: true, pendingUntil: 0
+    }],
+    [rootPath + '/generations/' + generation + '/uids/' + hostUid, {
+      schema: 2, generation, roomId: code, playerId: hostId, authUid: hostUid,
+      active: true, pendingUntil: 0
+    }]
+  ]);
+  let version = 1;
+  const commits = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.endsWith(':commit')) {
+      const payload = JSON.parse(init.body || '{}');
+      commits.push(payload);
+      for (const write of payload.writes || []) {
+        if (write.delete) {
+          const path = decodeURIComponent(write.delete.split('/documents/')[1]);
+          docs.delete(path);
+          continue;
+        }
+        const path = decodeURIComponent(write.update.name.split('/documents/')[1]);
+        const incoming = __test.decodeFields(write.update.fields || {});
+        const previous = docs.get(path) || {};
+        const next = write.updateMask && Array.isArray(write.updateMask.fieldPaths)
+          ? { ...previous, ...incoming } : incoming;
+        docs.set(path, next);
+      }
+      version += 1;
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    const marker = '/documents/', at = url.indexOf(marker);
+    const path = at >= 0 ? decodeURIComponent(url.slice(at + marker.length).split('?')[0]) : '';
+    const data = docs.get(path);
+    if (!data) return new Response('{}', { status: 404 });
+    return new Response(JSON.stringify({
+      name: path, updateTime: '2027-01-01T00:00:0' + Math.min(9, version) + '.000Z',
+      fields: __test.encodeFields(data)
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const env = { FIREBASE_PROJECT_ID: 'gudong-test', FIREBASE_API_KEY: 'test-key', FIREBASE_SERVICE_ACCOUNT: 'test-only' };
+  try {
+    await assert.rejects(
+      __test.ensureSeatWithToken(env, applicantUid, { roomCode: code, displayName: '新帳號' }),
+      error => error && error.status === 403 && error.code === 'SEAT_APPROVAL_REQUIRED',
+      'an unapproved new UID must be denied before any seat/UID binding is created'
+    );
+    assert.equal(docs.has(rootPath + '/generations/' + generation + '/uids/' + applicantUid), false);
+
+    const request = await __test.requestSeatTakeover(
+      env, 'test-token', applicantUid, code, 'p_vacant_4687', '',
+      '新帳號', 'game_mid_join', 'obs_new_4687', 'legacy_obs_new_4687'
+    );
+    assert.equal(request.status, 'pending');
+    const approved = await __test.approveSeatTakeover(
+      env, 'test-token', hostUid, code, 'p_vacant_4687', request.requestId, 'game_mid_join'
+    );
+    assert.equal(approved.status, 'active');
+    assert.equal(approved.playerId, request.playerId);
+    assert.equal(approved.seatIndex, 1);
+
+    const approvedRoom = __test.decodeRoomDocument(docs.get(roomPath));
+    assert.ok(approvedRoom.players.some(player =>
+      player.id === request.playerId && player.authUid === applicantUid &&
+      player.seatIndex === 1 && player.seatStatus === 'active'));
+    assert.equal(approvedRoom.spectators.some(spectator => spectator.uid === applicantUid), false,
+      'approval commit must clear every observer session for this UID');
+
+    const ensured = await __test.ensureSeatWithToken(env, applicantUid, { roomCode: code, displayName: '新帳號' });
+    assert.equal(ensured.active, true);
+    assert.equal(ensured.playerId, request.playerId,
+      'ensure must return the exact approved seat rather than minting another identity');
+    const activated = await __test.activateSeat(env, 'test-token', applicantUid, code);
+    assert.equal(activated.active, true);
+    assert.equal(activated.playerId, request.playerId);
+    assert.ok(commits.some(commit => (commit.writes || []).some(write =>
+      String(write.update && write.update.name || '').endsWith('/uids/' + applicantUid))));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
