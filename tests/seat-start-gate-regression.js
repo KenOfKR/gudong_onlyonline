@@ -279,12 +279,14 @@ const startRules = rules.slice(rulesStart, rulesEnd);
 assert(!startRules.includes("permit.get('roomRev', -1) == resource.data.get('rev', 0)"),
   'Firestore Rules must not invalidate the permit on unrelated room revision changes');
 assert(startRules.includes("resource.data.get('playerIds', []) == ids") &&
-  startRules.includes("resource.data.get('playerAuth', []) == permit.get('playerAuth', [])") &&
+  startRules.includes("playerAuthRosterMatches(resource.data.get('playerAuth', []), ids, bindings, activeUids)") &&
   startRules.includes("lobbyRosterMatches(resource.data.get('lobbyPlayers', []), ids)") &&
   startRules.includes("request.resource.data.get('playerIds', []) == ids") &&
-  startRules.includes("request.resource.data.get('playerAuth', []) == permit.get('playerAuth', [])") &&
+  startRules.includes("playerAuthRosterMatches(request.resource.data.get('playerAuth', []), ids, bindings, activeUids)") &&
   startRules.includes("lobbyRosterMatches(request.resource.data.get('lobbyPlayers', []), ids)") &&
-  rules.includes("function bindingIsPresent(bindings, playerId)") &&
+  rules.includes("function playerAuthSeatMatches(authList, ids, bindings, activeUids, seatIndex)") &&
+  rules.includes("entry.get('id', '') == playerId") &&
+  rules.includes("entry.get('uid', '') == expectedUid") &&
   /function lobbySeatMatches\([\s\S]*?seat\.get\('isBot', true\) == false/.test(rules) &&
   /function lobbySeatMatches\([\s\S]*?seat\.get\('seatStatus', ''\) == 'active'/.test(rules) &&
   /function lobbySeatMatches\([\s\S]*?seat\.get\('seatIndex', -1\) == seatIndex/.test(rules),
