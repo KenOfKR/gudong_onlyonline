@@ -549,11 +549,10 @@ service cloud.firestore {
           && (resource.data.get('status', '') == 'waiting'
             || request.resource.data.get('gameId', '') != resource.data.get('gameId', ''));
       }
-      function isTrustedRoundSealMarkerUpdate() {
+      function isTrustedRoundSealMarkerIntent() {
         let authority = get(securityPath(roomId)).data;
         let gameId = resource.data.get('gameId', '');
         let roundNum = resource.data.get('currentRoundIdx', 0) + 1;
-        let roundKey = gameId + '_r' + string(roundNum);
         return request.auth != null
           && resource.data.get('status', '') == 'voting'
           && request.resource.data.get('status', '') == 'voting'
@@ -564,9 +563,9 @@ service cloud.firestore {
           && authority.get('schema', 0) == 2
           && authority.get('roomId', '') == resource.data.get('roomId', '')
           && authority.get('gameId', '') == gameId
-          && isRootActiveRoundPlayer(authority)
-          && allCurrentRoundMarkerDocsExist(roomId, roundKey, authority.get('activePlayerIds', []));
+          && isRootActiveRoundPlayer(authority);
       }
+
       function isTrustedRoundAdvance() {
         let gameId = resource.data.get('gameId', '');
         let roundNum = resource.data.get('currentRoundIdx', 0) + 1;
@@ -577,7 +576,8 @@ service cloud.firestore {
         let authority = get(securityPath(roomId)).data;
         return request.auth != null
           && resource.data.get('status', '') == 'voting'
-          && request.resource.data.get('status', '') == 'playing'
+          && ((roundNum < 3 && request.resource.data.get('status', '') == 'playing')
+            || (roundNum == 3 && request.resource.data.get('status', '') == 'person_voting'))
           && gameId is string && gameId.size() > 0
           && request.resource.data.get('gameId', '') == gameId
           && request.resource.data.get('currentRoundIdx', -1) == roundNum
@@ -662,9 +662,14 @@ service cloud.firestore {
         && (!(request.resource.data.get('voteSealRound', 0) != resource.data.get('voteSealRound', 0))
           || (request.resource.data.get('voteSealRound', 0) == 0
             && isStartingGameplay() && hasValidWorkerStartPermit())
-          || isTrustedRoundSealMarkerUpdate())
-        && (!(resource.data.get('status', '') == 'voting'
-          && request.resource.data.get('status', '') == 'playing') || isTrustedRoundAdvance());
+          || isTrustedRoundSealMarkerIntent())
+        && (!(
+          (resource.data.get('status', '') == 'voting'
+            && (request.resource.data.get('status', '') == 'playing'
+              || request.resource.data.get('status', '') == 'person_voting'))
+          || request.resource.data.get('currentRoundIdx', 0) != resource.data.get('currentRoundIdx', 0)
+        ) || isTrustedRoundAdvance()
+          || (isStartingGameplay() && hasValidWorkerStartPermit()));
       allow delete: if request.auth != null && !roomForceClosed();
 
       match /private/{playerId} {
