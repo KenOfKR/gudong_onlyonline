@@ -424,12 +424,14 @@ async function main() {
       transaction.update(ref, roundTwoPatch);
       return true;
     });
+    console.log('[rules-emulator] before concurrent sealed round advance');
     const race = await Promise.all([
       attemptAdvance(nonHostDb),
       attemptAdvance(otherActiveDb)
     ]);
     assert.equal(race.filter(Boolean).length, 1,
       'concurrent eligible Firestore transactions must produce exactly one R1 -> R2 transition');
+    console.log('[rules-emulator] sealed round advance passed');
     const advanced = (await getDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId))).data();
     assert.equal(advanced.status, 'playing');
     assert.equal(Object.prototype.hasOwnProperty.call(advanced, 'voteSealRound'), false,
@@ -534,6 +536,7 @@ async function main() {
       'personVoteReceipts', gameId, 'players', hostPlayerId
     )));
 
+    console.log('[rules-emulator] entering start gate after sealed round test');
     // Start gate: no UI state can override a seven-human server roster.
     // Seed through the Admin bypass to model the exact server-authorized Root.
     const startRoomId = '9865';
