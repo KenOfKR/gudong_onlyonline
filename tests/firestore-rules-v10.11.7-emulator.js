@@ -431,6 +431,17 @@ async function main() {
       }));
     }
 
+    // Even with an otherwise valid receipt, clients cannot move its marker
+    // under an alternate path key for the same round/game.
+    await assertFails(setDoc(doc(
+      guestDb, 'GudongOnlineGame', roomDocId,
+      'roundVoteCommitments', 'attacker-chosen_r1', 'players', guestPlayerId
+    ), {
+      gameId, roomId, roundNum: 1,
+      playerId: guestPlayerId, receiptId: guestPlayerId,
+      authUid: guestUid, submittedAt: 1796306033051, schema: 1
+    }));
+
     const trustedSealRef = doc(
       nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
     );
