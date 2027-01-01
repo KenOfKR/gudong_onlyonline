@@ -1666,7 +1666,7 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
     pendingFresh && String(pending.playerId) === newHostPlayerId && String(pending.authUid) === targetUid;
   const alreadyPublishedHandoff = currentHost && String(room.hostId || '') === newHostPlayerId;
   if (!staleTakeover && !requestedHandoff && !alreadyPublishedHandoff)
-    throw new HttpError(403, '只有目前可信房主核准的目標，或逾時後的有效座位持有人可以接任。', false, 'HOST_TAKEOVER_NOT_AUTHORIZED');
+    throw new HttpError(403, '只有目前房主或逾時後的有效座位持有人可以接任；一般移交必須先由房主核准。', false, 'HOST_TAKEOVER_NOT_AUTHORIZED');
   // Public Room and trusted Root change in one Firestore commit; stale claimants never publish first.
   const now = Date.now();
   room.hostId = newHostPlayerId; room.hostAuthUid = targetUid;
