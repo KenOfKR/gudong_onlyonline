@@ -26,13 +26,13 @@ assert(board.includes("const statusPrefix = `MUSE｜v${GD.CONFIG.VERSION}｜${ow
 assert(board.includes("const statusLine = `${statusPrefix}待辦：${compactTodo}`"),'MUSE status must keep the todo visible');
 assert(board.includes('class="muse-status-todo"'),'MUSE status todo must have its own red emphasis');
 assert(board.includes("playing:'獸首查驗／暗技', discussion:'公開陳詞', voting:'獸首投票'"),'MUSE status phase names must be Chinese');
-assert(board.includes('if (root.hidden) return;'),'MUSE status must update even when the information drawer is closed');
+assert(board.includes('if (root.hidden) return;'),'MUSE status refresh must skip the fail-closed hidden root; hidden is a mode-safety state, not a drawer state');
 assert.match(css,/\.muse-seat-card\.is-current/);
 assert.match(board,/const missingSeatLabels = Array\.from\(\{length:8\}/);
 assert.match(board,/尚缺 \$\{Number\(progress\.pendingCount\)\} 位玩家提交/);
 assert.match(home,/GD\.store\.set\(key, node\.value\)/);
 assert.match(home,/legacyDrawerButton\.remove\(\)/);
-assert(!html.includes('id="museConsoleToggle"'),'MUSE drawer control must be dynamically created only in MUSE rooms');
+assert(!html.includes('id="museConsoleToggle"'),'MUSE detail panels must not expose a drawer control in any mode');
 assert(!home.includes("button.id = 'museConsoleToggle';"),'MUSE detail panels must not require a drawer toggle');
 assert(home.includes('terminal.hidden = !active'),'MUSE detail panels must show in normal flow only while MUSE room is active');
 assert.match(html,/id="museSeats"/);
