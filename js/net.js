@@ -1276,6 +1276,11 @@
         voteFinalizePermanentFailures.delete(key); voteFinalizeAttempts.delete(key);
         const timer = voteFinalizeRetryTimers.get(key); if (timer) clearTimeout(timer);
         voteFinalizeRetryTimers.delete(key);
+        automaticRoundAdvancePermanentFailures.delete(key);
+        automaticRoundAdvanceAttempts.delete(key);
+        const advanceTimer = automaticRoundAdvanceTimers.get(key);
+        if (advanceTimer) clearTimeout(advanceTimer);
+        automaticRoundAdvanceTimers.delete(key);
         const subKey = [target.roomId, target.gameId, 'beast', Number(target.currentRoundIdx) || 0].join('|');
         voteSubscriptionPermanentFailures.delete(subKey); voteSubscriptionRetryAttempts.delete(subKey);
         const subTimer = voteSubscriptionRetryTimers.get(subKey); if (subTimer) clearTimeout(subTimer);
