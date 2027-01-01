@@ -67,6 +67,7 @@ async function main() {
       lastActivityAt: Date.now()
     }));
 
+    console.log('[rules-emulator] section: legacy room_4746 lifecycle');
     // Reproduce the old index.html lifecycle exactly:
     // waiting -> roles writes the dealt roster/rounds/launch lock; after all
     // eight role confirmations, roles -> playing writes players/status/rounds;
@@ -172,6 +173,7 @@ async function main() {
     }
     await exerciseLegacyLifecycle(legacyRoomRef, legacyFixture, 'legacy4746', legacyFixture.lastActivityTime);
 
+    console.log('[rules-emulator] section: legacy active_room 8888');
     // The old site uses active_room for room code 8888; preserve that special
     // path too, rather than accidentally supporting only room_<four digits>.
     const legacy8888Ref = doc(legacyDb, 'GudongOnlineGame', 'active_room');
@@ -187,6 +189,7 @@ async function main() {
     await exerciseLegacyLifecycle(legacy8888Ref, legacy8888Fixture, 'legacy8888', legacy8888Fixture.lastActivityTime + 5000);
 
 
+    console.log('[rules-emulator] section: new v9 waiting-room updates');
     // The new v10.11.75 client creates v9_room_<code> documents. Exercise
     // its create + waiting-room join independently of the legacy exception.
     const newRoomUid = 'new-v9-room-auth-regression';
@@ -222,6 +225,7 @@ async function main() {
     // A v9 room without a trusted Root/Worker permit still cannot start.
     await assertFails(updateDoc(newRoomRef, { status: 'playing', rev: 2 }));
 
+    console.log('[rules-emulator] section: legacy-looking room with Trusted Root');
     // Legacy-looking room IDs must not gain the root-less exception if a
     // Trusted Root already exists for that document.
     await env.withSecurityRulesDisabled(async context => {
@@ -537,6 +541,7 @@ async function main() {
     )));
 
     console.log('[rules-emulator] entering start gate after sealed round test');
+    console.log('[rules-emulator] section: start gate');
     // Start gate: no UI state can override a seven-human server roster.
     // Seed through the Admin bypass to model the exact server-authorized Root.
     const startRoomId = '9865';
