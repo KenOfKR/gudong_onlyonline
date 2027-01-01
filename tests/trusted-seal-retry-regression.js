@@ -33,7 +33,7 @@ assert(!/\.get\s*\(/.test(beastReady), 'beast readiness must not re-read Firesto
 assert(!/\.get\s*\(/.test(personReady), 'person readiness must not re-read Firestore');
 assert(net.includes('getRoundCommitmentIds(target, roundNum)'));
 assert(net.includes('getPersonCommitmentIds(target)'));
-assert(!/voteSealRound\\s*:/.test(net), 'Room packer must never write the legacy voteSealRound projection');
+assert(!net.includes('voteSealRound:'), 'Room packer must never write the legacy voteSealRound projection');
 assert(net.includes('delete secret.voteSealRound'), 'legacy voteSealRound must be stripped from encrypted Room payloads');
 assert(security.includes('roundSeals') && security.includes('isBeastSealed'),
   'immutable trusted round seals remain the sole round authority');
