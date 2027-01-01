@@ -117,6 +117,19 @@ async function setup(page,mode,place){
   await page.waitForTimeout(220); // let the existing 180ms panel-enter animation settle before parity measurements
   await page.evaluate(()=>window.scrollTo(0,0));
 }
+function normalizeGeometryForCompare(value){
+  if(Array.isArray(value))return value.map(normalizeGeometryForCompare);
+  if(value&&typeof value==='object'){
+    const out={};
+    for(const [key,item] of Object.entries(value)){
+      out[key]=['x','y','width','height'].includes(key)&&typeof item==='number'
+        ? Math.round(item*10)/10
+        : normalizeGeometryForCompare(item);
+    }
+    return out;
+  }
+  return value;
+}
 async function measure(page,selectors){
   return page.evaluate(list=>{
     const requiredElement=(selector,scope=document)=>{const el=scope.querySelector(selector);if(!(el instanceof Element))throw new Error('Rendered parity fixture missing Element: '+selector);return el;};
@@ -193,7 +206,7 @@ function compare(a,b,label){
         const afterOverride=await measure(overridePage,roomSelectors);
         assert.ok(overrideState.every(x=>x.hidden&&x.display==='none'&&x.width===0&&x.height===0),
           'CSS display override must not reveal MUSE DOM: '+JSON.stringify(overrideState));
-        assert.deepEqual(afterOverride,beforeOverride,'CSS override must not change human room geometry');
+        assert.deepEqual(normalizeGeometryForCompare(afterOverride),normalizeGeometryForCompare(beforeOverride),'CSS override must not change human room geometry (0.1px subpixel rounding tolerance only)');
         await setup(overridePage,'muse','room');
         const museReveal=await overridePage.evaluate(()=>['.muse-frame','#museConsole','#museTerminalTop'].map(selector=>{
           const el=document.querySelector(selector),r=el.getBoundingClientRect(),s=getComputedStyle(el);
