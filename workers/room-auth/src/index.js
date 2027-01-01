@@ -2249,7 +2249,6 @@ async function authorizeRoomStart(env, token, uid, code) {
     roomId: String(code),
     hostUid: String(uid),
     hostPlayerId: String(root.hostPlayerId),
-    roomRev: Math.max(0, Number(room.rev || 0)),
     playerIds: expected.playerIds,
     playerAuth: expected.playerAuth,
     lobbyPlayers: expected.lobbyPlayers,
