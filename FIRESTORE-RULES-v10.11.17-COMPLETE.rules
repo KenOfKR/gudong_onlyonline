@@ -680,6 +680,9 @@ service cloud.firestore {
         // proves no Trusted Root exists, avoiding the newer Root/Worker/round
         // seal expression cost for old clients.
         isLegacyRootlessRoomUpdate()
+          && resource.data.get('forcedClosed', false) != true
+          && request.resource.data.get('forcedClosed', false) != true
+          && roomServerFieldsUnchanged()
         // R1/R2/R3 voting transitions use only the immutable round seal path.
         || (isVotingLifecycleUpdate() && isTrustedRoundAdvance())
         || (!isVotingLifecycleUpdate()
