@@ -785,10 +785,24 @@ service cloud.firestore {
       // Phase B: a player's own ballot can be read by that player; the real
       // coordinator can list ballots only after a trusted roundSeal exists.
       match /roundVoteReceipts/{roundKey}/players/{playerDocId} {
+        function isActiveRoundReceiptReader() {
+          let authority = get(securityPath(roomId)).data;
+          let room = get(roomPath(roomId)).data;
+          return request.auth != null
+            && authority.get('schema', 0) == 2
+            && authority.get('roomId', '') == room.get('roomId', '')
+            && authority.get('gameId', '') == room.get('gameId', '')
+            && isRootActiveRoundPlayer(authority)
+            && resource.data.roomId == room.get('roomId', '')
+            && resource.data.gameId == room.get('gameId', '')
+            && resource.data.roundNum is int
+            && roundKey == room.get('gameId', '') + '_r' + string(resource.data.roundNum);
+        }
         function hasTrustedSeal() {
-          return exists(roundSealPath(roomId, roundKey))
-            && get(roundSealPath(roomId, roundKey)).data.gameId == roomData(roomId).gameId
-            && get(roundSealPath(roomId, roundKey)).data.roundNum == resource.data.roundNum;
+          let sealRef = roundSealPath(roomId, roundKey);
+          return exists(sealRef)
+            && get(sealRef).data.gameId == resource.data.gameId
+            && get(sealRef).data.roundNum == resource.data.roundNum;
         }
         function validRoundSubmission() {
           let authority = exists(securityPath(roomId)) ? get(securityPath(roomId)).data : {};
@@ -808,13 +822,10 @@ service cloud.firestore {
             && !exists(roundSealPath(roomId, roundKey))
             && request.resource.data.schema == 1;
         }
-        allow get: if isBoundRoomPlayer(roomId, playerDocId);
-        allow get: if isBoundRoomUser(roomId) && hasTrustedSeal();
-        allow list: if isBoundRoomUser(roomId)
-          && exists(roundSealPath(roomId, roundKey))
-          && get(roundSealPath(roomId, roundKey)).data.gameId == roomData(roomId).gameId
-          && resource.data.gameId == roomData(roomId).gameId
-          && resource.data.roundNum == get(roundSealPath(roomId, roundKey)).data.roundNum;
+        allow get: if isActiveRoundReceiptReader()
+          && resource.data.authUid == request.auth.uid;
+        allow get: if isActiveRoundReceiptReader() && hasTrustedSeal();
+        allow list: if isActiveRoundReceiptReader() && hasTrustedSeal();
         allow create: if validRoundSubmission()
           && request.resource.data.submittedAt is int
           && request.resource.data.ballot is map
