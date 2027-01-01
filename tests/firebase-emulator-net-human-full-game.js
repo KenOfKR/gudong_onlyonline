@@ -259,6 +259,12 @@ async function main() {
     const started = await GD.Net.act(draft => GD.Engine.start(draft));
     assert.equal(started, true, 'Net transaction must start the eight-human Firestore room');
     assert.equal(GD.Net.room().status, 'playing');
+    // The Worker start permit is intentionally expired after the initial start.
+    // R1 -> R2 is a trusted sealed-round advance, not a second game start.
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .set({ startPermit: { ...permit, expiresAt: Timestamp.fromMillis(Date.now() - 60000) } }, { merge: true });
+    });
 
     // The test provisions the trusted Root/Seat/UID fixture with Rules disabled,
     // just as the Worker does in production. Load the production RoomSecurity
@@ -277,6 +283,29 @@ async function main() {
     const joinForEmulatorSubscription = GD.Net.join.bind(GD.Net);
     GD.CONFIG.ROOM_AUTH_URL = '';
     require('../js/room-security.js');
+
+    // Reproduce the formal same-UID/multiple-tab observer case through the real
+    // Net join/write path. Two distinct per-tab IDs must collapse to one public
+    // presence row for the same authenticated UID.
+    const observerEmail = 'ci-same-uid-observer@gudong-ci.invalid';
+    const observerCredential = await auth.createUserWithEmailAndPassword(observerEmail, password);
+    const observerUid = String(observerCredential.user.uid);
+    await observerCredential.user.getIdToken(true);
+    for (const observerId of ['obs_ci_same_uid_tab_a', 'obs_ci_same_uid_tab_b']) {
+      GD.Net.setMyId(observerId);
+      await joinForEmulatorSubscription({
+        code: roomCode, name: '同 UID 觀戰者', asMode: 'online',
+        spectatorOnly: true, fillBots: false, requireExistingRoom: true
+      });
+    }
+    const sameUidPresenceSnapshot = await roomRef.get();
+    const sameUidPresence = (sameUidPresenceSnapshot.data().spectators || [])
+      .filter(item => String(item && item.uid || '') === observerUid);
+    assert.equal(sameUidPresence.length, 1,
+      'two observer tabs authenticated as the same UID must persist only one public spectator row');
+    assert.equal(sameUidPresence[0].id, 'obs_ci_same_uid_tab_b',
+      'the latest active observer tab must own the canonical presence row');
+
     for (const identity of identities) {
       await signInSeat(auth, identity, password);
     }

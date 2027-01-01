@@ -85,6 +85,27 @@
     return !isPlayer && (target.spectators || []).some(spectator => spectator && String(spectator.id) === id);
   }
 
+  // One public presence row per authenticated UID. Separate per-tab observer
+  // IDs are useful for session fencing, but must not multiply the same person
+  // in the shared room roster. Entries without a UID retain ID-based identity.
+  function normalizeSpectatorPresence(entries) {
+    const latest = new Map();
+    (Array.isArray(entries) ? entries : []).forEach((spectator, index) => {
+      if (!spectator || typeof spectator !== 'object') return;
+      const uid = String(spectator.uid || '').trim();
+      const id = String(spectator.id || '').trim();
+      const key = uid ? 'uid:' + uid : (id ? 'id:' + id : 'row:' + index);
+      const previous = latest.get(key);
+      const lastSeen = Number(spectator.lastSeen) || 0;
+      if (!previous || lastSeen >= previous.lastSeen) {
+        latest.set(key, { spectator, index, lastSeen });
+      }
+    });
+    return [...latest.values()]
+      .sort((a, b) => a.index - b.index)
+      .map(item => item.spectator);
+  }
+
   function waitForAuth(timeoutMs = 9000) {
     return Promise.resolve(authReady).then(() => {
     if (auth && auth.currentUser) return auth.currentUser;
@@ -2545,6 +2566,9 @@
                 draft.players.some(player => String(player && player.id || '') === String(Net.myId)),
               draftHostMatchesPlayer: String(draft.hostId || '') === String(Net.myId)
             });
+            if (activeMode === 'online' && Array.isArray(draft.spectators)) {
+              draft.spectators = normalizeSpectatorPresence(draft.spectators);
+            }
             draft.rev = (base.rev || 0) + 1;
             draft.updatedAt = Date.now();
             const clean = clone(draft);
