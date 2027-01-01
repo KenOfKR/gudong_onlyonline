@@ -674,27 +674,33 @@ service cloud.firestore {
           'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason'
         ])
         && (isLegacyRoomCreate() || isNewV9RoomCreate());
-      allow update: if request.auth != null && (
-        // Preserve the old gudong_online root-less room contract as an
-        // independent fast path. It is restricted to legacy room IDs and
-        // proves no Trusted Root exists, avoiding the newer Root/Worker/round
-        // seal expression cost for old clients.
-        isLegacyRootlessRoomUpdate()
-          && resource.data.get('forcedClosed', false) != true
-          && request.resource.data.get('forcedClosed', false) != true
-          && roomServerFieldsUnchanged()
-        // R1/R2/R3 voting transitions use only the immutable round seal path.
-        || (isVotingLifecycleUpdate() && isTrustedRoundAdvance())
-        || (!isVotingLifecycleUpdate()
-          && !roomForceClosed()
-          && roomServerFieldsUnchanged()
-          && request.resource.data.get('currentRoundIdx', 0) == resource.data.get('currentRoundIdx', 0)
-          && (!(isLeavingWaitingLobby() || isStartingGameplay()) || hasValidWorkerStartPermit())
-          && (!(request.resource.data.get('voteSealRound', 0) != resource.data.get('voteSealRound', 0))
-            || (request.resource.data.get('voteSealRound', 0) == 0
-              && isStartingGameplay() && hasValidWorkerStartPermit()))
-        )
-      );
+      // Legacy root-less rooms keep their own small, bounded update rule.
+      allow update: if request.auth != null
+        && isLegacyRootlessRoomUpdate()
+        && !isVotingLifecycleUpdate()
+        && resource.data.get('forcedClosed', false) != true
+        && request.resource.data.get('forcedClosed', false) != true
+        && roomServerFieldsUnchanged()
+        && request.resource.data.get('currentRoundIdx', 0) == resource.data.get('currentRoundIdx', 0)
+        && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0);
+
+      // Voting lifecycle writes use only the sealed, atomic round transition.
+      allow update: if request.auth != null
+        && isVotingLifecycleUpdate()
+        && isTrustedRoundAdvance();
+
+      // Non-legacy, non-voting updates use the Worker start permit and normal
+      // protected-field checks. Root-less legacy IDs cannot fall through here.
+      allow update: if request.auth != null
+        && (!isLegacyRoomDocumentId() || roomSecurityExists())
+        && !isVotingLifecycleUpdate()
+        && !roomForceClosed()
+        && roomServerFieldsUnchanged()
+        && request.resource.data.get('currentRoundIdx', 0) == resource.data.get('currentRoundIdx', 0)
+        && (!(isLeavingWaitingLobby() || isStartingGameplay()) || hasValidWorkerStartPermit())
+        && (request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0)
+          || (request.resource.data.get('voteSealRound', 0) == 0
+            && isStartingGameplay() && hasValidWorkerStartPermit()));
       allow delete: if request.auth != null && !roomForceClosed();
 
       match /private/{playerId} {
@@ -802,8 +808,8 @@ service cloud.firestore {
             && !exists(roundSealPath(roomId, roundKey))
             && request.resource.data.schema == 1;
         }
-        allow get: if isBoundRoomPlayer(roomId, playerDocId)
-          || (isBoundRoomUser(roomId) && hasTrustedSeal());
+        allow get: if isBoundRoomPlayer(roomId, playerDocId);
+        allow get: if isBoundRoomUser(roomId) && hasTrustedSeal();
         allow list: if isBoundRoomUser(roomId)
           && exists(roundSealPath(roomId, roundKey))
           && get(roundSealPath(roomId, roundKey)).data.gameId == roomData(roomId).gameId
