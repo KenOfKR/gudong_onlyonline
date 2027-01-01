@@ -2021,7 +2021,9 @@ function publicLobbyPlayer(player) {
   return {
     id: player.id,
     name: player.name,
-    isBot: player.isBot,
+    // Firestore Rules require an explicit false for every human seat.
+    // Missing isBot means human (startEligibility already uses !== true).
+    isBot: player.isBot === true,
     seatStatus: player.seatStatus || 'active',
     seatIndex: player.seatIndex !== null && player.seatIndex !== undefined &&
       Number.isInteger(Number(player.seatIndex)) && Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8
