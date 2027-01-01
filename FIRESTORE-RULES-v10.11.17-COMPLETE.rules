@@ -671,7 +671,6 @@ service cloud.firestore {
           && activeUids.size() == 8
           && activeUids.toSet().size() == 8
           && activeUids.hasAny([request.auth.uid])
-          && bindings is map
           && ids is list
           && ids.size() == 8
           && idSet.size() == 8
