@@ -719,45 +719,38 @@ service cloud.firestore {
           'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason'
         ])
         && (isLegacyRoomCreate() || isNewV9RoomCreate());
-      // Legacy root-less rooms retain the complete old-client game lifecycle.
-      // The old app owns status/round/game-state fields; server-owned fields and
-      // the deprecated seal projection remain immutable.
+      // One update gate uses conditional dispatch so a request evaluates only
+      // its matching lifecycle branch; independent allow-update clauses would
+      // accumulate expression cost across legacy, voting, ordinary and start paths.
       allow update: if request.auth != null
-        && isLegacyRootlessRoomUpdate()
-        && resource.data.get('forcedClosed', false) != true
-        && request.resource.data.get('forcedClosed', false) != true
-        && roomServerFieldsUnchanged()
-        && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0);
-
-      // Sealed R1/R2/R3 transitions are the only modern game-lifecycle path.
-      // Room.voteSealRound is never written or consulted as authority.
-      allow update: if request.auth != null
-        && !isLegacyRoomDocumentId()
-        && isVotingLifecycleUpdate()
-        && isTrustedRoundAdvance()
-        && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0);
-
-      // Ordinary modern room writes never evaluate the Worker start permit.
-      allow update: if request.auth != null
-        && !isLegacyRoomDocumentId()
-        && !isVotingLifecycleUpdate()
-        && !roomForceClosed()
-        && roomServerFieldsUnchanged()
-        && request.resource.data.get('currentRoundIdx', 0) == resource.data.get('currentRoundIdx', 0)
-        && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0)
-        && !isLeavingWaitingLobby()
-        && !isStartingGameplay();
-
-      // Only actual lobby/start transitions evaluate the bounded Worker permit.
-      allow update: if request.auth != null
-        && !isLegacyRoomDocumentId()
-        && !isVotingLifecycleUpdate()
-        && !roomForceClosed()
-        && roomServerFieldsUnchanged()
-        && request.resource.data.get('currentRoundIdx', 0) == resource.data.get('currentRoundIdx', 0)
-        && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0)
-        && (isLeavingWaitingLobby() || isStartingGameplay())
-        && hasValidWorkerStartPermit();
+        && (
+          isLegacyRoomDocumentId()
+            ? (
+              isLegacyRootlessRoomUpdate()
+              && resource.data.get('forcedClosed', false) != true
+              && request.resource.data.get('forcedClosed', false) != true
+              && roomServerFieldsUnchanged()
+              && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0)
+            )
+            : (
+              isVotingLifecycleUpdate()
+                ? (
+                  isTrustedRoundAdvance()
+                  && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0)
+                )
+                : (
+                  !roomForceClosed()
+                  && roomServerFieldsUnchanged()
+                  && request.resource.data.get('currentRoundIdx', 0) == resource.data.get('currentRoundIdx', 0)
+                  && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0)
+                  && (
+                    (isLeavingWaitingLobby() || isStartingGameplay())
+                      ? hasValidWorkerStartPermit()
+                      : true
+                  )
+                )
+            )
+        );
 
       allow delete: if request.auth != null && !roomForceClosed();
 
