@@ -121,8 +121,10 @@ assert(activeSeals.includes('Security.isCoordinator(room)') &&
   'only the trusted coordinator must keep one current-phase seal listener');
 const beastSeal=body(net,'  function sealRoundVotes(','  function maybeFinalizeRoundVotes(');
 const personSeal=body(net,'  function sealPersonVotes(','  function maybeFinalizePersonVotes(');
-assert(!/ensureTrustedSeals\(target\)/.test(beastSeal), 'beast phase must have one trusted seal trigger');
-assert(!/ensureTrustedSeals\(target\)/.test(personSeal), 'person phase must have one trusted seal trigger');
+assert((beastSeal.match(/GD\.RoomSecurity\.ensureTrustedSeals\(target\)/g) || []).length === 1,
+  'beast phase must have exactly one trusted seal trigger after all immutable markers are present');
+assert(!/ensureTrustedSeals\(target\)/.test(personSeal),
+  'person phase must use its single atomic room-marker trigger, not a duplicate beast-seal trigger');
 assert(beastSeal.includes('voteSealPermanentFailures') && personSeal.includes('personVoteSealPermanentFailures'));
 assert(beastSeal.includes('FirestoreRetry.retryDelay') && personSeal.includes('FirestoreRetry.retryDelay'));
 assert(beastSeal.includes('throwOnFinalError: true') && personSeal.includes('throwOnFinalError: true'));
