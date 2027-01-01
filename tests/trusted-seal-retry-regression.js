@@ -193,6 +193,8 @@ assert(after.includes('if (humanMembershipChanged && Security.isCoordinator(late
 assert(pkg.scripts.test.includes('node tests/trusted-seal-retry-regression.js'));
 const releaseVersion = fs.readFileSync(path.join(__dirname, '../VERSION.txt'), 'utf8').trim();
 assert(index.includes('js/core/firestore-retry.js?v=' + releaseVersion));
+assert(index.indexOf('js/core/firestore-retry.js') < index.indexOf('js/net.js'),
+  'Firestore retry helper must load before Net');
 const assetVersion = (text, file) => { const m = text.match(new RegExp(file.replace(/[.]/g, '\\.') + '\\?v=([0-9.]+)')); return m && m[1]; };
 // Script URLs stay aligned between the page and the Service Worker manifest.
 // The app-shell cache revision is independent so HTML-only changes can invalidate
