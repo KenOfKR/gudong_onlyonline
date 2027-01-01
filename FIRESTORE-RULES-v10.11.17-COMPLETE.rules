@@ -630,9 +630,30 @@ service cloud.firestore {
       }
       // Compare only identity and seat-authority fields. Recursive equality
       // over three eight-row maps expands beyond the Rules expression budget.
-      function bindingIsPresent(bindings, playerId) {
-        let uid = bindings.get(playerId, '');
-        return uid is string && uid.size() > 0;
+      // Validate the eight identity rows individually instead of recursively
+      // comparing two arrays of maps; this keeps the Worker permit below the
+      // Firestore Rules expression ceiling.
+      function playerAuthSeatMatches(authList, ids, bindings, activeUids, seatIndex) {
+        let playerId = ids[seatIndex];
+        let entry = authList[seatIndex];
+        let expectedUid = bindings.get(playerId, '');
+        return entry is map
+          && entry.get('id', '') == playerId
+          && expectedUid is string
+          && expectedUid.size() > 0
+          && activeUids.hasAny([expectedUid])
+          && entry.get('uid', '') == expectedUid;
+      }
+      function playerAuthRosterMatches(authList, ids, bindings, activeUids) {
+        return authList is list && authList.size() == 8
+          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 0)
+          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 1)
+          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 2)
+          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 3)
+          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 4)
+          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 5)
+          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 6)
+          && playerAuthSeatMatches(authList, ids, bindings, activeUids, 7);
       }
       function lobbySeatMatches(lobby, ids, seatIndex) {
         let seat = lobby[seatIndex];
@@ -659,56 +680,42 @@ service cloud.firestore {
         let permit = authority.get('startPermit', {});
         let ids = permit.get('playerIds', []);
         let activeIds = authority.get('activePlayerIds', []);
+        let activeUids = authority.get('activeUids', []);
         let bindings = authority.get('activeBindings', {});
         let activeSet = activeIds is list ? activeIds.toSet() : [];
         let idSet = ids is list ? ids.toSet() : [];
-        return roomSecurityExists()
-          && request.auth != null
+        return request.auth != null
           && authority.get('schema', 0) == 2
           && authority.get('roomId', '') == resource.data.roomId
           && authority.get('forcedClosed', false) != true
           && authority.get('hostUid', '') == request.auth.uid
           && authority.get('hostPlayerId', '') == resource.data.hostId
           && request.resource.data.hostId == resource.data.hostId
+          && request.resource.data.get('status', '') == 'playing'
+          && permit.get('schema', 0) == 1
+          && permit.get('roomId', '') == resource.data.roomId
+          && permit.get('hostUid', '') == request.auth.uid
+          && permit.get('hostPlayerId', '') == resource.data.hostId
+          && permit.get('expiresAt', timestamp.date(1970, 1, 1)) is timestamp
+          && permit.get('expiresAt', timestamp.date(1970, 1, 1)) > request.time
           && authority.get('activeSeats', 0) == 8
           && authority.get('pendingSeats', 0) == 0
           && activeIds is list
           && activeIds.size() == 8
           && activeSet.size() == 8
+          && activeUids is list
+          && activeUids.size() == 8
+          && activeUids.toSet().size() == 8
           && bindings is map
           && ids is list
           && ids.size() == 8
           && idSet.size() == 8
           && activeSet == idSet
-          // Resolve each expected seat directly. Do not enumerate map keys:
-          // the Worker owns this Root map and the eight lookups bound the roster.
-          && bindingIsPresent(bindings, ids[0])
-          && bindingIsPresent(bindings, ids[1])
-          && bindingIsPresent(bindings, ids[2])
-          && bindingIsPresent(bindings, ids[3])
-          && bindingIsPresent(bindings, ids[4])
-          && bindingIsPresent(bindings, ids[5])
-          && bindingIsPresent(bindings, ids[6])
-          && bindingIsPresent(bindings, ids[7])
-          && permit.get('schema', 0) == 1
-          && permit.get('roomId', '') == resource.data.roomId
-          && request.resource.data.get('status', '') == 'playing'
-          && permit.get('hostUid', '') == request.auth.uid
-          && permit.get('hostPlayerId', '') == resource.data.hostId
-          // Do not bind the permit to the whole room revision: observer/presence
-          // heartbeats can increment rev while the eight-seat roster stays stable.
-          // The playerIds/playerAuth/lobbyPlayers equality checks below seal the roster.
-          && permit.get('expiresAt', timestamp.date(1970, 1, 1)) is timestamp
-          && permit.get('expiresAt', timestamp.date(1970, 1, 1)) > request.time
-          && permit.get('playerAuth', []) is list
-          && permit.get('playerAuth', []).size() == 8
-          // Validate only identity-critical fields in the current/proposed
-          // eight-seat projections; avoid recursive equality on nested maps.
           && resource.data.get('playerIds', []) == ids
-          && resource.data.get('playerAuth', []) == permit.get('playerAuth', [])
-          && lobbyRosterMatches(resource.data.get('lobbyPlayers', []), ids)
           && request.resource.data.get('playerIds', []) == ids
-          && request.resource.data.get('playerAuth', []) == permit.get('playerAuth', [])
+          && playerAuthRosterMatches(resource.data.get('playerAuth', []), ids, bindings, activeUids)
+          && playerAuthRosterMatches(request.resource.data.get('playerAuth', []), ids, bindings, activeUids)
+          && lobbyRosterMatches(resource.data.get('lobbyPlayers', []), ids)
           && lobbyRosterMatches(request.resource.data.get('lobbyPlayers', []), ids)
           && request.resource.data.get('rev', 0) == resource.data.get('rev', 0) + 1;
       }
@@ -720,33 +727,46 @@ service cloud.firestore {
           'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason'
         ])
         && (isLegacyRoomCreate() || isNewV9RoomCreate());
-      // Legacy root-less rooms keep their own small, bounded update rule.
-      // The old gudong_online client owns its complete game-state lifecycle
-      // (including round/status fields); only the newer server-owned fields
-      // remain immutable in this compatibility namespace.
+      // Legacy root-less rooms retain the complete old-client game lifecycle.
+      // The old app owns status/round/game-state fields; server-owned fields and
+      // the deprecated seal projection remain immutable.
       allow update: if request.auth != null
         && isLegacyRootlessRoomUpdate()
         && resource.data.get('forcedClosed', false) != true
         && request.resource.data.get('forcedClosed', false) != true
-        && roomServerFieldsUnchanged();
+        && roomServerFieldsUnchanged()
+        && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0);
 
-      // Voting lifecycle writes use only the sealed, atomic round transition.
+      // Sealed R1/R2/R3 transitions are the only modern game-lifecycle path.
+      // Room.voteSealRound is never written or consulted as authority.
       allow update: if request.auth != null
+        && !isLegacyRoomDocumentId()
         && isVotingLifecycleUpdate()
-        && isTrustedRoundAdvance();
+        && isTrustedRoundAdvance()
+        && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0);
 
-      // Non-legacy, non-voting updates use the Worker start permit and normal
-      // protected-field checks. Root-less legacy IDs cannot fall through here.
+      // Ordinary modern room writes never evaluate the Worker start permit.
       allow update: if request.auth != null
-        && (!isLegacyRoomDocumentId() || roomSecurityExists())
+        && !isLegacyRoomDocumentId()
         && !isVotingLifecycleUpdate()
         && !roomForceClosed()
         && roomServerFieldsUnchanged()
         && request.resource.data.get('currentRoundIdx', 0) == resource.data.get('currentRoundIdx', 0)
-        && (!(isLeavingWaitingLobby() || isStartingGameplay()) || hasValidWorkerStartPermit())
-        && (request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0)
-          || (request.resource.data.get('voteSealRound', 0) == 0
-            && isStartingGameplay() && hasValidWorkerStartPermit()));
+        && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0)
+        && !isLeavingWaitingLobby()
+        && !isStartingGameplay();
+
+      // Only actual lobby/start transitions evaluate the bounded Worker permit.
+      allow update: if request.auth != null
+        && !isLegacyRoomDocumentId()
+        && !isVotingLifecycleUpdate()
+        && !roomForceClosed()
+        && roomServerFieldsUnchanged()
+        && request.resource.data.get('currentRoundIdx', 0) == resource.data.get('currentRoundIdx', 0)
+        && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0)
+        && (isLeavingWaitingLobby() || isStartingGameplay())
+        && hasValidWorkerStartPermit();
+
       allow delete: if request.auth != null && !roomForceClosed();
 
       match /private/{playerId} {
