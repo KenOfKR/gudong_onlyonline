@@ -15,6 +15,8 @@ const rules = fs.readFileSync(
   path.join(__dirname, '..', 'FIRESTORE-RULES-v10.11.17-COMPLETE.rules'),
   'utf8'
 );
+assert(!/bindings\\.keys\\s*\\(/.test(rules),
+  'Trusted Root activeBindings must use bounded exact lookups, never enumerate map keys');
 
 const roomDocId = 'v9_room_4372';
 const roomId = '4372';
