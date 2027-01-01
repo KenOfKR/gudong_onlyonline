@@ -286,6 +286,11 @@ assert(startRules.includes("permit.get('priorGameId', '') == resource.data.get('
   'a start permit must be bound to the Room gameId it was issued against');
 assert(worker.includes("priorGameId: String(room.gameId || '')"),
   'Worker start authorization must stamp the prior Room gameId into its permit');
+const transferStart = worker.indexOf('async function transferAuthority(');
+const transferEnd = worker.indexOf('async function rejectAuthorityTransfer(', transferStart);
+assert(transferStart >= 0 && transferEnd > transferStart &&
+  worker.slice(transferStart, transferEnd).includes('activeUids: activeUidList(root.activeBindings)'),
+  'host succession must refresh the denormalized activeUids projection from canonical activeBindings in the same Root commit');
 assert(!startRules.includes("permit.get('roomRev', -1) == resource.data.get('rev', 0)"),
   'Firestore Rules must not invalidate the permit on unrelated room revision changes');
 assert(!startRules.includes("permit.get('roomRev', -1) == resource.data.get('rev', 0)") &&
