@@ -973,7 +973,13 @@
       draft.personVoteSealGameId = expectedGameId;
       return true;
     }, undefined, { throwOnFinalError: true }).then(ok => {
-      if (ok) { personVoteSealAttempts.delete(key); personVoteSealPermanentFailures.delete(key); }
+      if (ok) {
+        personVoteSealAttempts.delete(key);
+        personVoteSealPermanentFailures.delete(key);
+      } else {
+        personVoteSealPermanentFailures.add(key);
+        GD.bus.emit('netwarn', '人物指認封存未獲伺服器確認，已停止自動重試；請使用保底結算重新操作。');
+      }
     }).catch(error => {
       const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: String(error && error.code || 'unknown'), retryable: !isFinalFirestoreError(error) };
       console.error('[person-vote-seal] room phase marker write failed', { code: info.code, retryable: info.retryable, roomId: target.roomId });
