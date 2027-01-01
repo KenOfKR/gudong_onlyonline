@@ -675,16 +675,18 @@ service cloud.firestore {
         ])
         && (isLegacyRoomCreate() || isNewV9RoomCreate());
       allow update: if request.auth != null && (
-        // Keep the R1/R2/R3 voting transition on a small, dedicated Rules path.
-        // It validates the immutable seal and active Root UID without also
-        // evaluating legacy lobby/start-permit branches for the same write.
-        (isVotingLifecycleUpdate() && isTrustedRoundAdvance())
+        // Preserve the old gudong_online root-less room contract as an
+        // independent fast path. It is restricted to legacy room IDs and
+        // proves no Trusted Root exists, avoiding the newer Root/Worker/round
+        // seal expression cost for old clients.
+        isLegacyRootlessRoomUpdate()
+        // R1/R2/R3 voting transitions use only the immutable round seal path.
+        || (isVotingLifecycleUpdate() && isTrustedRoundAdvance())
         || (!isVotingLifecycleUpdate()
           && !roomForceClosed()
           && roomServerFieldsUnchanged()
           && request.resource.data.get('currentRoundIdx', 0) == resource.data.get('currentRoundIdx', 0)
-          && (isLegacyRootlessRoomUpdate()
-            || (!(isLeavingWaitingLobby() || isStartingGameplay()) || hasValidWorkerStartPermit()))
+          && (!(isLeavingWaitingLobby() || isStartingGameplay()) || hasValidWorkerStartPermit())
           && (!(request.resource.data.get('voteSealRound', 0) != resource.data.get('voteSealRound', 0))
             || (request.resource.data.get('voteSealRound', 0) == 0
               && isStartingGameplay() && hasValidWorkerStartPermit()))
