@@ -387,21 +387,25 @@ async function main() {
       });
     });
 
+    const nonHostUid = allPlayers.find(p => p.playerId !== hostPlayerId).uid;
+    const otherActiveUid = allPlayers.find(p => p.playerId !== hostPlayerId && p.uid !== nonHostUid).uid;
+    const nonHostDb = env.authenticatedContext(nonHostUid).firestore();
+    const otherActiveDb = env.authenticatedContext(otherActiveUid).firestore();
     await assertSucceeds(setDoc(doc(
-      hostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
+      nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
     ), {
-      roomId, gameId, roundNum: 1, sealedBy: hostUid,
+      roomId, gameId, roundNum: 1, sealedBy: nonHostUid,
       sealedAt: serverTimestamp(), schema: 1
     }));
-
-    const roundTwoRoomRef = doc(hostDb, 'GudongOnlineGame', roomDocId);
-    await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), {
-      status: 'playing', currentRoundIdx: 1, voteSealRound: 1
-    }));
-    await assertSucceeds(updateDoc(roundTwoRoomRef, {
-      status: 'playing', currentRoundIdx: 1, voteSealRound: 1
-    }));
-    console.log('Firestore Rules trusted R1 settlement -> R2 advance (host allowed; unrelated UID denied): PASS');
+    const roundTwoPatch = { status: 'playing', currentRoundIdx: 1, voteSealRound: 1 };
+    const race = await Promise.allSettled([
+      updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), roundTwoPatch),
+      updateDoc(doc(otherActiveDb, 'GudongOnlineGame', roomDocId), roundTwoPatch)
+    ]);
+    assert.equal(race.filter(result => result.status === 'fulfilled').length, 1,
+      'concurrent eligible clients must produce exactly one R1 -> R2 transition');
+    await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), roundTwoPatch));
+    console.log('Firestore Rules automatic R1 -> R2 advance (host offline; concurrent players exactly once; attacker denied): PASS');
 
     await assertFails(getDoc(doc(
       guestDb,

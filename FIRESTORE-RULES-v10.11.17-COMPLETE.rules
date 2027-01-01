@@ -92,8 +92,7 @@ service cloud.firestore {
       let room = roomExists ? get(publicRoomPath).data : {};
       return request.auth != null && rootExists && roomExists
         && authority.get('schema', 0) == 2
-        && authority.get('hostUid', '') == request.auth.uid
-        && authority.get('hostPlayerId', '') == room.get('hostId', '')
+        && isBoundRoomUser(roomDocId)
         && authority.get('roomId', '') == room.get('roomId', '');
     }
     function roundSealPath(roomDocId, roundKey) {
@@ -528,13 +527,13 @@ service cloud.firestore {
           && authority.get('schema', 0) == 2
           && authority.get('roomId', '') == resource.data.get('roomId', '')
           && authority.get('gameId', '') == gameId
-          && authority.get('hostUid', '') == request.auth.uid
-          && authority.get('hostPlayerId', '') == resource.data.get('hostId', '')
+          && isBoundRoomUser(roomDocId)
           && sealExists
           && seal.get('roomId', '') == resource.data.get('roomId', '')
           && seal.get('gameId', '') == gameId
           && seal.get('roundNum', 0) == roundNum
-          && seal.get('sealedBy', '') == request.auth.uid;
+          && seal.get('sealedBy', '') is string
+          && seal.get('sealedBy', '').size() > 0;
       }
       function hasValidWorkerStartPermit() {
         let authority = get(securityPath(roomId)).data;
@@ -663,7 +662,7 @@ service cloud.firestore {
             && request.resource.data.schema == 1;
         }
         allow get: if isRoomCoordinator(roomId) || isBoundRoomPlayer(roomId, playerDocId);
-        allow list: if isRoomCoordinator(roomId)
+        allow list: if isBoundRoomUser(roomId)
           && resource.data.gameId == roomData(roomId).gameId
           && resource.data.roundNum == roomData(roomId).currentRoundIdx + 1;
         // The receipt's own create/update rules validate its complete identity.
@@ -704,8 +703,8 @@ service cloud.firestore {
             && request.resource.data.schema == 1;
         }
         allow get: if isBoundRoomPlayer(roomId, playerDocId)
-          || (isRoomCoordinator(roomId) && hasTrustedSeal());
-        allow list: if isRoomCoordinator(roomId)
+          || (isBoundRoomUser(roomId) && hasTrustedSeal());
+        allow list: if isBoundRoomUser(roomId)
           && exists(roundSealPath(roomId, roundKey))
           && get(roundSealPath(roomId, roundKey)).data.gameId == roomData(roomId).gameId
           && resource.data.gameId == roomData(roomId).gameId

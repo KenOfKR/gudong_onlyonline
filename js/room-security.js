@@ -781,7 +781,7 @@
 
   function watchActiveSeals(room) {
     if (!room || Net.mode() !== 'online' || !db()) return;
-    const coordinator = !!room.gameId && Security.isCoordinator(room) && Security.hasAuthority(room);
+    const coordinator = !!room.gameId && Security.hasAuthority(room);
     let desired = null;
     if (coordinator && room.status === 'voting') {
       const rd = room.rounds && room.rounds[room.currentRoundIdx];
@@ -999,7 +999,7 @@
   }
 
   async function ensureTrustedSeals(room) {
-    if (!room || Net.mode() !== 'online' || !Security.isCoordinator(room)) return false;
+    if (!room || Net.mode() !== 'online' || !Security.hasAuthority(room)) return false;
     const phaseKey = sealPhaseKey(room);
     if (!phaseKey) return true;
     if (room.status === 'voting' && beastSealCache.has(beastSealKey(room, room.voteSealRound))) return true;

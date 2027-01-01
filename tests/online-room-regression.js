@@ -87,7 +87,7 @@ const workerTransfer = body(worker, 'async function transferAuthority(', '\nasyn
 assert(workerTransfer.includes('staleTakeover') && workerTransfer.includes('HOST_STALE_MS'));
 assert(workerTransfer.includes('patchWrite(env, rootDocPath(code)') && workerTransfer.includes('patchWrite(env, roomDocPath(code)'));
 const seatApproval = body(worker, 'async function approveSeatTakeover(', '\nasync function approveSeatTakeoverWithRetry(');
-const compactSeatApproval = seatApproval.replace(/\\s+/g, '');
+const compactSeatApproval = seatApproval.replace(/\s+/g, '');
 assert(compactSeatApproval.includes('room.spectators=removeSpectatorPresenceForUid(') &&
   compactSeatApproval.includes('constwrites=[patchWrite(env,roomDocPath(code)') &&
   compactSeatApproval.includes('patchWrite(env,rootDocPath(code),') &&
@@ -109,6 +109,14 @@ assert(hostReconcile.includes('rootData.hostPlayerId') &&
 const hostJoinOrder = security.indexOf('await reconcileJoinedHostAuthority(Net.room() || joined)');
 assert(hostJoinOrder >= 0 && hostJoinOrder < security.indexOf('await Security.afterJoin(Net.room() || joined)'),
   'trusted host marker reconciliation must complete before post-join authority is published');
+const autoAdvanceSource = body(net, '  function maybeAdvanceSettledRound(target) {', '\\n  function syncRoundVoteSubscription(');
+assert(autoAdvanceSource.includes('GD.RoomSecurity.hasAuthority(target)') &&
+  autoAdvanceSource.includes('GD.RoomSecurity.hasBeastSeal(target, expectedRoundNum)') &&
+  autoAdvanceSource.includes('Number(draft.currentRoundIdx) !== Number(target.currentRoundIdx)') &&
+  autoAdvanceSource.includes('return Engine.advance(draft)'),
+  'automatic progression must require an active trusted seat, a sealed/tallied round and an exact round guard');
+assert(net.includes('Engine.advance(draft)') && net.includes('retryVoteSettlement(phase)'),
+  'automatic progression must coexist with the existing manual recovery control');
 const ownSeatFallback = body(security, '  function hasOwnPublicHumanSeat(', '\n  async function waitForFirebaseUser(');
 assert(security.includes("'賽局已開始，新帳號尚未取得房主批准的座位授權。'"),
   'an unapproved mid-game UID must be allowed into read-only spectator mode so it can request an approved vacant seat');

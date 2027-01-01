@@ -134,6 +134,7 @@
   const personCommitmentCache = new Map();
   const voteProgressPublicationState = new Map();
   const manualVoteSettlementInFlight = new Set();
+  const automaticRoundAdvanceInFlight = new Set();
   // Each signed-in human restores only their own private receipt after a page
   // reload. Aggregate progress never identifies voters or exposes ballot data.
   const ownVoteRestoreState = new Map();
@@ -620,7 +621,7 @@
 
   function sealRoundVotes(target, committedIds) {
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
-    if (!db || mode !== 'online' || !currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target)) ||
+    if (!db || mode !== 'online' || !currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.hasAuthority(target)) ||
         target.status !== 'voting' || !Array.isArray(target.players) || target.players.length !== 8) return;
     const rd = target.rounds && target.rounds[target.currentRoundIdx];
     if (!rd || rd.voteResults || Number(target.voteSealRound) === Number(rd.roundNum)) return;
@@ -669,7 +670,7 @@
 
   function maybeFinalizeRoundVotes(target, receipts) {
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
-    if (!currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target))) return;
+    if (!currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.hasAuthority(target))) return;
     if (!target || target.status !== 'voting' || !Array.isArray(target.players) || target.players.length !== 8) return;
     const rd = target.rounds && target.rounds[target.currentRoundIdx];
     if (!rd || rd.voteResults || !GD.RoomSecurity || !GD.RoomSecurity.isBeastSealed(target, rd.roundNum)) return;
@@ -760,7 +761,37 @@
     voteSubscriptionRetryTimers.set(key, timer);
   }
 
+  function maybeAdvanceSettledRound(target) {
+    const currentUid = auth && auth.currentUser && auth.currentUser.uid;
+    if (!currentUid || mode !== 'online' || !target ||
+        !GD.RoomSecurity || !GD.RoomSecurity.hasAuthority(target) ||
+        target.status !== 'voting') return;
+    const rd = target.rounds && target.rounds[target.currentRoundIdx];
+    if (!rd || !rd.voteResults || Number(target.voteSealRound) !== Number(rd.roundNum)) return;
+    const expectedGameId = String(target.gameId || '');
+    const expectedRoundNum = Number(rd.roundNum);
+    const key = [target.roomId, expectedGameId, expectedRoundNum].join('|');
+    if (automaticRoundAdvanceInFlight.has(key)) return;
+    automaticRoundAdvanceInFlight.add(key);
+    Promise.resolve(GD.RoomSecurity.hasBeastSeal(target, expectedRoundNum))
+      .then(sealed => {
+        if (!sealed) return false;
+        return Net.actOnRoom(target, draft => {
+          if (String(draft.gameId || '') !== expectedGameId || draft.status !== 'voting' ||
+              Number(draft.currentRoundIdx) !== Number(target.currentRoundIdx)) return false;
+          const current = draft.rounds && draft.rounds[draft.currentRoundIdx];
+          if (!current || Number(current.roundNum) !== expectedRoundNum || !current.voteResults ||
+              Number(draft.voteSealRound) !== expectedRoundNum ||
+              !GD.RoomSecurity.isBeastSealed(draft, expectedRoundNum)) return false;
+          return Engine.advance(draft);
+        }, undefined, { throwOnFinalError: true });
+      })
+      .catch(error => console.warn('[round-auto-advance] deferred', error && (error.code || error.message) || 'unknown'))
+      .finally(() => automaticRoundAdvanceInFlight.delete(key));
+  }
+
   function syncRoundVoteSubscription(target = room || bgRoom) {
+    if (target && target.status === 'voting') maybeAdvanceSettledRound(target);
     if (target && target.status === 'person_voting') {
       // A non-coordinator still restores their own private target after reload;
       // this is a single owner-only get, not a collection query.
@@ -777,7 +808,7 @@
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
     // Only the authenticated coordinator reads commitment markers. Other players
     // never query receipts or markers belonging to another seat.
-    if (!db || mode !== 'online' || !target || !currentUid || (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(target)) || target.status !== 'voting') {
+    if (!db || mode !== 'online' || !target || !currentUid || (!GD.RoomSecurity || !GD.RoomSecurity.hasAuthority(target)) || target.status !== 'voting') {
       stopRoundVoteSubscription();
       return;
     }

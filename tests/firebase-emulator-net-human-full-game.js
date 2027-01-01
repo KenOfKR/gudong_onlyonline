@@ -609,14 +609,27 @@ async function main() {
       assert.equal(trustedBeastSeal.gameId, GD.Net.room().gameId);
       assert.equal(Number(trustedBeastSeal.roundNum), round);
       assert.equal(trustedBeastSeal.sealedBy, host.uid);
+      const advanceDeadline = Date.now() + 12000;
+      while (Date.now() < advanceDeadline) {
+        const latest = GD.Net.room();
+        const latestRound = latest && GD.U.curRound(latest);
+        const latestRoundNum = Number(latestRound && latestRound.roundNum) || 0;
+        if ((round < 3 && latest && latest.status === 'playing' && latestRoundNum === round + 1) ||
+            (round === 3 && latest && latest.status === 'person_voting')) break;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
       const activeRound = GD.U.curRound(GD.Net.room());
       const activeRoundNum = Number(activeRound && activeRound.roundNum) || 0;
-      if (activeRoundNum === round) {
-        assert.equal(await GD.Net.act(draft => GD.Engine.advance(draft)), true,
-          'settled round must advance through Net/Firestore');
-      } else {
+      if (round < 3) {
+        assert.equal(GD.Net.room().status, 'playing',
+          'a sealed/tallied round must automatically enter the next playing phase without a host click');
         assert.equal(activeRoundNum, round + 1,
-          'a settled round may already have advanced exactly once, but must not skip a round');
+          'automatic progression must advance exactly one round');
+        assert.equal(GD.Net.room().currentRoundIdx, round,
+          'automatic progression must not skip or repeat a round');
+      } else {
+        assert.equal(GD.Net.room().status, 'person_voting',
+          'the final beast round must automatically enter person voting');
       }
       if (round < 3) {
         assert.equal(GD.Net.room().status, 'playing');
