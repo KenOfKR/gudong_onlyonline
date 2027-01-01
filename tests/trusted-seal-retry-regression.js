@@ -96,9 +96,9 @@ assert(!progressPublisher.includes("GD.bus.emit('room'") && !progressPublisher.i
   'vote progress must rely on Net.commit after the shared-room transaction');
 const markerWriter = body(net,'  async function writeImmutableVoteDoc(','  async function writeRoundBallotReceipt(');
 const receiptWriter = body(net,'  async function writeRoundBallotReceipt(','  function sameBallot(');
-assert(markerWriter.includes('runFirestoreWriteWithRetry') && markerWriter.includes('maxAttempts: 3'),
+assert(markerWriter.includes('runFirestoreWriteWithRetry') && markerWriter.includes('maxAttempts: 2'),
   'immutable marker transactions must use bounded shared transient retries');
-assert(receiptWriter.includes('runFirestoreWriteWithRetry') && receiptWriter.includes('maxAttempts: 3'),
+assert(receiptWriter.includes('runFirestoreWriteWithRetry') && receiptWriter.includes('maxAttempts: 2'),
   'ballot receipt transactions must use bounded shared transient retries');
 const writeRetry = body(net, '  async function runFirestoreWriteWithRetry(', '  async function writeImmutableVoteDoc(');
 assert(writeRetry.includes('maxAttempts: 2') && writeRetry.includes('signal: controller && controller.signal'),
@@ -348,6 +348,25 @@ assert(immutableWriter.includes('FirestoreRetry.classify(error).retryable') &&
 assert(beastFinalize.includes('voteFinalizeInFlight.delete(key)') &&
   personFinalize.includes('personVoteFinalizeInFlight.delete(key)'),
   'failed settlement must always release the in-flight lock');
+
+
+const readRetry = body(net, '  async function readWithRetry(', '  // A spectator is deliberately not a player identity.');
+assert(readRetry.includes('FirestoreRetry.runWithRetry') &&
+  readRetry.includes('signal: controller && controller.signal'),
+  'Firestore read retries must use the strict bounded and cancellable helper');
+const roomListener = body(net, '  function subscribe(key) {', '  if (typeof root.addEventListener');
+assert(roomListener.includes('roomSubscriptionRetryTimers') &&
+  roomListener.includes('roomSubscriptionPermanentFailures') &&
+  roomListener.includes('attempts > 3') &&
+  roomListener.includes('info.retryable'),
+  'main room listener must retry only transient errors with a hard cap and terminal latch');
+const securityListener = body(security, '  function scheduleSecurityListenerRetry(', '  function watchAuthority(');
+assert(securityListener.includes('FirestoreRetry.classify(error)') &&
+  securityListener.includes('attempt > 3') &&
+  securityListener.includes('retryDelay'),
+  'trusted Root and seal listeners must use bounded transient-only backoff');
+assert(net.includes('personVoteSealRetryTimers, voteSubscriptionRetryTimers, roomSubscriptionRetryTimers'),
+  'leave must cancel every settlement and listener retry timer');
 
 const manualReset = body(net, '  async function retryVoteSettlement(phase) {', '  async function submitPersonVote(');
 assert(manualReset.includes('voteFinalizePermanentFailures.delete(key)') &&
