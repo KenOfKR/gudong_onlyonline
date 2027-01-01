@@ -348,8 +348,10 @@ assert(net.includes('function cancelPendingRetryTimers()') &&
   'leaving a room must cancel scheduled retry timers');
 const immutableWriter = body(net, '  async function writeImmutableVoteDoc(', '  async function writeRoundBallotReceipt(');
 const ballotWriter = body(net, '  async function writeRoundBallotReceipt(', '  function sameBallot(');
-assert(immutableWriter.includes('FirestoreRetry.classify(error).retryable') &&
-  ballotWriter.includes('FirestoreRetry.classify(error).retryable'),
+assert(immutableWriter.includes('runFirestoreWriteWithRetry') &&
+  ballotWriter.includes('runFirestoreWriteWithRetry') &&
+  writeRetry.includes('FirestoreRetry.runWithRetry') &&
+  writeRetry.includes('maxAttempts: 2'),
   'immutable receipts and ballot transactions must use the strict shared transient allowlist');
 assert(beastFinalize.includes('voteFinalizeInFlight.delete(key)') &&
   personFinalize.includes('personVoteFinalizeInFlight.delete(key)'),
