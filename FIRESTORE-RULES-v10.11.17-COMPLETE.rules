@@ -641,7 +641,10 @@ service cloud.firestore {
 
       function hasValidWorkerStartPermit() {
         let authority = get(securityPath(roomId)).data;
-        let permit = authority.get('startPermit', {});
+        // A cleared or malformed permit is an ordinary denial, not a Rules
+        // evaluation error. Firestore Map.get() cannot be called on null.
+        let rawPermit = authority.get('startPermit', {});
+        let permit = rawPermit is map ? rawPermit : {};
         let ids = permit.get('playerIds', []);
         let activeIds = authority.get('activePlayerIds', []);
         let activeUids = authority.get('activeUids', []);
