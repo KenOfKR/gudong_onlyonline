@@ -92,7 +92,8 @@ service cloud.firestore {
       let room = roomExists ? get(publicRoomPath).data : {};
       return request.auth != null && rootExists && roomExists
         && authority.get('schema', 0) == 2
-        && isBoundRoomUser(roomDocId)
+        && authority.get('hostUid', '') == request.auth.uid
+        && authority.get('hostPlayerId', '') == room.get('hostId', '')
         && authority.get('roomId', '') == room.get('roomId', '');
     }
     function roundSealPath(roomDocId, roundKey) {
