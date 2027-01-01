@@ -691,9 +691,12 @@ service cloud.firestore {
             && !exists(roundSealPath(roomId, roundKey))
             && request.resource.data.schema == 1;
         }
-        // Commitment markers reveal submission presence only, never ballot direction.
-        // Any currently bound seat may read them so a non-host can seal a complete round.
-        allow get: if isBoundRoomUser(roomId);
+        // Markers expose submission presence only, never ballot direction. Keep
+        // the point-read rule lightweight: round-seal validation already reads
+        // all eight immutable markers and must stay within Rules access-call limits.
+        allow get: if request.auth != null
+          && resource.data.gameId == roomData(roomId).gameId
+          && resource.data.roundNum == roomData(roomId).currentRoundIdx + 1;
         allow list: if isBoundRoomUser(roomId)
           && resource.data.gameId == roomData(roomId).gameId
           && resource.data.roundNum == roomData(roomId).currentRoundIdx + 1;
