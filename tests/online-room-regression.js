@@ -99,7 +99,7 @@ assert(approvedPromotion.includes("workerRequest('/v1/seat/ensure'") &&
   approvedPromotion.includes('Security.afterJoin') &&
   approvedPromotion.includes('reservation.active !== true'),
   'approved observer must pass Worker ensure + activate before its session is promoted');
-const hostReconcile = body(security, '  async function reconcileJoinedHostAuthority(room)', '\\n  const HOST_TRANSFER_REQUEST_TTL_MS');
+const hostReconcile = body(security, '  async function reconcileJoinedHostAuthority(room)', '\n  const HOST_TRANSFER_REQUEST_TTL_MS');
 assert(hostReconcile.includes('rootData.hostPlayerId') &&
   hostReconcile.includes('rootData.hostUid') &&
   hostReconcile.includes('rootData.activeBindings') &&
