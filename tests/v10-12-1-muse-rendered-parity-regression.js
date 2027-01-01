@@ -203,6 +203,10 @@ function compare(a,b,label){
         await setup(overridePage,'human','room');
         const beforeOverride=await measure(overridePage,roomSelectors);
         await overridePage.addStyleTag({content:'.muse-frame,#museConsole,#museTerminalTop{display:block!important;visibility:visible!important}'});
+        // Let Chromium finish the style/layout recalculation before comparing
+        // the unchanged human-mode geometry; keep the strict 0.1px assertion.
+        await overridePage.evaluate(()=>document.fonts.ready);
+        await overridePage.waitForTimeout(220);
         const overrideState=await overridePage.evaluate(()=>['.muse-frame','#museConsole','#museTerminalTop'].map(selector=>{
           const el=document.querySelector(selector),r=el.getBoundingClientRect(),s=getComputedStyle(el);
           return {selector,hidden:el.hidden,display:s.display,width:r.width,height:r.height};
