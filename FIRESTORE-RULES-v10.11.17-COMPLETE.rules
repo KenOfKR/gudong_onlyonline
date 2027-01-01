@@ -562,6 +562,8 @@ service cloud.firestore {
         let activeIds = authority.get('activePlayerIds', []);
         let bindings = authority.get('activeBindings', {});
         let activeUids = authority.get('activeUids', []);
+        let callerBinding = exists(uidPath(roomId, request.auth.uid))
+          ? get(uidPath(roomId, request.auth.uid)).data : {};
         return request.auth != null
           && resource.data.get('status', '') == 'voting'
           && gameId is string && gameId.size() > 0
@@ -605,6 +607,13 @@ service cloud.firestore {
                 && bindings.get(activeIds[5], '') is string && bindings.get(activeIds[5], '').size() > 0
                 && bindings.get(activeIds[6], '') is string && bindings.get(activeIds[6], '').size() > 0
                 && bindings.get(activeIds[7], '') is string && bindings.get(activeIds[7], '').size() > 0
+                && callerBinding.get('schema', 0) == 2
+                && callerBinding.get('authUid', '') == request.auth.uid
+                && callerBinding.get('active', false) == true
+                && callerBinding.get('roomId', '') == resource.data.get('roomId', '')
+                && callerBinding.get('generation', '') == authority.get('generation', '')
+                && activeIds.hasAny([callerBinding.get('playerId', '')])
+                && bindings.get(callerBinding.get('playerId', ''), '') == request.auth.uid
                 && resource.data.get('playerIds', []) is list
                 && resource.data.get('playerIds', []).size() == 8
                 && request.resource.data.get('playerIds', []) == resource.data.get('playerIds', [])
