@@ -675,14 +675,14 @@ service cloud.firestore {
         ])
         && (isLegacyRoomCreate() || isNewV9RoomCreate());
       // Legacy root-less rooms keep their own small, bounded update rule.
+      // The old gudong_online client owns its complete game-state lifecycle
+      // (including round/status fields); only the newer server-owned fields
+      // remain immutable in this compatibility namespace.
       allow update: if request.auth != null
         && isLegacyRootlessRoomUpdate()
-        && !isVotingLifecycleUpdate()
         && resource.data.get('forcedClosed', false) != true
         && request.resource.data.get('forcedClosed', false) != true
-        && roomServerFieldsUnchanged()
-        && request.resource.data.get('currentRoundIdx', 0) == resource.data.get('currentRoundIdx', 0)
-        && request.resource.data.get('voteSealRound', 0) == resource.data.get('voteSealRound', 0);
+        && roomServerFieldsUnchanged();
 
       // Voting lifecycle writes use only the sealed, atomic round transition.
       allow update: if request.auth != null
