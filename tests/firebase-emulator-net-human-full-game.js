@@ -217,6 +217,7 @@ async function main() {
       roomId: roomCode,
       hostUid: host.uid,
       hostPlayerId: host.playerId,
+      priorGameId: String(publicRoom.gameId || ''),
       expiresAt: Timestamp.fromMillis(Date.now() + 5 * 60 * 1000),
       playerIds: publicRoom.playerIds,
       playerAuth: publicRoom.playerAuth,
