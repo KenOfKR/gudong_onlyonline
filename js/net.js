@@ -1350,7 +1350,7 @@
   const PUBLIC_KEYS = [
     'roomId', 'gameId', 'status', 'mode', 'appVersion', 'closed', 'rev',
     'updatedAt', 'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason',
-    'hostId', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'voteSealRound', 'personVoteSealGameId', 'playerIds',
+    'hostId', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'personVoteSealGameId', 'playerIds',
     'turnStartTime', 'spectators', 'voteProgress'
   ];
 
@@ -1370,7 +1370,6 @@
       hostAuthUid: ((r.players || []).find(p => p && p.id === r.hostId && !p.isBot) || {}).authUid || '',
       playerAuth: (r.players || []).filter(p => p && !p.isBot && p.authUid).map(p => ({ id: p.id, uid: p.authUid })),
       currentRoundIdx: r.currentRoundIdx || 0,
-      voteSealRound: Number(r.voteSealRound) || 0,
       personVoteSealGameId: String(r.personVoteSealGameId || ''),
       playerIds: (r.players || []).map(p => p && p.id).filter(Boolean),
       turnStartTime: r.turnStartTime || Date.now(),
@@ -1385,6 +1384,9 @@
     };
 
     const secret = { ...r };
+    // Immutable roundSeals are the sole round-seal authority. Never persist
+    // the legacy voteSealRound projection, including inside encrypted _sealed.
+    delete secret.voteSealRound;
     const roster = Array.isArray(r.players) ? r.players : [];
     const seatIndexes = roster.map(player => Number(player && player.seatIndex));
     if (roster.length === 8 &&
