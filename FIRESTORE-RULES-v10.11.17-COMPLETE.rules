@@ -648,6 +648,8 @@ service cloud.firestore {
         let ids = permit.get('playerIds', []);
         let activeIds = authority.get('activePlayerIds', []);
         let bindings = authority.get('activeBindings', {});
+        let currentGameId = resource.data.get('gameId', '');
+        let normalizedCurrentGameId = currentGameId == null ? '' : currentGameId;
         let activeSet = activeIds is list ? activeIds.toSet() : [];
         let idSet = ids is list ? ids.toSet() : [];
         return request.auth != null
@@ -667,7 +669,7 @@ service cloud.firestore {
           && request.resource.data.get('roomId', '') == resource.data.get('roomId', '')
           && permit.get('hostUid', '') == request.auth.uid
           && permit.get('hostPlayerId', '') == resource.data.hostId
-          && permit.get('priorGameId', '') == resource.data.get('gameId', '')
+          && permit.get('priorGameId', '') == normalizedCurrentGameId
           && permit.get('expiresAt', timestamp.date(1970, 1, 1)) is timestamp
           && permit.get('expiresAt', timestamp.date(1970, 1, 1)) > request.time
           && authority.get('activeSeats', 0) == 8
