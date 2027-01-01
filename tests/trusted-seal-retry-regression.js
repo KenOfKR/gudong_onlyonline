@@ -140,8 +140,8 @@ assert(!createSeal.includes('markerRefs') && !createSeal.includes('tx.get(ref)')
   'seal transaction must not add updateTime preconditions for commitment markers');
 assert(createSeal.includes('matchesExpectedSeal') && createSeal.includes('concurrentSeal'),
   'a competing tab that already created the same seal must be treated as idempotent success');
-assert(createSeal.includes("['failed-precondition', 'already-exists', 'aborted']"),
-  'create-only optimistic conflicts must be retried locally before becoming a retryable failure');
+assert(createSeal.includes("['already-exists', 'aborted']") && !createSeal.includes("['failed-precondition', 'already-exists', 'aborted']"),
+  'only aborted conflicts may retry; failed-precondition must stop immediately');
 assert(createSeal.includes("retryError.code = 'aborted'"),
   'exhausted seal write conflicts must enter the shared backoff retry path');
 
@@ -298,7 +298,33 @@ assert(board.includes("UI.on('retry-settlement'"), 'fallback button must be wire
     assert.strictEqual((await first).ok, true);
   }
 
-  console.log('trusted seal retry/cache/diagnostic + 8-seat settlement simulation PASS');
+  
+const beastFinalize = body(net, '  function maybeFinalizeRoundVotes(', '  function scheduleVoteSubscriptionRetry(');
+const personFinalize = body(net, '  function maybeFinalizePersonVotes(', '  function syncPersonVoteSubscription(');
+assert(beastFinalize.includes('voteFinalizePermanentFailures') &&
+  beastFinalize.includes('FirestoreRetry.classify(error)') &&
+  beastFinalize.includes('if (!transientFailure') &&
+  !/attempts <= 5/.test(beastFinalize),
+  'beast finalization must stop on permanent errors and retry only bounded transient failures');
+assert(personFinalize.includes('personVoteFinalizePermanentFailures') &&
+  personFinalize.includes('FirestoreRetry.classify(error)') &&
+  personFinalize.includes('if (!transientFailure') &&
+  !/attempts <= 5/.test(personFinalize),
+  'person finalization must stop on permanent errors and retry only bounded transient failures');
+const autoAdvance = body(net, '  function maybeAdvanceSettledRound(', '  function syncRoundVoteSubscription(');
+assert(autoAdvance.includes('automaticRoundAdvanceTimers') &&
+  autoAdvance.includes('seatOrder * 1200') &&
+  autoAdvance.includes('maxOuterAttempts: 1') &&
+  autoAdvance.includes('transactionMaxAttempts: 2'),
+  'automatic round advance must use cancellable per-room scheduling, seat-order staggering, and a reduced transaction budget');
+const manualReset = body(net, '  async function retryVoteSettlement(phase) {', '  async function submitPersonVote(');
+assert(manualReset.includes('voteFinalizePermanentFailures.delete(key)') &&
+  manualReset.includes('personVoteFinalizePermanentFailures.delete(key)') &&
+  manualReset.includes('voteFinalizeRetryTimers.delete(key)') &&
+  manualReset.includes('personVoteFinalizeRetryTimers.delete(key)'),
+  'manual settlement must clear terminal latches and pending retry timers');
+
+console.log('trusted seal retry/cache/diagnostic + 8-seat settlement simulation PASS');
 })().catch(error => {
   console.error(error);
   process.exitCode = 1;
