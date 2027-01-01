@@ -282,8 +282,9 @@ assert(startRules.includes("bindings.get(resource.data.hostId, '') == request.au
   'the current host UID must resolve to the current hostPlayerId in canonical Root bindings');
 assert(!startRules.includes('activeUids'),
   'start authorization must not reject a valid successor because a denormalized activeUids index is stale');
-assert(startRules.includes("permit.get('priorGameId', '') == resource.data.get('gameId', '')"),
-  'a start permit must be bound to the Room gameId it was issued against');
+assert(startRules.includes("permit.get('priorGameId', '') == normalizedCurrentGameId") &&
+  startRules.includes("let normalizedCurrentGameId = currentGameId == null ? '' : currentGameId"),
+  'a start permit must be bound to the normalized Room gameId it was issued against');
 assert(worker.includes("priorGameId: String(room.gameId || '')"),
   'Worker start authorization must stamp the prior Room gameId into its permit');
 const transferStart = worker.indexOf('async function transferAuthority(');
