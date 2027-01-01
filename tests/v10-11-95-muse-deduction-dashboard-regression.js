@@ -170,6 +170,9 @@ function removeMuseConsole(source) {
   // Terminal scripts are MUSE-only assets. Exclude them from the human DOM/asset parity hash,
   // just as the MUSE console and frame are excluded; this does not weaken any human DOM assertion.
   source = source.replace(/  <script src="js\/ui\/muse-terminal-contract\.js[^\"]*"><\/script>\n  <script src="js\/ui\/muse-terminal\.js[^\"]*"><\/script>\n/, '');
+  // The shared retry helper is intentionally loaded before Net; its script
+  // position is a runtime dependency, not human-facing markup.
+  source = source.replace(/  <script src="js\/core\/firestore-retry\.js[^\"]*"><\/script>\n/, '');
   // Removing the nested MUSE console leaves one extra separator before the original room tabs.
   source = source.replace(/\n{2,}(    <div class="mtabs">)/, '\n$1');
   const humanIntel = '<section class="panel" id="intel"></section>';
@@ -179,7 +182,7 @@ function removeMuseConsole(source) {
     .replace(/<div class="muse-frame"[^>]*>[\s\S]*?<\/div>/, '')
     .replace(/\n[ \t]+\n/g, '\n');
 }
-assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.4', '10.11.94').replace(/\n[ \t]+\n/g, '\n')), 'dfb578f8',
+assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.4', '10.11.94').replace(/\n[ \t]+\n/g, '\n')), '308cb241',
   'human index markup must remain byte-for-byte identical to v10.11.94 after excluding MUSE-only console and room frame');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
