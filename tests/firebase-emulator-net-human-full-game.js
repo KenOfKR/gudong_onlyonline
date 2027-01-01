@@ -750,6 +750,111 @@ async function main() {
       identities.some(identity => identity.playerId === receipt.playerId && identity.uid === receipt.authUid)));
     assert.ok(Number(finalData.rev) > Number(publicRoom.rev || 0));
 
+
+    // Separate Emulator fixture: a new UID has already been approved for a
+    // vacant seat in an active game. The real Net join + RoomSecurity afterJoin
+    // must let that UID sit back in the exact seat under deployed Rules.
+    const approvedRoomCode = '6843';
+    const approvedRoomDocId = 'v9_room_' + approvedRoomCode;
+    const approvedGeneration = generation;
+    const approvedPlayerId = 'p_ci-approved-midgame';
+    const approvedEmail = 'ci-approved-midgame@gudong-ci.invalid';
+    const unapprovedEmail = 'ci-unapproved-midgame@gudong-ci.invalid';
+    const approvedCredential = await auth.createUserWithEmailAndPassword(approvedEmail, password);
+    const approvedUid = String(approvedCredential.user.uid);
+    await approvedCredential.user.getIdToken(true);
+    const unapprovedCredential = await auth.createUserWithEmailAndPassword(unapprovedEmail, password);
+    const unapprovedUid = String(unapprovedCredential.user.uid);
+    await unapprovedCredential.user.getIdToken(true);
+    const approvedRoomRef = GD.Net.firestore().doc('GudongOnlineGame/' + approvedRoomDocId);
+    const approvedRootRef = GD.Net.firestore().doc('GudongRoomSecurity/' + approvedRoomDocId);
+    await env.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      const adminRoomRef = doc(adminDb, 'GudongOnlineGame', approvedRoomDocId);
+      const adminRootRef = doc(adminDb, 'GudongRoomSecurity', approvedRoomDocId);
+      const roomHost = identities[0];
+      const hostSeat = {
+        roomId: approvedRoomCode, playerId: roomHost.playerId, authUid: roomHost.uid,
+        generation: approvedGeneration, schema: 2, active: true
+      };
+      const approvedSeat = {
+        roomId: approvedRoomCode, playerId: approvedPlayerId, authUid: approvedUid,
+        generation: approvedGeneration, schema: 2, active: true
+      };
+      await setDoc(adminRoomRef, {
+        roomId: approvedRoomCode, gameId: 'game_approved_midgame',
+        status: 'discussion', phase: 'discussion', rev: 1,
+        updatedAt: Date.now(), lastActivityAt: Date.now(),
+        hostId: roomHost.playerId, hostAuthUid: roomHost.uid,
+        playerIds: [roomHost.playerId, approvedPlayerId],
+        playerAuth: [
+          { id: roomHost.playerId, uid: roomHost.uid },
+          { id: approvedPlayerId, uid: approvedUid }
+        ],
+        lobbyPlayers: [
+          { id: roomHost.playerId, name: '房主', isBot: false, seatStatus: 'active', seatIndex: 0 },
+          { id: approvedPlayerId, name: '中途接座', isBot: false, seatStatus: 'active', seatIndex: 1 }
+        ],
+        players: [
+          { id: roomHost.playerId, name: '房主', authUid: roomHost.uid, isBot: false, seatStatus: 'active', seatIndex: 0 },
+          { id: approvedPlayerId, name: '中途接座', authUid: approvedUid, isBot: false, seatStatus: 'active', seatIndex: 1 }
+        ],
+        spectators: []
+      });
+      await setDoc(adminRootRef, {
+        schema: 2, roomId: approvedRoomCode, gameId: 'game_approved_midgame',
+        generation: approvedGeneration, hostUid: roomHost.uid, hostPlayerId: roomHost.playerId,
+        activeSeats: 2, pendingSeats: 0,
+        activePlayerIds: [roomHost.playerId, approvedPlayerId],
+        activeBindings: { [roomHost.playerId]: roomHost.uid, [approvedPlayerId]: approvedUid }
+      });
+      for (const [playerId, uid, seat] of [
+        [roomHost.playerId, roomHost.uid, hostSeat],
+        [approvedPlayerId, approvedUid, approvedSeat]
+      ]) {
+        await setDoc(doc(adminDb, 'GudongRoomSecurity', approvedRoomDocId,
+          'generations', approvedGeneration, 'seats', playerId), seat);
+        await setDoc(doc(adminDb, 'GudongRoomSecurity', approvedRoomDocId,
+          'generations', approvedGeneration, 'uids', uid), { ...seat, playerId });
+      }
+    });
+
+    await GD.Net.leave(true, true);
+    GD.Net.setMyId(approvedPlayerId);
+    await auth.signInWithEmailAndPassword(approvedEmail, password);
+    await auth.currentUser.getIdToken(true);
+    const approvedJoined = await joinForEmulatorSubscription({
+      code: approvedRoomCode, name: '中途接座', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    assert.ok(approvedJoined.players.some(player =>
+      player.id === approvedPlayerId && player.authUid === approvedUid),
+      'approved mid-game UID must sit back in the exact approved seat');
+    assert.equal(await GD.RoomSecurity.afterJoin(approvedJoined), true,
+      'approved mid-game UID must pass the real server-read Seat/UID/Root verification');
+    assert.equal(GD.RoomSecurity.hasAuthority(approvedJoined), true,
+      'approved mid-game UID must hold an active trusted seat binding');
+    const approvedSeatRead = await GD.Net.firestore().doc(
+      'GudongRoomSecurity/' + approvedRoomDocId + '/generations/' +
+      approvedGeneration + '/seats/' + approvedPlayerId
+    ).get();
+    assert.equal(approvedSeatRead.exists, true,
+      'Firestore Rules must allow the approved UID to read its own active seat');
+    const approvedPersisted = await approvedRoomRef.get();
+    assert.equal((approvedPersisted.data().spectators || []).some(item =>
+      String(item.uid || '') === approvedUid), false,
+      'the approved UID must no longer persist as a spectator after sitting back');
+
+    await auth.signInWithEmailAndPassword(unapprovedEmail, password);
+    await auth.currentUser.getIdToken(true);
+    await assert.rejects(
+      GD.Net.firestore().doc('GudongRoomSecurity/' + approvedRoomDocId +
+        '/generations/' + approvedGeneration + '/seats/' + approvedPlayerId).get(),
+      error => error && error.code === 'permission-denied',
+      'an unapproved UID must not read or impersonate another player seat'
+    );
+    console.log('Firebase Emulator approved mid-game UID seat recovery (approved join + Rules allow; unapproved seat access denied): PASS');
+
     console.log('Firebase Emulator Net/Firestore human full-game lifecycle (8 distinct Auth UIDs; join → start → inspect → speech → vote → settlement): PASS');
   } finally {
     try { await GD.Net.leave(true, true); } catch (_) {}
