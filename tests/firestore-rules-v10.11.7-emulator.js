@@ -683,7 +683,6 @@ async function main() {
         hostPlayerId: startHost.playerId, hostUid: startHost.uid,
         activeSeats: 7, pendingSeats: 1,
         activePlayerIds: sevenIds,
-        activeUids: seven.map(player => player.uid),
         activeBindings: Object.fromEntries(seven.map(player => [player.playerId, player.uid])),
         activeUids: seven.map(player => player.uid)
       });
@@ -707,7 +706,6 @@ async function main() {
       await updateDoc(doc(adminDb, 'GudongRoomSecurity', startRoomDocId), {
         activeSeats: 8, pendingSeats: 0,
         activePlayerIds: startPlayerIds,
-        activeUids: allPlayers.map(player => player.uid),
         activeBindings: Object.fromEntries(allPlayers.map(player => [player.playerId, player.uid])),
         activeUids: allPlayers.map(player => player.uid)
       });
