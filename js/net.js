@@ -61,8 +61,7 @@
   function isFinalFirestoreError(error) {
     if (FirestoreRetry) return !FirestoreRetry.classify(error).retryable;
     const code = String(error && (error.code || error.message) || '').toLowerCase();
-    return ['permission-denied','missing or insufficient permissions','resource-exhausted','quota',
-      'unauthenticated','invalid-argument','not-found','failed-precondition','already-exists'].some(token => code.includes(token));
+    return !['unavailable', 'deadline-exceeded', 'aborted'].some(token => code.includes(token));
   }
 
   const withTimeout = (promise, ms) => {
