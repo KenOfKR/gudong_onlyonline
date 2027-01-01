@@ -368,6 +368,9 @@ async function main() {
       roomId, gameId, roundNum: 1, sealedBy: nonHostUid,
       sealedAt: serverTimestamp(), schema: 1
     }));
+    await assertFails(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
+      status: 'playing', currentRoundIdx: 1
+    }), 'an eligible player must not advance before the eight immutable tickets are sealed');
     await assertFails(getDoc(doc(
       nonHostDb, 'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey,
       'players', hostPlayerId
@@ -427,6 +430,8 @@ async function main() {
       'concurrent eligible Firestore transactions must produce exactly one R1 -> R2 transition');
     const advanced = (await getDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId))).data();
     assert.equal(advanced.status, 'playing');
+    assert.equal(Object.prototype.hasOwnProperty.call(advanced, 'voteSealRound'), false,
+      'round advance must not depend on or persist Room.voteSealRound');
     assert.equal(Number(advanced.currentRoundIdx), 1,
       'the losing transaction must re-read the committed state and not advance twice');
     console.log('Firestore Rules automatic R1 -> R2 advance (host offline; concurrent players exactly once; attacker denied): PASS');
