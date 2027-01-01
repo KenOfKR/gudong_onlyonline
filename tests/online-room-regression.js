@@ -111,7 +111,7 @@ assert(hostJoinOrder >= 0 && hostJoinOrder < security.indexOf('await Security.af
   'trusted host marker reconciliation must complete before post-join authority is published');
 const autoAdvanceSource = body(net, '  function maybeAdvanceSettledRound(target) {', '\n  function syncRoundVoteSubscription(');
 assert(autoAdvanceSource.includes('GD.RoomSecurity.hasAuthority(target)') &&
-  autoAdvanceSource.includes('GD.RoomSecurity.hasBeastSeal(target, expectedRoundNum)') &&
+  autoAdvanceSource.includes('GD.RoomSecurity.hasBeastSeal(latest, expectedRoundNum)') &&
   autoAdvanceSource.includes('Number(draft.currentRoundIdx) !== Number(target.currentRoundIdx)') &&
   autoAdvanceSource.includes('return Engine.advance(draft)'),
   'automatic progression must require an active trusted seat, a sealed/tallied round and an exact round guard');
