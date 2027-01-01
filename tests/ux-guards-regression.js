@@ -129,7 +129,7 @@ assert(/VERSION:\s*'10\.12\.4'/.test(read('js/config.js')), 'configured version 
 assert(idx.indexOf('id="museConsole"') < idx.indexOf('id="museTerminalTop"') && idx.indexOf('id="museTerminalTop"') < idx.indexOf('class="muse-action-strip"') && idx.indexOf('id="museConsole"') < idx.indexOf('<div class="mtabs">'), 'MUSE terminal must be first inside retained panel container, ahead of detail panels and tabs');
 for (const [selector, marker] of [['.muse-frame', 'class="muse-frame"'], ['#museConsole', 'id="museConsole"'], ['#museTerminalTop', 'id="museTerminalTop"']]) {
   const node = idx.match(new RegExp('<[^>]*' + marker + '[^>]*>'));
-  assert(node && /\\bhidden(?:\\s|=|>)/.test(node[0]) && /style="display:none!important;"/.test(node[0]),
+  assert(node && /\bhidden(?:\s|=|>)/.test(node[0]) && /style="display:none!important;"/.test(node[0]),
     selector + ' must start fail-closed with hidden and inline display:none!important');
 }
 assert(!idx.includes('data-act="museConsoleToggle"'), 'MUSE detail panels must not use a drawer toggle');
@@ -168,9 +168,9 @@ assert(!boardSource.includes('lobbyHumans}/8'), 'player count row must be remove
 assert(!boardSource.includes('待房主修復'), 'deputy/host repair notice must be removed without leaving a placeholder');
 assert(!boardSource.includes('hostNameText'), 'host identity notice must not occupy the board header');
 assert(!boardSource.includes('接任申請已送出，等待房主確認') && !boardSource.includes('已有接任申請等待房主處理'), 'deputy-host pending notices must not render in the board header');
-assert(/body\\.muse-mode #museConsole:not\\(\\[hidden\\]\\)\\s*\\{[\\s\\S]*?position:\\s*relative\\s*!important/.test(css),
+assert(/body\.muse-mode #museConsole:not\(\[hidden\]\)\s*\{[\s\S]*?position:\s*relative\s*!important/.test(css),
   'MUSE detail panel must be position:relative in normal document flow, not a drawer');
-assert(/body\\.muse-mode #museConsole:not\\(\\[hidden\\]\\)[^}]*display:\\s*(block|flex)/.test(css),
+assert(/body\.muse-mode #museConsole:not\(\[hidden\]\)[^}]*display:\s*(block|flex)/.test(css),
   'MUSE detail panel must have a visible in-flow display rule when revealed');
 assert(/function speechGateReason/.test(speech) && (speech.match(/speechGateReason\(room, me\)/g)||[]).length >= 2, 'speech submission must revalidate the live discussion phase and current speaker');
 
