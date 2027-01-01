@@ -48,26 +48,6 @@ assert.ok(renderedParity.includes('stylesheet failure must keep every MUSE DOM n
   renderedParity.includes('CSS display override must not reveal MUSE DOM:') &&
   renderedParity.includes('MUSE fail-closed CSS fault injection PASS:'),
   'Chromium must retain stylesheet-failure and forced-display-override fail-closed fault injection');
-assert.ok(!/data-act=["']museConsoleToggle["']/.test(html) && !/aria-controls=["']museConsole["']/.test(html),
-  'MUSE detail panels must not be controlled by a drawer toggle');
-assert.ok(!/aria-expanded/.test(museConsoleTag), 'MUSE detail container must not expose drawer expanded/collapsed state');
-
-const renderedParity = read('tests/v10-12-1-muse-rendered-parity-regression.js');
-const packageScripts = JSON.parse(read('package.json')).scripts;
-assert.ok(packageScripts.test.includes('node tests/v10-12-1-muse-rendered-parity-regression.js'),
-  'full release gate must execute the Chromium rendered MUSE regression');
-assert.ok(home.includes('const applyMuseMode = enabled =>') &&
-  /if \\(enabled\\) \\{[\\s\\S]*?node\\.hidden = false;[\\s\\S]*?node\\.style\\.removeProperty\\('display'\\);[\\s\\S]*?\\} else \\{[\\s\\S]*?node\\.hidden = true;[\\s\\S]*?node\\.style\\.setProperty\\('display', 'none', 'important'\\)/.test(home),
-  'the official applyMuseMode transition must explicitly reveal MUSE nodes and restore fail-closed hiding in human mode');
-assert.ok(renderedParity.includes("await page.locator('#btnMuseMode').click()") &&
-  renderedParity.includes('formal applyMuseMode(true) must reveal all MUSE nodes in Chromium') &&
-  renderedParity.includes('formal human-mode transition must fail-closed hide MUSE nodes:'),
-  'Chromium must exercise the official MUSE mode toggle and assert visible MUSE mode plus fully hidden human mode');
-assert.ok(renderedParity.includes('stylesheet failure must keep every MUSE DOM node hidden and out of flow:') &&
-  renderedParity.includes('CSS display override must not reveal MUSE DOM:') &&
-  renderedParity.includes('MUSE fail-closed CSS fault injection PASS:'),
-  'Chromium must retain stylesheet-failure and forced-display-override fail-closed fault injection');
-assert.ok(!/data-act="museConsoleToggle"/.test(html), 'MUSE detail panels must not expose drawer close control');
 assert.ok(css.includes('body:not(.muse-mode) #museConsole { display:none; }'), 'MUSE container visibility must be scoped to non-MUSE mode, without changing shared human panel selectors');
 assert.match(css,/body\.muse-mode #quick \[data-arg\^="我被偷襲"\]/,'dangerous quick CSS suppression must be MUSE-mode scoped');
 const museConsoleCss = css.slice(css.indexOf('body.muse-mode #museConsole:not([hidden])'), css.indexOf('body.muse-mode .muse-console-head'));
