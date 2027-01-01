@@ -478,18 +478,12 @@ service cloud.firestore {
         return (resource.data.get('forcedClosed', false) == true) || trustedRootForceClosed();
       }
       function roomServerFieldsUnchanged() {
-        let beforeKeys = resource.data.keys();
-        let afterKeys = request.resource.data.keys();
-        return beforeKeys.hasAny(['lastActivityAt']) == afterKeys.hasAny(['lastActivityAt'])
-          && request.resource.data.get('lastActivityAt', null) == resource.data.get('lastActivityAt', null)
-          && beforeKeys.hasAny(['forcedClosed']) == afterKeys.hasAny(['forcedClosed'])
-          && request.resource.data.get('forcedClosed', null) == resource.data.get('forcedClosed', null)
-          && beforeKeys.hasAny(['forceClosedAt']) == afterKeys.hasAny(['forceClosedAt'])
-          && request.resource.data.get('forceClosedAt', null) == resource.data.get('forceClosedAt', null)
-          && beforeKeys.hasAny(['forceCloseReason']) == afterKeys.hasAny(['forceCloseReason'])
-          && request.resource.data.get('forceCloseReason', null) == resource.data.get('forceCloseReason', null)
-          && beforeKeys.hasAny(['appVersion']) == afterKeys.hasAny(['appVersion'])
-          && request.resource.data.get('appVersion', null) == resource.data.get('appVersion', null);
+        let missing = ['__SERVER_FIELD_MISSING__'];
+        return request.resource.data.get('lastActivityAt', missing) == resource.data.get('lastActivityAt', missing)
+          && request.resource.data.get('forcedClosed', missing) == resource.data.get('forcedClosed', missing)
+          && request.resource.data.get('forceClosedAt', missing) == resource.data.get('forceClosedAt', missing)
+          && request.resource.data.get('forceCloseReason', missing) == resource.data.get('forceCloseReason', missing)
+          && request.resource.data.get('appVersion', missing) == resource.data.get('appVersion', missing);
       }
       // Legacy gudong_online uses room_<four digits>; room 8888 uses active_room.
       // Preserve the legacy client contract only for its original room IDs and only while no Trusted Root exists.
