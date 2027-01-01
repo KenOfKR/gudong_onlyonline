@@ -109,7 +109,7 @@ assert(hostReconcile.includes('rootData.hostPlayerId') &&
 const hostJoinOrder = security.indexOf('await reconcileJoinedHostAuthority(Net.room() || joined)');
 assert(hostJoinOrder >= 0 && hostJoinOrder < security.indexOf('await Security.afterJoin(Net.room() || joined)'),
   'trusted host marker reconciliation must complete before post-join authority is published');
-const autoAdvanceSource = body(net, '  function maybeAdvanceSettledRound(target) {', '\\n  function syncRoundVoteSubscription(');
+const autoAdvanceSource = body(net, '  function maybeAdvanceSettledRound(target) {', '\n  function syncRoundVoteSubscription(');
 assert(autoAdvanceSource.includes('GD.RoomSecurity.hasAuthority(target)') &&
   autoAdvanceSource.includes('GD.RoomSecurity.hasBeastSeal(target, expectedRoundNum)') &&
   autoAdvanceSource.includes('Number(draft.currentRoundIdx) !== Number(target.currentRoundIdx)') &&
