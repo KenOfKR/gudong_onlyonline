@@ -95,7 +95,7 @@ assert.match(terminal,/lastPrivateScopeKey && lastPrivateScopeKey !== privateSco
 assert.match(terminal,/GD\.bus\.on\('left', maskPrivatePanel\)/,'leaving a room must mask private data even if the next join reuses the same identity and room');
 assert.match(terminal,/if \(!document\.body\.classList\.contains\('muse-mode'\)\) \{\s*maskPrivatePanel\(\)/,'rendering outside MUSE mode must close the private projection');
 assert.match(home,/UI\.maskMuseTerminalPrivate\(\);[\s\S]*document\.body\.classList\.toggle\('muse-mode'/,'every mode switch must mask private data before switching the body mode');
-assert.match(home,/if \(document\.body\.classList\.contains\('muse-mode'\) && typeof UI\.maskMuseTerminalPrivate === 'function'\) \{\s*UI\.maskMuseTerminalPrivate\(\);\s*\}\s*const joined = await Net\.join/,'every MUSE join, including a silent same-room rejoin, must start with private identity masked');
+assert.match(home,/if \(document\.body\.classList\.contains\('muse-mode'\) && typeof UI\.maskMuseTerminalPrivate === 'function'\) \{\s*UI\.maskMuseTerminalPrivate\(\);\s*\}[\s\S]*?const joined = await Net\.join/,'every MUSE join, including a silent same-room rejoin, must mask private identity before Net.join; Firebase readiness checks may run between masking and joining');
 assert.match(board,/UI\.requestMuseSeatTakeover = seatId => \{\s*if \(!document\.body\.classList\.contains\('muse-mode'\)\)/,'seat-request bridge must reject calls outside MUSE mode');
 assert.match(board,/UI\.reviewMuseSeatTakeover = \(approve, seatId, requestId\) => \{\s*if \(!document\.body\.classList\.contains\('muse-mode'\)\)/,'seat-review bridge must reject calls outside MUSE mode');
 const promotionStart = security.indexOf("GD.bus.on('room', target => {");
