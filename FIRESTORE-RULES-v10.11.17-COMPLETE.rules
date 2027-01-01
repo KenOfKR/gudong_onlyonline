@@ -202,8 +202,7 @@ service cloud.firestore {
         && authority.get('forcedClosed', false) == false
         && room.get('forcedClosed', false) == false
         && authority.get('schema', 0) == 2
-        && authority.get('hostUid', '') == request.auth.uid
-        && authority.get('hostPlayerId', '') == room.get('hostId', '')
+        && isBoundRoomUser(roomDocId)
         && authority.get('roomId', '') == room.get('roomId', '')
         && authority.get('gameId', '') == room.get('gameId', '')
         && roundKey.matches('^[A-Za-z0-9_-]{1,140}_r[1-3]$')
