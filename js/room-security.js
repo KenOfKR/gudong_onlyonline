@@ -923,7 +923,7 @@
   }
 
   function allBeastBallotsReady(room, roundNum, committedIds) {
-    if (!room || room.status !== 'voting' || Number(room.voteSealRound) !== Number(roundNum)) return false;
+    if (!room || room.status !== 'voting') return false;
     const rd = room.rounds && room.rounds[room.currentRoundIdx];
     if (!rd || Number(rd.roundNum) !== Number(roundNum) || rd.voteResults || !(committedIds instanceof Set)) return false;
     // IDs-only snapshot cache: never query the commitment collection again here,
@@ -946,8 +946,11 @@
 
   function sealPhaseKey(room) {
     if (!room || !room.roomId || !room.gameId) return '';
-    if (room.status === 'voting' && Number(room.voteSealRound) > 0)
-      return `${room.roomId}|${room.gameId}|beast|${Number(room.voteSealRound)}`;
+    if (room.status === 'voting') {
+      const round = room.rounds && room.rounds[room.currentRoundIdx];
+      if (round && Number(round.roundNum) > 0)
+        return `${room.roomId}|${room.gameId}|beast|${Number(round.roundNum)}`;
+    }
     if (room.status === 'person_voting' && String(room.personVoteSealGameId || '') === String(room.gameId))
       return `${room.roomId}|${room.gameId}|person`;
     if (room.status === 'gameover' && String(room.personVoteSealGameId || '') === String(room.gameId))
@@ -1002,7 +1005,10 @@
     if (!room || Net.mode() !== 'online' || !Security.hasAuthority(room)) return false;
     const phaseKey = sealPhaseKey(room);
     if (!phaseKey) return true;
-    if (room.status === 'voting' && beastSealCache.has(beastSealKey(room, room.voteSealRound))) return true;
+    if (room.status === 'voting') {
+      const currentRound = room.rounds && room.rounds[room.currentRoundIdx];
+      if (currentRound && beastSealCache.has(beastSealKey(room, currentRound.roundNum))) return true;
+    }
     if (room.status === 'person_voting' && personSealCache.has(personSealKey(room))) return true;
     if (room.status === 'gameover' && gameOverSealCache.has(phaseKey)) return true;
     const failure = sealFailureState.get(phaseKey);
@@ -1016,11 +1022,10 @@
         if (room.status === 'voting') {
           const rd = room.rounds && room.rounds[room.currentRoundIdx];
           const ids = rd && Net.getRoundCommitmentIds ? Net.getRoundCommitmentIds(room, rd.roundNum) : null;
-          if (!rd || Number(rd.roundNum) !== Number(room.voteSealRound) ||
-              !allBeastBallotsReady(room, room.voteSealRound, ids)) return false;
+          if (!rd || !allBeastBallotsReady(room, rd.roundNum, ids)) return false;
           stage = 'create-round-seal';
-          await createSeal(room, 'beast', roundKey(room, room.voteSealRound), room.voteSealRound);
-          updateSealCacheAndRefreshRoom(room, beastSealCache, beastSealKey(room, room.voteSealRound), true);
+          await createSeal(room, 'beast', roundKey(room, rd.roundNum), rd.roundNum);
+          updateSealCacheAndRefreshRoom(room, beastSealCache, beastSealKey(room, rd.roundNum), true);
         } else if (room.status === 'person_voting') {
           const ids = Net.getPersonCommitmentIds ? Net.getPersonCommitmentIds(room) : null;
           if (!allPersonVotesReady(room, ids)) return false;

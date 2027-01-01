@@ -621,10 +621,11 @@
 
   function sealRoundVotes(target, committedIds) {
     const currentUid = auth && auth.currentUser && auth.currentUser.uid;
-    if (!db || mode !== 'online' || !currentUid || !target || (!GD.RoomSecurity || !GD.RoomSecurity.hasAuthority(target)) ||
+    if (!db || mode !== 'online' || !currentUid || !target ||
+        (!GD.RoomSecurity || !GD.RoomSecurity.hasAuthority(target)) ||
         target.status !== 'voting' || !Array.isArray(target.players) || target.players.length !== 8) return;
     const rd = target.rounds && target.rounds[target.currentRoundIdx];
-    if (!rd || rd.voteResults || Number(target.voteSealRound) === Number(rd.roundNum)) return;
+    if (!rd || rd.voteResults || GD.RoomSecurity.isBeastSealed(target, rd.roundNum)) return;
 
     const humanPlayers = target.players.filter(player => player && !player.isBot);
     const ids = committedIds instanceof Set ? committedIds : new Set(Object.keys(committedIds || {}));
@@ -632,40 +633,14 @@
     if (!target.players.filter(player => player && player.isBot)
       .every(player => rd.votes && rd.votes[player.id] !== undefined)) return;
 
+    // The roundSeal document is the immutable, server-validated seal intent.
+    // Avoid a separate write to the large Room document (voteSealRound).
     const key = `${target.roomId}|${target.gameId}|${rd.roundNum}`;
     if (voteSealInFlight.has(key) || voteSealPermanentFailures.has(key)) return;
     voteSealInFlight.add(key);
-    const expectedGameId = target.gameId, expectedRoundNum = Number(rd.roundNum);
-    Net.actOnRoom(target, draft => {
-      if (draft.gameId !== expectedGameId || draft.status !== 'voting') return false;
-      const current = draft.rounds && draft.rounds[draft.currentRoundIdx];
-      if (!current || Number(current.roundNum) !== expectedRoundNum || current.voteResults ||
-          Number(draft.voteSealRound) === expectedRoundNum) return false;
-      draft.voteSealRound = expectedRoundNum;
-      return true;
-    }, undefined, { throwOnFinalError: true }).then(ok => {
-      if (ok) { voteSealAttempts.delete(key); voteSealPermanentFailures.delete(key); }
-    }).catch(error => {
-      const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: String(error && error.code || 'unknown'), retryable: !isFinalFirestoreError(error) };
-      console.error('[vote-seal] room phase marker write failed', { code: info.code, retryable: info.retryable, roomId: target.roomId, roundNum: expectedRoundNum });
-      if (!info.retryable) {
-        voteSealPermanentFailures.add(key);
-        GD.bus.emit('netwarn', `Firestore 拒絕封存狀態更新（${info.code}），已停止自動重試；票向仍未公開，請檢查授權與 Rules。`);
-      } else GD.bus.emit('netwarn', `封存狀態暫時無法同步（${info.code}）；系統將採退避重試，票向仍未公開。`);
-    }).finally(() => {
-      voteSealInFlight.delete(key);
-      const latest = room || bgRoom, latestRound = latest && latest.rounds && latest.rounds[latest.currentRoundIdx];
-      if (latest && latest.gameId === expectedGameId && latest.status === 'voting' && latestRound &&
-          Number(latestRound.roundNum) === expectedRoundNum && Number(latest.voteSealRound) !== expectedRoundNum &&
-          !voteSealPermanentFailures.has(key)) {
-        const attempts = (voteSealAttempts.get(key) || 0) + 1;
-        voteSealAttempts.set(key, attempts);
-        if (attempts <= 6) {
-          const delay = FirestoreRetry ? FirestoreRetry.retryDelay(attempts) : Math.min(30000, 1000 * Math.pow(2, attempts - 1));
-          setTimeout(() => sealRoundVotes(latest, ids), delay);
-        } else GD.bus.emit('netwarn', '封存狀態同步已達重試上限；請房主確認連線後手動重新整理。');
-      }
-    });
+    Promise.resolve(GD.RoomSecurity.ensureTrustedSeals(target))
+      .catch(error => console.warn('[vote-seal] trusted round seal deferred', error && (error.code || error.message) || 'unknown'))
+      .finally(() => voteSealInFlight.delete(key));
   }
 
   function maybeFinalizeRoundVotes(target, receipts) {
@@ -767,7 +742,7 @@
         !GD.RoomSecurity || !GD.RoomSecurity.hasAuthority(target) ||
         target.status !== 'voting') return;
     const rd = target.rounds && target.rounds[target.currentRoundIdx];
-    if (!rd || !rd.voteResults || Number(target.voteSealRound) !== Number(rd.roundNum)) return;
+    if (!rd || !rd.voteResults || !GD.RoomSecurity.isBeastSealed(target, rd.roundNum)) return;
     const expectedGameId = String(target.gameId || '');
     const expectedRoundNum = Number(rd.roundNum);
     const key = [target.roomId, expectedGameId, expectedRoundNum].join('|');
@@ -781,7 +756,6 @@
               Number(draft.currentRoundIdx) !== Number(target.currentRoundIdx)) return false;
           const current = draft.rounds && draft.rounds[draft.currentRoundIdx];
           if (!current || Number(current.roundNum) !== expectedRoundNum || !current.voteResults ||
-              Number(draft.voteSealRound) !== expectedRoundNum ||
               !GD.RoomSecurity.isBeastSealed(draft, expectedRoundNum)) return false;
           return Engine.advance(draft);
         }, undefined, { throwOnFinalError: true });

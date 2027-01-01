@@ -360,14 +360,8 @@ async function main() {
     const nonHostDb = env.authenticatedContext(nonHostUid).firestore();
     const otherActiveDb = env.authenticatedContext(otherActiveUid).firestore();
 
-    // Seal intent alone is harmless: without all eight immutable markers it
-    // cannot create the trusted seal or reveal another player's private ballot.
-    const roomBeforeIntent = (await getDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId))).data();
-    await assertSucceeds(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
-      voteSealRound: 1,
-      rev: Number(roomBeforeIntent.rev || 0) + 1,
-      updatedAt: Date.now()
-    }));
+    // Without all eight immutable markers, even an active seat cannot create
+    // the trusted roundSeal or reveal another player's private ballot.
     await assertFails(setDoc(doc(
       nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
     ), {
@@ -410,7 +404,7 @@ async function main() {
       roomId, gameId, roundNum: 1, sealedBy: nonHostUid,
       sealedAt: serverTimestamp(), schema: 1
     }));
-    const roundTwoPatch = { status: 'playing', currentRoundIdx: 1, voteSealRound: 1 };
+    const roundTwoPatch = { status: 'playing', currentRoundIdx: 1, voteSealRound: 0 };
     // An unbound UID must be denied while the room is still voting; checking
     // after a legitimate transition would only test an idempotent no-op update.
     await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), roundTwoPatch));
@@ -419,7 +413,7 @@ async function main() {
       const snapshot = await transaction.get(ref);
       const current = snapshot.data() || {};
       if (current.status !== 'voting' || current.gameId !== gameId ||
-          Number(current.currentRoundIdx) !== 0 || Number(current.voteSealRound) !== 1) return false;
+          Number(current.currentRoundIdx) !== 0) return false;
       transaction.update(ref, roundTwoPatch);
       return true;
     });
