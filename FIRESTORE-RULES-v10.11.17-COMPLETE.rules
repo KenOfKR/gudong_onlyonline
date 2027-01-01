@@ -647,10 +647,6 @@ service cloud.firestore {
         let permit = rawPermit is map ? rawPermit : {};
         let ids = permit.get('playerIds', []);
         let activeIds = authority.get('activePlayerIds', []);
-        // activeUids is a denormalized convenience index. Host succession
-        // atomically changes hostUid/hostPlayerId while activeBindings remains
-        // the canonical seat-to-UID authority; a stale index must not reject
-        // the correctly bound successor.
         let bindings = authority.get('activeBindings', {});
         let activeSet = activeIds is list ? activeIds.toSet() : [];
         let idSet = ids is list ? ids.toSet() : [];
@@ -679,10 +675,6 @@ service cloud.firestore {
           && activeIds is list
           && activeIds.size() == 8
           && activeSet.size() == 8
-          && activeUids is list
-          && activeUids.size() == 8
-          && activeUids.toSet().size() == 8
-          && activeUids.hasAny([request.auth.uid])
           && ids is list
           && ids.size() == 8
           && idSet.size() == 8
