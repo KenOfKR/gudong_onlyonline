@@ -579,6 +579,28 @@ service cloud.firestore {
           && roomServerFieldsUnchanged()
           && exists(sealRef);
       }
+      // Compare only identity and seat-authority fields. Recursive equality
+      // over three eight-row maps expands beyond the Rules expression budget.
+      function lobbySeatMatches(lobby, ids, seatIndex) {
+        let seat = lobby[seatIndex];
+        return seat is map
+          && seat.get('id', '') == ids[seatIndex]
+          && seat.get('isBot', true) == false
+          && seat.get('seatStatus', '') == 'active'
+          && seat.get('seatIndex', -1) == seatIndex;
+      }
+      function lobbyRosterMatches(lobby, ids) {
+        return lobby is list && lobby.size() == 8
+          && lobbySeatMatches(lobby, ids, 0)
+          && lobbySeatMatches(lobby, ids, 1)
+          && lobbySeatMatches(lobby, ids, 2)
+          && lobbySeatMatches(lobby, ids, 3)
+          && lobbySeatMatches(lobby, ids, 4)
+          && lobbySeatMatches(lobby, ids, 5)
+          && lobbySeatMatches(lobby, ids, 6)
+          && lobbySeatMatches(lobby, ids, 7);
+      }
+
       function hasValidWorkerStartPermit() {
         let authority = get(securityPath(roomId)).data;
         let permit = authority.get('startPermit', {});
@@ -631,10 +653,11 @@ service cloud.firestore {
           // This replaces the overly broad whole-document roomRev equality.
           && resource.data.get('playerIds', []) == ids
           && resource.data.get('playerAuth', []) == permit.get('playerAuth', [])
-          && resource.data.get('lobbyPlayers', []) == permit.get('lobbyPlayers', [])
+          && lobbyRosterMatches(resource.data.get('lobbyPlayers', []), ids)
+          && lobbyRosterMatches(permit.get('lobbyPlayers', []), ids)
           && request.resource.data.get('playerIds', []) == ids
           && request.resource.data.get('playerAuth', []) == permit.get('playerAuth', [])
-          && request.resource.data.get('lobbyPlayers', []) == permit.get('lobbyPlayers', [])
+          && lobbyRosterMatches(request.resource.data.get('lobbyPlayers', []), ids)
           && request.resource.data.get('rev', 0) == resource.data.get('rev', 0) + 1;
       }
 
