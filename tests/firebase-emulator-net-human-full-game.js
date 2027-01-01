@@ -234,6 +234,7 @@ async function main() {
         pendingSeats: 0,
         activePlayerIds: playerIds,
         activeBindings: bindings,
+        activeUids: identities.map(item => item.uid),
         startPermit: permit
       });
       for (const identity of identities) {
