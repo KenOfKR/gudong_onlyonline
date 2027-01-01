@@ -1823,7 +1823,8 @@
     },
 
     actOnRoom(targetRoom, fn, targetMode = mode, options = {}) {
-      const p = chain.then(() => run(fn, targetRoom, targetMode, !!(options && options.throwOnFinalError)));
+      const p = chain.then(() => run(fn, targetRoom, targetMode,
+        !!(options && options.throwOnFinalError), options || {}));
       chain = p.catch(() => {});
       return p;
     },
