@@ -138,11 +138,13 @@ async function measure(page,selectors){
       const el=document.querySelector(selector);
       if(!el){out[selector]=null;continue;}
       const r=el.getBoundingClientRect(),cs=getComputedStyle(el);
-      out[selector]={visible:cs.display!=='none'&&r.width>0&&r.height>0,x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height),objectFit:cs.objectFit||'',backgroundSize:cs.backgroundSize||''};
+      // Compare document-space geometry, not viewport-relative coordinates:
+      // Chromium may adjust scroll anchoring by subpixels after style injection.
+      out[selector]={visible:cs.display!=='none'&&r.width>0&&r.height>0,x:round(r.x+window.scrollX),y:round(r.y+window.scrollY),width:round(r.width),height:round(r.height),objectFit:cs.objectFit||'',backgroundSize:cs.backgroundSize||''};
     }
     const cols=document.querySelector('#board > .cols');
     if(cols){const s=getComputedStyle(cols);out.__grid={columns:s.gridTemplateColumns,rows:s.gridTemplateRows,gap:s.gap};}
-    out.__panels=Array.from(document.querySelectorAll('#board .cols .panel')).map(el=>{const r=el.getBoundingClientRect();return {x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)}});
+    out.__panels=Array.from(document.querySelectorAll('#board .cols .panel')).map(el=>{const r=el.getBoundingClientRect();return {x:round(r.x+window.scrollX),y:round(r.y+window.scrollY),width:round(r.width),height:round(r.height)}});
     const photo=document.querySelector('#intel img');out.__photo=photo?{complete:photo.complete,naturalWidth:photo.naturalWidth,naturalHeight:photo.naturalHeight,objectFit:getComputedStyle(photo).objectFit}:null;
     out.__homePanelColors=Array.from(document.querySelectorAll('#home .panel')).map(el=>getComputedStyle(el).backgroundColor);
     out.__homePanelRects=Array.from(document.querySelectorAll('#home .panel')).map(el=>{const r=el.getBoundingClientRect();return {x:round(r.x),y:round(r.y),width:round(r.width),height:round(r.height)}});
