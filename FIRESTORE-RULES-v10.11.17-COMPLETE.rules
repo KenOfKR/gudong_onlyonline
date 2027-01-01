@@ -794,7 +794,7 @@ service cloud.firestore {
         // before its transaction creates it. Existing markers retain the
         // lightweight current-game/current-round read contract.
         allow get: if request.auth != null && (
-          (resource == null && isBoundRoomPlayer(roomId, playerDocId))
+          (resource == null && isBoundRoomUser(roomId))
           || (resource != null && resource.data != null
             && resource.data.gameId == roomData(roomId).gameId
             && resource.data.roundNum == roomData(roomId).currentRoundIdx + 1)
@@ -863,7 +863,9 @@ service cloud.firestore {
         // A bound player may check their own receipt path before submitting;
         // Firestore must return a normal non-existent snapshot, not evaluate
         // resource.data on a missing document.
-        allow get: if isBoundRoomPlayer(roomId, playerDocId);
+        allow get: if isBoundRoomUser(roomId)
+          && (resource == null
+            || (resource.data != null && resource.data.authUid == request.auth.uid));
         allow get: if isActiveRoundReceiptReader() && hasTrustedSeal();
         allow list: if isActiveRoundReceiptReader() && hasTrustedSeal();
         allow create: if validRoundSubmission()
