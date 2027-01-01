@@ -96,7 +96,7 @@ assert.equal((updateRule.match(/allow update:/g) || []).length, 1,
   'room lifecycle updates must use one short-circuit dispatch to stay within the Rules expression budget');
 assert.match(updateRule, /isVotingLifecycleUpdate\(\)\s*\?\s*\(/,
   'voting lifecycle updates must short-circuit directly to sealed-round authorization');
-assert.match(updateRule, /isStartingGameplay\(\)\s*\)\s*\?\s*hasValidWorkerStartPermit\(\)/,
+assert.match(updateRule, /\(isLeavingWaitingLobby\(\)\s*\|\|\s*isStartingGameplay\(\)\)\s*\?\s*hasValidWorkerStartPermit\(\)/,
   'only leaving-lobby or new-game transitions may evaluate the Worker permit'); 
 assert.match(updateRule, /hasValidWorkerStartPermit\(\)/,
   'v9 and other non-legacy transitions must retain the Worker permit gate');
