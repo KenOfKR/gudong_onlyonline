@@ -407,7 +407,9 @@ async function main() {
     await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), roundTwoPatch));
     console.log('Firestore Rules automatic R1 -> R2 advance (host offline; concurrent players exactly once; attacker denied): PASS');
 
-    await assertFails(getDoc(doc(
+    // Once the immutable seal exists, all currently bound players may read
+    // the revealed ballots; before the seal, only each owner may read their own.
+    await assertSucceeds(getDoc(doc(
       guestDb,
       'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey,
       'players', hostPlayerId
