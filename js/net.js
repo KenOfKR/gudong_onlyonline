@@ -2483,6 +2483,7 @@
       const maxOuterAttempts = Math.max(1, Math.min(2, Number(options && options.maxOuterAttempts) || 2));
       const transactionMaxAttempts = Math.max(1, Math.min(3, Number(options && options.transactionMaxAttempts) || 3));
       for (let attempt = 0; attempt < maxOuterAttempts; attempt++) {
+        if (lifecycleToken !== roomLifecycleToken) return false;
         try {
           const result = await db.runTransaction(async tx => {
             const snap = await tx.get(ref);
