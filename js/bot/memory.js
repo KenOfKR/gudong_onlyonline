@@ -30,6 +30,7 @@
   const loadedRoles = new Set();
   const pendingArchives = new Map();
   const cloudSyncRetryState = new Map();
+  const remoteLoadFailureState = new Map();
   let remoteLoadPromise = null;
 
   function ensureCache() {
@@ -325,13 +326,18 @@
     if (loadedRoles.has(role)) return;
     const api = GD.Net && GD.Net.memoryAPI ? GD.Net.memoryAPI() : null;
     if (!api) return;
+    const loadFailure = remoteLoadFailureState.get(cacheNamespace);
+    if (loadFailure && (loadFailure.terminal || Date.now() < loadFailure.nextAt)) {
+      loadedRoles.add(role);
+      return;
+    }
     loadedRoles.add(role);
     if (!remoteLoadPromise) {
       const namespace = cacheNamespace;
       const targetCache = cache;
       remoteLoadPromise = (async () => {
-        await syncPending(api);
-        if (cacheNamespace !== namespace) return false;
+        const syncReady = await syncPending(api);
+        if (!syncReady || cacheNamespace !== namespace) return false;
         const remote = await api.readCards('', MAX_REMOTE_CARDS);
         if (cacheNamespace !== namespace) return false;
         if (Array.isArray(remote) && remote.length) {
@@ -340,10 +346,28 @@
           targetCache.cards = [...byId.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, MAX_LOCAL_CARDS);
           writeLocal(targetCache, namespace);
         }
+        remoteLoadFailureState.delete(namespace);
         return true;
       })().catch(error => {
-        if (cacheNamespace === namespace) { remoteLoadPromise = null; loadedRoles.clear(); }
-        console.warn('[memory] remote memory unavailable; using local cache', error && error.code || error && error.message || 'unknown');
+        const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: 'unknown', retryable: false };
+        if (cacheNamespace === namespace) {
+          const previous = remoteLoadFailureState.get(namespace) || { attempts: 0, nextAt: 0, terminal: false };
+          if (!info.retryable) {
+            previous.terminal = true;
+            previous.nextAt = 0;
+            loadedRoles.add(role);
+          } else {
+            previous.attempts += 1;
+            previous.terminal = previous.attempts >= 3;
+            previous.nextAt = previous.terminal ? 0 : Date.now() +
+              (FirestoreRetry ? FirestoreRetry.retryDelay(previous.attempts, 1000, 30000) : 1000);
+            if (!previous.terminal) loadedRoles.delete(role);
+            else loadedRoles.add(role);
+          }
+          remoteLoadFailureState.set(namespace, previous);
+          remoteLoadPromise = null;
+        }
+        console.warn('[memory] remote memory unavailable; local cache retained; retry policy', info.code, info.retryable);
         return false;
       });
     }
