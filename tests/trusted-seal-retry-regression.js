@@ -19,7 +19,7 @@ const retry = require('../js/core/firestore-retry');
   assert.strictEqual(calls, 3);
   assert.deepStrictEqual(delays, [1, 2]);
 
-  for (const code of ['permission-denied', 'resource-exhausted']) {
+  for (const code of ['permission-denied', 'resource-exhausted', 'quota-exceeded']) {
     let attempts = 0;
     await assert.rejects(retry.runWithRetry(async () => {
       attempts++;
@@ -578,11 +578,11 @@ console.log('trusted seal retry/cache/diagnostic + 8-seat settlement simulation 
     const scheduled = timers.timers.get(first);
     await timers.fire(first);
     assert.strictEqual(inFlight.size, 0, code + ': automatic push lock must release');
-    if (code === 'permission-denied') {
+    if (code === 'permission-denied' || code === 'resource-exhausted') {
       assert.strictEqual(calls, 1);
       assert(permanent.has('SIM-ROOM|SIM-GAME|1'));
       run(target);
-      assert.strictEqual(timers.timers.size, 0, 'permanent failure latch blocks subsequent room-snapshot retries');
+      assert.strictEqual(timers.timers.size, 0, 'permission/quota latch blocks subsequent room-snapshot retries');
     } else {
       assert.strictEqual(calls, 1);
       assert.strictEqual(permanent.has('SIM-ROOM|SIM-GAME|1'), false);
@@ -592,6 +592,7 @@ console.log('trusted seal retry/cache/diagnostic + 8-seat settlement simulation 
     assert(scheduled.delay === 0, 'seat one starts first in the ordered takeover slots');
   }
   await verifyAutoAdvance('permission-denied');
+  await verifyAutoAdvance('resource-exhausted');
   await verifyAutoAdvance('unavailable');
 
   assert(net.includes('roomSubscriptionRetryTimers') &&
