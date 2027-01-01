@@ -692,10 +692,11 @@
         lastError = new Error('Worker 已回覆啟用，但可信 Root 尚未反映本人座位；正在重新確認。');
       } catch (error) {
         lastError = error;
-        // Do not retry permanent identity/schema mismatches as if they were
-        // propagation delay. Network/unavailable errors may be transient.
-        const code = String(error && error.code || '');
-        if (/permission-denied|unauthenticated|invalid-argument|not-found/i.test(code)) throw error;
+        // Stop immediately for every non-transient Firestore failure, including
+        // permission-denied and quota/resource-exhausted. Only the shared strict
+        // transient allowlist may consume another server read.
+        const info = FirestoreRetry ? FirestoreRetry.classify(error) : { retryable: false };
+        if (!info.retryable) throw error;
       }
     }
     throw new Error('座位啟用後仍無法從 Firebase 伺服器確認本人授權；為避免錯誤進入觀戰模式，請保留目前房間狀態並稍後重試。' +
@@ -881,7 +882,7 @@
         const code = FirestoreRetry && FirestoreRetry.errorCode
           ? FirestoreRetry.errorCode(error)
           : String(error && (error.code || error.message) || '').toLowerCase();
-        if (!['failed-precondition', 'already-exists', 'aborted'].includes(code)) throw error;
+        if (!['already-exists', 'aborted'].includes(code)) throw error;
 
         // A second tab may have won the create-only race. Read back the one
         // immutable target; if it is the same seal, treat the operation as success.
