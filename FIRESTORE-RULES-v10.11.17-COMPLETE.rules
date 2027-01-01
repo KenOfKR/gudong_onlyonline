@@ -691,7 +691,9 @@ service cloud.firestore {
             && !exists(roundSealPath(roomId, roundKey))
             && request.resource.data.schema == 1;
         }
-        allow get: if isRoomCoordinator(roomId) || isBoundRoomPlayer(roomId, playerDocId);
+        // Commitment markers reveal submission presence only, never ballot direction.
+        // Any currently bound seat may read them so a non-host can seal a complete round.
+        allow get: if isBoundRoomUser(roomId);
         allow list: if isBoundRoomUser(roomId)
           && resource.data.gameId == roomData(roomId).gameId
           && resource.data.roundNum == roomData(roomId).currentRoundIdx + 1;
