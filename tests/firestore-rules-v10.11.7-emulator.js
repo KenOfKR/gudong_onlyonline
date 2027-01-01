@@ -812,8 +812,9 @@ async function main() {
       status: 'playing', gameId: startGameId, rev: 1
     }));
 
-    // Only the trusted host can use a Worker-issued permit bound to this exact
-    // eight-human physical roster, Room revision, and short expiry.
+    // Only the trusted host can use a fresh Worker-issued permit bound to
+    // this exact eight-human physical roster and short expiry. Unrelated Room
+    // revision drift does not invalidate an unchanged roster permit.
     await env.withSecurityRulesDisabled(async context => {
       const adminDb = context.firestore();
       const playerAuth = allPlayers.map(player => ({ id: player.playerId, uid: player.uid }));
