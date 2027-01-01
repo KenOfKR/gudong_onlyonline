@@ -790,9 +790,15 @@ service cloud.firestore {
         // Markers expose submission presence only, never ballot direction. Keep
         // the point-read rule lightweight: round-seal validation already reads
         // all eight immutable markers and must stay within Rules access-call limits.
-        allow get: if request.auth != null
-          && resource.data.gameId == roomData(roomId).gameId
-          && resource.data.roundNum == roomData(roomId).currentRoundIdx + 1;
+        // A bound player must be able to check their own missing marker
+        // before its transaction creates it. Existing markers retain the
+        // lightweight current-game/current-round read contract.
+        allow get: if request.auth != null && (
+          (resource == null && isBoundRoomPlayer(roomId, playerDocId))
+          || (resource != null && resource.data != null
+            && resource.data.gameId == roomData(roomId).gameId
+            && resource.data.roundNum == roomData(roomId).currentRoundIdx + 1)
+        );
         allow list: if isBoundRoomUser(roomId)
           && resource.data.gameId == roomData(roomId).gameId
           && resource.data.roundNum == roomData(roomId).currentRoundIdx + 1;
