@@ -49,8 +49,14 @@
     voteSubscriptionPermanentFailures.clear();
     voteSubscriptionRetryAttempts.clear();
     voteFinalizePermanentFailures.clear();
+    voteFinalizeAttempts.clear();
     personVoteFinalizePermanentFailures.clear();
+    personVoteFinalizeAttempts.clear();
+    voteSealPermanentFailures.clear();
+    voteSealAttempts.clear();
     personVoteSealPermanentFailures.clear();
+    personVoteSealAttempts.clear();
+    ownVoteMarkerRepairAttempts.clear();
     roomSubscriptionPermanentFailures.clear();
     roomSubscriptionRetryAttempts.clear();
   }
