@@ -8,7 +8,7 @@ const {
   assertSucceeds,
   assertFails
 } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, runTransaction, serverTimestamp, Timestamp } = require('firebase/firestore');
+const { doc, getDoc, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, Timestamp } = require('firebase/firestore');
 
 const projectId = 'demo-gudong-vote-rules';
 const rules = fs.readFileSync(
@@ -274,7 +274,10 @@ async function main() {
         hostId: hostPlayerId,
         playerIds: allPlayers.map(p => p.playerId),
         currentRoundIdx: 0,
-        status: 'voting'
+        status: 'voting',
+        // Legacy client projection is deliberately stale: it must not authorize
+        // a transition or compete with the immutable roundSeal authority.
+        voteSealRound: 1
       });
       await setDoc(doc(db, 'GudongRoomSecurity', roomDocId), {
         roomId,
@@ -366,8 +369,8 @@ async function main() {
     const nonHostDb = env.authenticatedContext(nonHostUid).firestore();
     const otherActiveDb = env.authenticatedContext(otherActiveUid).firestore();
 
-    // Without all eight immutable markers, even an active seat cannot create
-    // the trusted roundSeal or reveal another player's private ballot.
+    // A stale legacy voteSealRound projection is not a second authority:
+    // without all eight immutable markers it cannot authorize seal or advance.
     await assertFails(setDoc(doc(
       nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
     ), {
@@ -381,6 +384,27 @@ async function main() {
       nonHostDb, 'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey,
       'players', hostPlayerId
     )));
+    // Seal identity is scoped to this exact room + game + next round.
+    // A valid active UID cannot transplant the seal to another room/game/round.
+    await assertFails(setDoc(doc(
+      nonHostDb, 'GudongRoomSecurity', 'v9_room_9999', 'roundSeals', roundKey
+    ), {
+      roomId, gameId, roundNum: 1, sealedBy: nonHostUid,
+      sealedAt: serverTimestamp(), schema: 1
+    }));
+    await assertFails(setDoc(doc(
+      nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', gameId + '_other_r1'
+    ), {
+      roomId, gameId: gameId + '_other', roundNum: 1, sealedBy: nonHostUid,
+      sealedAt: serverTimestamp(), schema: 1
+    }));
+    await assertFails(setDoc(doc(
+      nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', gameId + '_r2'
+    ), {
+      roomId, gameId, roundNum: 2, sealedBy: nonHostUid,
+      sealedAt: serverTimestamp(), schema: 1
+    }));
+
     // Full eight-player flow: all private receipts and commitment markers
     // exist before any active player may publish the seal-ready round number.
     for (const player of allPlayers) {
@@ -407,12 +431,17 @@ async function main() {
       }));
     }
 
-    await assertSucceeds(setDoc(doc(
+    const trustedSealRef = doc(
       nonHostDb, 'GudongRoomSecurity', roomDocId, 'roundSeals', roundKey
-    ), {
+    );
+    await assertSucceeds(setDoc(trustedSealRef, {
       roomId, gameId, roundNum: 1, sealedBy: nonHostUid,
       sealedAt: serverTimestamp(), schema: 1
     }));
+    // Seal is write-once: the authorized active UID that created it still
+    // cannot mutate or remove the trusted proof.
+    await assertFails(updateDoc(trustedSealRef, { roundNum: 2 }));
+    await assertFails(deleteDoc(trustedSealRef));
     // No Room voteSealRound field is written or consulted; the immutable
     // eight-marker-backed roundSeal is the only round-advance proof.
     const roundTwoPatch = { status: 'playing', currentRoundIdx: 1 };
@@ -438,11 +467,22 @@ async function main() {
     console.log('[rules-emulator] sealed round advance passed');
     const advanced = (await getDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId))).data();
     assert.equal(advanced.status, 'playing');
-    assert.equal(Object.prototype.hasOwnProperty.call(advanced, 'voteSealRound'), false,
-      'round advance must not depend on or persist Room.voteSealRound');
+    assert.equal(Number(advanced.voteSealRound), 1,
+      'a stale legacy voteSealRound projection is ignored, not promoted to a second authority');
     assert.equal(Number(advanced.currentRoundIdx), 1,
       'the losing transaction must re-read the committed state and not advance twice');
     console.log('Firestore Rules automatic R1 -> R2 advance (host offline; concurrent players exactly once; attacker denied): PASS');
+
+    // Re-enter a voting-shaped R2 fixture without creating its R2 seal. The
+    // old R1 seal must not be replayable to advance R2.
+    await env.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'GudongOnlineGame', roomDocId), {
+        status: 'voting', currentRoundIdx: 1
+      });
+    });
+    await assertFails(updateDoc(doc(nonHostDb, 'GudongOnlineGame', roomDocId), {
+      status: 'playing', currentRoundIdx: 2
+    }), 'the prior R1 seal must not authorize an R2 transition');
 
     // Once the immutable seal exists, all currently bound players may read
     // the revealed ballots; before the seal, only each owner may read their own.
