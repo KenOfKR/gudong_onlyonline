@@ -100,6 +100,9 @@ service cloud.firestore {
     // the eight Worker-owned active Root bindings and that the bound seat remains
     // in the public roster. Avoid re-reading the UID + Seat documents eight times
     // alongside the eight immutable ballot markers (Rules expression budget).
+    // Round settlement needs only the caller's Worker-owned active Root
+    // binding and its continued presence in the public roster. This avoids
+    // repeating UID/Seat document checks alongside all eight ballot markers.
     function isActiveRoundPlayer(room, authority) {
       let people = authority.get('activePlayerIds', []);
       let bindings = authority.get('activeBindings', {});
@@ -109,28 +112,16 @@ service cloud.firestore {
         && people is list && people.size() == 8
         && bindings is map && bindings.keys().size() == 8
         && roomPeople is list
-        && roomPeople.hasAny([people[0]]) && bindings.get(people[0], '') == uid
-        || (request.auth != null && people is list && people.size() == 8
-          && bindings is map && bindings.keys().size() == 8 && roomPeople is list
-          && roomPeople.hasAny([people[1]]) && bindings.get(people[1], '') == uid)
-        || (request.auth != null && people is list && people.size() == 8
-          && bindings is map && bindings.keys().size() == 8 && roomPeople is list
-          && roomPeople.hasAny([people[2]]) && bindings.get(people[2], '') == uid)
-        || (request.auth != null && people is list && people.size() == 8
-          && bindings is map && bindings.keys().size() == 8 && roomPeople is list
-          && roomPeople.hasAny([people[3]]) && bindings.get(people[3], '') == uid)
-        || (request.auth != null && people is list && people.size() == 8
-          && bindings is map && bindings.keys().size() == 8 && roomPeople is list
-          && roomPeople.hasAny([people[4]]) && bindings.get(people[4], '') == uid)
-        || (request.auth != null && people is list && people.size() == 8
-          && bindings is map && bindings.keys().size() == 8 && roomPeople is list
-          && roomPeople.hasAny([people[5]]) && bindings.get(people[5], '') == uid)
-        || (request.auth != null && people is list && people.size() == 8
-          && bindings is map && bindings.keys().size() == 8 && roomPeople is list
-          && roomPeople.hasAny([people[6]]) && bindings.get(people[6], '') == uid)
-        || (request.auth != null && people is list && people.size() == 8
-          && bindings is map && bindings.keys().size() == 8 && roomPeople is list
-          && roomPeople.hasAny([people[7]]) && bindings.get(people[7], '') == uid);
+        && (
+          (roomPeople.hasAny([people[0]]) && bindings.get(people[0], '') == uid)
+          || (roomPeople.hasAny([people[1]]) && bindings.get(people[1], '') == uid)
+          || (roomPeople.hasAny([people[2]]) && bindings.get(people[2], '') == uid)
+          || (roomPeople.hasAny([people[3]]) && bindings.get(people[3], '') == uid)
+          || (roomPeople.hasAny([people[4]]) && bindings.get(people[4], '') == uid)
+          || (roomPeople.hasAny([people[5]]) && bindings.get(people[5], '') == uid)
+          || (roomPeople.hasAny([people[6]]) && bindings.get(people[6], '') == uid)
+          || (roomPeople.hasAny([people[7]]) && bindings.get(people[7], '') == uid)
+        );
     }
 
     function roundSealPath(roomDocId, roundKey) {
