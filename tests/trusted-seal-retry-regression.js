@@ -350,6 +350,12 @@ assert(beastFinalize.includes('voteFinalizeInFlight.delete(key)') &&
   'failed settlement must always release the in-flight lock');
 
 
+const cancelRetries = body(net, '  function cancelPendingRetryTimers() {', '  async function drainPendingRoomActions() {');
+assert(cancelRetries.includes('voteSealPermanentFailures.clear()') &&
+  cancelRetries.includes('voteSealAttempts.clear()') &&
+  cancelRetries.includes('personVoteSealAttempts.clear()') &&
+  cancelRetries.includes('ownVoteMarkerRepairAttempts.clear()'),
+  'leaving a room must clear stale round latches and attempt counters');
 const readRetry = body(net, '  async function readWithRetry(', '  // A spectator is deliberately not a player identity.');
 assert(readRetry.includes('FirestoreRetry.runWithRetry') &&
   readRetry.includes('signal: controller && controller.signal'),
