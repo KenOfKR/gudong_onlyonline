@@ -1634,7 +1634,7 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
   if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到房間授權。');
   const room = decodeRoomDocument(roomSnap.data || {}), root = rootSnap.data || {};
   const generation = rootGeneration(root);
-  if (Number(root.schema) !== 2 || String(root.roomId || '') !== code || String(root.gameId || '') !== String(room.gameId || ''))
+  if (Number(root.schema) !== 2 || String(root.gameId || '') !== String(room.gameId || ''))
     throw new HttpError(409, '房間與可信授權版本不一致，拒絕移交。', false, 'HOST_AUTHORITY_MISMATCH');
   const target = (room.players || []).find(p => p && !p.isBot && String(p.id || '') === newHostPlayerId && String(p.seatStatus || 'active') === 'active');
   if (!target) throw new HttpError(403, '新房主不是目前有效的真人座位。');
@@ -1643,7 +1643,9 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
       String(targetSeat.data.roomId || '') !== code || String(targetSeat.data.playerId || '') !== newHostPlayerId)
     throw new HttpError(403, '新房主沒有有效的人類座位綁定。');
   const targetUid = String(targetSeat.data.authUid || '');
-  if (!targetUid || String(target.authUid || '') !== targetUid ||
+  const targetRoomUid = String(target.authUid || ((room.playerAuth || []).find(binding =>
+    binding && String(binding.id || '') === newHostPlayerId) || {}).uid || '');
+  if (!targetUid || targetRoomUid !== targetUid ||
       !Array.isArray(root.activePlayerIds) || !root.activePlayerIds.map(String).includes(newHostPlayerId) ||
       !root.activeBindings || String(root.activeBindings[newHostPlayerId] || '') !== targetUid ||
       !hasRoomPlayerId(room, newHostPlayerId) || !isHumanPlayer(room, newHostPlayerId, targetUid))
