@@ -868,8 +868,9 @@ async function main() {
       await setDoc(doc(adminDb, 'GudongOnlineGame', replayRoomDocId), {
         roomId: replayRoomId, gameId: '', mode: 'online', status: 'waiting',
         closed: false, rev: 0, hostId: startHost.playerId,
-        playerIds: startPlayerIds, playerAuth,
-        lobbyPlayers, _sealed: 'test'
+        playerIds: startPlayerIds,
+        playerAuth: allPlayers.map(player => ({ id: player.playerId, uid: player.uid })),
+        lobbyPlayers: allLobby, _sealed: 'test'
       });
       await setDoc(doc(adminDb, 'GudongRoomSecurity', replayRoomDocId), {
         roomId: replayRoomId, gameId: '', schema: 2, generation: startGeneration,
