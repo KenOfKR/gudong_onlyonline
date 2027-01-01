@@ -1634,7 +1634,7 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
   if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到房間授權。');
   const room = decodeRoomDocument(roomSnap.data || {}), root = rootSnap.data || {};
   const generation = rootGeneration(root);
-  if (Number(root.schema) !== 2 || String(root.roomId || '') !== code || String(root.gameId || '') !== String(room.gameId || ''))
+  if (Number(root.schema) !== 2 || String(root.gameId || '') !== String(room.gameId || ''))
     throw new HttpError(409, '房間與可信授權版本不一致，拒絕移交。', false, 'HOST_AUTHORITY_MISMATCH');
   const target = (room.players || []).find(p => p && !p.isBot && String(p.id || '') === newHostPlayerId && String(p.seatStatus || 'active') === 'active');
   if (!target) throw new HttpError(403, '新房主不是目前有效的真人座位。');
@@ -1643,7 +1643,8 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
       String(targetSeat.data.roomId || '') !== code || String(targetSeat.data.playerId || '') !== newHostPlayerId)
     throw new HttpError(403, '新房主沒有有效的人類座位綁定。');
   const targetUid = String(targetSeat.data.authUid || '');
-  if (!targetUid || String(target.authUid || '') !== targetUid ||
+  const publicUid = String(target.authUid || '');
+  if (!targetUid || (publicUid && publicUid !== targetUid) ||
       !Array.isArray(root.activePlayerIds) || !root.activePlayerIds.map(String).includes(newHostPlayerId) ||
       !root.activeBindings || String(root.activeBindings[newHostPlayerId] || '') !== targetUid ||
       !hasRoomPlayerId(room, newHostPlayerId) || !isHumanPlayer(room, newHostPlayerId, targetUid))
@@ -1665,7 +1666,7 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
     pendingFresh && String(pending.playerId) === newHostPlayerId && String(pending.authUid) === targetUid;
   const alreadyPublishedHandoff = currentHost && String(room.hostId || '') === newHostPlayerId;
   if (!staleTakeover && !requestedHandoff && !alreadyPublishedHandoff)
-    throw new HttpError(403, '只有目前可信房主核准的目標，或逾時後的有效座位持有人可以接任。', false, 'HOST_TAKEOVER_NOT_AUTHORIZED');
+    throw new HttpError(403, '只有目前房主或逾時後的有效座位持有人可以接任；一般移交必須先由房主核准。', false, 'HOST_TAKEOVER_NOT_AUTHORIZED');
   // Public Room and trusted Root change in one Firestore commit; stale claimants never publish first.
   const now = Date.now();
   room.hostId = newHostPlayerId; room.hostAuthUid = targetUid;
