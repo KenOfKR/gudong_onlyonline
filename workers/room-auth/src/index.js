@@ -2249,6 +2249,9 @@ async function authorizeRoomStart(env, token, uid, code) {
     roomId: String(code),
     hostUid: String(uid),
     hostPlayerId: String(root.hostPlayerId),
+    // Bind this start permit to the game currently stored in the Room. A
+    // later gameId transition makes this permit unusable for replay.
+    priorGameId: String(room.gameId || ''),
     playerIds: expected.playerIds,
     playerAuth: expected.playerAuth,
     lobbyPlayers: expected.lobbyPlayers,
