@@ -599,14 +599,6 @@ service cloud.firestore {
                 && activeIds is list && activeIds.size() == 8
                 && activeIds.toSet().size() == 8
                 && bindings is map
-                && bindings.get(activeIds[0], '') is string && bindings.get(activeIds[0], '').size() > 0
-                && bindings.get(activeIds[1], '') is string && bindings.get(activeIds[1], '').size() > 0
-                && bindings.get(activeIds[2], '') is string && bindings.get(activeIds[2], '').size() > 0
-                && bindings.get(activeIds[3], '') is string && bindings.get(activeIds[3], '').size() > 0
-                && bindings.get(activeIds[4], '') is string && bindings.get(activeIds[4], '').size() > 0
-                && bindings.get(activeIds[5], '') is string && bindings.get(activeIds[5], '').size() > 0
-                && bindings.get(activeIds[6], '') is string && bindings.get(activeIds[6], '').size() > 0
-                && bindings.get(activeIds[7], '') is string && bindings.get(activeIds[7], '').size() > 0
                 && callerBinding.get('schema', 0) == 2
                 && callerBinding.get('authUid', '') == request.auth.uid
                 && callerBinding.get('active', false) == true
