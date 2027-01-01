@@ -545,9 +545,12 @@ service cloud.firestore {
         let roundNum = resource.data.get('currentRoundIdx', 0) + 1;
         let sealKey = gameId + '_r' + string(roundNum);
         let sealRef = roundSealPath(roomId, sealKey);
-        let sealExists = exists(sealRef);
-        let seal = sealExists ? get(sealRef).data : {};
         let authority = get(securityPath(roomId)).data;
+        // The seal document is immutable and its create rule already validates
+        // roomId/gameId/roundNum, the eight distinct current Root UID bindings,
+        // and all eight immutable receipt-backed commitment markers. Its exact
+        // path is derived from this Room's gameId and next round, so exists()
+        // is the minimum sufficient proof here; do not re-read its payload.
         return request.auth != null
           && resource.data.get('status', '') == 'voting'
           && ((roundNum < 3 && request.resource.data.get('status', '') == 'playing')
@@ -560,12 +563,7 @@ service cloud.firestore {
           && authority.get('roomId', '') == resource.data.get('roomId', '')
           && authority.get('gameId', '') == gameId
           && isRootActiveRoundPlayer(authority)
-          && sealExists
-          && seal.get('roomId', '') == resource.data.get('roomId', '')
-          && seal.get('gameId', '') == gameId
-          && seal.get('roundNum', 0) == roundNum
-          && seal.get('sealedBy', '') is string
-          && seal.get('sealedBy', '').size() > 0;
+          && exists(sealRef);
       }
       function hasValidWorkerStartPermit() {
         let authority = get(securityPath(roomId)).data;
