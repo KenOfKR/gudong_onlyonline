@@ -890,9 +890,10 @@
         try {
           const latestSeal = await sealRef.get();
           if (latestSeal.exists) concurrentSeal = latestSeal.data() || {};
-        } catch (_) {
-          // Keep retrying the create conflict; the next attempt re-reads sealRef
-          // in its transaction and still cannot overwrite an existing document.
+        } catch (readError) {
+          // Do not hide a permission/quota failure from the read-back. The
+          // outer trusted-seal classifier must see it and stop immediately.
+          throw readError;
         }
         if (concurrentSeal) {
           if (matchesExpectedSeal(concurrentSeal)) return;
@@ -900,7 +901,7 @@
         }
 
         lastConflict = error;
-        if (attempt < 4) {
+        if (attempt < 2) {
           const delay = Math.min(800, 100 * Math.pow(2, attempt - 1));
           await new Promise(resolve => root.setTimeout(resolve, delay));
           continue;
