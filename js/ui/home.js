@@ -723,6 +723,19 @@
     // Every mode transition starts with the MUSE private projection masked.
     if (typeof UI.maskMuseTerminalPrivate === 'function') UI.maskMuseTerminalPrivate();
     document.body.classList.toggle('muse-mode', !!enabled);
+    // Fail closed independently of stylesheet loading/order. Only this mode transition
+    // reveals MUSE-only DOM; inline !important also defeats accidental author CSS overrides.
+    ['.muse-frame', '#museConsole', '#museTerminalTop'].forEach(selector => {
+      const node = document.querySelector(selector);
+      if (!node) return;
+      if (enabled) {
+        node.hidden = false;
+        node.style.removeProperty('display');
+      } else {
+        node.hidden = true;
+        node.style.setProperty('display', 'none', 'important');
+      }
+    });
     if (enabled) loadMuseSpeechModule();
     else setMuseLegacySpeechControlsBlocked(false);
     syncMusePlayerMode(!!enabled);
