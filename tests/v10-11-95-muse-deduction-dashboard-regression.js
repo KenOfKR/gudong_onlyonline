@@ -173,10 +173,8 @@ function removeMuseConsole(source) {
   // The shared retry helper is intentionally loaded before Net; its script
   // position is a runtime dependency, not human-facing markup.
   source = source.replace(/  <script src="js\/core\/firestore-retry\.js[^\"]*"><\/script>\n/, '');
-  // Removing nested MUSE containers can leave separator-only blank lines at either
-  // human boundary; normalize those boundaries without changing any visible markup.
-  source = source.replace(/\n{2,}(    <div class="cols">)/, '\n$1');
-  source = source.replace(/\n{2,}(    <div class="mtabs">)/, '\n$1');
+  // Removing the nested MUSE console leaves a whitespace-only separator before the human tabs.
+  source = source.replace(/\n(?:[ \t]*\n)+(    <div class="mtabs">)/, '\n$1');
   const humanIntel = '<section class="panel" id="intel"></section>';
   assert(source.includes(humanIntel), 'human Intel panel must remain in its original left-column position');
   return source.replace(humanIntel, humanIntel + '\n        ' + notebook)
