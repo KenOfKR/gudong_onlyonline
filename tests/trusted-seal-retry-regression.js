@@ -380,3 +380,207 @@ console.log('trusted seal retry/cache/diagnostic + 8-seat settlement simulation 
   console.error(error);
   process.exitCode = 1;
 });
+
+
+// Exercise the actual production write wrapper and settlement locks, not only
+// the shared retry classifier. Permission/quota must release the lock after one
+// Firestore call; transient failures may schedule only bounded backoff.
+(async function verifyActualFirestoreCallAndPendingRelease() {
+  const writeRetrySource = body(net, '  async function runFirestoreWriteWithRetry(', '  async function writeImmutableVoteDoc(');
+  const makeWriteRetry = controllers => new Function('FirestoreRetry', 'AbortController', 'firestoreRetryControllers',
+    'return (' + writeRetrySource + ');')(retry, AbortController, controllers);
+
+  for (const code of ['permission-denied', 'resource-exhausted']) {
+    const controllers = new Set();
+    const runWrite = makeWriteRetry(controllers);
+    let calls = 0;
+    await assert.rejects(runWrite(async () => {
+      calls++;
+      const error = new Error(code); error.code = code; throw error;
+    }));
+    assert.strictEqual(calls, 1, code + ': production Firestore write wrapper must call once');
+    assert.strictEqual(controllers.size, 0, code + ': retry controller must be released');
+  }
+
+  {
+    const controllers = new Set();
+    const runWrite = makeWriteRetry(controllers);
+    let calls = 0;
+    const result = await runWrite(async () => {
+      calls++;
+      if (calls === 1) { const error = new Error('temporary'); error.code = 'unavailable'; throw error; }
+      return 'written';
+    });
+    assert.strictEqual(result, 'written');
+    assert.strictEqual(calls, 2, 'transient production writes retry once within the configured cap');
+    assert.strictEqual(controllers.size, 0);
+  }
+
+  {
+    const controllers = new Set();
+    const runWrite = makeWriteRetry(controllers);
+    let calls = 0;
+    const pending = runWrite(async () => {
+      calls++;
+      const error = new Error('unavailable'); error.code = 'unavailable'; throw error;
+    });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    controllers.forEach(controller => controller.abort());
+    await assert.rejects(pending, error => error && error.name === 'AbortError');
+    assert.strictEqual(calls, 1, 'leaving the room cancels a pending retry before the next write');
+    assert.strictEqual(controllers.size, 0);
+  }
+
+  function fakeTimers() {
+    const timers = new Map();
+    let nextId = 0;
+    return {
+      timers,
+      setTimeout(fn, delay) { const id = ++nextId; timers.set(id, { fn, delay }); return id; },
+      clearTimeout(id) { timers.delete(id); },
+      async fire(id) {
+        const timer = timers.get(id);
+        assert(timer, 'expected timer ' + id);
+        timers.delete(id);
+        timer.fn();
+        await new Promise(resolve => setImmediate(resolve));
+        return timer;
+      }
+    };
+  }
+
+  async function verifyFinalizeFailure(phase, code) {
+    const timers = fakeTimers();
+    const target = {
+      roomId: 'SIM-ROOM', gameId: 'SIM-GAME',
+      status: phase === 'beast' ? 'voting' : 'person_voting',
+      currentRoundIdx: 0, personVoteSealGameId: 'SIM-GAME',
+      players: Array.from({ length: 8 }, (_, i) => ({ id: 'p' + (i + 1), isBot: false })),
+      rounds: [{ roundNum: 1, votes: {}, voteResults: null }],
+      personVotes: {}
+    };
+    const receipts = Object.fromEntries(target.players.map(player => [player.id, {
+      gameId: 'SIM-GAME', roundNum: 1, ballot: {}, targetId: 'p8'
+    }]));
+    const inFlight = new Set();
+    const permanent = new Set();
+    const attempts = new Map();
+    const retryTimers = new Map();
+    let calls = 0;
+    const deps = {
+      auth: { currentUser: { uid: 'uid-player' } },
+      room: target, bgRoom: null,
+      GD: {
+        RoomSecurity: {
+          hasAuthority: () => true, isBeastSealed: () => true,
+          isCoordinator: () => true, isPersonSealed: () => true
+        },
+        bus: { emit() {} }
+      },
+      Net: { actOnRoom() { calls++; const error = new Error(code); error.code = code; return Promise.reject(error); } },
+      FirestoreRetry: retry, clone: value => JSON.parse(JSON.stringify(value)),
+      Engine: { vote() { return true; }, personVote() { return true; } },
+      U: { byId() { return null; } },
+      roundVoteCache: new Map([['SIM-GAME_r1', receipts]]),
+      roundVoteKey: () => 'SIM-GAME_r1',
+      personVoteCache: new Map([['SIM-GAME', receipts]]),
+      voteFinalizeInFlight: inFlight,
+      voteFinalizePermanentFailures: permanent,
+      voteFinalizeAttempts: attempts,
+      voteFinalizeRetryTimers: retryTimers,
+      personVoteFinalizeInFlight: inFlight,
+      personVoteFinalizePermanentFailures: permanent,
+      personVoteFinalizeAttempts: attempts,
+      personVoteFinalizeRetryTimers: retryTimers,
+      room: target, bgRoom: null,
+      setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
+      console: { error() {}, warn() {} }
+    };
+    const source = phase === 'beast'
+      ? body(net, '  function maybeFinalizeRoundVotes(', '  function scheduleVoteSubscriptionRetry(')
+      : body(net, '  function maybeFinalizePersonVotes(', '  function syncPersonVoteSubscription(');
+    const run = new Function('deps', 'with (deps) { return (' + source + '); }')(deps);
+    run(target, receipts);
+    await new Promise(resolve => setImmediate(resolve));
+    const key = phase === 'beast' ? 'SIM-ROOM|SIM-GAME|1' : 'SIM-ROOM|SIM-GAME|person';
+    assert.strictEqual(calls, 1, phase + '/' + code + ': settlement must issue only one denied transaction');
+    assert.strictEqual(inFlight.size, 0, phase + '/' + code + ': pending/in-flight lock must always release');
+    if (code === 'unavailable') {
+      assert.strictEqual(permanent.has(key), false, phase + ': transient error is not permanently latched');
+      assert.strictEqual(retryTimers.size, 1, phase + ': transient error schedules one bounded retry');
+    } else {
+      assert.strictEqual(permanent.has(key), true, phase + ': permission/quota failure must latch');
+      assert.strictEqual(retryTimers.size, 0, phase + ': permission/quota must not leave a retry timer');
+      assert.strictEqual(timers.timers.size, 0, phase + ': no hidden loading timer remains');
+    }
+  }
+
+  for (const phase of ['beast', 'person']) {
+    await verifyFinalizeFailure(phase, 'permission-denied');
+    await verifyFinalizeFailure(phase, 'resource-exhausted');
+    await verifyFinalizeFailure(phase, 'unavailable');
+  }
+
+  // The actual automatic-advance function must release its lock and latch a
+  // permanent denial so later room snapshots cannot repeat the same write.
+  async function verifyAutoAdvance(code) {
+    const timers = fakeTimers();
+    const target = {
+      roomId: 'SIM-ROOM', gameId: 'SIM-GAME', status: 'voting', currentRoundIdx: 0,
+      players: Array.from({ length: 8 }, (_, i) => ({ id: 'p' + (i + 1), isBot: false, seatIndex: i })),
+      rounds: [{ roundNum: 1, voteResults: { settled: true } }]
+    };
+    const inFlight = new Set(), retryTimers = new Map(), attempts = new Map(), permanent = new Set();
+    let calls = 0;
+    const deps = {
+      auth: { currentUser: { uid: 'uid-player' } }, mode: 'online', room: target, bgRoom: null,
+      Net: { myId: 'p1', actOnRoom() { calls++; const error = new Error(code); error.code = code; return Promise.reject(error); } },
+      GD: { RoomSecurity: {
+        hasAuthority: () => true, isBeastSealed: () => true, hasBeastSeal: async () => true
+      }, bus: { emit() {} } },
+      Engine: { advance() { return true; } }, FirestoreRetry: retry,
+      automaticRoundAdvanceInFlight: inFlight, automaticRoundAdvanceTimers: retryTimers,
+      automaticRoundAdvanceAttempts: attempts, automaticRoundAdvancePermanentFailures: permanent,
+      setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout,
+      console: { warn() {} }
+    };
+    const source = body(net, '  function maybeAdvanceSettledRound(', '  function syncRoundVoteSubscription(');
+    const run = new Function('deps', 'with (deps) { return (' + source + '); }')(deps);
+    run(target);
+    const first = [...timers.timers.keys()][0];
+    const scheduled = timers.timers.get(first);
+    await timers.fire(first);
+    assert.strictEqual(inFlight.size, 0, code + ': automatic push lock must release');
+    if (code === 'permission-denied') {
+      assert.strictEqual(calls, 1);
+      assert(permanent.has('SIM-ROOM|SIM-GAME|1'));
+      run(target);
+      assert.strictEqual(timers.timers.size, 0, 'permanent failure latch blocks subsequent room-snapshot retries');
+    } else {
+      assert.strictEqual(calls, 1);
+      assert.strictEqual(permanent.has('SIM-ROOM|SIM-GAME|1'), false);
+      const retry = [...timers.timers.values()][0];
+      assert(retry && retry.delay >= 8 * 1200, 'transient auto-advance retry waits for the full eight-seat sweep');
+    }
+    assert(scheduled.delay === 0, 'seat one starts first in the ordered takeover slots');
+  }
+  await verifyAutoAdvance('permission-denied');
+  await verifyAutoAdvance('unavailable');
+
+  assert(net.includes('roomSubscriptionRetryTimers') &&
+    net.includes('roomSubscriptionPermanentFailures') &&
+    net.includes('roomSubscriptionRetryAttempts'),
+    'room listener must have bounded, cancellable transient retries and a terminal failure latch');
+  assert(security.includes('scheduleSecurityListenerRetry') &&
+    security.includes('listenerPermanentFailures') &&
+    security.includes('attempt > 3'),
+    'Root and Seal listeners must stop on permanent errors and cap transient reattachments');
+  assert(net.includes('personVoteSealRetryTimers') &&
+    body(net, '  function sealPersonVotes(', '  function maybeFinalizePersonVotes(').includes('if (!transientFailure'),
+    'person seal must only reschedule after an explicitly transient error');
+
+  console.log('production Firestore writes, finalizer lock release, manual recovery and auto-advance retry regression PASS');
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
