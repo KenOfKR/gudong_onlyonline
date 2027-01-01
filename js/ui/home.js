@@ -479,9 +479,16 @@
     const b = UI.byId('brainBadge');
     b.textContent = gem ? 'Gemini 雲端大腦' : 'Gemini 等待模式';
     b.className = 'stamp ' + (gem ? 'blue' : '');
-    UI.text('modeHint', Net.onlineAvailable()
+    const firebaseStatus = typeof Net.firebaseStatus === 'function'
+      ? Net.firebaseStatus() : { available: Net.onlineAvailable(), pending: false, error: '' };
+    const firebaseHint = firebaseStatus.available
       ? '單人推演請使用「古董局中局小幫手」；多人連線需 8 位真人，線上不使用電腦玩家。'
-      : '目前無法連線 Firebase，多人連線暫不可用；單人推演請使用「古董局中局小幫手」。');
+      : firebaseStatus.pending
+        ? '正在連線 Firebase 並完成匿名身分驗證，請稍候…'
+        : '目前無法連線 Firebase，多人連線暫不可用' +
+          (firebaseStatus.error ? '（' + firebaseStatus.error + '）' : '') +
+          '；單人推演請使用「古董局中局小幫手」。';
+    UI.text('modeHint', firebaseHint);
     UI.byId('btnOnline').disabled = false;
     UI.text('authHint', Net.user ? `已登入：${Net.user.name}` : '');
     UI.text('btnAuth', Net.user ? `${Net.user.name} ✓` : 'Google 登入');
@@ -509,6 +516,15 @@
       stopAllLobbyMedia();
       if (document.body.classList.contains('muse-mode') && typeof UI.maskMuseTerminalPrivate === 'function') {
         UI.maskMuseTerminalPrivate();
+      }
+      if (asMode === 'online' && typeof Net.firebaseStatus === 'function') {
+        const firebaseStatus = Net.firebaseStatus();
+        if (firebaseStatus.pending) UI.toast('正在完成 Firebase 身分驗證並連線房間，請稍候…', 'warn');
+        else if (!firebaseStatus.available) {
+          throw new Error('Firebase 尚未就緒' +
+            (firebaseStatus.error ? '（' + firebaseStatus.error + '）' : '') +
+            '；請重新整理後再試。');
+        }
       }
       const joined = await Net.join({ code: roomCode, name: n, asMode, fillBots, requireExistingRoom });
       joinSucceeded = true;
@@ -604,6 +620,13 @@
       </div>`).join('') : emptyMessage);
   }
   UI.on('lobby', renderLobby);
+  // Firebase initialization and anonymous Auth complete asynchronously after
+  // the first home render. Refresh both the availability hint and cloud lobby
+  // as soon as Auth becomes usable (or expose the exact initialization failure).
+  GD.bus.on('firebase-state', () => {
+    renderHints();
+    if (!UI.byId('home').hidden) void renderLobby();
+  });
   setInterval(() => { if (!UI.byId('home').hidden) renderLobby(); }, C.LOBBY_REFRESH_MS);
 
   /* ---------------- 登入 / 設定 ---------------- */

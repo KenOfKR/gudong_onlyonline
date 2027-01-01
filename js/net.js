@@ -9,6 +9,7 @@
   const FirestoreRetry = GD.FirestoreRetry || null;
 
   let db = null, auth = null, authApp = null, authReady = Promise.resolve(false), unsub = null;
+  let firebaseInitError = '', firebaseAuthError = '';
   let tabAuthAppId = '', tabAuthChannel = null;
   let room = null, bgRoom = null, mode = 'solo';
   let chain = Promise.resolve();
@@ -1766,7 +1767,12 @@
       }).finally(() => { Net._demotingToSpectator = false; });
       return true;
     },
-    onlineAvailable: () => !!db,
+    onlineAvailable: () => !!db && !!auth && !!auth.currentUser,
+    firebaseStatus: () => ({
+      available: !!db && !!auth && !!auth.currentUser,
+      pending: !firebaseInitError && !firebaseAuthError && (!db || !auth || !auth.currentUser),
+      error: firebaseInitError || firebaseAuthError
+    }),
     submitVote(ballot) { return submitVote(ballot); },
     submitPersonVote(targetId) { return submitPersonVote(targetId); },
     retryVoteSettlement(phase) { return retryVoteSettlement(phase); },
@@ -1823,7 +1829,13 @@
     user: null,
 
     init() {
-      if (typeof firebase === 'undefined') return Promise.resolve(false);
+      if (typeof firebase === 'undefined') {
+        firebaseInitError = 'Firebase SDK 未載入';
+        GD.bus.emit('firebase-state', { available: false, pending: false, error: firebaseInitError });
+        return Promise.resolve(false);
+      }
+      firebaseInitError = '';
+      firebaseAuthError = '';
       // A tab gets a named Firebase app and SESSION-only Auth store. sessionStorage
       // survives reloads in this tab; BroadcastChannel detects duplicated tabs
       // whose sessionStorage was copied by window.open/duplicate-tab.
@@ -1845,17 +1857,32 @@
           await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
         }
         auth.onAuthStateChanged(u => {
-          if (u && !u.isAnonymous) {
-            Net.user = { uid: u.uid, name: String(u.displayName || (u.email || '').split('@')[0] || '').slice(0, 10), email: u.email || '' };
-            GD.bus.emit('auth', Net.user);
-          } else if (!u) {
-            auth.signInAnonymously().catch(error => { console.error('[net] Anonymous Firebase sign-in failed', error); });
+          if (u) {
+            firebaseAuthError = '';
+            GD.bus.emit('firebase-state', { available: true, pending: false, anonymous: !!u.isAnonymous });
+            if (!u.isAnonymous) {
+              Net.user = { uid: u.uid, name: String(u.displayName || (u.email || '').split('@')[0] || '').slice(0, 10), email: u.email || '' };
+              GD.bus.emit('auth', Net.user);
+            }
+          } else {
+            GD.bus.emit('firebase-state', { available: false, pending: true, anonymous: true });
+            auth.signInAnonymously().catch(error => {
+              firebaseAuthError = String(error && (error.code || error.message) || error || '匿名登入失敗');
+              console.error('[net] Anonymous Firebase sign-in failed', error);
+              GD.bus.emit('firebase-state', { available: false, pending: false, error: firebaseAuthError });
+            });
           }
+        }, error => {
+          firebaseAuthError = String(error && (error.code || error.message) || error || 'Firebase Auth 狀態監聽失敗');
+          console.error('[net] Firebase Auth state listener failed', error);
+          GD.bus.emit('firebase-state', { available: false, pending: false, error: firebaseAuthError });
         });
         return true;
       })().catch(error => {
+        firebaseInitError = String(error && (error.code || error.message) || error || 'Firebase 初始化失敗');
         console.warn('[net] 分頁 Firebase 身分初始化失敗：', error);
         db = null; auth = null; authApp = null;
+        GD.bus.emit('firebase-state', { available: false, pending: false, error: firebaseInitError });
         return false;
       });
       return authReady;
