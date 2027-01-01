@@ -268,8 +268,7 @@ async function main() {
         hostId: hostPlayerId,
         playerIds: allPlayers.map(p => p.playerId),
         currentRoundIdx: 0,
-        status: 'voting',
-        voteSealRound: 0
+        status: 'voting'
       });
       await setDoc(doc(db, 'GudongRoomSecurity', roomDocId), {
         roomId,
@@ -405,7 +404,9 @@ async function main() {
       roomId, gameId, roundNum: 1, sealedBy: nonHostUid,
       sealedAt: serverTimestamp(), schema: 1
     }));
-    const roundTwoPatch = { status: 'playing', currentRoundIdx: 1, voteSealRound: 0 };
+    // No Room voteSealRound field is written or consulted; the immutable
+    // eight-marker-backed roundSeal is the only round-advance proof.
+    const roundTwoPatch = { status: 'playing', currentRoundIdx: 1 };
     // An unbound UID must be denied while the room is still voting; checking
     // after a legitimate transition would only test an idempotent no-op update.
     await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), roundTwoPatch));
