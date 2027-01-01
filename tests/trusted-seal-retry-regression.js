@@ -243,7 +243,12 @@ assert(board.includes("UI.on('retry-settlement'"), 'fallback button must be wire
       } },
       manualVoteSettlementInFlight: new Set(),
       voteSealPermanentFailures: new Set(), voteSealAttempts: new Map(), voteFinalizeAttempts: new Map(),
-      personVoteSealPermanentFailures: new Set(), personVoteSealAttempts: new Map(), personVoteFinalizeAttempts: new Map(),
+      voteFinalizePermanentFailures: new Set(), voteFinalizeRetryTimers: new Map(),
+      personVoteSealPermanentFailures: new Set(), personVoteSealAttempts: new Map(),
+      personVoteSealRetryTimers: new Map(), personVoteFinalizeAttempts: new Map(),
+      personVoteFinalizePermanentFailures: new Set(), personVoteFinalizeRetryTimers: new Map(),
+      voteSubscriptionPermanentFailures: new Set(), voteSubscriptionRetryAttempts: new Map(),
+      voteSubscriptionRetryTimers: new Map(),
       stopRoundVoteSubscription: () => { calls.stop++; },
       syncRoundVoteSubscription: roomArg => { calls.sync++; assert.strictEqual(roomArg, target); },
       console: { error() {} }
