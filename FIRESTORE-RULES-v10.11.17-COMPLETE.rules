@@ -558,13 +558,12 @@ service cloud.firestore {
         let sealKey = gameId + '_r' + string(roundNum);
         let sealRef = roundSealPath(roomId, sealKey);
         let authority = get(securityPath(roomId)).data;
-        // The immutable seal's create rule proves all eight current bindings
-        // and receipt-backed markers. This write only checks the next-round
-        // path and that its caller remains in the current Root active UID set.
+        let seal = exists(sealRef) ? get(sealRef).data : {};
+        let activeIds = authority.get('activePlayerIds', []);
+        let bindings = authority.get('activeBindings', {});
+        let activeUids = authority.get('activeUids', []);
         return request.auth != null
           && resource.data.get('status', '') == 'voting'
-          && ((roundNum < 3 && request.resource.data.get('status', '') == 'playing')
-            || (roundNum == 3 && request.resource.data.get('status', '') == 'person_voting'))
           && gameId is string && gameId.size() > 0
           && request.resource.data.get('gameId', '') == gameId
           && request.resource.data.get('currentRoundIdx', -1) == roundNum
@@ -578,9 +577,47 @@ service cloud.firestore {
           && authority.get('forcedClosed', false) != true
           && authority.get('schema', 0) == 2
           && authority.get('gameId', '') == gameId
-          && authority.get('activeUids', []) is list
-          && authority.get('activeUids', []).hasAny([request.auth.uid])
-          && exists(sealRef);
+          && activeUids is list
+          && activeUids.size() == 8
+          && activeUids.toSet().size() == 8
+          && activeUids.hasAny([request.auth.uid])
+          && exists(sealRef)
+          && seal.get('gameId', '') == gameId
+          && seal.get('roundNum', 0) == roundNum
+          && (
+            // R1 -> R2 is the only transition that receives the strict sealed
+            // exception: it is same-room/same-host, one revision, and cannot
+            // rewrite the roster or any server-owned lifecycle field.
+            roundNum == 1
+              ? (
+                request.resource.data.get('status', '') == 'playing'
+                && request.resource.data.get('roomId', '') == resource.data.get('roomId', '')
+                && authority.get('roomId', '') == resource.data.get('roomId', '')
+                && authority.get('hostPlayerId', '') == resource.data.get('hostId', '')
+                && activeIds is list && activeIds.size() == 8
+                && activeIds.toSet().size() == 8
+                && bindings is map
+                && bindings.get(activeIds[0], '') is string && bindings.get(activeIds[0], '').size() > 0
+                && bindings.get(activeIds[1], '') is string && bindings.get(activeIds[1], '').size() > 0
+                && bindings.get(activeIds[2], '') is string && bindings.get(activeIds[2], '').size() > 0
+                && bindings.get(activeIds[3], '') is string && bindings.get(activeIds[3], '').size() > 0
+                && bindings.get(activeIds[4], '') is string && bindings.get(activeIds[4], '').size() > 0
+                && bindings.get(activeIds[5], '') is string && bindings.get(activeIds[5], '').size() > 0
+                && bindings.get(activeIds[6], '') is string && bindings.get(activeIds[6], '').size() > 0
+                && bindings.get(activeIds[7], '') is string && bindings.get(activeIds[7], '').size() > 0
+                && resource.data.get('playerIds', []) is list
+                && resource.data.get('playerIds', []).size() == 8
+                && request.resource.data.get('playerIds', []) == resource.data.get('playerIds', [])
+                && request.resource.data.get('playerAuth', []) == resource.data.get('playerAuth', [])
+                && request.resource.data.get('lobbyPlayers', []) == resource.data.get('lobbyPlayers', [])
+                && request.resource.data.get('rev', -1) == resource.data.get('rev', 0) + 1
+                && roomServerFieldsUnchanged()
+              )
+              : (
+                ((roundNum < 3 && request.resource.data.get('status', '') == 'playing')
+                  || (roundNum == 3 && request.resource.data.get('status', '') == 'person_voting'))
+              )
+          );
       }
       // Compare only identity and seat-authority fields. Recursive equality
       // over three eight-row maps expands beyond the Rules expression budget.
