@@ -222,7 +222,7 @@
 
   // Commitment markers contain no vote direction or chip count. The host can
   // count submitted players, but cannot read anyone's ballot until the room
-  // document publishes voteSealRound after all human markers are present.
+  // immutable roundSeal documents publish the trusted sealed state after all human markers are present.
   function roundVoteCommitmentCollection(target, rd) {
     return db.doc(`${C.ROOM_COLLECTION}/${docId(target.roomId)}`)
       .collection('roundVoteCommitments').doc(roundVoteKey(target, rd)).collection('players');
@@ -665,7 +665,8 @@
     const expectedRoundNum = rd.roundNum;
 
     Net.actOnRoom(target, draft => {
-      if (draft.gameId !== expectedGameId || draft.status !== 'voting' || Number(draft.voteSealRound) !== Number(expectedRoundNum)) return false;
+      if (draft.gameId !== expectedGameId || draft.status !== 'voting' ||
+          !GD.RoomSecurity.isBeastSealed(draft, expectedRoundNum)) return false;
       const current = draft.rounds && draft.rounds[draft.currentRoundIdx];
       if (!current || Number(current.roundNum) !== Number(expectedRoundNum) || current.voteResults) return false;
       for (const player of draft.players || []) {
@@ -1190,7 +1191,8 @@
       return { ok: false, reason: '房主的 Firebase 身分與房間同步資料不一致。請房主重新進入房間後再投票。' };
     }
     const currentRound = active.rounds && active.rounds[active.currentRoundIdx];
-    let trustedRoundSealed = !!(currentRound && Number(active.voteSealRound) === Number(currentRound.roundNum));
+    let trustedRoundSealed = !!(currentRound && GD.RoomSecurity &&
+      GD.RoomSecurity.isBeastSealed(active, currentRound.roundNum));
     if (mode === 'online' && currentRound && GD.RoomSecurity && typeof GD.RoomSecurity.hasBeastSeal === 'function') {
       try { trustedRoundSealed = await GD.RoomSecurity.hasBeastSeal(active, currentRound.roundNum); }
       catch (_) { return { ok: false, reason: '目前無法確認可信封票狀態；請檢查連線後重試。你的籌碼配置已保留。' }; }
