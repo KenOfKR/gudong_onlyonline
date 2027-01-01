@@ -283,6 +283,7 @@
     }
     const targetCache = cache;
     const synced = new Set(targetCache.cloudSynced || []);
+    let complete = true;
     for (const match of (targetCache.matches || []).slice(0, MAX_LOCAL_MATCHES)) {
       if (!match || !match.gameId || synced.has(match.gameId)) continue;
       const prefix = safeId(match.gameId) + '_';
@@ -295,6 +296,7 @@
         targetCache.cloudSynced = [...synced].slice(-MAX_LOCAL_MATCHES * 2);
         writeLocal(targetCache, namespace);
       } catch (error) {
+        complete = false;
         const info = FirestoreRetry ? FirestoreRetry.classify(error) : { code: 'unknown', retryable: false };
         if (!info.retryable) {
           retryState.terminal = true;
@@ -312,7 +314,7 @@
       }
     }
     cloudSyncRetryState.set(namespace, retryState);
-    return true;
+    return complete;
   }
 
   async function retryPendingCloudSync() {
@@ -330,17 +332,26 @@
     const api = GD.Net && GD.Net.memoryAPI ? GD.Net.memoryAPI() : null;
     if (!api) return;
     const loadFailure = remoteLoadFailureState.get(cacheNamespace);
-    if (loadFailure && (loadFailure.terminal || Date.now() < loadFailure.nextAt)) {
-      loadedRoles.add(role);
-      return;
-    }
+    const syncFailure = cloudSyncRetryState.get(cacheNamespace);
+    if (loadFailure && loadFailure.terminal) { loadedRoles.add(role); return; }
+    if (loadFailure && Date.now() < loadFailure.nextAt) return;
+    if (syncFailure && syncFailure.terminal) { loadedRoles.add(role); return; }
+    if (syncFailure && Date.now() < syncFailure.nextAt) return;
     loadedRoles.add(role);
     if (!remoteLoadPromise) {
       const namespace = cacheNamespace;
       const targetCache = cache;
       remoteLoadPromise = (async () => {
         const syncReady = await syncPending(api);
-        if (!syncReady || cacheNamespace !== namespace) return false;
+        if (!syncReady) {
+          const state = cloudSyncRetryState.get(namespace);
+          if (cacheNamespace === namespace && state && !state.terminal) {
+            loadedRoles.delete(role);
+            remoteLoadPromise = null;
+          } else if (cacheNamespace === namespace) loadedRoles.add(role);
+          return false;
+        }
+        if (cacheNamespace !== namespace) return false;
         const remote = await api.readCards('', MAX_REMOTE_CARDS);
         if (cacheNamespace !== namespace) return false;
         if (Array.isArray(remote) && remote.length) {
