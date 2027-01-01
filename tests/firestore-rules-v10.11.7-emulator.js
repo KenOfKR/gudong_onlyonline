@@ -445,6 +445,24 @@ async function main() {
     // No Room voteSealRound field is written or consulted; the immutable
     // eight-marker-backed roundSeal is the only round-advance proof.
     const roundTwoPatch = { status: 'playing', currentRoundIdx: 1 };
+    // A seal in room A must not authorize the same game/round in room B.
+    const otherRoomDocId = 'v9_room_9999';
+    await env.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      await setDoc(doc(adminDb, 'GudongOnlineGame', otherRoomDocId), {
+        roomId: '9999', gameId, hostId: hostPlayerId,
+        currentRoundIdx: 0, status: 'voting'
+      });
+      await setDoc(doc(adminDb, 'GudongRoomSecurity', otherRoomDocId), {
+        roomId: '9999', gameId, schema: 2,
+        activeUids: allPlayers.map(p => p.uid),
+        hostUid, hostPlayerId
+      });
+    });
+    await assertFails(updateDoc(doc(nonHostDb, 'GudongOnlineGame', otherRoomDocId), {
+      status: 'playing', currentRoundIdx: 1
+    }), 'a seal from another room must not authorize this room');
+
     // An unbound UID must be denied while the room is still voting; checking
     // after a legitimate transition would only test an idempotent no-op update.
     await assertFails(updateDoc(doc(attackerDb, 'GudongOnlineGame', roomDocId), roundTwoPatch));
