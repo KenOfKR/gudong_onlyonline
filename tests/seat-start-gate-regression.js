@@ -278,7 +278,7 @@ assert(rulesStart >= 0 && rulesEnd > rulesStart, 'Firestore start-permit Rules f
 const startRules = rules.slice(rulesStart, rulesEnd);
 assert(!startRules.includes("permit.get('roomRev', -1) == resource.data.get('rev', 0)"),
   'Firestore Rules must not invalidate the permit on unrelated room revision changes');
-assert(startRules.includes("permit.get('roomRev', -1) == resource.data.get('rev', 0)") &&
+assert(!startRules.includes("permit.get('roomRev', -1) == resource.data.get('rev', 0)") &&
   startRules.includes("request.resource.data.get('roomId', '') == resource.data.get('roomId', '')") &&
   startRules.includes("request.resource.data.get('playerIds', []) == ids") &&
   startRules.includes("request.resource.data.get('playerAuth', []) == permit.get('playerAuth', [])") &&
