@@ -647,7 +647,10 @@ service cloud.firestore {
         let permit = rawPermit is map ? rawPermit : {};
         let ids = permit.get('playerIds', []);
         let activeIds = authority.get('activePlayerIds', []);
-        let activeUids = authority.get('activeUids', []);
+        // activeUids is a denormalized convenience index. Host succession
+        // atomically changes hostUid/hostPlayerId while activeBindings remains
+        // the canonical seat-to-UID authority; a stale index must not reject
+        // the correctly bound successor.
         let bindings = authority.get('activeBindings', {});
         let activeSet = activeIds is list ? activeIds.toSet() : [];
         let idSet = ids is list ? ids.toSet() : [];
@@ -657,6 +660,10 @@ service cloud.firestore {
           && authority.get('forcedClosed', false) != true
           && authority.get('hostUid', '') == request.auth.uid
           && authority.get('hostPlayerId', '') == resource.data.hostId
+          && bindings is map
+          && activeIds is list
+          && activeIds.hasAny([resource.data.hostId])
+          && bindings.get(resource.data.hostId, '') == request.auth.uid
           && request.resource.data.hostId == resource.data.hostId
           && request.resource.data.get('status', '') == 'playing'
           && permit.get('schema', 0) == 1
@@ -664,6 +671,7 @@ service cloud.firestore {
           && request.resource.data.get('roomId', '') == resource.data.get('roomId', '')
           && permit.get('hostUid', '') == request.auth.uid
           && permit.get('hostPlayerId', '') == resource.data.hostId
+          && permit.get('priorGameId', '') == resource.data.get('gameId', '')
           && permit.get('expiresAt', timestamp.date(1970, 1, 1)) is timestamp
           && permit.get('expiresAt', timestamp.date(1970, 1, 1)) > request.time
           && authority.get('activeSeats', 0) == 8
