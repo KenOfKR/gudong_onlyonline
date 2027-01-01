@@ -281,9 +281,10 @@ assert(!startRules.includes("permit.get('roomRev', -1) == resource.data.get('rev
 assert(startRules.includes("resource.data.get('playerIds', []) == ids") &&
   startRules.includes("resource.data.get('playerAuth', []) == permit.get('playerAuth', [])") &&
   startRules.includes("lobbyRosterMatches(resource.data.get('lobbyPlayers', []), ids)") &&
-  startRules.includes("lobbyRosterMatches(permit.get('lobbyPlayers', []), ids)") &&
+  startRules.includes("request.resource.data.get('playerIds', []) == ids") &&
   startRules.includes("request.resource.data.get('playerAuth', []) == permit.get('playerAuth', [])") &&
   startRules.includes("lobbyRosterMatches(request.resource.data.get('lobbyPlayers', []), ids)") &&
+  rules.includes("function bindingIsPresent(bindings, playerId)") &&
   /function lobbySeatMatches\([\s\S]*?seat\.get\('isBot', true\) == false/.test(rules) &&
   /function lobbySeatMatches\([\s\S]*?seat\.get\('seatStatus', ''\) == 'active'/.test(rules) &&
   /function lobbySeatMatches\([\s\S]*?seat\.get\('seatIndex', -1\) == seatIndex/.test(rules),
