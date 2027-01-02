@@ -43,16 +43,16 @@ assert.ok(read('package.json').includes('"version": "' + currentVersion + '"'));
 assert.ok(read('package-lock.json').includes('"version": "' + currentVersion + '"'));
 assert.ok(read('sw.js').includes("CACHE_VERSION = 'gudong-v" + currentVersion + "-shell'"));
 
-const indexVersions = Array.from(read('index.html').matchAll(/\\?v=([0-9]+\\.[0-9]+\\.[0-9]+)/g),
+const indexVersions = Array.from(read('index.html').matchAll(/\?v=([0-9]+\.[0-9]+\.[0-9]+)/g),
   match => match[1]);
 assert.ok(indexVersions.length > 0 && indexVersions.every(version => version === currentVersion),
   'every index.html content-versioned asset URL must use the current release');
-const swVersions = Array.from(read('sw.js').matchAll(/\\?v=([0-9]+\\.[0-9]+\\.[0-9]+)/g),
+const swVersions = Array.from(read('sw.js').matchAll(/\?v=([0-9]+\.[0-9]+\.[0-9]+)/g),
   match => match[1]);
 assert.ok(swVersions.length > 0 && swVersions.every(version => version === currentVersion),
   'every Service Worker content-versioned asset URL must use the current release');
 
 const historical = read('CHANGELOG-v10.12.6.md');
-assert.match(historical, /^# v10\\.12\\.6/m,
+assert.match(historical, /^# v10\.12\.6/m,
   'the prior release changelog remains intact as a historical record');
 console.log('v10.12.7 release consistency: PASS; scanned current text files; historical CHANGELOG-v10.12.6.md preserved.');
