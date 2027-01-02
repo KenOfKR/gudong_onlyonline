@@ -591,9 +591,29 @@ async function main() {
     }));
     assert.deepEqual(startRootData.activePlayerIds, publicRoom.playerIds,
       'trusted Root activePlayerIds must share the same physical-seat order as public playerIds');
-    // Load the production start handler and invoke its registered UI action.
-    // Worker authorization is represented by the already-seeded permit fixture;
-    // the Rules Emulator still validates the real Room transaction and Root.
+    // Run the real Worker handler in-process. Browser requests to this local
+    // URL enter the production fetch handler; its Identity Toolkit and Firestore
+    // REST calls go to the live Auth/Firestore emulators. No permit is seeded
+    // and authorizeStart is never replaced.
+    const roomAuthWorker = await import('../workers/room-auth/src/index.js');
+    const originalFetch = global.fetch.bind(global);
+    const workerBase = 'http://room-auth-emulator.test';
+    const workerEnv = {
+      FIREBASE_PROJECT_ID: projectId,
+      FIREBASE_API_KEY: 'fake-api-key-for-auth-emulator',
+      FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099',
+      FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080',
+      ALLOWED_ORIGIN: 'http://localhost'
+    };
+    global.fetch = (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (new URL(request.url).origin === workerBase) {
+        console.log('[full-game][worker] request', request.method, new URL(request.url).pathname);
+        return roomAuthWorker.default.fetch(request, workerEnv);
+      }
+      return originalFetch(input, init);
+    };
+    GD.CONFIG.ROOM_AUTH_URL = workerBase;
     GD.UI = {
       state: {},
       _acts: {},
@@ -604,20 +624,18 @@ async function main() {
       byId() { return null; },
       html() {}
     };
-    // Preserve the raw Net join before RoomSecurity installs its production wrapper.
-    const joinForEmulatorSubscription = GD.Net.join.bind(GD.Net);
-    GD.CONFIG.ROOM_AUTH_URL = '';
     require('../js/room-security.js');
     assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
       'host must complete the production trusted Seat/UID binding before pressing Start');
-    const authorizeStartFromFixture = GD.RoomSecurity.authorizeStart.bind(GD.RoomSecurity);
-    GD.RoomSecurity.authorizeStart = async () => ({ authorized: true, humanCount: 8 });
-    require('../js/ui/console.js');
     assert.equal(typeof GD.UI._acts.startNow, 'function',
       'the production start button handler must be registered');
+    assert.equal(typeof GD.RoomSecurity.authorizeStart, 'function');
+    assert.notEqual(GD.RoomSecurity.authorizeStart.toString().includes('authorized: true'), true,
+      'production authorizeStart must not be replaced by a fixture');
+    require('../js/ui/console.js');
 
-    // Prime the real trusted Root cache, then exercise the non-host button
-    // path without invoking any external Worker endpoint from Emulator Auth.
+    // Non-host denial remains a real UI action; this account cannot obtain
+    // the host-only permit from the production Worker.
     assert.equal((await GD.RoomSecurity.preflightStart(GD.Net.room())).ok, true);
     GD.Net.setMyId(identities[1].playerId);
     await auth.signInWithEmailAndPassword(identities[1].email, password);
@@ -626,29 +644,44 @@ async function main() {
     assert.match(GD.UI.lastToast, /目前.*房主|可信座位授權的房主/,
       'a non-host pressing Start must receive a visible host-only error');
 
-    // Stale-generation permit UI path: keep the old permit otherwise valid,
-    // but change only its generation. The real Net transaction must be denied
-    // by Firestore Rules and the production handler must surface the error.
+    // Switch back to the authenticated host. The Worker must read the live
+    // Room and Root, issue its own CAS-protected permit, then Rules Emulator
+    // validates the unchanged production startNow transaction.
     GD.Net.setMyId(host.playerId);
     await auth.signInWithEmailAndPassword(host.email, password);
     await auth.currentUser.getIdToken(true);
-    await env.withSecurityRulesDisabled(async context => {
-      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
-        .set({ startPermit: { ...permit, generation: 'stale_ci_generation_0001' } }, { merge: true });
-    });
-    await GD.UI._acts.startNow();
-    assert.match(GD.UI.lastToast, /permission-denied|Firestore 權限遭拒|開局失敗/,
-      'an old-generation permit must produce a visible production-handler error');
-    await env.withSecurityRulesDisabled(async context => {
-      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
-        .set({ startPermit: permit }, { merge: true });
-    });
-
+    const beforeRealStart = decodeEmulatorRoom((await GD.Net.firestore()
+      .doc('GudongOnlineGame/' + roomDocId).get()).data() || {});
+    assert.equal(beforeRealStart.status, 'waiting');
+    const rootBeforeWorker = (await GD.Net.firestore()
+      .doc('GudongRoomSecurity/' + roomDocId).get()).data() || {};
+    assert.equal(rootBeforeWorker.startPermit, undefined,
+      'no pre-seeded startPermit may exist before real Worker authorization');
+    console.log('[full-game] real startNow begin', JSON.stringify({
+      roomId: roomCode, status: beforeRealStart.status,
+      hostPlayerId: host.playerId, hostUid: host.uid,
+      activeSeats: rootBeforeWorker.activeSeats,
+      playerIds: beforeRealStart.playerIds
+    }));
     await GD.UI._acts.startNow();
     assert.equal(GD.Net.room().status, 'playing',
-      'the production start button handler must commit the eight-human room to playing');
-    GD.RoomSecurity.authorizeStart = authorizeStartFromFixture;
-    assert.equal(GD.Net.room().status, 'playing');
+      'real Worker authorize + Rules Emulator must commit waiting -> playing');
+    const afterRealStartRoot = (await GD.Net.firestore()
+      .doc('GudongRoomSecurity/' + roomDocId).get()).data() || {};
+    const afterRealStartRoom = decodeEmulatorRoom((await GD.Net.firestore()
+      .doc('GudongOnlineGame/' + roomDocId).get()).data() || {});
+    assert.ok(afterRealStartRoot.startPermit,
+      'the production Worker must persist the start permit through its CAS');
+    assert.equal(afterRealStartRoom.status, 'playing');
+    console.log('[full-game] REAL WORKER START PASS', JSON.stringify({
+      transition: beforeRealStart.status + '->' + afterRealStartRoom.status,
+      permitGeneration: afterRealStartRoot.startPermit.generation,
+      permitHostPlayerId: afterRealStartRoot.startPermit.hostPlayerId,
+      permitPlayerIds: afterRealStartRoot.startPermit.playerIds,
+      roomPlayerIds: afterRealStartRoom.playerIds,
+      roomRev: afterRealStartRoom.rev
+    }));
+    global.fetch = originalFetch;
     // The Worker start permit is intentionally expired after the initial start.
     // R1 -> R2 is a trusted sealed-round advance, not a second game start.
     await env.withSecurityRulesDisabled(async context => {
