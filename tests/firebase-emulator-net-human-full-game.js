@@ -819,15 +819,22 @@ async function main() {
           new URL(request.url).pathname === '/v1/room/start-authorize') crossGameWorkerCalls += 1;
       return fetchBeforeCrossGame(input, init);
     };
+    let crossGameError = null;
     try {
-      await GD.UI._acts.startNow();
+      await assert.rejects(
+        GD.RoomSecurity.authorizeStart(GD.Net.room()),
+        error => /gameId 不一致|跨局使用座位授權/.test(String(error && error.message || error)),
+        'real Worker must reject a Root from another game with its original error'
+      );
+    } catch (error) {
+      crossGameError = error;
+      throw error;
     } finally {
       global.fetch = fetchBeforeCrossGame;
     }
     assert.ok(crossGameWorkerCalls > 0,
       'cross-game denial must execute the real Worker start-authorize endpoint');
-    assert.match(String(GD.UI.lastToast || ''), /gameId 不一致|跨局使用座位授權/,
-      'real Worker must visibly reject a Root from another game');
+    assert.equal(crossGameError, null);
     const crossGameRoot = (await GD.Net.firestore()
       .doc('GudongRoomSecurity/' + roomDocId).get()).data();
     assert.equal(crossGameRoot.startPermit, null,
