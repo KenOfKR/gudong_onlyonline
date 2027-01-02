@@ -2214,6 +2214,12 @@ function redactRosterDiagnosticValue(value, field) {
   return value;
 }
 
+function sameRosterMembers(expected, actual) {
+  if (!Array.isArray(expected) || !Array.isArray(actual) || expected.length !== actual.length) return false;
+  const canonical = values => values.map(value => stableRosterStringify(value)).sort();
+  return stableRosterStringify(canonical(expected)) === stableRosterStringify(canonical(actual));
+}
+
 function compareStartRosterProjection(publicData, expectedData) {
   const actual = normalizeStartRosterProjection(publicData);
   const expected = normalizeStartRosterProjection(expectedData);
@@ -2222,7 +2228,16 @@ function compareStartRosterProjection(publicData, expectedData) {
     expected: redactRosterDiagnosticValue(item.expected, item.field),
     actual: redactRosterDiagnosticValue(item.actual, item.field)
   }));
-  return { matches: differences.length === 0, differences, expected, actual };
+  const matches = differences.length === 0;
+  // Self-heal is deliberately limited to a pure permutation of all three
+  // public projections. Each array must contain exactly the same rows as the
+  // trusted internal-seat projection, including id/uid/name/seatIndex and all
+  // public row metadata. Missing, extra, duplicated, or changed identities
+  // are never repaired from one representation over another.
+  const sameMembers = ['playerIds', 'playerAuth', 'lobbyPlayers'].every(key =>
+    sameRosterMembers(expected[key], actual[key]));
+  const orderOnly = !matches && sameMembers;
+  return { matches, orderOnly, differences, expected, actual };
 }
 
 function startEligibility(room, root, uid) {
@@ -2299,15 +2314,22 @@ async function authorizeRoomStartAttempt(env, token, uid, code) {
   const expected = result.roster;
   const rosterComparison = compareStartRosterProjection(publicData, expected);
   if (!rosterComparison.matches) {
-    // Legacy clients / older Worker serializers may leave public roster arrays
-    // in players[] insertion order after a kick + refill. Internal Room seats
-    // have already passed the full eight-human + trusted UID/Root checks above.
-    // Repair only the three denormalized public projections from that authority.
-    // The Room updateTime precondition makes this idempotent and race-safe: a
-    // concurrent join/seat change rejects this repair and the outer flow rereads
-    // Room + Root before deciding whether the newer roster is eligible.
-    console.warn('[room-auth] repairing stale public roster projection before start', {
+    if (!rosterComparison.orderOnly) {
+      console.error('[room-auth] refusing public roster repair: identity or membership mismatch', {
+        roomId: String(code),
+        code: 'START_ROSTER_IDENTITY_MISMATCH',
+        differences: rosterComparison.differences
+      });
+      throw new HttpError(409,
+        '不能開局：公開名單與可信座位的 UID／玩家 ID／名稱／座位索引不一致，或有缺漏、重複、多出資料；為避免覆寫身分差異，已拒絕自動修復。原始差異：' +
+        JSON.stringify(rosterComparison.differences),
+        false, 'START_ROSTER_IDENTITY_MISMATCH');
+    }
+    // Only a pure permutation of identical public rows is repairable. The
+    // updateTime precondition makes this ordering-only projection repair race-safe.
+    console.warn('[room-auth] repairing pure public roster ordering drift before start', {
       roomId: String(code),
+      code: 'START_ROSTER_ORDER_REPAIRED',
       differences: rosterComparison.differences
     });
     await firestoreCommit(env, token, [patchWrite(env, roomDocPath(code), {
@@ -2317,7 +2339,7 @@ async function authorizeRoomStartAttempt(env, token, uid, code) {
       rev: Math.max(0, Number(room.rev || 0)) + 1,
       updatedAt: Date.now()
     }, roomSnap.updateTime)]);
-    return { roomCode: String(code), repaired: true, humanCount: 8 };
+    return { roomCode: String(code), repaired: true, repairKind: 'ordering-only', humanCount: 8 };
   }
   const activityAt = Date.now();
   const expiresAt = activityAt + 30_000;
