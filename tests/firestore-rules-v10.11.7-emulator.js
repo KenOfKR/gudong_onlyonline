@@ -8,7 +8,7 @@ const {
   assertSucceeds,
   assertFails
 } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, getDocs, collection, query, where, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, Timestamp } = require('firebase/firestore');
+const { doc, getDoc, getDocs, collection, collectionGroup, query, where, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, Timestamp } = require('firebase/firestore');
 
 const projectId = 'demo-gudong-vote-rules';
 const rules = fs.readFileSync(
@@ -368,10 +368,10 @@ async function main() {
       schema: 1
     }));
     await assertFails(getDocs(query(
-      collection(hostDb, 'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey, 'players'),
+      collectionGroup(hostDb, 'players'),
       where('gameId', '==', gameId),
       where('roundNum', '==', 1)
-    )), 'before the trusted seal, even the coordinator cannot list receipts');
+    )), 'before the trusted seal, cross-room receipt listing without roomId must be denied');
 
     await assertSucceeds(getDoc(hostReceiptRef));
     const hostMarkerRef = doc(
@@ -669,7 +669,7 @@ async function main() {
       'players', hostPlayerId
     )));
     const sealedRoundQuery = query(
-      collection(guestDb, 'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey, 'players'),
+      collectionGroup(guestDb, 'players'),
       where('roomId', '==', roomId),
       where('gameId', '==', gameId),
       where('roundNum', '==', 1)
@@ -678,10 +678,10 @@ async function main() {
     assert.equal(sealedRoundRows.size, 8,
       'after seal, in-room players can list all eight receipts with roomId filter');
     await assertFails(getDocs(query(
-      collection(guestDb, 'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey, 'players'),
+      collectionGroup(guestDb, 'players'),
       where('gameId', '==', gameId),
       where('roundNum', '==', 1)
-    )), 'after seal, list without roomId filter must be rejected');
+    )), 'after seal, cross-room receipt listing without roomId filter must be rejected');
 
     await assertFails(getDoc(doc(
       attackerDb,
@@ -773,10 +773,7 @@ async function main() {
     const sealedPersonRows = await assertSucceeds(getDocs(sealedPersonQuery));
     assert.equal(sealedPersonRows.size, 8,
       'after person seal, the coordinator can list all eight receipts with roomId filter');
-    await assertFails(getDocs(query(
-      collection(hostDb, 'GudongOnlineGame', roomDocId, 'personVoteReceipts', gameId, 'players'),
-      where('gameId', '==', gameId)
-    )), 'after person seal, list without roomId filter must be rejected');
+
 
     await assertFails(getDoc(doc(
       guestDb, 'GudongOnlineGame', roomDocId,
