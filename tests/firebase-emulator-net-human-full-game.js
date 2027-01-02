@@ -1134,19 +1134,28 @@ async function main() {
           const adminDb = context.firestore();
           const gameId = String(GD.Net.room().gameId || '');
           const roundKey = gameId + '_r' + round;
-          const [receipts, commitments, rootSnap] = await Promise.all([
+          const commitmentCollection = adminDb.collection('GudongOnlineGame').doc(roomDocId)
+            .collection('roundVoteCommitments').doc(roundKey).collection('players');
+          const [receipts, commitments, matchingCommitments, rootSnap] = await Promise.all([
             adminDb.collection('GudongOnlineGame').doc(roomDocId)
               .collection('roundVoteReceipts').doc(roundKey).collection('players').get(),
-            adminDb.collection('GudongOnlineGame').doc(roomDocId)
-              .collection('roundVoteCommitments').doc(roundKey).collection('players').get(),
+            commitmentCollection.get(),
+            commitmentCollection.where('gameId', '==', gameId).where('roundNum', '==', round).get(),
             adminDb.doc('GudongRoomSecurity/' + roomDocId).get()
           ]);
+          const summarize = snapshot => snapshot.docs.map(doc => {
+            const row = doc.data() || {};
+            return { id: doc.id, playerId: row.playerId || '', receiptId: row.receiptId || '',
+              gameId: row.gameId || '', roundNum: row.roundNum, authUid: row.authUid || '' };
+          });
           voteProgressDiagnostic = {
             gameId, round,
             receiptCount: receipts.size,
-            receiptIds: receipts.docs.map(doc => doc.id),
+            receiptRows: summarize(receipts),
             commitmentCount: commitments.size,
-            commitmentIds: commitments.docs.map(doc => doc.id),
+            commitmentRows: summarize(commitments),
+            matchingCommitmentCount: matchingCommitments.size,
+            matchingCommitmentRows: summarize(matchingCommitments),
             rootActivePlayerIds: rootSnap.exists
               ? (rootSnap.data().activePlayerIds || []).map(String) : [],
             localProgress: GD.Net.room() && GD.Net.room().voteProgress || null
