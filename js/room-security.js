@@ -332,7 +332,8 @@
   // records (not positional tuples): Firestore startPermit stores these exact
   // object arrays, and JSON serialization must preserve the same structure.
   function startPermitRosterProjection(room) {
-    const players = Array.isArray(room && room.players) ? room.players : [];
+    const players = (Array.isArray(room && room.players) ? room.players : [])
+      .slice().sort((a, b) => Number(a && a.seatIndex) - Number(b && b.seatIndex));
     return {
       playerIds: players.map(player => String(player && player.id || '')).filter(Boolean),
       playerAuth: players.filter(player => player && player.isBot !== true && player.authUid)
