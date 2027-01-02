@@ -43,6 +43,14 @@ assert.match(worker, /sessionProtectedRoutes\.has\(route\) && body\.sessionId/,
   'old clients without sessionId remain accepted during Worker→Pages rollout');
 assert.match(worker, /function classifyClientSessionLease[\s\S]*state: 'legacy'[\s\S]*state: 'superseded'/);
 assert.match(security, /checkClientSession[\s\S]*seat\/session-status/);
+const authorityWatch = security.slice(security.indexOf('function watchAuthority'), security.indexOf('function watchOwnBinding'));
+assert.match(authorityWatch, /const watcherUid = nowUid\(\)/);
+assert.match(authorityWatch, /existingWatcher\.__uid === watcherUid[\s\S]*existingWatcher\(\)/,
+  'same-room listeners must be replaced when Firebase UID or player identity changes');
+assert.match(authorityWatch, /nowUid\(\) !== watcherUid \|\| String\(Net\.myId \|\| ''\) !== watcherPlayerId\) return/,
+  'snapshots from the previous Auth identity must not mutate the new page session');
+assert.match(authorityWatch, /previousLease\.uid \|\| ''\) === watcherUid/);
+
 
 
 assert.match(worker, /async function rejectAuthorityTransfer[\s\S]*assertTrustedHost[\s\S]*HOST_TRANSFER_REQUEST_EXPIRED/);
