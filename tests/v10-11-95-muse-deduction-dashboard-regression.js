@@ -13,9 +13,9 @@ const sw = read('sw.js');
 const version = read('VERSION.txt').trim();
 
 assert.equal(version, '10.12.6');
-assert.match(config, /VERSION:\s*'10\.12\.5'/);
-assert.match(html, /js\/ui\/board\.js\?v=10\.12\.5/);
-assert.match(sw, /gudong-v10\.12\.5-shell/);
+assert.match(config, /VERSION:\s*'10\.12\.6'/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.12\.6/);
+assert.match(sw, /gudong-v10\.12\.6-shell/);
 
 // MUSE theme is isolated; shared room/lobby geometry is not overridden.
 const museTheme = css.slice(css.indexOf('/* v10.12.1 MUSE rebuild'));
