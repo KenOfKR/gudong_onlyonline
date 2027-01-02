@@ -425,7 +425,8 @@
           : !!receipt.targetId && String(receipt.targetId) !== pid && !!U.byId(target, String(receipt.targetId));
         if (!identityValid || !phaseValid) {
           console.error('[vote-restore] own receipt identity/phase mismatch', {
-            phase, roomId: target.roomId, gameId: target.gameId, playerId: pid
+            code: 'OWN_RECEIPT_IDENTITY_MISMATCH', phase,
+            roomId: target.roomId, gameId: target.gameId
           });
           return publishOwnVoteRestoreState(target, phase, 'error', pid);
         }
@@ -531,8 +532,7 @@
     console.info('[vote-progress][publish-attempt]', JSON.stringify({
       gameId: progress.gameId, roundNum: progress.roundNum,
       submittedCount: progress.submittedCount, totalCount: progress.totalCount,
-      authUid: String(auth && auth.currentUser && auth.currentUser.uid || ''),
-      playerId: String(Net.myId || ''), coordinator: !!GD.RoomSecurity.isCoordinator(target),
+      coordinator: !!GD.RoomSecurity.isCoordinator(target),
       targetStatus: String(target.status || ''), expectedStatus
     }));
     Net.actOnRoom(target, draft => {
@@ -1003,12 +1003,10 @@
           // marker count from the sealed receipt identities before settlement.
           const sealedProgressPublished = publishVoteProgress(latest, 'beast', new Set(Object.keys(receipts)));
           console.info('[net][sealed-round-progress]', JSON.stringify({
-            uid: String(currentUid || ''),
             roomId: String(latest.roomId || ''),
             gameId: String(latest.gameId || ''),
             roundNum: Number(rd.roundNum),
             receiptCount: Object.keys(receipts).length,
-            localPlayerIds: (latest.players || []).map(player => String(player && player.id || '')),
             coordinator: !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(latest)),
             accepted: sealedProgressPublished,
             progress: latest.voteProgress || null
@@ -1294,7 +1292,9 @@
       });
     } catch (error) {
       watchedRoundVoteKey = null;
-      console.error('[net] cannot attach person-vote subscription', error);
+      console.error('[net] cannot attach person-vote subscription', {
+        code: String(error && error.code || 'PERSON_VOTE_SUBSCRIPTION_FAILED')
+      });
     }
   }
 
@@ -2045,9 +2045,9 @@
           const snap = await readWithRetry(() => db.doc(`${C.ROOM_COLLECTION}/${key}`).get(), 15000, '房間');
           existing = snap.exists ? unpackRoom(snap.data()) : null;
         } catch (e) {
-          console.error('[net] 線上房間讀取失敗，拒絕降級為單機模式', e);
-          const cause = String(e && e.message || e || '未知錯誤');
-          throw new Error(`無法讀取雲端房間：${cause}；為避免誤開本機房間，線上加入已取消。請檢查網路後重試。`);
+          const causeCode = String(e && e.code || 'ROOM_READ_FAILED');
+          console.error('[net] 線上房間讀取失敗，拒絕降級為單機模式', { code: causeCode });
+          throw new Error(`無法讀取雲端房間（${causeCode}）；為避免誤開本機房間，線上加入已取消。請檢查網路後重試。`);
         }
         if (existing && !isClosedOrStaleRoom(existing)) {
           const roomVersion = String(existing.appVersion || '').trim();
@@ -2210,11 +2210,9 @@
            !(room.players || []).some(player => player && !player.isBot &&
              String(player.id || '') === String(Net.myId)))) {
         console.error('[net][fresh-room] join-postcondition-failed', {
-          roomId: String(code),
-          playerId: String(Net.myId || ''),
-          roomHostId: String(room && room.hostId || ''),
+          roomId: String(code), code: 'JOIN_POSTCONDITION_FAILED',
           roomRev: Number(room && room.rev || 0),
-          playerIds: Array.isArray(room && room.players) ? room.players.map(player => String(player && player.id || '')) : []
+          roomPlayerCount: Array.isArray(room && room.players) ? room.players.length : -1
         });
         throw new Error('新房間交易後未確認預約真人座位，已停止啟用授權。請重新加入。');
       }
@@ -2355,7 +2353,9 @@
             return true;
           }, leavingMode);
           pendingSeatTakeover = task.catch(error => {
-            console.error('[net] 線上玩家暫離狀態寫入失敗', error);
+            console.error('[net] 線上玩家暫離狀態寫入失敗', {
+              code: String(error && error.code || 'AWAY_WRITE_FAILED')
+            });
             GD.bus.emit('netwarn', '手動暫離狀態同步失敗，伺服器仍保留原座位狀態。診斷碼：AWAY_WRITE_FAILED');
             return false;
           });
@@ -2653,7 +2653,6 @@
       if (!freshReservationRequired) return;
       console.info('[net][fresh-room]', stage, {
         roomId: String(active.roomId || ''),
-        playerId: String(Net.myId || ''),
         ...details
       });
     };
