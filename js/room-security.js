@@ -1825,7 +1825,7 @@
   };
 
   Security.activateOwnSeat = async room => {
-    if (!room || !/^\\d{4}$/.test(String(room.roomId || ''))) {
+    if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) {
       throw new Error('加入流程未取得有效房間資料（roomId 缺失），已停止啟用座位授權。請重新整理後再加入。');
     }
     await Security.pausePresence();
