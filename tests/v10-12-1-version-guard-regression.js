@@ -30,7 +30,7 @@ assert.match(speech,/if \(!myTurn \|\| !me \|\| !room\) return UI\.toast\('還�
 console.log('v10.12.2 version mismatch and MUSE Firebase error classification regression: PASS');
 
 
-// v10.12.6 deployment/update lifecycle: content-versioned assets, safe SW
+// v10.12.7 deployment/update lifecycle: content-versioned assets, safe SW
 // activation, one-shot stale-client reload, and UID-bound waiting-seat restore.
 const vm = require('node:vm');
 const mainSource = read('js/main.js');
@@ -38,23 +38,23 @@ const swSource = read('sw.js');
 const html = read('index.html');
 const config = read('js/config.js');
 const versionMarker = read('VERSION.txt').trim();
-assert.equal(versionMarker, '10.12.6', 'the deployed version marker must match the loaded client build');
-assert.ok(config.includes("VERSION: '10.12.6'"), 'the actual JS config version must match the deployed marker');
-assert.ok(html.includes('id="appVersionBadge">v10.12.6'), 'the visible version badge must be driven from the loaded JS build');
-assert.ok(html.includes('id="museVersionBadge">v10.12.6'), 'the MUSE version label must also be driven from the loaded JS build');
-assert.ok(html.includes('css/style.css?v=10.12.6'), 'CSS URL must change with each release version');
-assert.ok(html.includes('js/main.js?v=10.12.6'), 'main JS URL must change with each release version');
+assert.equal(versionMarker, '10.12.7', 'the deployed version marker must match the loaded client build');
+assert.ok(config.includes("VERSION: '10.12.7'"), 'the actual JS config version must match the deployed marker');
+assert.ok(html.includes('id="appVersionBadge">v10.12.7'), 'the visible version badge must be driven from the loaded JS build');
+assert.ok(html.includes('id="museVersionBadge">v10.12.7'), 'the MUSE version label must also be driven from the loaded JS build');
+assert.ok(html.includes('css/style.css?v=10.12.7'), 'CSS URL must change with each release version');
+assert.ok(html.includes('js/main.js?v=10.12.7'), 'main JS URL must change with each release version');
 assert.ok(!html.includes('?v=10.12.4'), 'no local asset may retain the previous cache key');
 const allLocalAssets = [...html.matchAll(/(?:src|href)="([^"]+)"/g)]
   .map(match => match[1]).filter(url => url.startsWith('js/') || url.startsWith('css/'));
-assert.ok(allLocalAssets.length > 0 && allLocalAssets.every(url => url.endsWith('?v=10.12.6')),
+assert.ok(allLocalAssets.length > 0 && allLocalAssets.every(url => url.endsWith('?v=10.12.7')),
   'every local JS/CSS resource must carry the current release cache key');
 const workerAssetPaths = [...swSource.matchAll(/'([^']+)'/g)]
   .map(match => match[1].replace(/^\.\//, ''))
   .filter(url => url.startsWith('js/') || url.startsWith('css/'));
 assert.ok(allLocalAssets.every(url => workerAssetPaths.includes(url)),
   'the new Service Worker must precache every versioned JS/CSS resource from index.html');
-assert.ok(swSource.includes("CACHE_VERSION = 'gudong-v10.12.6-shell'"), 'each release must get a distinct Service Worker cache');
+assert.ok(swSource.includes("CACHE_VERSION = 'gudong-v10.12.7-shell'"), 'each release must get a distinct Service Worker cache');
 const installBlock = swSource.slice(swSource.indexOf("self.addEventListener('install'"), swSource.indexOf("self.addEventListener('activate'"));
 assert.ok(!installBlock.includes('skipWaiting'), 'install must not take control during an active game');
 assert.ok(swSource.includes('GUDONG_ACTIVATE_UPDATE') && swSource.includes('self.skipWaiting()'),
@@ -130,6 +130,8 @@ function createUpdaterHarness({ version = '10.12.6', latest = '10.12.7', room = 
     room: { roomId: '7896', status: 'playing', mode: 'online' },
     me: { id: 'p_active', name: '進行中玩家' }
   });
+  // DOMContentLoaded starts async boot; wait for GD.Net.init before simulating load.
+  await new Promise(resolve => setImmediate(resolve));
   await active.events['window:load']();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(active.calls.reloads.length, 0, 'a newer release must never force-reload a playing room');
@@ -143,6 +145,8 @@ function createUpdaterHarness({ version = '10.12.6', latest = '10.12.7', room = 
     me: { id: 'p_original_seat', name: '等待更新玩家' },
     storage: seatStorage
   });
+  // DOMContentLoaded starts async boot; wait for GD.Net.init before simulating load.
+  await new Promise(resolve => setImmediate(resolve));
   await waiting.events['window:load']();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(waiting.calls.reloads.length, 1, 'a waiting-room client must automatically reload once');
@@ -177,6 +181,8 @@ function createUpdaterHarness({ version = '10.12.6', latest = '10.12.7', room = 
     me: { id: 'p_storage_blocked', name: '保存失敗玩家' },
     storage: blockedStorage
   });
+  // DOMContentLoaded starts async boot; wait for GD.Net.init before simulating load.
+  await new Promise(resolve => setImmediate(resolve));
   await blocked.events['window:load']();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(blocked.calls.reloads.length, 0, 'a waiting seat must never be reloaded if its identity cannot be saved');
@@ -185,6 +191,8 @@ function createUpdaterHarness({ version = '10.12.6', latest = '10.12.7', room = 
   // A one-shot auto-reload guard must leave a working manual update button.
   const retryStorage = new Map([['gudong:update-refresh-target:v1', '10.12.7']]);
   const retry = createUpdaterHarness({ storage: retryStorage });
+  // DOMContentLoaded starts async boot; wait for GD.Net.init before simulating load.
+  await new Promise(resolve => setImmediate(resolve));
   await retry.events['window:load']();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(retry.calls.reloads.length, 0, 'the same build must not auto-reload indefinitely');
@@ -204,7 +212,7 @@ function createUpdaterHarness({ version = '10.12.6', latest = '10.12.7', room = 
     window: { addEventListener(name, callback) { legacyEvents[name] = callback; } },
     document: { body: { appendChild(node) { legacyCalls.notices.push(node.textContent); } },
       createElement() { return { style: {}, setAttribute() {}, textContent: '' }; } },
-    fetch: async () => ({ ok: true, text: async () => '10.12.6' }),
+    fetch: async () => ({ ok: true, text: async () => '10.12.7' }),
     GD: { CONFIG: { VERSION: '10.12.4' } },
     sessionStorage: {
       getItem(key) { return legacySession.has(key) ? legacySession.get(key) : null; },
@@ -249,14 +257,14 @@ function createUpdaterHarness({ version = '10.12.6', latest = '10.12.7', room = 
   `;
   vm.runInNewContext(legacyGuardSource, legacyContext, { filename: 'legacy-v10.12.4-version-guard.js' });
   await legacyEvents.load();
-  assert.equal(legacyCalls.reloads.length, 1, 'a real legacy v10.12.4 entry guard must detect v10.12.6 and redirect once');
-  assert.equal(new URL(legacyCalls.reloads[0]).searchParams.get('build'), '10.12.6',
+  assert.equal(legacyCalls.reloads.length, 1, 'a real legacy v10.12.4 entry guard must detect v10.12.7 and redirect once');
+  assert.equal(new URL(legacyCalls.reloads[0]).searchParams.get('build'), '10.12.7',
     'the legacy redirect must request the newly deployed HTML build');
   legacyContext.GD.CONFIG.VERSION = '10.12.4';
   legacyContext.location.href = legacyCalls.reloads[0];
   await legacyEvents.load();
   assert.equal(legacyCalls.reloads.length, 1, 'the legacy guard must not enter an automatic reload loop');
-  assert.match(legacyCalls.notices[0], /載入 v10.12.4.*最新版本為 v10.12.6/);
+  assert.match(legacyCalls.notices[0], /載入 v10.12.4.*最新版本為 v10.12.7/);
 
   // Service Worker activation affects every client controlled by this
   // registration. It may skipWaiting only when the requesting tab is the sole
@@ -293,7 +301,7 @@ function createUpdaterHarness({ version = '10.12.6', latest = '10.12.7', room = 
     'the requesting tab must receive a clear deferred-update response while another tab is open');
   assert.ok(mainSource.includes('activateWaitingWorker(workerRegistration)'),
     'the new client must retry safe worker activation after visibility/interval/room transitions');
-  console.log('v10.12.6 legacy entry detection, cross-tab-safe SW activation, active-game deferral and waiting-seat restore: PASS');
+  console.log('v10.12.7 legacy entry detection, cross-tab-safe SW activation, active-game deferral and waiting-seat restore: PASS');
 })().catch(error => {
   console.error(error);
   process.exitCode = 1;

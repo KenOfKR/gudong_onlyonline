@@ -11,12 +11,12 @@ const workerTests = read('workers/room-auth/test/room-auth.test.mjs');
 const terminal = read('js/ui/muse-terminal.js');
 const css = read('css/style.css');
 const sw = read('sw.js');
-assert.ok(html.includes('<title>古董局中局 v10.12.6｜Gemini 自主玩家系統</title>'), 'human page title must remain unchanged outside MUSE mode');
+assert.ok(html.includes('<title>古董局中局 v10.12.7｜Gemini 自主玩家系統</title>'), 'human page title must remain unchanged outside MUSE mode');
 assert.ok(read('js/ui/home.js').includes('document.title = enabled ? `古董局中局 v${GD.CONFIG.VERSION}｜MUSE 終端` : document.documentElement.dataset.humanTitle'), 'switching into MUSE mode must replace Gemini branding with the MUSE terminal title and restore the human title on exit');
 const htmlScripts = html.indexOf('js/ui/muse-terminal-contract.js') < html.indexOf('js/ui/muse-terminal.js');
 assert.ok(htmlScripts, 'seat projection contract must load before terminal renderer');
-assert.ok(sw.includes('muse-terminal-contract.js?v=10.12.6'), 'service worker shell must cache the contract module');
-assert.ok(sw.includes('muse-speech.js?v=10.12.6'), 'service worker shell must cache the MUSE-only speech module');
+assert.ok(sw.includes('muse-terminal-contract.js?v=10.12.7'), 'service worker shell must cache the contract module');
+assert.ok(sw.includes('muse-speech.js?v=10.12.7'), 'service worker shell must cache the MUSE-only speech module');
 assert.ok(html.indexOf('id="museConsole"') < html.indexOf('id="museTerminalTop"'), 'terminal must be nested at the top of the retained MUSE-only container');
 assert.ok(html.indexOf('id="museTerminalTop"') < html.indexOf('class="muse-action-strip"'), 'terminal must precede the retained MUSE detail panels');
 assert.ok(html.indexOf('id="museConsole"') < html.indexOf('<div class="mtabs">'), 'retained MUSE panels must be directly below terminal, before tabs');
@@ -151,4 +151,4 @@ assert.match(terminal,/data-muse-event-field/,'event fields must be independentl
 assert.match(read('js/ui/home.js'),/本機版本皆為 \$\{C\.VERSION\}/,'version mismatch guidance must use the runtime version rather than a stale literal');
 assert.match(css,/@media \(min-width:961px\) \{ body\.muse-mode #museTerminalTop \{ max-height:none; overflow:visible; \} \}/,'desktop MUSE terminal must not clip its controls in an inner scroll drawer');
 
-console.log('v10.12.6 MUSE top terminal structure/privacy/turn-alert regression: PASS');
+console.log('v10.12.7 MUSE top terminal structure/privacy/turn-alert regression: PASS');
