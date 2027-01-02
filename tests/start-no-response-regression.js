@@ -11,7 +11,7 @@ const startAt = source.indexOf('  async function handleStartNow() {');
 const startEnd = source.indexOf("  UI.on('startNow', handleStartNow);", startAt);
 assert(startAt >= 0 && startEnd > startAt, 'the registered production start handler must be extractable');
 const handlerSource = source.slice(startAt, startEnd) +
-  '\nthis.handleStartNow = handleStartNow;';
+  '\nthis.handleStartNow = handleStartNow;\nthis.getStartInFlight = () => startInFlight;';
 
 function deferred() {
   let resolve;
@@ -63,7 +63,7 @@ async function runScenario() {
   assert.equal(actCalls, 1, 'the 8/8 host scenario must attempt exactly one transaction');
   assert(toasts.some(item => item.message.includes('開局未成功') && item.kind === 'warn'),
     'when Net.act resolves false online, the host must see an actionable failure instead of silence');
-  assert.equal(sandbox.startInFlight, false,
+  assert.equal(sandbox.getStartInFlight(), false,
     'the in-flight guard must be released so the host can retry');
 
   // The next click must be accepted after failure; a second false result still
