@@ -343,9 +343,12 @@ async function main() {
     assert.equal(typeof GD.UI._acts.startNow, 'function',
       'the production start button handler must be registered');
 
-    // Non-host UI path: the actual button handler must reject the caller and
-    // leave a readable error instead of silently returning.
-    await signInSeat(auth, identities[1], password);
+    // Prime the real trusted Root cache, then exercise the non-host button
+    // path without invoking any external Worker endpoint from Emulator Auth.
+    assert.equal((await GD.RoomSecurity.preflightStart(GD.Net.room())).ok, true);
+    GD.Net.setMyId(identities[1].playerId);
+    await auth.signInWithEmailAndPassword(identities[1].email, password);
+    await auth.currentUser.getIdToken(true);
     await GD.UI._acts.startNow();
     assert.match(GD.UI.lastToast, /目前.*房主|可信座位授權的房主/,
       'a non-host pressing Start must receive a visible host-only error');
@@ -353,7 +356,9 @@ async function main() {
     // Stale-generation permit UI path: keep the old permit otherwise valid,
     // but change only its generation. The real Net transaction must be denied
     // by Firestore Rules and the production handler must surface the error.
-    await signInSeat(auth, host, password);
+    GD.Net.setMyId(host.playerId);
+    await auth.signInWithEmailAndPassword(host.email, password);
+    await auth.currentUser.getIdToken(true);
     await env.withSecurityRulesDisabled(async context => {
       await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
         .set({ startPermit: { ...permit, generation: 'stale_ci_generation_0001' } }, { merge: true });
