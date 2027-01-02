@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>古董局中局 v10.12.4｜Gemini 自主玩家系統</title>
+  <title>古董局中局 v10.12.5｜Gemini 自主玩家系統</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=10.12.4">
+  <link rel="stylesheet" href="css/style.css?v=10.12.5">
   <link rel="icon" href="favicon.ico" type="image/x-icon">
   <style>
     /* 桌面版：讓陳詞紀錄橫跨「第一人稱牌桌 (#colC)」與「掌眼陳詞 (#colR)」兩欄總寬度 */
@@ -70,7 +70,7 @@
     <div class="row">
       <div class="logo" data-act="home" title="返回大廳">古</div>
       <div>
-        <h1>古董局中局 <span class="pill">v10.12.4</span></h1>
+        <h1>古董局中局 <span class="pill" id="appVersionBadge">v10.12.5</span></h1>
         <div class="sub">Muse掌眼博弈，自我進化版</div>
       </div>
     </div>
@@ -228,7 +228,7 @@
   <div id="museTerminalMachine" class="muse-terminal-machine">MUSE/1 | waiting</div>
 </section>
 
-      <div class="muse-console-head"><strong>MUSE｜版本 10.12.4</strong><span id="musePhase">待命</span><span id="museStatus">等待房間資料</span></div>
+      <div class="muse-console-head"><strong>MUSE｜版本 10.12.5</strong><span id="musePhase">待命</span><span id="museStatus">等待房間資料</span></div>
       <section class="muse-action-strip" aria-live="polite" aria-label="MUSE 操作提示"><div><b>本人座位</b><strong id="museSeatStatus">觀戰中／未入座</strong></div><div><b>輪到誰</b><strong id="museTurnWho">—</strong></div><div><b>階段</b><strong id="museTurnPhase">—</strong></div><div class="muse-gate"><b>待辦閘門</b><strong id="museTodoGate">等待房間資料</strong></div><div class="muse-rules"><b>策略邊界</b><strong>宣稱／票型／標記分開記錄；已知贗品：零票；沒把握：一票；R3：留意跳邊。</strong></div></section><div class="muse-grid">
         <section class="muse-cell muse-seats-cell"><h3>02／八座與本機嫌疑標記</h3><div id="museSeats">—</div></section>
         <section class="muse-cell muse-beasts-cell"><h3>03／獸首流水</h3><div id="museBeasts">開局後填入獸首、查驗與公開宣稱資料。</div></section>
@@ -329,96 +329,46 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js" onerror="void 0"></script>
 
   <!-- 載入順序：設定 → 工具 → 規則 → 引擎 → 電腦大腦 → 網路/語音 → UI → 啟動 -->
-  <script src="js/config.js?v=10.12.4"></script>
-  <script src="js/utils.js?v=10.12.4"></script>
-  <script src="js/roster.js?v=10.12.4"></script>
-  <script src="js/core/rules.js?v=10.12.4"></script>
-  <script src="js/core/claims.js?v=10.12.4"></script>
-  <script src="js/core/conversation.js?v=10.12.4"></script>
-  <script src="js/core/engine.js?v=10.12.4"></script>
-  <script src="js/bot/genes.js?v=10.12.4"></script>
-  <script src="js/bot/mind.js?v=10.12.4"></script>
-  <script src="js/bot/dialogueBank.js?v=10.12.4"></script>
-  <script src="js/bot/tactics.js?v=10.12.4"></script>
-  <script src="js/bot/strategy.js?v=10.12.4"></script>
-  <script src="js/bot/speech.js?v=10.12.4"></script>
-  <script src="js/bot/gemini.js?v=10.12.4"></script>
-  <script src="js/bot/driver.js?v=10.12.4"></script>
-  <script src="js/bot/learning.js?v=10.12.4"></script>
-  <script src="js/core/firestore-retry.js?v=10.12.4"></script>
-  <script src="js/bot/memory.js?v=10.12.4"></script>
-  <script src="js/bot/review.js?v=10.12.4"></script>
-  <script src="js/net.js?v=10.12.4"></script>
-  <script src="js/room-security.js?v=10.12.4"></script>
-  <script src="js/voice.js?v=10.12.4"></script>
-  <script src="js/offline-voice.js?v=10.12.4"></script>
-  <script src="js/tts.js?v=10.12.4"></script>
-  <script src="js/ui/art.js?v=10.12.4"></script>
-  <script src="js/ui/ui.js?v=10.12.4"></script>
-  <script src="js/ui/home.js?v=10.12.4"></script>
-  <script src="js/ui/round-pager-state.js?v=10.12.4"></script>
-  <script src="js/ui/board.js?v=10.12.4"></script>
-  <script src="js/ui/muse-terminal-contract.js?v=10.12.4"></script>
-  <script src="js/ui/muse-terminal.js?v=10.12.4"></script>
-  <script src="js/ui/zodiac-art.js?v=10.12.4"></script>
-  <script src="js/ui/chip-reveal.js?v=10.12.4"></script>
-  <script src="js/ui/material-motion.js?v=10.12.4"></script>
-  <script src="js/turn-notify.js?v=10.12.4"></script>
-  <script src="js/ui/font-scale.js?v=10.12.4"></script>
-  <script src="js/ui/console.js?v=10.12.4"></script>
-  <script src="js/ui/speech.js?v=10.12.4"></script>
-  <script src="js/ui/gameover.js?v=10.12.4"></script>
-  <script src="js/main.js?v=10.12.4"></script>
-  <script>
-    // Explicitly register and refresh the shell worker. Older installs that
-    // never registered sw.js now join the update lifecycle automatically.
-    if ('serviceWorker' in navigator) {
-      let refreshingForWorker = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (refreshingForWorker) return;
-        refreshingForWorker = true;
-        window.location.reload();
-      });
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
-          .then(registration => registration.update())
-          .catch(error => console.warn('[app] Service Worker 更新檢查失敗', error));
-      });
-    }
-  </script>
-  <script>
-    // Compare the loaded bundle with the uncached release marker. If a stale
-    // service-worker shell survives, perform one cache-busted navigation and
-    // show an explicit warning instead of silently running an old build.
-    window.addEventListener('load', async () => {
-      try {
-        const response = await fetch('./VERSION.txt?check=' + Date.now(), { cache: 'no-store' });
-        if (!response.ok) return;
-        const latest = String(await response.text()).trim();
-        const loaded = String(window.GD && window.GD.CONFIG && window.GD.CONFIG.VERSION || '');
-        if (!latest || !loaded || latest === loaded) {
-          sessionStorage.removeItem('gudong-version-refresh-target');
-          return;
-        }
-        const key = 'gudong-version-refresh-target';
-        if (sessionStorage.getItem(key) !== latest) {
-          sessionStorage.setItem(key, latest);
-          const url = new URL(window.location.href);
-          url.searchParams.set('build', latest);
-          url.searchParams.set('refresh', String(Date.now()));
-          window.location.replace(url.toString());
-          return;
-        }
-        const notice = document.createElement('div');
-        notice.setAttribute('role', 'alert');
-        notice.style.cssText = 'position:fixed;left:12px;right:12px;top:12px;z-index:20000;padding:12px 16px;background:#7f1d1d;color:#fff;border:2px solid #fecaca;border-radius:8px;font-weight:800;text-align:center';
-        notice.textContent = '目前載入 v' + loaded + '，線上最新版本為 v' + latest + '。請關閉此分頁後重新開啟；目前版本可能無法安全加入房間。';
-        document.body.appendChild(notice);
-      } catch (error) {
-        console.warn('[app] 版本檢查失敗', error);
-      }
-    });
-  </script>
+  <script src="js/config.js?v=10.12.5"></script>
+  <script src="js/utils.js?v=10.12.5"></script>
+  <script src="js/roster.js?v=10.12.5"></script>
+  <script src="js/core/rules.js?v=10.12.5"></script>
+  <script src="js/core/claims.js?v=10.12.5"></script>
+  <script src="js/core/conversation.js?v=10.12.5"></script>
+  <script src="js/core/engine.js?v=10.12.5"></script>
+  <script src="js/bot/genes.js?v=10.12.5"></script>
+  <script src="js/bot/mind.js?v=10.12.5"></script>
+  <script src="js/bot/dialogueBank.js?v=10.12.5"></script>
+  <script src="js/bot/tactics.js?v=10.12.5"></script>
+  <script src="js/bot/strategy.js?v=10.12.5"></script>
+  <script src="js/bot/speech.js?v=10.12.5"></script>
+  <script src="js/bot/gemini.js?v=10.12.5"></script>
+  <script src="js/bot/driver.js?v=10.12.5"></script>
+  <script src="js/bot/learning.js?v=10.12.5"></script>
+  <script src="js/core/firestore-retry.js?v=10.12.5"></script>
+  <script src="js/bot/memory.js?v=10.12.5"></script>
+  <script src="js/bot/review.js?v=10.12.5"></script>
+  <script src="js/net.js?v=10.12.5"></script>
+  <script src="js/room-security.js?v=10.12.5"></script>
+  <script src="js/voice.js?v=10.12.5"></script>
+  <script src="js/offline-voice.js?v=10.12.5"></script>
+  <script src="js/tts.js?v=10.12.5"></script>
+  <script src="js/ui/art.js?v=10.12.5"></script>
+  <script src="js/ui/ui.js?v=10.12.5"></script>
+  <script src="js/ui/home.js?v=10.12.5"></script>
+  <script src="js/ui/round-pager-state.js?v=10.12.5"></script>
+  <script src="js/ui/board.js?v=10.12.5"></script>
+  <script src="js/ui/muse-terminal-contract.js?v=10.12.5"></script>
+  <script src="js/ui/muse-terminal.js?v=10.12.5"></script>
+  <script src="js/ui/zodiac-art.js?v=10.12.5"></script>
+  <script src="js/ui/chip-reveal.js?v=10.12.5"></script>
+  <script src="js/ui/material-motion.js?v=10.12.5"></script>
+  <script src="js/turn-notify.js?v=10.12.5"></script>
+  <script src="js/ui/font-scale.js?v=10.12.5"></script>
+  <script src="js/ui/console.js?v=10.12.5"></script>
+  <script src="js/ui/speech.js?v=10.12.5"></script>
+  <script src="js/ui/gameover.js?v=10.12.5"></script>
+  <script src="js/main.js?v=10.12.5"></script>
 </body>
 </html>
 
