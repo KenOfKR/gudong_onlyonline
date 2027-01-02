@@ -43,8 +43,15 @@ global.sessionStorage = {
   setItem: (key, value) => session.set(key, String(value)),
   removeItem: key => session.delete(key)
 };
+const local = new Map();
+global.localStorage = {
+  getItem: key => local.has(key) ? local.get(key) : null,
+  setItem: (key, value) => local.set(key, String(value)),
+  removeItem: key => local.delete(key)
+};
 
 const tabAuthId = 'ci-net-human-full-game';
+local.set('gudong_v10_primary_auth_app', tabAuthId);
 const appName = 'gudong-tab-' + tabAuthId;
 session.set('gudong_v10_tab_auth_app', tabAuthId);
 session.set('gudong_v10_tab_pid', 'p_ci-human-1');
