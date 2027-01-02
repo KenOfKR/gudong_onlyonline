@@ -943,14 +943,6 @@
     // coordinator listener must be rebound when the authenticated UID changes
     // even when room/game/round remain identical.
     const listenerKey = `${key}|uid:${String(currentUid)}|auth:${authStateEpoch}`;
-    console.info('[net][vote-subscription-sync]', JSON.stringify({
-      uid: String(currentUid || ''), authStateEpoch, listenerKey,
-      watchedRoundVoteKey,
-      hasAuthority: !!(GD.RoomSecurity && GD.RoomSecurity.hasAuthority(target)),
-      coordinator: !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(target)),
-      status: String(target.status || ''),
-      cachedCommitmentCount: (roundCommitmentCache.get(key) || new Set()).size
-    }));
     if (listenerKey === watchedRoundVoteKey) {
       if (sealed) {
         applyCachedRoundVotes(target);
@@ -983,16 +975,18 @@
           });
           roundVoteCache.set(roundVoteKey(target, rd), receipts);
           applyCachedRoundVotes(latest);
+          // A coordinator may attach after the last marker has already caused
+          // the trusted seal. In that case this listener starts directly in
+          // sealed-receipts mode and never receives the commitment snapshot
+          // that normally publishes aggregate progress. Rebuild the final
+          // marker count from the sealed receipt identities before settlement.
+          publishVoteProgress(latest, 'beast', new Set(Object.keys(receipts)));
           Net.persistLocal();
           GD.bus.emit('room', latest);
           maybeFinalizeRoundVotes(latest, receipts);
           return;
         }
 
-        console.info('[net][vote-commitment-snapshot]', JSON.stringify({
-          uid: String(currentUid || ''), authStateEpoch, size: snapshot.size,
-          ids: snapshot.docs.map(doc => doc.id)
-        }));
         const committedIds = new Set();
         snapshot.forEach(doc => {
           const data = doc.data();
