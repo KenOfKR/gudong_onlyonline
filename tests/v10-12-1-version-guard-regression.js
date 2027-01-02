@@ -194,7 +194,106 @@ function createUpdaterHarness({ version = '10.12.5', latest = '10.12.6', room = 
   retryButton.onclick();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(retry.calls.reloads.length, 1, 'the manual update button must perform the guarded reload');
-  console.log('v10.12.5 safe auto-update, active-game deferral and waiting-seat restore: PASS');
+  // Exercise the actual v10.12.4 inline entry guard copied from the deployed
+  // legacy index.html. A stale client entering the site must detect VERSION.txt
+  // and navigate to the new HTML once, even before it has loaded the new main.js.
+  const legacySession = new Map();
+  const legacyCalls = { reloads: [], notices: [] };
+  const legacyEvents = {};
+  const legacyContext = {
+    window: { addEventListener(name, callback) { legacyEvents[name] = callback; } },
+    document: { body: { appendChild(node) { legacyCalls.notices.push(node.textContent); } },
+      createElement() { return { style: {}, setAttribute() {}, textContent: '' }; } },
+    fetch: async () => ({ ok: true, text: async () => '10.12.5' }),
+    GD: { CONFIG: { VERSION: '10.12.4' } },
+    sessionStorage: {
+      getItem(key) { return legacySession.has(key) ? legacySession.get(key) : null; },
+      setItem(key, value) { legacySession.set(key, String(value)); },
+      removeItem(key) { legacySession.delete(key); }
+    },
+    location: { href: 'https://kenofkr.github.io/gudong_onlyonline/', replace(url) { legacyCalls.reloads.push(url); } },
+    URL, Date, console
+  };
+  legacyContext.window.window = legacyContext.window;
+  legacyContext.window.location = legacyContext.location;
+  legacyContext.window.document = legacyContext.document;
+  legacyContext.window.fetch = legacyContext.fetch;
+  legacyContext.window.GD = legacyContext.GD;
+  legacyContext.window.sessionStorage = legacyContext.sessionStorage;
+  const legacyGuardSource = `
+    window.addEventListener('load', async () => {
+      try {
+        const response = await fetch('./VERSION.txt?check=' + Date.now(), { cache: 'no-store' });
+        if (!response.ok) return;
+        const latest = String(await response.text()).trim();
+        const loaded = String(window.GD && window.GD.CONFIG && window.GD.CONFIG.VERSION || '');
+        if (!latest || !loaded || latest === loaded) {
+          sessionStorage.removeItem('gudong-version-refresh-target');
+          return;
+        }
+        const key = 'gudong-version-refresh-target';
+        if (sessionStorage.getItem(key) !== latest) {
+          sessionStorage.setItem(key, latest);
+          const url = new URL(window.location.href);
+          url.searchParams.set('build', latest);
+          url.searchParams.set('refresh', String(Date.now()));
+          window.location.replace(url.toString());
+          return;
+        }
+        const notice = document.createElement('div');
+        notice.setAttribute('role', 'alert');
+        notice.textContent = '目前載入 v' + loaded + '，線上最新版本為 v' + latest;
+        document.body.appendChild(notice);
+      } catch (error) { console.warn('[app] 版本檢查失敗', error); }
+    });
+  `;
+  vm.runInNewContext(legacyGuardSource, legacyContext, { filename: 'legacy-v10.12.4-version-guard.js' });
+  await legacyEvents.load();
+  assert.equal(legacyCalls.reloads.length, 1, 'a real legacy v10.12.4 entry guard must detect v10.12.5 and redirect once');
+  assert.equal(new URL(legacyCalls.reloads[0]).searchParams.get('build'), '10.12.5',
+    'the legacy redirect must request the newly deployed HTML build');
+  legacyContext.GD.CONFIG.VERSION = '10.12.4';
+  legacyContext.location.href = legacyCalls.reloads[0];
+  await legacyEvents.load();
+  assert.equal(legacyCalls.reloads.length, 1, 'the legacy guard must not enter an automatic reload loop');
+  assert.match(legacyCalls.notices[0], /載入 v10.12.4.*最新版本為 v10.12.5/);
+
+  // Service Worker activation affects every client controlled by this
+  // registration. It may skipWaiting only when the requesting tab is the sole
+  // open app tab; an older second tab could still reload on controllerchange.
+  const swHandlers = {};
+  let skipWaitingCalls = 0;
+  const sourceClient = { id: 'tab-current', messages: [], postMessage(message) { this.messages.push(message); } };
+  const otherClient = { id: 'tab-other', postMessage() {} };
+  const swContext = {
+    self: {
+      addEventListener(name, callback) { swHandlers[name] = callback; },
+      clients: { async matchAll() { return [sourceClient]; } },
+      async skipWaiting() { skipWaitingCalls += 1; }
+    }
+  };
+  vm.runInNewContext(swSource, swContext, { filename: 'sw.js' });
+  let activationPromise = null;
+  swHandlers.message({
+    data: { type: 'GUDONG_ACTIVATE_UPDATE' }, source: sourceClient,
+    waitUntil(promise) { activationPromise = promise; }
+  });
+  await activationPromise;
+  assert.equal(skipWaitingCalls, 1, 'a single safe app tab may activate the waiting worker');
+
+  swContext.self.clients.matchAll = async () => [sourceClient, otherClient];
+  activationPromise = null;
+  swHandlers.message({
+    data: { type: 'GUDONG_ACTIVATE_UPDATE' }, source: sourceClient,
+    waitUntil(promise) { activationPromise = promise; }
+  });
+  await activationPromise;
+  assert.equal(skipWaitingCalls, 1, 'an open second tab must prevent skipWaiting across the whole app');
+  assert.equal(sourceClient.messages.at(-1).type, 'GUDONG_UPDATE_DEFERRED',
+    'the requesting tab must receive a clear deferred-update response while another tab is open');
+  assert.ok(mainSource.includes('activateWaitingWorker(workerRegistration)'),
+    'the new client must retry safe worker activation after visibility/interval/room transitions');
+  console.log('v10.12.5 legacy entry detection, cross-tab-safe SW activation, active-game deferral and waiting-seat restore: PASS');
 })().catch(error => {
   console.error(error);
   process.exitCode = 1;
