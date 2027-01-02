@@ -669,13 +669,28 @@
         return;
       }
       const next = snapshot.data() || {};
+      const activeClient = Net.room() || Net.bgRoom();
+      const activeGameId = activeClient && String(activeClient.roomId || '') === String(room.roomId || '')
+        ? String(activeClient.gameId || '') : '';
+      const previousGameId = String(previous && previous.gameId || '');
+      const nextGameId = String(next.gameId || '');
+      // afterJoin has already server-verified and cached a Root matching the
+      // active Room. A delayed listener snapshot for an older game must not
+      // overwrite that trusted state or make the newly joined seat appear
+      // inactive. The next authoritative Room/game transition will be checked
+      // against its own server refresh.
+      if (activeGameId && previousGameId === activeGameId && nextGameId !== activeGameId) {
+        console.warn('[room-security][authority] ignored stale Root game snapshot', {
+          roomId: String(room.roomId), code: 'STALE_AUTHORITY_GAME_SNAPSHOT'
+        });
+        return;
+      }
       // Once this tab has held the trusted lease, a later Root update that
       // replaces it is authoritative proof that this tab was superseded.
       // Do not compare an unclaimed tab against an older lease during join.
       const playerKey = watcherPlayerId;
       const previousLease = previous && previous.activeSessions && previous.activeSessions[playerKey];
       const nextLease = next.activeSessions && next.activeSessions[playerKey];
-      const activeClient = Net.room() || Net.bgRoom();
       if (previousLease && String(previousLease.uid || '') === watcherUid &&
           String(previousLease.sessionId || '') === PAGE_SESSION_ID &&
           nextLease && String(nextLease.uid || '') === watcherUid &&
