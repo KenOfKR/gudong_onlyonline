@@ -13,9 +13,9 @@ const sw = read('sw.js');
 const version = read('VERSION.txt').trim();
 
 assert.equal(version, '10.12.5');
-assert.match(config, /VERSION:\s*'10\.12\.4'/);
-assert.match(html, /js\/ui\/board\.js\?v=10\.12\.4/);
-assert.match(sw, /gudong-v10\.12\.4-shell/);
+assert.match(config, /VERSION:\s*'10\.12\.5'/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.12\.5/);
+assert.match(sw, /gudong-v10\.12\.5-shell/);
 
 // MUSE theme is isolated; shared room/lobby geometry is not overridden.
 const museTheme = css.slice(css.indexOf('/* v10.12.1 MUSE rebuild'));
@@ -77,9 +77,9 @@ assert.match(css, /body\.muse-mode:has\(#board:not\(\[hidden\]\)\) \.muse-frame\
 for (const id of ['museSeats','museBeasts','museClaims','museVote','museEffects','museMarkers']) {
   assert(html.includes('id="' + id + '"'), 'missing MUSE region: ' + id);
 }
-assert.match(html, /js\/ui\/board\.js\?v=10\.12\.4/);
-assert.match(html, /js\/ui\/board\.js\?v=10\.12\.4/);
-assert.match(html, /js\/ui\/board\.js\?v=10\.12\.4/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.12\.5/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.12\.5/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.12\.5/);
 assert.match(css, /body\.muse-mode #museConsole:not\(\[hidden\]\)/);
 assert.match(board, /museSeats/);
 assert.match(board, /museEffects/);
