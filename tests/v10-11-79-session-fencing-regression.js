@@ -25,6 +25,8 @@ assert.match(security, /demoteCurrentSessionToSpectator[\s\S]*spectatorOnly: tru
 assert.match(security, /function hasOwnPublicHumanSeat\(roomData, uid\)/);
 assert.match(security, /console\.error\('\[room-security\] observer fallback blocked', \{[\s\S]*code: String\(retryError && retryError\.code \|\| 'SEAT_RESTORE_DENIED'\)/,
   'the still-present human seat guard must fail closed and emit only a denial code');
+assert.match(security, /previousGameId === activeGameId && nextGameId !== activeGameId[\s\S]*STALE_AUTHORITY_GAME_SNAPSHOT/,
+  'a delayed Root snapshot for another game must not overwrite the server-verified active-game authority cache');
 assert.doesNotMatch(security, /UID-matched human seat remains in room; observer fallback blocked/,
   'session fencing diagnostics must not leak the old identity-bearing message');
 assert.match(rules, /allow create, update, delete: if false/);
