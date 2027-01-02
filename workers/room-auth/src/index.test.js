@@ -331,11 +331,38 @@ test('kick + refill exact public roster drift is repaired before the real start 
     [rootPath, { data: root, updateTime: 'root-kickfill-v1' }]
   ]);
   installFirestoreMock(docs);
+  const mockFetch = globalThis.fetch;
+  let repairCasConflictInjected = false;
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input);
+    if (url.endsWith(':commit') && !repairCasConflictInjected) {
+      const payload = JSON.parse(init.body || '{}');
+      const repairWrite = (payload.writes || []).find(write =>
+        String(write.update && write.update.name || '').endsWith('/' + roomPath) &&
+        (write.updateMask && write.updateMask.fieldPaths || []).includes('lobbyPlayers'));
+      if (repairWrite) {
+        repairCasConflictInjected = true;
+        const current = docs.get(roomPath);
+        docs.set(roomPath, { data: current.data, updateTime: 'room-kickfill-concurrent-v2' });
+        return new Response(JSON.stringify({
+          error: { message: 'FAILED_PRECONDITION updateTime mismatch' }
+        }), { status: 409 });
+      }
+    }
+    return mockFetch(input, init);
+  };
 
-  const result = await __test.authorizeRoomStart(
-    { ...env, FIREBASE_API_KEY: 'test-api-key', FIREBASE_SERVICE_ACCOUNT: '{}' },
-    token, players[0].authUid, CODE
-  );
+  let result;
+  try {
+    result = await __test.authorizeRoomStart(
+      { ...env, FIREBASE_API_KEY: 'test-api-key', FIREBASE_SERVICE_ACCOUNT: '{}' },
+      token, players[0].authUid, CODE
+    );
+  } finally {
+    globalThis.fetch = mockFetch;
+  }
+  assert.equal(repairCasConflictInjected, true,
+    'a concurrent Room write must win the first repair CAS rather than be overwritten');
   assert.equal(result.authorized, true,
     'trusted host must receive a start permit after the Worker repairs only the stale public projection');
   assert.equal(result.humanCount, 8);
