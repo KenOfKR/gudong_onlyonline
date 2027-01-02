@@ -29,6 +29,7 @@
   let roomPresenceTimer = null;
   let roomPresenceInFlight = null;
   let moduleDisposed = false;
+  let moduleEpoch = 0;
   let roomPresenceRoomId = '';
   const explicitAuthorityHandoffs = new Set();
   const gameSyncInFlight = new Map();
@@ -169,6 +170,7 @@
     const base = roomAuthUrl();
     if (!base) throw new Error('尚未設定房間授權 Worker URL。請先部署 gudong-room-auth，再設定 CONFIG.ROOM_AUTH_URL。');
     const user = await waitForFirebaseUser();
+    const requestEpoch = moduleEpoch;
     const idToken = await user.getIdToken();
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     let timeoutId = null;
@@ -192,7 +194,8 @@
     }
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result || result.ok !== true) {
-      if (!moduleDisposed && String(result && result.code || '') === 'SESSION_SUPERSEDED' &&
+      if (!moduleDisposed && requestEpoch === moduleEpoch &&
+          String(result && result.code || '') === 'SESSION_SUPERSEDED' &&
           Net && typeof Net.demoteToSpectator === 'function') {
         Net.demoteToSpectator(result.error || '此分頁已被同帳號的較新工作階段取代。');
       }
@@ -620,10 +623,12 @@
     const retryKey = `authority|${key}`;
     const watcherUid = nowUid();
     const watcherPlayerId = String(Net.myId || '');
+    const watcherEpoch = moduleEpoch;
     const existingWatcher = authorityWatchers.get(key);
     if (existingWatcher) {
       if (existingWatcher.__uid === watcherUid &&
-          existingWatcher.__playerId === watcherPlayerId) return;
+          existingWatcher.__playerId === watcherPlayerId &&
+          existingWatcher.__epoch === watcherEpoch) return;
       // A same-room Auth/player switch must not keep the prior identity's
       // listener. Its snapshots could otherwise demote the newly joined user.
       try { existingWatcher(); } catch (_) {}
@@ -634,7 +639,8 @@
     const ref = rootRef(room);
     let off = null;
     off = ref.onSnapshot(snapshot => {
-      if (nowUid() !== watcherUid || String(Net.myId || '') !== watcherPlayerId) return;
+      if (moduleDisposed || watcherEpoch !== moduleEpoch ||
+          nowUid() !== watcherUid || String(Net.myId || '') !== watcherPlayerId) return;
       const previous = authorityCache.get(key) || null;
       if (!snapshot.exists) {
         authorityCache.delete(key);
@@ -685,11 +691,13 @@
       }
     }, error => {
       if (authorityWatchers.get(key) === off) authorityWatchers.delete(key);
-      if (nowUid() !== watcherUid || String(Net.myId || '') !== watcherPlayerId) return;
+      if (moduleDisposed || watcherEpoch !== moduleEpoch ||
+          nowUid() !== watcherUid || String(Net.myId || '') !== watcherPlayerId) return;
       scheduleSecurityListenerRetry(retryKey, room, error, latest => watchAuthority(latest));
     });
     off.__uid = watcherUid;
     off.__playerId = watcherPlayerId;
+    off.__epoch = watcherEpoch;
     authorityWatchers.set(key, off);
   }
 
@@ -1510,6 +1518,7 @@
     },
     async afterJoin(room) {
       if (!room || Net.mode() !== 'online') return true;
+      moduleDisposed = false;
       if (Net.isSpectator && Net.isSpectator(room)) {
         this.stop();
         return true;
@@ -1758,6 +1767,7 @@
     },
     stop() {
       moduleDisposed = true;
+      moduleEpoch += 1;
       // A full browser reload naturally discards these closures. Test harnesses,
       // hot reloaders and embedded clients may dispose/recreate this module in
       // one JS realm; restore only wrappers still owned by this instance.
