@@ -336,6 +336,9 @@ async function main() {
       byId() { return null; },
       html() {}
     };
+    // Preserve the raw Net join before RoomSecurity installs its production wrapper.
+    const joinForEmulatorSubscription = GD.Net.join.bind(GD.Net);
+    GD.CONFIG.ROOM_AUTH_URL = '';
     require('../js/room-security.js');
     const authorizeStartFromFixture = GD.RoomSecurity.authorizeStart.bind(GD.RoomSecurity);
     GD.RoomSecurity.authorizeStart = async () => ({ authorized: true, humanCount: 8 });
@@ -397,10 +400,6 @@ async function main() {
     // integration uses seeded trusted Root/Seat/UID fixtures and intentionally has no
     // production Worker URL; use the underlying Firestore join only to reattach the
     // coordinator subscription, while all seat verification still runs via afterJoin.
-    const joinForEmulatorSubscription = GD.Net.join.bind(GD.Net);
-    GD.CONFIG.ROOM_AUTH_URL = '';
-    require('../js/room-security.js');
-
     // Reproduce the formal same-UID/multiple-tab observer case through the real
     // Net join/write path. Two distinct per-tab IDs must collapse to one public
     // presence row for the same authenticated UID.
