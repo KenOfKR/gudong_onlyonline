@@ -154,17 +154,6 @@
         ${learn}</div></details>`;
   }
 
-  function gameOverScoreBreakdownHtml(g) {
-    const laoLabel = g.laoCaught ? '抓到老朝奉' : '老朝奉未被抓';
-    const fangLabel = g.fangCaught ? '方震被抓' : '方震未被抓';
-    const xuLabel = g.xuCaught ? '許願被抓' : '許願未被抓';
-    return `<div>• 保留真品 <b style="color:#15803d">+${g.savedReal}</b></div>
-      <div>• ${laoLabel}（${g.votesForLao}/${g.goodCount}）<b style="color:${g.laoCaught ? '#15803d' : '#b91c1c'}">${g.laoCaught ? '+1' : '+0'}</b></div>
-      <div>• ${fangLabel} <b style="color:${g.fangCaught ? '#b91c1c' : '#15803d'}">${g.fangCaught ? '+0' : '+1'}</b></div>
-      <div>• ${xuLabel} <b style="color:${g.xuCaught ? '#b91c1c' : '#15803d'}">${g.xuCaught ? '+0' : '+2'}</b></div>`;
-  }
-  UI.gameOverScoreBreakdownHtml = gameOverScoreBreakdownHtml;
-
   UI.renderGameOver = function (room, me) {
     const box = UI.byId('gameover');
     if (room.status !== 'gameover' || !room.gameOver) { box.hidden = true; return; }
@@ -183,7 +172,10 @@
       <div class="xl b" style="font-size:28px;margin:4px 0;color:${victoryTextColor} !important">${g.xuWon ? '🎉 許願陣營獲勝！' : '😈 老朝奉陣營獲勝！'}</div>
       <div class="mono b" style="font-size:24px;color:${scoreColor} !important">總分 ${g.totalScore} 分</div>
       <div class="grid g4 wrapsm sm mt" style="text-align:left;background:rgba(255,255,255,0.88) !important;border:1.5px solid rgba(30,22,16,0.22) !important;color:#1e1610 !important;padding:10px;border-radius:8px;font-weight:800">
-        ${gameOverScoreBreakdownHtml(g)}</div></div>`;
+        <div>• 保留真品 <b style="color:#15803d">+${g.savedReal}</b></div>
+        <div>• 抓到老朝奉（${g.votesForLao}/${g.goodCount}）<b style="color:${g.laoCaught ? '#15803d' : '#b91c1c'}">${g.laoCaught ? '+1' : '+0'}</b></div>
+        <div>• 方震${g.fangCaught ? '被抓 <b style="color:#b91c1c">+0</b>' : '未被抓 <b style="color:#15803d">+1</b>'}</div>
+        <div>• 許願${g.xuCaught ? '被抓 <b style="color:#b91c1c">+0</b>' : '未被抓 <b style="color:#15803d">+2</b>'}</div></div></div>`;
 
     const beasts = room.rounds.map(rd => `<div class="panel sm"><div class="b xs">第 ${rd.roundNum} 回合</div>${rd.beasts.map(b => {
       const vr = rd.voteResults, tag = vr.rank1.name === b.name ? '🥇封存' : vr.rank2.name === b.name ? '🥈公開' : '未入選';
