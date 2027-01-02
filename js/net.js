@@ -943,6 +943,14 @@
     // coordinator listener must be rebound when the authenticated UID changes
     // even when room/game/round remain identical.
     const listenerKey = `${key}|uid:${String(currentUid)}|auth:${authStateEpoch}`;
+    console.info('[net][vote-subscription-sync]', JSON.stringify({
+      uid: String(currentUid || ''), authStateEpoch, listenerKey,
+      watchedRoundVoteKey,
+      hasAuthority: !!(GD.RoomSecurity && GD.RoomSecurity.hasAuthority(target)),
+      coordinator: !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(target)),
+      status: String(target.status || ''),
+      cachedCommitmentCount: (roundCommitmentCache.get(key) || new Set()).size
+    }));
     if (listenerKey === watchedRoundVoteKey) {
       if (sealed) {
         applyCachedRoundVotes(target);
@@ -981,6 +989,10 @@
           return;
         }
 
+        console.info('[net][vote-commitment-snapshot]', JSON.stringify({
+          uid: String(currentUid || ''), authStateEpoch, size: snapshot.size,
+          ids: snapshot.docs.map(doc => doc.id)
+        }));
         const committedIds = new Set();
         snapshot.forEach(doc => {
           const data = doc.data();
