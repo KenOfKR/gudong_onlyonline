@@ -2,9 +2,9 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 const html=read('index.html'),css=read('css/style.css'),home=read('js/ui/home.js');
-assert.equal(read('VERSION.txt').trim(),'10.12.5');
+assert.equal(read('VERSION.txt').trim(),'10.12.6');
 assert.match(read('js/config.js'),/VERSION:\s*'10\.12\.5'/);
-assert.match(html,/v10.12.5/);
+assert.match(html,/v10.12.6/);
 for(const id of ['home','gPortrait','gTitle','inName','inRoom','btnOnline','lobbyList'])assert(html.includes('id="'+id+'"'),'shared lobby node missing '+id);
 const lobby=html.slice(html.indexOf('<main id="home">'),html.indexOf('</main>',html.indexOf('<main id="home">'))+7);
 assert(!/補滿電腦|需要五位真人|代房主/.test(lobby));
