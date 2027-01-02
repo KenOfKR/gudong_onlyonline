@@ -186,7 +186,7 @@ function removeMuseConsole(source) {
     .replace(/\n[ \t]+\n/g, '\n');
 }
 assert.equal(fnv1a(removeMuseConsole(html)
-  .replaceAll('10.12.5', '10.11.94')
+  .replaceAll('10.12.6', '10.11.94')
   .replace('<span class="pill" id="appVersionBadge">v10.11.94</span>', '<span class="pill">v10.11.94</span>')
   .replace(/\n[ \t]+\n/g, '\n')), 'e508615d',
   'human index markup must remain byte-for-byte identical to the previous baseline after excluding MUSE-only markup, the dynamic version badge ID, and the non-visual inline updater moved into main.js');
