@@ -177,6 +177,7 @@ test('same UID reopens a 7/8 room and receives the exact original physical seat'
   const fixture = makeFixture();
   const room = readRoomRecord(fixture);
   const root = fixture.docs.get(rootPath).data;
+  root.roomId = CODE;
   room.status = 'waiting';
   for (let index = 2; index < 7; index++) {
     const playerId = 'p_extra_' + index;
