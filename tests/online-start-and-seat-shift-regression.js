@@ -9,6 +9,7 @@ const consoleUi = fs.readFileSync(path.join(root, 'js/ui/console.js'), 'utf8');
 const boardUi = fs.readFileSync(path.join(root, 'js/ui/board.js'), 'utf8');
 const security = fs.readFileSync(path.join(root, 'js/room-security.js'), 'utf8');
 const net = fs.readFileSync(path.join(root, 'js/net.js'), 'utf8');
+const engine = fs.readFileSync(path.join(root, 'js/core/engine.js'), 'utf8');
 
 const startHandler = consoleUi.slice(
   consoleUi.indexOf("UI.on('startNow'"),
@@ -49,6 +50,8 @@ assert.ok(security.includes('refreshRoomPresence(room)') &&
 assert.ok(net.includes('const publicRoster =') &&
   net.includes('.slice().sort((a, b) => Number(a && a.seatIndex) - Number(b && b.seatIndex))'),
   'public playerIds/playerAuth/lobbyPlayers must serialize in physical seat order after Engine.shiftSeat');
+assert.ok(engine.includes('Number(p && p.seatIndex) === target'),
+  'seat swapping must compare normalized numeric seat indexes from legacy snapshots');
 assert.ok(security.includes('.slice().sort((a, b) => Number(a && a.seatIndex) - Number(b && b.seatIndex))'),
   'client start permit projection must use the same physical-seat order as Firestore Rules');
 assert.ok(security.includes('房間真人在席更新失敗（'),
