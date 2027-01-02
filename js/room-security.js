@@ -1819,6 +1819,13 @@
     if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) {
       throw new Error('加入流程未取得有效房間資料（roomId 缺失），已停止啟用座位授權。請重新整理後再加入。');
     }
+    // A shared page may switch authenticated seats during rejoin. Drain the
+    // previous seat's in-flight presence heartbeat before activating the new
+    // Worker session; otherwise the stale heartbeat can race the activation
+    // and incorrectly demote the newly selected human seat as superseded.
+    const previousPresence = roomPresenceInFlight;
+    stopRoomPresence();
+    if (previousPresence) await previousPresence;
     const result = await workerRequest('/v1/seat/activate', {
       roomCode: String(room.roomId)
     });
