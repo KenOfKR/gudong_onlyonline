@@ -38,6 +38,7 @@ test('activePlayerIds are ordered by physical seat without changing membership',
 
 test('same-UID already-active rejoin repairs Root activePlayerIds physical-seat order', async () => {
   const fixture = makeFixture();
+  fixture.docs.get(rootPath).data.roomId = CODE;
   fixture.docs.get(rootPath).data.activePlayerIds = ['p_old', 'p_host'];
   fixture.docs.get(rootPath).data.activeUids = ['uid-host', 'uid-old'];
   installFirestoreMock(fixture.docs);
