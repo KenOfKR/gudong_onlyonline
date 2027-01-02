@@ -1556,6 +1556,10 @@
         this.stop();
         return true;
       }
+      const joinPlayerId = String(Net.myId || '');
+      const joinUid = nowUid();
+      const isJoinSessionCurrent = () =>
+        String(Net.myId || '') === joinPlayerId && nowUid() === joinUid;
       const activeKey = docId(room.roomId);
       clearListenerRetry(`authority|${activeKey}`, true);
       for (const retryKey of [...listenerPermanentFailures]) {
@@ -1578,13 +1582,17 @@
       // read can let its initial cached snapshot race activation and falsely
       // fence this newly claimed page.
       await syncTrustedGame(room);
+      if (!isJoinSessionCurrent()) return true;
       // First refresh the server Root before checking the Seat/UID documents;
       // registerOwnSeat uses this verified generation to resolve those paths.
       await refreshOwnSeatAuthorization(room, 6, true);
+      if (!isJoinSessionCurrent()) return true;
       await registerOwnSeat(room);
+      if (!isJoinSessionCurrent()) return true;
       // Re-read Root after Worker registration so the final authority check
       // cannot be satisfied by an older local cache snapshot.
       const authority = await refreshOwnSeatAuthorization(room, 6, true);
+      if (!isJoinSessionCurrent()) return true;
 
       watchAuthority(room);
       // The listener may synchronously deliver an older cached Root snapshot.
@@ -1595,14 +1603,14 @@
       watchActiveSeals(room);
       const latestRoot = authority || {};
       const ownPlayer = (room.players || []).find(player =>
-        player && !player.isBot && String(player.id || '') === String(Net.myId || ''));
+        player && !player.isBot && String(player.id || '') === joinPlayerId);
       const rootGameMatchesRoom = String(latestRoot.gameId || '') === String(room.gameId || '');
       const rootActive = !!(ownPlayer && Array.isArray(latestRoot.activePlayerIds) &&
         latestRoot.activePlayerIds.map(String).includes(String(ownPlayer.id)));
       const rootBindingMatches = !!(ownPlayer && latestRoot.activeBindings &&
-        String(latestRoot.activeBindings[String(ownPlayer.id)] || '') === nowUid());
+        String(latestRoot.activeBindings[String(ownPlayer.id)] || '') === joinUid);
       const localBindingVerified = !!(ownPlayer && boundKeys.has(
-        String(room.roomId) + '|' + nowUid() + '|' + String(ownPlayer.id)));
+        String(room.roomId) + '|' + joinUid + '|' + String(ownPlayer.id)));
       if (!authority || !ownPlayer || !rootGameMatchesRoom || !rootActive ||
           !rootBindingMatches || !localBindingVerified) {
         console.error('[room-security][after-join] trusted seat verification incomplete', {
