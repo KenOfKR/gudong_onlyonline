@@ -1559,15 +1559,14 @@
       for (const [key, off] of sealWatchers.entries()) {
         if (!key.includes(`|${room.roomId}|`)) { try { off(); } catch (_) {} sealWatchers.delete(key); }
       }
-      watchAuthority(room);
-      // Do not trust the snapshot listener or a prior tab's in-memory cache
-      // immediately after Worker activation. Read the Admin-written Root from
-      // the server, then verify the current player's Seat/UID documents from
-      // the server before allowing the client to finish joining.
+      // Do not attach the Root listener until the Worker activation has been
+      // confirmed by a fresh server read. Otherwise its initial snapshot can
+      // race the activation refresh and falsely fence this newly claimed page.
       await syncTrustedGame(room);
       const authority = await refreshOwnSeatAuthorization(room, 6, true);
       await registerOwnSeat(room);
 
+      watchAuthority(room);
       watchOwnBinding(room);
       watchActiveSeals(room);
       if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
