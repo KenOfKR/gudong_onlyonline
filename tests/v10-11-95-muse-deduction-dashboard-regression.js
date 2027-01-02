@@ -12,7 +12,7 @@ const config = read('js/config.js');
 const sw = read('sw.js');
 const version = read('VERSION.txt').trim();
 
-assert.equal(version, '10.12.5');
+assert.equal(version, '10.12.6');
 assert.match(config, /VERSION:\s*'10\.12\.5'/);
 assert.match(html, /js\/ui\/board\.js\?v=10\.12\.5/);
 assert.match(sw, /gudong-v10\.12\.5-shell/);
