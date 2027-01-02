@@ -36,6 +36,19 @@ test('activePlayerIds are ordered by physical seat without changing membership',
     ['p_a', 'p_b', 'p_c', 'p_unknown']);
 });
 
+test('same-UID already-active rejoin repairs Root activePlayerIds physical-seat order', async () => {
+  const fixture = makeFixture();
+  fixture.docs.get(rootPath).data.activePlayerIds = ['p_old', 'p_host'];
+  fixture.docs.get(rootPath).data.activeUids = ['uid-host', 'uid-old'];
+  installFirestoreMock(fixture.docs);
+  const result = await __test.ensureSeatWithToken(env, 'uid-host', {
+    roomCode: CODE, displayName: '房主'
+  });
+  assert.equal(result.alreadyActive, true);
+  assert.deepEqual(fixture.docs.get(rootPath).data.activePlayerIds, ['p_host', 'p_old'],
+    'same-UID rejoin must repair stale Root order even when UID projection is already correct');
+});
+
 test('all room statuses expire after ten minutes without Worker-verified human presence', () => {
   const now = Date.now();
   const stale = now - (10 * 60 * 1000 + 1);
