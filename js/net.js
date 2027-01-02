@@ -1575,7 +1575,7 @@
   const PUBLIC_KEYS = [
     'roomId', 'gameId', 'status', 'mode', 'appVersion', 'closed', 'rev',
     'updatedAt', 'lastActivityAt', 'forcedClosed', 'forceClosedAt', 'forceCloseReason',
-    'hostId', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'personVoteSealGameId', 'playerIds',
+    'hostId', 'hostAuthUid', 'playerAuth', 'currentRoundIdx', 'personVoteSealGameId', 'playerIds', 'lobbyPlayers',
     'turnStartTime', 'spectators', 'voteProgress'
   ];
 

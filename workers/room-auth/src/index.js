@@ -659,7 +659,7 @@ async function reserveExistingWaitingSeat(env, token, code, generation, uid, pla
   if (pendingCount >= slots) return null;
 
   const renewedUntil = now + RESERVATION_MS;
-  const activePlayerIds = activeIdsBefore.filter(id => id !== String(playerId));
+  const activePlayerIds = orderActivePlayerIdsByRoom(room, activeIdsBefore.filter(id => id !== String(playerId)));
   const activeBindings = Object.assign({}, root.activeBindings || {});
   delete activeBindings[String(playerId)];
   await firestoreCommit(env, token, [
@@ -926,15 +926,21 @@ async function ensureSeat(request, env, uid, body, tokenOverride) {
           Number(mapped.data.pendingUntil || 0) === 0 && activeIdsBefore.map(String).includes(playerId) && bindingBefore) {
         const activeUids = activeUidList(root.activeBindings);
         const currentActiveUids = Array.isArray(root.activeUids) ? root.activeUids.map(String).sort() : [];
-        if (JSON.stringify(currentActiveUids) !== JSON.stringify(activeUids)) {
+        const canonicalActivePlayerIds = orderActivePlayerIdsByRoom(room, activeIdsBefore);
+        const activePlayerIdsMatch = JSON.stringify(activeIdsBefore.map(String)) ===
+          JSON.stringify(canonicalActivePlayerIds);
+        if (JSON.stringify(currentActiveUids) !== JSON.stringify(activeUids) || !activePlayerIdsMatch) {
           await firestoreCommit(env, token, [
-            patchWrite(env, rootPath, { activeUids }, rootSnap.updateTime)
+            patchWrite(env, rootPath, {
+              activeUids,
+              activePlayerIds: canonicalActivePlayerIds
+            }, rootSnap.updateTime)
           ]);
         }
         return { roomCode: code, playerId: playerId, active: true, reservation: false, isNewRoom: false, alreadyActive: true };
       }
       const wasPending = Number(seat.data.pendingUntil || 0) > now;
-      const activeIds = Array.from(new Set([...activeIdsBefore, playerId]));
+      const activeIds = orderActivePlayerIdsByRoom(room, [...activeIdsBefore, playerId]);
       const activeBindings = Object.assign({}, root.activeBindings || {}, { [playerId]: uid });
       const activeSeat = Object.assign({}, seat.data, { active: true, pendingUntil: 0 });
       const activeUid = Object.assign({}, mapped.data, { active: true, pendingUntil: 0 });
@@ -961,8 +967,8 @@ async function ensureSeat(request, env, uid, body, tokenOverride) {
       const wasAlreadyPending = Number(seat.data.pendingUntil || 0) > now;
       const pendingSeats = Math.max(0, Number(root.pendingSeats || 0) + (wasAlreadyPending ? 0 : 1));
       const activeSeats = Math.max(0, Number(root.activeSeats || 0) - (seat.data.active === true ? 1 : 0));
-      const activePlayerIds = (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : [])
-        .filter(id => String(id) !== playerId);
+      const activePlayerIds = orderActivePlayerIdsByRoom(room,
+        (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []).filter(id => String(id) !== playerId));
       const activeBindings = Object.assign({}, root.activeBindings || {});
       delete activeBindings[playerId];
       await firestoreCommit(env, token, [
@@ -986,8 +992,8 @@ async function ensureSeat(request, env, uid, body, tokenOverride) {
       const wasAlreadyPending = Number(seat.data.pendingUntil || 0) > now;
       const pendingSeats = Math.max(0, Number(root.pendingSeats || 0) + (wasAlreadyPending ? 0 : 1));
       const activeSeats = Math.max(0, Number(root.activeSeats || 0) - (seat.data.active === true ? 1 : 0));
-      const activePlayerIds = (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : [])
-        .filter(id => String(id) !== playerId);
+      const activePlayerIds = orderActivePlayerIdsByRoom(room,
+        (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []).filter(id => String(id) !== playerId));
       const activeBindings = Object.assign({}, root.activeBindings || {});
       delete activeBindings[playerId];
       await firestoreCommit(env, token, [
@@ -1086,7 +1092,7 @@ async function activateSeat(env, token, uid, code) {
   }
   const wasPending = Number(seatSnap.data.pendingUntil || 0) > 0;
   const lastActivityAt = Date.now();
-  const activePlayerIds = Array.from(new Set([...(Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []), playerId]));
+  const activePlayerIds = orderActivePlayerIdsByRoom(room, [...(Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []), playerId]);
   const activeBindings = Object.assign({}, root.activeBindings || {}, { [playerId]: uid });
   const writes = [
     patchWrite(env, rootDocPath(code), {
@@ -1142,8 +1148,8 @@ async function deactivateSeat(env, token, uid, code) {
   }
   const wasActive = seatSnap.data.active === true;
   const wasPending = Number(seatSnap.data.pendingUntil || 0) > 0;
-  const activePlayerIds = (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : [])
-    .filter(id => String(id) !== playerId);
+  const activePlayerIds = orderActivePlayerIdsByRoom(room,
+    (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []).filter(id => String(id) !== playerId));
   const activeBindings = Object.assign({}, root.activeBindings || {});
   delete activeBindings[playerId];
   const currentRoom = (roomSnap || {}).data || {};
@@ -1221,8 +1227,8 @@ const seatSnap = await firestoreGet(env, token, seatDocPath(code, targetPlayerId
   const reclaimable = !!(replacement && replacement.reclaimable === true);
   const wasActive = seatSnap.data.active === true;
   const wasPending = Number(seatSnap.data.pendingUntil || 0) > 0;
-  const activePlayerIds = (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : [])
-    .filter(id => String(id) !== targetPlayerId);
+  const activePlayerIds = orderActivePlayerIdsByRoom(room,
+    (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []).filter(id => String(id) !== targetPlayerId));
   const activeBindings = Object.assign({}, root.activeBindings || {});
   delete activeBindings[targetPlayerId];
   await firestoreCommit(env, token, [
@@ -1258,7 +1264,7 @@ function cloneRoomData(room){return JSON.parse(JSON.stringify(room||{}));}
 const ROOM_PUBLIC_KEYS = [
  'roomId','gameId','status','mode','closed','rev','updatedAt','lastActivityAt',
  'forcedClosed','forceClosedAt','forceCloseReason','hostId','hostAuthUid',
- 'playerAuth','currentRoundIdx','voteSealRound','personVoteSealGameId','playerIds',
+ 'playerAuth','currentRoundIdx','voteSealRound','personVoteSealGameId','playerIds','lobbyPlayers',
  'turnStartTime','spectators','voteProgress'
 ];
 function xorRoomText(value,key){
@@ -1289,6 +1295,9 @@ function decodeRoomDocument(document){
 function encodeRoomDocument(room){
  const full=cloneRoomData(room);
  const roster=Array.isArray(full.players)?full.players:[];
+ // Public projections always derive from canonical physical-seat order;
+ // preserve private players[] ordering for existing game semantics.
+ const publicRoster=orderStartPlayersBySeat(roster);
  const seatIndexes=roster.map(player=>Number(player&&player.seatIndex));
  if(roster.length===8&&seatIndexes.every(index=>Number.isInteger(index)&&index>=0&&index<8)&&new Set(seatIndexes).size===8){
   full.seatBackup=cloneRoomData(roster);
@@ -1305,18 +1314,18 @@ function encodeRoomDocument(room){
   roomId:full.roomId,gameId:full.gameId,status:full.status,mode:full.mode,
   closed:!!full.closed,rev:full.rev||0,updatedAt:full.updatedAt||Date.now(),
   hostId:full.hostId,
-  hostAuthUid:((full.players||[]).find(p=>p&&!p.isBot&&String(p.id)===String(full.hostId))||{}).authUid||'',
-  playerAuth:(full.players||[]).filter(p=>p&&!p.isBot&&p.authUid).map(p=>({id:p.id,uid:p.authUid})),
+  hostAuthUid:((publicRoster||[]).find(p=>p&&!p.isBot&&String(p.id)===String(full.hostId))||{}).authUid||'',
+  playerAuth:publicRoster.filter(p=>p&&!p.isBot&&p.authUid).map(p=>({id:p.id,uid:p.authUid})),
   currentRoundIdx:full.currentRoundIdx||0,voteSealRound:Number(full.voteSealRound)||0,
   personVoteSealGameId:String(full.personVoteSealGameId||''),
-  playerIds:(full.players||[]).map(p=>p&&p.id).filter(Boolean),
+  playerIds:publicRoster.map(p=>p&&p.id).filter(Boolean),
   turnStartTime:full.turnStartTime||Date.now(),spectators:full.spectators||[],
   voteProgress:full.voteProgress||null,
   lastActivityAt: Number(full.lastActivityAt) || 0,
   forcedClosed: full.forcedClosed === true,
   ...(full.forceClosedAt ? { forceClosedAt: full.forceClosedAt } : {}),
   ...(full.forceCloseReason ? { forceCloseReason: String(full.forceCloseReason) } : {}),
-  lobbyPlayers:(full.players||[]).map(p=>({id:p.id,name:p.name,isBot:p.isBot,
+  lobbyPlayers:publicRoster.map(p=>({id:p.id,name:p.name,isBot:p.isBot===true,
    seatStatus:p.seatStatus||'active',
    seatIndex:p.seatIndex!==null&&p.seatIndex!==undefined&&Number.isInteger(Number(p.seatIndex))&&Number(p.seatIndex)>=0&&Number(p.seatIndex)<8?Number(p.seatIndex):null,
    replacedHumanId:p.replacedHumanId||'',reclaimable:p.reclaimable===true})),
@@ -1463,7 +1472,7 @@ async function releaseSeat(env,token,callerUid,code,targetId,requestedGameId){
  delete bindings[targetId];
  await firestoreCommit(env,token,[
   patchWrite(env,roomDocPath(code),packRoomPatch(room),ctx.roomSnap.updateTime),
-  patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,activeSeats:Math.max(0,Number(ctx.root.activeSeats||0)-1),activePlayerIds:ids.filter(id=>id!==targetId),activeBindings:bindings,activeUids:activeUidList(bindings)},ctx.rootSnap.updateTime),
+  patchWrite(env,rootDocPath(code),{vacantSeats:vacancies,activeSeats:Math.max(0,Number(ctx.root.activeSeats||0)-1),activePlayerIds:orderActivePlayerIdsByRoom(room,ids.filter(id=>id!==targetId)),activeBindings:bindings,activeUids:activeUidList(bindings)},ctx.rootSnap.updateTime),
   patchWrite(env,seatDocPath(code,targetId,ctx.generation),Object.assign({},ss.data,{active:false,pendingUntil:0,rejoinAllowed:false,reclaimable:false,revokedByHost:true,vacatedAt:now}),ss.updateTime),
   patchWrite(env,uidDocPath(code,oldUid,ctx.generation),Object.assign({},us.data,{active:false,pendingUntil:0,revokedByHost:true,vacatedAt:now}),us.updateTime)
  ]);
@@ -1573,7 +1582,7 @@ async function approveSeatTakeover(env,token,callerUid,code,seatId,requestId,req
  if(room.seatTakeoverAudit.length>40)room.seatTakeoverAudit.splice(0,room.seatTakeoverAudit.length-40);
  room.updatedAt=now;room.rev=Math.max(0,Number(room.rev||0))+1;
  const vacancies=ensureRootVacancyMap(ctx.root);delete vacancies[seatId];
- const ids=(Array.isArray(ctx.root.activePlayerIds)?ctx.root.activePlayerIds:[]).map(String).filter(id=>id!==seatId&&id!==newId);ids.push(newId);
+ const ids=orderActivePlayerIdsByRoom(room,[...(Array.isArray(ctx.root.activePlayerIds)?ctx.root.activePlayerIds:[]).map(String).filter(id=>id!==seatId&&id!==newId),newId]);
  const bindings=Object.assign({},ctx.root.activeBindings||{});delete bindings[seatId];delete bindings[newId];bindings[newId]=applicantUid;
  const cooldowns=Object.assign({},ctx.root.takeoverCooldowns||{});delete cooldowns[applicantUid];
  const seatData={roomId:code,playerId:newId,authUid:applicantUid,active:true,pendingUntil:0,rejoinAllowed:false,schema:2};if(ctx.generation)seatData.generation=ctx.generation;
@@ -1713,6 +1722,7 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
       // commit. activeBindings remains canonical; activeUids must not retain the
       // previous host's stale snapshot after the handoff.
       activeUids: activeUidList(root.activeBindings),
+      activePlayerIds: orderActivePlayerIdsByRoom(room, root.activePlayerIds),
       gameId: String(room.gameId || ''), heartbeatAt: timestampNow() }, rootSnap.updateTime),
     patchWrite(env, roomDocPath(code), packRoomPatch(room), roomSnap.updateTime)
   ]);
@@ -1854,7 +1864,7 @@ async function approveBotTakeover(env, token, uid, code, botId) {
     String(activeBindingsBefore[humanId] || '') === departedUid ||
     targetSeatSnap.data.active === true || targetUidSnap.data.active === true;
   const hadPendingReservation = pendingUntil > 0;
-  const activePlayerIds = activeIdsBefore.filter(id => id !== humanId);
+  const activePlayerIds = orderActivePlayerIdsByRoom(room, activeIdsBefore.filter(id => id !== humanId));
   delete activeBindingsBefore[humanId];
   await firestoreCommit(env, token, [
     patchWrite(env, rootDocPath(code), {
@@ -2040,6 +2050,17 @@ function orderStartPlayersBySeat(players) {
     return ai - bi;
   });
 }
+function orderActivePlayerIdsByRoom(room, ids) {
+  const seatById = new Map((Array.isArray(room && room.players) ? room.players : [])
+    .filter(player => player && player.id != null)
+    .map(player => [String(player.id), Number(player.seatIndex)]));
+  return Array.from(new Set((Array.isArray(ids) ? ids : []).map(value => String(value))))
+    .sort((a, b) => {
+      const ai = seatById.has(a) && Number.isInteger(seatById.get(a)) ? seatById.get(a) : Number.POSITIVE_INFINITY;
+      const bi = seatById.has(b) && Number.isInteger(seatById.get(b)) ? seatById.get(b) : Number.POSITIVE_INFINITY;
+      return ai - bi || a.localeCompare(b);
+    });
+}
 function startRosterProjection(room) {
   const players = orderStartPlayersBySeat(Array.isArray(room && room.players) ? room.players : []);
   return {
@@ -2051,36 +2072,29 @@ function startRosterProjection(room) {
 }
 function normalizeStartRosterProjection(source) {
   const data = source && typeof source === 'object' ? source : {};
+  // Preserve submitted array order; never sort or derive one public array from another.
   const lobbyPlayers = Array.isArray(data.lobbyPlayers)
     ? data.lobbyPlayers.map(player => {
         const seatIndexValue = player && player.seatIndex;
-        const numericSeatIndex = seatIndexValue == null || seatIndexValue === ''
-          ? NaN : Number(seatIndexValue);
+        const numericSeatIndex = seatIndexValue == null || seatIndexValue === '' ? NaN : Number(seatIndexValue);
         return {
           id: String(player && player.id != null ? player.id : ''),
           name: String(player && player.name != null ? player.name : ''),
           isBot: !!(player && (player.isBot === true || player.isBot === 1 || player.isBot === 'true')),
-          seatStatus: String(player && player.seatStatus != null && player.seatStatus !== ''
-            ? player.seatStatus : 'active'),
-          seatIndex: Number.isInteger(numericSeatIndex) && numericSeatIndex >= 0 && numericSeatIndex < 8
-            ? numericSeatIndex : null,
+          seatStatus: String(player && player.seatStatus != null && player.seatStatus !== '' ? player.seatStatus : 'active'),
+          seatIndex: Number.isInteger(numericSeatIndex) && numericSeatIndex >= 0 && numericSeatIndex < 8 ? numericSeatIndex : null,
           replacedHumanId: String(player && player.replacedHumanId != null ? player.replacedHumanId : ''),
-          reclaimable: !!(player && (player.reclaimable === true ||
-            player.reclaimable === 1 || player.reclaimable === 'true'))
+          reclaimable: !!(player && (player.reclaimable === true || player.reclaimable === 1 || player.reclaimable === 'true'))
         };
       })
     : [];
-  lobbyPlayers.sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
-  const playerIds = lobbyPlayers.length
-    ? lobbyPlayers.map(player => player.id)
-    : (Array.isArray(data.playerIds) ? data.playerIds.map(value => String(value == null ? '' : value)).filter(Boolean) : []);
+  const playerIds = Array.isArray(data.playerIds)
+    ? data.playerIds.map(value => String(value == null ? '' : value)) : [];
   const rawAuth = Array.isArray(data.playerAuth) ? data.playerAuth : [];
-  const authById = new Map(rawAuth.map(binding => [
-    String(binding && binding.id != null ? binding.id : ''),
-    String(binding && binding.uid != null ? binding.uid : '')
-  ]));
-  const playerAuth = playerIds.map(id => ({ id, uid: authById.get(id) || '' }))
-    .filter(binding => binding.uid);
+  const playerAuth = rawAuth.map(binding => ({
+    id: String(binding && binding.id != null ? binding.id : ''),
+    uid: String(binding && binding.uid != null ? binding.uid : '')
+  }));
   return { playerIds, playerAuth, lobbyPlayers };
 }
 
@@ -2224,7 +2238,7 @@ function startEligibility(room, root, uid) {
   const roster = startRosterProjection(room);
   return { roster, humanCount: 8 };
 }
-async function authorizeRoomStart(env, token, uid, code) {
+async function authorizeRoomStartAttempt(env, token, uid, code) {
   const [roomSnap, rootSnap] = await Promise.all([
     firestoreGet(env, token, roomDocPath(code)),
     firestoreGet(env, token, rootDocPath(code))
@@ -2272,12 +2286,37 @@ async function authorizeRoomStart(env, token, uid, code) {
     expiresAt: { __timestamp: new Date(expiresAt).toISOString() }
   };
   await firestoreCommit(env, token, [
-    patchWrite(env, rootDocPath(code), { startPermit: permit, lastActivityAt: activityAt }, rootSnap.updateTime),
+    patchWrite(env, rootDocPath(code), {
+      startPermit: permit, lastActivityAt: activityAt,
+      activePlayerIds: orderActivePlayerIdsByRoom(room, root.activePlayerIds)
+    }, rootSnap.updateTime),
     patchWrite(env, roomDocPath(code), { lastActivityAt: activityAt, updatedAt: activityAt }, roomSnap.updateTime)
   ]);
   return { roomCode: String(code), authorized: true, humanCount: 8, expiresAt };
 }
 
+async function authorizeRoomStart(env, token, uid, code) {
+  // A start authorization is a two-document CAS (Room + trusted Root).
+  // If either document advances between the paired reads and commit, discard
+  // the entire stale attempt, re-read both documents, and re-run every host,
+  // generation, seat/UID and exact public-roster check exactly once.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await authorizeRoomStartAttempt(env, token, uid, code);
+    } catch (error) {
+      const casConflict = error instanceof HttpError && error.retryable === true &&
+        (Number(error.status) === 409 || Number(error.status) === 412) &&
+        /stored version|base version|updateTime|precondition|ABORTED|FAILED_PRECONDITION/i.test(
+          String(error.message || '')
+        );
+      if (!casConflict || attempt === 1) throw error;
+      console.warn('[room-auth] start authorization CAS conflict; re-reading Room + trusted Root and re-running full authorization', {
+        roomId: String(code), attempt: attempt + 1, error: String(error.message || error)
+      });
+    }
+  }
+  throw new HttpError(409, '開局授權版本連續衝突，請確認最新座位名單後再試。', false, 'START_AUTH_CAS_RETRY_EXHAUSTED');
+}
 async function recordRoomPresence(env, token, uid, code) {
   const [roomSnap, rootSnap] = await Promise.all([
     firestoreGet(env, token, roomDocPath(code)),
@@ -2805,6 +2844,7 @@ export const __test = Object.freeze({
   forceClosedError,
   assertRoomJoinable,
   startRosterProjection,
+  orderActivePlayerIdsByRoom,
   normalizeStartRosterProjection,
   stableRosterValue,
   stableRosterStringify,

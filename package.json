@@ -1,7 +1,7 @@
 {
-  "name": "gudong_v10.12.5",
-  "version": "10.12.5",
-  "description": "MUSE v10.12.5: guard module scope for single-letter identifiers and cover mode/drawer rendering.",
+  "name": "gudong_v10.12.6",
+  "version": "10.12.6",
+  "description": "MUSE v10.12.6: guard module scope for single-letter identifiers and cover mode/drawer rendering.",
   "main": "sw.js",
   "directories": {
     "test": "tests"

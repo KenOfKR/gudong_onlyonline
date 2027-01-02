@@ -7,6 +7,172 @@ globalThis.crypto ||= webcrypto;
 const originalFetch = globalThis.fetch;
 test.afterEach(() => { globalThis.fetch = originalFetch; });
 
+test('start authorization re-reads Room and Root after one CAS conflict and re-runs full roster/host checks', async () => {
+  const players = Array.from({ length: 8 }, (_, index) => ({
+    id: 'p_cas_' + index, name: 'CAS座位' + index, isBot: false,
+    authUid: 'uid_cas_' + index, seatStatus: 'active', seatIndex: index
+  }));
+  // The previous host (seat 3 in the real incident) has dropped; seat 1
+  // is now the trusted successor before the new host presses Start.
+  let room = {
+    roomId: '1357', gameId: 'game_cas_1357', status: 'waiting', closed: false,
+    hostId: players[0].id, players, rev: 8, lastActivityAt: Date.now() + 60_000
+  };
+  let root = {
+    schema: 2, roomId: '1357', gameId: room.gameId,
+    generation: 'generation_cas_1357_current',
+    hostUid: players[0].authUid, hostPlayerId: players[0].id,
+    activeSeats: 8, pendingSeats: 0,
+    activePlayerIds: players.map(player => player.id),
+    activeBindings: Object.fromEntries(players.map(player => [player.id, player.authUid])),
+    lastActivityAt: Date.now() + 60_000
+  };
+  let roomReads = 0, rootReads = 0, commits = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.endsWith('/GudongOnlineGame/v9_room_1357')) {
+      roomReads++;
+      return new Response(JSON.stringify({
+        name: 'projects/demo/databases/(default)/documents/GudongOnlineGame/v9_room_1357',
+        updateTime: roomReads === 1 ? '2027-01-02T00:00:01.000Z' : '2027-01-02T00:00:03.000Z',
+        fields: __test.encodeFields(__test.encodeRoomDocument(room))
+      }), { status: 200 });
+    }
+    if (target.endsWith('/GudongRoomSecurity/v9_room_1357')) {
+      rootReads++;
+      return new Response(JSON.stringify({
+        name: 'projects/demo/databases/(default)/documents/GudongRoomSecurity/v9_room_1357',
+        updateTime: rootReads === 1 ? '2027-01-02T00:00:01.000Z' : '2027-01-02T00:00:03.000Z',
+        fields: __test.encodeFields(root)
+      }), { status: 200 });
+    }
+    if (target.endsWith(':commit')) {
+      commits++;
+      if (commits === 1) {
+        // Simulate a host handoff + seat movement winning the CAS race after
+        // the first paired reads. The second attempt must fetch both new docs.
+        [players[0].seatIndex, players[1].seatIndex] = [1, 0];
+        room = { ...room, players: players.slice(), hostId: players[0].id, rev: 9 };
+        root = { ...root, activePlayerIds: players.slice().sort((a,b) => a.seatIndex-b.seatIndex).map(p => p.id) };
+        return new Response(JSON.stringify({
+          error: { message: 'the stored version does not match the required base version' }
+        }), { status: 409 });
+      }
+      const body = JSON.parse(options.body || '{}');
+      const rootWrite = (body.writes || []).find(write =>
+        String(write.update && write.update.name || '').endsWith('/GudongRoomSecurity/v9_room_1357'));
+      assert.ok(rootWrite, 'retry must write a new trusted Root permit');
+      const permit = __test.decodeFields(rootWrite.update.fields).startPermit;
+      assert.deepEqual(permit.playerIds, players.slice().sort((a,b) => a.seatIndex-b.seatIndex).map(p => p.id),
+        'permit must be built from the re-read physical seat order');
+      assert.equal(permit.hostUid, players[0].authUid);
+      return new Response(JSON.stringify({ writeResults: [{ updateTime: '2027-01-02T00:00:04.000Z' }] }), { status: 200 });
+    }
+    throw new Error('Unexpected mocked Worker fetch: ' + target);
+  };
+  try {
+    const result = await __test.authorizeRoomStart({ FIREBASE_PROJECT_ID: 'demo' }, 'test-token',
+      players[0].authUid, '1357');
+    assert.equal(result.authorized, true);
+    assert.equal(roomReads, 2, 'Room must be re-read after the first CAS conflict');
+    assert.equal(rootReads, 2, 'trusted Root must be re-read in the same retry attempt');
+    assert.equal(commits, 2, 'exactly one retry is allowed');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('start authorization CAS retry rejects a changed host and never reuses the prior permit', async () => {
+  const players = Array.from({ length: 8 }, (_, index) => ({
+    id: 'p_casdeny_' + index, name: '拒絕座位' + index, isBot: false,
+    authUid: 'uid_casdeny_' + index, seatStatus: 'active', seatIndex: index
+  }));
+  let room = { roomId: '1358', gameId: 'game_cas_1358', status: 'waiting',
+    hostId: players[2].id, players, lastActivityAt: Date.now() + 60_000 };
+  let root = { schema: 2, roomId: '1358', gameId: room.gameId,
+    generation: 'generation_cas_1358_current',
+    hostUid: players[2].authUid, hostPlayerId: players[2].id,
+    activeSeats: 8, pendingSeats: 0, activePlayerIds: players.map(p => p.id),
+    activeBindings: Object.fromEntries(players.map(p => [p.id, p.authUid])), lastActivityAt: Date.now() + 60_000 };
+  let commits = 0, reads = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.endsWith('/GudongOnlineGame/v9_room_1358')) {
+      reads++;
+      return new Response(JSON.stringify({ updateTime: '2027-01-02T00:00:0' + reads + '.000Z',
+        fields: __test.encodeFields(__test.encodeRoomDocument(room)) }), { status: 200 });
+    }
+    if (target.endsWith('/GudongRoomSecurity/v9_room_1358')) {
+      return new Response(JSON.stringify({ updateTime: '2027-01-02T00:00:0' + reads + '.000Z',
+        fields: __test.encodeFields(root) }), { status: 200 });
+    }
+    if (target.endsWith(':commit')) {
+      commits++;
+      assert.equal(commits, 1, 'a non-host retry must be rejected before another permit write');
+      root = { ...root, hostUid: players[0].authUid, hostPlayerId: players[0].id };
+      return new Response(JSON.stringify({
+        error: { message: 'the stored version does not match the required base version' }
+      }), { status: 409 });
+    }
+    throw new Error('Unexpected mocked Worker fetch: ' + target);
+  };
+  try {
+    await assert.rejects(
+      __test.authorizeRoomStart({ FIREBASE_PROJECT_ID: 'demo' }, 'test-token', players[2].authUid, '1358'),
+      error => error.status === 403 && error.code === 'START_HOST_REQUIRED'
+    );
+    assert.equal(reads, 2, 'retry must re-read the latest Room and Root');
+    assert.equal(commits, 1, 'old host must not receive a permit after takeover');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Worker writes rebuild public roster arrays from internal seats in physical-seat order', () => {
+  const players = Array.from({ length: 8 }, (_, index) => ({
+    id: 'p_roster_' + index, name: '座位' + index, isBot: false,
+    authUid: 'uid_roster_' + index, seatStatus: 'active', seatIndex: index
+  }));
+  [players[0].seatIndex, players[1].seatIndex] = [players[1].seatIndex, players[0].seatIndex];
+  const room = { roomId: '1357', gameId: 'game-roster', status: 'waiting',
+    hostId: players[2].id, players, playerIds: ['stale-id'],
+    playerAuth: [{ id: 'stale-id', uid: 'stale-uid' }],
+    lobbyPlayers: [{ id: 'stale-id', name: '舊名', seatIndex: 0 }] };
+  const packed = __test.encodeRoomDocument(room);
+  const expected = players.slice().sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
+  assert.deepEqual(packed.playerIds, expected.map(player => player.id));
+  assert.deepEqual(packed.playerAuth, expected.map(player => ({ id: player.id, uid: player.authUid })));
+  assert.deepEqual(packed.lobbyPlayers.map(player => ({ id: player.id, name: player.name, seatIndex: player.seatIndex })),
+    expected.map(player => ({ id: player.id, name: player.name, seatIndex: player.seatIndex })));
+  assert.deepEqual(__test.decodeRoomDocument(packed).players.map(player => player.id),
+    players.map(player => player.id), 'private player order remains unchanged');
+  assert.equal(packed.players, undefined);
+});
+
+test('activePlayerIds are ordered by physical seat without changing membership', () => {
+  const players = [{ id: 'p_c', seatIndex: 2 }, { id: 'p_a', seatIndex: 0 }, { id: 'p_b', seatIndex: 1 }];
+  assert.deepEqual(__test.orderActivePlayerIdsByRoom({ players }, ['p_c', 'p_b', 'p_a']),
+    ['p_a', 'p_b', 'p_c']);
+  assert.deepEqual(__test.orderActivePlayerIdsByRoom({ players }, ['p_c', 'p_unknown', 'p_a', 'p_b']),
+    ['p_a', 'p_b', 'p_c', 'p_unknown']);
+});
+
+test('same-UID already-active rejoin repairs Root activePlayerIds physical-seat order', async () => {
+  const fixture = makeFixture();
+  fixture.docs.get(rootPath).data.roomId = CODE;
+  fixture.docs.get(rootPath).data.activePlayerIds = ['p_old', 'p_host'];
+  fixture.docs.get(rootPath).data.activeUids = ['uid-host', 'uid-old'];
+  installFirestoreMock(fixture.docs);
+  const result = await __test.ensureSeatWithToken({ ...env, FIREBASE_API_KEY: 'test-api-key', FIREBASE_SERVICE_ACCOUNT: '{}' }, 'uid-host', {
+    roomCode: CODE, displayName: '房主'
+  });
+  assert.equal(result.alreadyActive, true);
+  assert.deepEqual(fixture.docs.get(rootPath).data.activePlayerIds, ['p_host', 'p_old'],
+    'same-UID rejoin must repair stale Root order even when UID projection is already correct');
+});
+
 test('all room statuses expire after ten minutes without Worker-verified human presence', () => {
   const now = Date.now();
   const stale = now - (10 * 60 * 1000 + 1);
@@ -111,8 +277,11 @@ test('legacy human seats without isBot are emitted as explicit false in start pe
       seatIndex: player.seatIndex, replacedHumanId: '', reclaimable: false
     }))
   };
-  assert.equal(__test.compareStartRosterProjection(oldUnsortedPublicProjection, shiftedProjection).matches,
-    true, 'Worker must compare existing pre-normalization public rows by physical seat order');
+  const unsortedComparison = __test.compareStartRosterProjection(oldUnsortedPublicProjection, shiftedProjection);
+  assert.equal(unsortedComparison.matches, false,
+    'Worker must reject raw public arrays that are not in canonical physical-seat order');
+  assert.ok(unsortedComparison.differences.some(item => item.field === 'playerIds[0]'));
+  assert.ok(unsortedComparison.differences.some(item => item.field === 'lobbyPlayers[0].id'));
 });
 
 test('Worker start authorization requires exactly eight active real humans', () => {
@@ -433,12 +602,15 @@ test('release reads and writes the real _sealed room format without exposing pla
 test('host authority transfer requires the current trusted host and an active target seat', async () => {
   const fixture = makeFixture();
   fixture.room.hostId = 'p_old';
+  fixture.docs.get(rootPath).data.activePlayerIds = ['p_old', 'p_host'];
   writeRoomRecord(fixture, fixture.room);
   installFirestoreMock(fixture.docs);
   const result = await __test.transferAuthority(env, token, 'uid-host', CODE, 'p_old');
   assert.equal(result.transferred, true);
   assert.equal(fixture.docs.get(rootPath).data.hostPlayerId, 'p_old');
   assert.equal(fixture.docs.get(rootPath).data.hostUid, 'uid-old');
+  assert.deepEqual(fixture.docs.get(rootPath).data.activePlayerIds, ['p_host', 'p_old'],
+    'host succession must normalize Root activePlayerIds without changing membership');
 
   const denied = makeFixture();
   denied.room.hostId = 'p_old';
