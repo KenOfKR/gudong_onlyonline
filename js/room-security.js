@@ -211,12 +211,12 @@
       error.code = String(result && result.code || '');
       error.retryAfterMs = Math.max(0, Number(result && result.retryAfterMs) || 0);
       if (isNewMidGameJoinRejection(error)) {
-        console.info('[room-security] 新帳號不能取得中途玩家座位，改走唯讀觀戰流程。', {
-          path: error.path, status: error.status
+        console.info('[room-security] observer fallback', {
+          code: error.code || 'SEAT_DENIED', path: error.path, status: error.status
         });
       } else {
         console.error('[room-security] Worker request rejected', {
-          path: error.path, status: error.status, error: message
+          code: error.code || 'WORKER_REJECTED', path: error.path, status: error.status
         });
       }
       throw error;
@@ -250,17 +250,16 @@
     })
       .then(result => {
         console.debug('[room-security][presence] verified', {
-          roomId: String(room.roomId), playerId: String(Net.myId || ''),
-          lastActivityAt: Number(result.lastActivityAt) || 0
+          roomId: String(room.roomId), lastActivityAt: Number(result.lastActivityAt) || 0
         });
         return true;
       })
       .catch(error => {
-        const detail = String(error && (error.code || error.message) || error || '未知錯誤');
+        const errorCode = String(error && error.code || 'PRESENCE_FAILED');
         console.warn('[room-security][presence] worker heartbeat failed', {
-          roomId: String(room.roomId), error: detail
+          roomId: String(room.roomId), code: errorCode
         });
-        GD.bus.emit('netwarn', '房間真人在席更新失敗（' + detail +
+        GD.bus.emit('netwarn', '房間真人在席更新失敗（' + errorCode +
           '）；請確認網路與座位授權，避免房間因逾時被清理。');
         return false;
       })
@@ -1100,7 +1099,6 @@
     sealRetryAttempts.set(phaseKey, attempt);
     console.error('[trusted-seal] failed', {
       stage, code: info.code, retryable: info.retryable,
-      message: String(error && (error.message || error.code) || '').slice(0, 240),
       roomId: String(room.roomId), gameId: String(room.gameId),
       phase: String(phaseKey.split('|').slice(2).join('|')), attempt
     });
@@ -1282,20 +1280,15 @@
         return true;
       }, 'online', { throwOnFinalError: true });
       if (!synced) throw new Error('房間公開房主與可信房主不同步，無法安全修復。');
-      console.warn('[room-security][host-reconcile] public-host-restored-to-trusted-host', {
-        roomId: String(room.roomId),
-        publicHostBefore: String(room.hostId || ''),
-        trustedHostPlayerId: trustedHostId
+      console.warn('[room-security][host-reconcile] public host restored', {
+        roomId: String(room.roomId), code: 'PUBLIC_HOST_RESTORED'
       });
       return false; // The joining player is not the trusted coordinator.
     }
 
-    console.warn('[room-security][host-reconcile] trusted-host-not-current-client', {
-      roomId: String(room.roomId),
-      publicHostPlayerId: String(room.hostId || ''),
-      trustedHostPlayerId: trustedHostId,
-      trustedHostIsActive,
-      trustedHostPlayerPresent: !!trustedHostPlayer,
+    console.warn('[room-security][host-reconcile] trusted host is not current client', {
+      roomId: String(room.roomId), code: 'TRUSTED_HOST_NOT_CURRENT_CLIENT',
+      trustedHostIsActive, trustedHostPlayerPresent: !!trustedHostPlayer,
       currentClientIsTrustedHost: isCurrentUid,
       heartbeatAgeMs: heartbeatAt ? Math.max(0, Date.now() - heartbeatAt) : null
     });
@@ -1337,7 +1330,9 @@
         explicitAuthorityHandoffs.delete(key);
       }
     } catch (error) {
-      console.warn('[room-security][host-handoff] public-host rollback failed', error && error.message || error);
+      console.warn('[room-security][host-handoff] public-host rollback failed', {
+        code: String(error && error.code || 'HOST_ROLLBACK_FAILED')
+      });
       return false;
     }
   }
@@ -1508,11 +1503,14 @@
           }))
         };
       } catch (error) {
-        console.error('[room-security] start preflight failed', error);
+        console.error('[room-security] start preflight failed', {
+          code: String(error && error.code || 'START_PREFLIGHT_FAILED'),
+          path: String(error && error.path || '')
+        });
         return {
           ok: false,
-          message: '開局前無法確認可信座位授權，已安全阻止開局：' +
-            String(error && error.message || error || '未知錯誤'),
+          message: '開局前無法確認可信座位授權，已安全阻止開局（' +
+            String(error && error.code || 'START_PREFLIGHT_FAILED') + '）。',
           failures: ['可信授權 Root 讀取失敗'],
           roster: []
         };
@@ -1575,19 +1573,15 @@
         const ownPlayer = (room.players || []).find(player =>
           player && !player.isBot && String(player.id || '') === String(Net.myId || ''));
         console.error('[room-security][after-join] trusted seat verification incomplete', {
-          roomId: String(room.roomId || ''),
-          gameId: String(room.gameId || ''),
-          rootGameId: String(latestRoot.gameId || ''),
-          playerId: String(Net.myId || ''),
-          playerAuthUidMatches: !!(ownPlayer && String(ownPlayer.authUid || '') === nowUid()),
+          code: 'TRUSTED_SEAT_VERIFICATION_INCOMPLETE',
+          rootGameMatchesRoom: String(latestRoot.gameId || '') === String(room.gameId || ''),
+          ownSeatPresent: !!ownPlayer,
           rootActive: !!(ownPlayer && Array.isArray(latestRoot.activePlayerIds) &&
             latestRoot.activePlayerIds.map(String).includes(String(ownPlayer.id))),
           rootBindingMatches: !!(ownPlayer && latestRoot.activeBindings &&
             String(latestRoot.activeBindings[String(ownPlayer.id)] || '') === nowUid()),
           localBindingVerified: !!(ownPlayer && boundKeys.has(
-            String(room.roomId) + '|' + nowUid() + '|' + String(ownPlayer.id))),
-          rootHostPlayerId: String(latestRoot.hostPlayerId || ''),
-          publicHostPlayerId: String(room.hostId || '')
+            String(room.roomId) + '|' + nowUid() + '|' + String(ownPlayer.id)))
         });
         throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
       }
@@ -1696,11 +1690,7 @@
       // Worker re-reads Root, host Seat/UID, departed Seat/UID and the current
       // room, and remains the sole authority that can grant the approval.
       console.info('[room-security][bot-takeover] approval-request', {
-        roomId: String(active.roomId),
-        gameId: String(active.gameId || ''),
-        botId: String(bot.id || ''),
-        replacedHumanId: String(bot.replacedHumanId || ''),
-        trustedHostPlayerId: String((authorityCache.get(docId(active.roomId)) || {}).hostPlayerId || ''),
+        roomId: String(active.roomId), code: 'BOT_TAKEOVER_APPROVAL_REQUESTED',
         trustedHostIsCurrentClient: this.isCoordinator(active),
         cachedSeatReady: this.isBotTakeoverReady(active, bot)
       });
@@ -2025,11 +2015,9 @@
             displayName: String(options.name || '')
           });
         } catch (retryError) {
-          console.error('[room-security] UID-matched human seat remains in room; observer fallback blocked', {
-            roomCode: targetRoomCode,
-            status: Number(retryError && retryError.status || 0),
-            code: String(retryError && retryError.code || ''),
-            message: String(retryError && retryError.message || retryError || '').slice(0, 180)
+          console.error('[room-security] observer fallback blocked', {
+            roomCode: targetRoomCode, status: Number(retryError && retryError.status || 0),
+            code: String(retryError && retryError.code || 'SEAT_RESTORE_DENIED')
           });
           throw new Error('房間名單仍保留本人真人座位，但授權服務暫時拒絕恢復。為保護原座位，已停止降級觀戰；請保留房間狀態並重試。');
         }
@@ -2071,11 +2059,8 @@
     }
 
     console.info('[room-security][fresh-room]', 'reservation-received', {
-      roomCode: targetRoomCode,
-      reservationPlayerId: String(reservation.playerId || ''),
-      reservationIsNewRoom: reservation.isNewRoom === true,
-      reservationActive: reservation.active === true,
-      currentPlayerIdBeforeReservation: String(Net.myId || '')
+      roomCode: targetRoomCode, reservationIsNewRoom: reservation.isNewRoom === true,
+      reservationActive: reservation.active === true
     });
 
     if (!isRejoiningSameRoom && (Net.room() || Net.bgRoom())) {
@@ -2100,17 +2085,10 @@
         throw new Error('房間交易未回傳有效的本人座位（roomId/playerId 不一致），已停止後續授權啟用。');
       }
       console.info('[room-security][fresh-room]', 'join-returned', {
-        roomCode: targetRoomCode,
-        reservationPlayerId: String(reservation.playerId || ''),
-        netPlayerId: String(Net.myId || ''),
-        roomHostId: String(joined && joined.hostId || ''),
-        roomRev: Number(joined && joined.rev || 0),
+        roomCode: targetRoomCode, roomRev: Number(joined && joined.rev || 0),
         roomPlayerCount: Array.isArray(joined && joined.players) ? joined.players.length : -1,
         joinedContainsReservationPlayer: Array.isArray(joined && joined.players) &&
-          joined.players.some(player => String(player && player.id || '') === String(reservation.playerId)),
-        joinedPlayerIds: Array.isArray(joined && joined.players)
-          ? joined.players.map(player => String(player && player.id || ''))
-          : []
+          joined.players.some(player => String(player && player.id || '') === String(reservation.playerId))
       });
       try { await Security.activateOwnSeat(joined); }
       catch (activateError) {
@@ -2123,9 +2101,6 @@
       const trusted = authorityCache.get(docId(finalRoom.roomId)) || {};
       console.info('[room-security][fresh-room]', 'security-ready', {
         roomCode: String(finalRoom.roomId || ''),
-        netPlayerId: String(Net.myId || ''),
-        roomHostId: String(finalRoom.hostId || ''),
-        trustedHostPlayerId: String(trusted.hostPlayerId || ''),
         trustedHostIsCurrentClient: Security.isCoordinator(finalRoom),
         hostAuthorityReady: !!hostAuthorityReady,
         trustedGameMatchesRoom: String(trusted.gameId || '') === String(finalRoom.gameId || '')
@@ -2133,15 +2108,9 @@
       Net.commit(finalRoom);
       return finalRoom;
     } catch (error) {
-      console.error('[room-security][fresh-room]', 'join-or-activation-failed', {
-        roomCode: targetRoomCode,
-        reservationPlayerId: String(reservation && reservation.playerId || ''),
-        netPlayerId: String(Net.myId || ''),
-        errorStatus: Number(error && error.status || 0),
-        errorPath: String(error && error.path || ''),
-        errorMessage: String(error && error.message || error || '').slice(0, 240),
-        errorName: String(error && error.name || 'Error'),
-        errorStack: String(error && error.stack || '').slice(0, 1200)
+      console.error('[room-security][fresh-room] join-or-activation-failed', {
+        roomCode: targetRoomCode, code: String(error && error.code || 'JOIN_ACTIVATION_FAILED'),
+        errorStatus: Number(error && error.status || 0), errorPath: String(error && error.path || '')
       });
       // If the public join transaction already committed this exact reservation,
       // roll back only this tab's own seat. Normal leave removes the waiting-room
@@ -2160,8 +2129,7 @@
         } catch (cleanupError) {
           console.error('[room-security][fresh-room] own-seat rollback failed', {
             roomCode: targetRoomCode,
-            playerId: String(reservation && reservation.playerId || ''),
-            error: String(cleanupError && cleanupError.message || cleanupError)
+            code: String(cleanupError && cleanupError.code || 'SEAT_ROLLBACK_FAILED')
           });
           try { Net.leave(true, true); } catch (_) {}
         }
@@ -2265,9 +2233,13 @@
           } catch (e) { out[label] = 'unreadable:' + (e.code || e.message); }
         }
       } catch (e) { out.root = 'unreadable:' + (e.code || e.message); }
-      console.error('[room-security] activate-403 diagnosis', out);
+      console.error('[room-security] activate-403 diagnosis', {
+        code: 'ACTIVATE_DENIED_DIAGNOSIS', fieldPaths: Object.keys(out).filter(key => key !== 'roomCode')
+      });
     } catch (e) {
-      console.error('[room-security] activate-403 diagnosis failed', e && (e.code || e.message));
+      console.error('[room-security] activate-403 diagnosis failed', {
+        code: String(e && e.code || 'ACTIVATE_DIAGNOSIS_FAILED')
+      });
     }
   }
 
