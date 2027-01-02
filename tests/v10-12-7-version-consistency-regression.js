@@ -30,7 +30,7 @@ for (const absolute of walk(root)) {
   const relative = path.relative(root, absolute).replaceAll(path.sep, '/');
   if (historicalFiles.has(relative)) continue;
   const content = fs.readFileSync(absolute, 'utf8');
-  const normalizedContent = content.replaceAll('\\\\.', '.');
+  const normalizedContent = content.replaceAll('\\.', '.');
   if (normalizedContent.includes(previousVersion)) staleReferences.push(relative);
 }
 assert.deepEqual(staleReferences, [],
