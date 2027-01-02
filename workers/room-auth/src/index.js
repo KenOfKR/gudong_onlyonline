@@ -2238,7 +2238,7 @@ function startEligibility(room, root, uid) {
   const roster = startRosterProjection(room);
   return { roster, humanCount: 8 };
 }
-async function authorizeRoomStart(env, token, uid, code) {
+async function authorizeRoomStartAttempt(env, token, uid, code) {
   const [roomSnap, rootSnap] = await Promise.all([
     firestoreGet(env, token, roomDocPath(code)),
     firestoreGet(env, token, rootDocPath(code))
@@ -2295,6 +2295,28 @@ async function authorizeRoomStart(env, token, uid, code) {
   return { roomCode: String(code), authorized: true, humanCount: 8, expiresAt };
 }
 
+async function authorizeRoomStart(env, token, uid, code) {
+  // A start authorization is a two-document CAS (Room + trusted Root).
+  // If either document advances between the paired reads and commit, discard
+  // the entire stale attempt, re-read both documents, and re-run every host,
+  // generation, seat/UID and exact public-roster check exactly once.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await authorizeRoomStartAttempt(env, token, uid, code);
+    } catch (error) {
+      const casConflict = error instanceof HttpError && error.retryable === true &&
+        (Number(error.status) === 409 || Number(error.status) === 412) &&
+        /stored version|base version|updateTime|precondition|ABORTED|FAILED_PRECONDITION/i.test(
+          String(error.message || '')
+        );
+      if (!casConflict || attempt === 1) throw error;
+      console.warn('[room-auth] start authorization CAS conflict; re-reading Room + trusted Root and re-running full authorization', {
+        roomId: String(code), attempt: attempt + 1, error: String(error.message || error)
+      });
+    }
+  }
+  throw new HttpError(409, '開局授權版本連續衝突，請確認最新座位名單後再試。', false, 'START_AUTH_CAS_RETRY_EXHAUSTED');
+}
 async function recordRoomPresence(env, token, uid, code) {
   const [roomSnap, rootSnap] = await Promise.all([
     firestoreGet(env, token, roomDocPath(code)),
