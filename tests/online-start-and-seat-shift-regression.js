@@ -45,6 +45,12 @@ assert.ok(shiftHandler.includes('換座失敗：'),
 assert.ok(security.includes('refreshRoomPresence(room)') &&
   security.includes('return sendRoomPresence(room)'),
   'the public refresh API must delegate to the existing authenticated Worker presence route');
+
+assert.ok(net.includes('const publicRoster =') &&
+  net.includes('.slice().sort((a, b) => Number(a && a.seatIndex) - Number(b && b.seatIndex))'),
+  'public playerIds/playerAuth/lobbyPlayers must serialize in physical seat order after Engine.shiftSeat');
+assert.ok(security.includes('.slice().sort((a, b) => Number(a && a.seatIndex) - Number(b && b.seatIndex))'),
+  'client start permit projection must use the same physical-seat order as Firestore Rules');
 assert.ok(security.includes('房間真人在席更新失敗（'),
   'Worker presence failures must be visible instead of console-only');
 assert.ok(net.includes("Net.commit(result.clean)") &&
