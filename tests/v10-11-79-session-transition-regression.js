@@ -51,7 +51,7 @@ assert.match(authorityWatch, /const watcherEpoch = moduleEpoch/);
 assert.match(authorityWatch, /moduleDisposed \|\| watcherEpoch !== moduleEpoch[\s\S]*nowUid\(\) !== watcherUid[\s\S]*Net\.myId/,
   'queued snapshots from a stopped module or prior Auth identity must not mutate the new page session');
 assert.match(security, /stop\(\) \{[\s\S]*moduleDisposed = true;[\s\S]*moduleEpoch \+= 1/);
-assert.match(security, /async afterJoin\\(room(?:, options = \\{\\})?\\)[\\s\\S]*moduleDisposed = false/,
+assert.match(security, /async afterJoin\([^)]*\)[\s\S]*moduleDisposed = false/,
   'a fresh successful join may reactivate the module while its old callbacks stay fenced');
 assert.match(authorityWatch, /previousLease\.uid \|\| ''\) === watcherUid/);
 
