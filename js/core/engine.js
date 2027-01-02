@@ -343,7 +343,7 @@
     const from = Number(me.seatIndex);
     if (!Number.isInteger(from) || from < 0 || from > 7) return false;
     const target = (from + step + 8) % 8;
-    const other = room.players.find(p => p.id !== pid && p.seatIndex === target);
+    const other = room.players.find(p => p.id !== pid && Number(p && p.seatIndex) === target);
     // Occupied seat: swap. Empty seat: move there and preserve the new gap.
     if (other) other.seatIndex = from;
     me.seatIndex = target;
