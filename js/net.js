@@ -992,7 +992,18 @@
           // sealed-receipts mode and never receives the commitment snapshot
           // that normally publishes aggregate progress. Rebuild the final
           // marker count from the sealed receipt identities before settlement.
-          publishVoteProgress(latest, 'beast', new Set(Object.keys(receipts)));
+          const sealedProgressPublished = publishVoteProgress(latest, 'beast', new Set(Object.keys(receipts)));
+          console.info('[net][sealed-round-progress]', JSON.stringify({
+            uid: String(currentUid || ''),
+            roomId: String(latest.roomId || ''),
+            gameId: String(latest.gameId || ''),
+            roundNum: Number(rd.roundNum),
+            receiptCount: Object.keys(receipts).length,
+            localPlayerIds: (latest.players || []).map(player => String(player && player.id || '')),
+            coordinator: !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(latest)),
+            accepted: sealedProgressPublished,
+            progress: latest.voteProgress || null
+          }));
           Net.persistLocal();
           GD.bus.emit('room', latest);
           maybeFinalizeRoundVotes(latest, receipts);
