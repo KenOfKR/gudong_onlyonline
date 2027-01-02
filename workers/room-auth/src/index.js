@@ -2245,6 +2245,12 @@ function startEligibility(room, root, uid) {
       String(room.roomId || '') !== String(root.roomId || '')) {
     throw new HttpError(409, '開局資格不足：找不到有效且房號一致的新版房間授權資料。', false, 'START_AUTHORITY_MISSING');
   }
+  if (Object.prototype.hasOwnProperty.call(root, 'gameId') &&
+      String(root.gameId || '') !== String(room.gameId || '')) {
+    throw new HttpError(409,
+      '開局資格不足：Room 與可信授權 Root 的 gameId 不一致，拒絕跨局使用座位授權。',
+      false, 'START_GAME_MISMATCH');
+  }
   if (room.forcedClosed === true || root.forcedClosed === true) throw forceClosedError();
   if (String(room.status || '') !== 'waiting' || room.closed === true) {
     throw new HttpError(409, '開局資格不足：房間目前不是可開局的大廳狀態。', false, 'START_ROOM_NOT_WAITING');
