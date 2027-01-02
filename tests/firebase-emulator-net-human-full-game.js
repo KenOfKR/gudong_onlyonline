@@ -342,6 +342,30 @@ async function main() {
     require('../js/ui/console.js');
     assert.equal(typeof GD.UI._acts.startNow, 'function',
       'the production start button handler must be registered');
+
+    // Non-host UI path: the actual button handler must reject the caller and
+    // leave a readable error instead of silently returning.
+    await signInSeat(auth, identities[1], password);
+    await GD.UI._acts.startNow();
+    assert.match(GD.UI.lastToast, /目前.*房主|可信座位授權的房主/,
+      'a non-host pressing Start must receive a visible host-only error');
+
+    // Stale-generation permit UI path: keep the old permit otherwise valid,
+    // but change only its generation. The real Net transaction must be denied
+    // by Firestore Rules and the production handler must surface the error.
+    await signInSeat(auth, host, password);
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .set({ startPermit: { ...permit, generation: 'stale_ci_generation_0001' } }, { merge: true });
+    });
+    await GD.UI._acts.startNow();
+    assert.match(GD.UI.lastToast, /permission-denied|Firestore 權限遭拒|開局失敗/,
+      'an old-generation permit must produce a visible production-handler error');
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .set({ startPermit: permit }, { merge: true });
+    });
+
     await GD.UI._acts.startNow();
     assert.equal(GD.Net.room().status, 'playing',
       'the production start button handler must commit the eight-human room to playing');
