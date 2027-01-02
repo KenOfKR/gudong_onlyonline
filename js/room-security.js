@@ -29,7 +29,6 @@
   let roomPresenceTimer = null;
   let roomPresenceInFlight = null;
   let moduleDisposed = false;
-  let workerRequestEpoch = 0;
   let roomPresenceRoomId = '';
   const explicitAuthorityHandoffs = new Set();
   const gameSyncInFlight = new Map();
@@ -170,18 +169,7 @@
     const base = roomAuthUrl();
     if (!base) throw new Error('尚未設定房間授權 Worker URL。請先部署 gudong-room-auth，再設定 CONFIG.ROOM_AUTH_URL。');
     const user = await waitForFirebaseUser();
-    const requestUid = String(user && user.uid || '');
-    const requestPlayerId = String(Net.myId || '');
-    const requestRoomId = String(payload && payload.roomCode ||
-      ((Net.room() || Net.bgRoom() || {}).roomId) || '');
-    const requestSessionId = PAGE_SESSION_ID;
-    const requestEpoch = workerRequestEpoch;
     const idToken = await user.getIdToken();
-    // Auth may switch while getIdToken() is pending. Never send an old user's
-    // token with this page's current room/session context.
-    if (!requestUid || nowUid() !== requestUid) {
-      throw new Error('Firebase 身分已切換，已取消舊身分的房間授權請求。');
-    }
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     let timeoutId = null;
     let response;
@@ -190,7 +178,7 @@
       response = await fetch(base + path, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + idToken },
-        body: JSON.stringify(Object.assign({}, payload || {}, { sessionId: requestSessionId })),
+        body: JSON.stringify(Object.assign({}, payload || {}, { sessionId: PAGE_SESSION_ID })),
         ...(controller ? { signal: controller.signal } : {})
       });
     } catch (networkError) {
@@ -204,13 +192,7 @@
     }
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result || result.ok !== true) {
-      const activeRoom = Net.room() || Net.bgRoom();
-      const sameRequestIdentity = !moduleDisposed && requestEpoch === workerRequestEpoch &&
-        nowUid() === requestUid &&
-        String(Net.myId || '') === requestPlayerId &&
-        PAGE_SESSION_ID === requestSessionId &&
-        (!requestRoomId || (!!activeRoom && String(activeRoom.roomId || '') === requestRoomId));
-      if (sameRequestIdentity && String(result && result.code || '') === 'SESSION_SUPERSEDED' &&
+      if (!moduleDisposed && String(result && result.code || '') === 'SESSION_SUPERSEDED' &&
           Net && typeof Net.demoteToSpectator === 'function') {
         Net.demoteToSpectator(result.error || '此分頁已被同帳號的較新工作階段取代。');
       }
@@ -1511,9 +1493,6 @@
     },
     async afterJoin(room) {
       if (!room || Net.mode() !== 'online') return true;
-      // A new successful join reactivates this module after an ordinary leave;
-      // pending requests from the previous join remain fenced by the epoch.
-      moduleDisposed = false;
       if (Net.isSpectator && Net.isSpectator(room)) {
         this.stop();
         return true;
@@ -1762,7 +1741,6 @@
     },
     stop() {
       moduleDisposed = true;
-      workerRequestEpoch += 1;
       // A full browser reload naturally discards these closures. Test harnesses,
       // hot reloaders and embedded clients may dispose/recreate this module in
       // one JS realm; restore only wrappers still owned by this instance.
