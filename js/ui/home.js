@@ -589,7 +589,7 @@
           category = '授權或座位狀態';
           next = '保留錯誤碼，重新同步房間與座位授權後再試';
         }
-        UI.toast(`MUSE ${source}失敗（${category}）：${raw}。下一步：${next}。`, 'warn');
+        UI.toast(`MUSE ${source}失敗（${category}）：${raw}。下一步：${next}；確認狀態後可再次點擊加入重試。`, 'warn');
       } else {
         UI.toast('加入失敗：' + raw + '。請確認網路／登入狀態後，點擊「回到牌桌」重試。', 'warn');
       }
