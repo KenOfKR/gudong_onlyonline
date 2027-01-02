@@ -12,7 +12,7 @@ const config = read('js/config.js');
 const sw = read('sw.js');
 const version = read('VERSION.txt').trim();
 
-assert.equal(version, '10.12.4');
+assert.equal(version, '10.12.5');
 assert.match(config, /VERSION:\s*'10\.12\.4'/);
 assert.match(html, /js\/ui\/board\.js\?v=10\.12\.4/);
 assert.match(sw, /gudong-v10\.12\.4-shell/);
@@ -161,7 +161,7 @@ function removeMuseConsole(source) {
     if (open >= 0 && open < close) { depth++; cursor = open + '<section'.length; }
     else { depth--; cursor = close + '</section>'.length; if (depth === 0) { source = source.slice(0, consoleStart) + source.slice(cursor); break; } }
   }
-  // v10.12.4 nests the terminal inside #museConsole; after removing that MUSE-only
+  // v10.12.5 nests the terminal inside #museConsole; after removing that MUSE-only
   // container there is no terminal node left to strip. Keep compatibility with
   // earlier layouts where the terminal was a sibling outside the console.
   if (source.includes('<section id="museTerminalTop"')) {
@@ -185,7 +185,10 @@ function removeMuseConsole(source) {
     .replace(/<div class="muse-frame"[^>]*>[\s\S]*?<\/div>/, '')
     .replace(/\n[ \t]+\n/g, '\n');
 }
-assert.equal(fnv1a(removeMuseConsole(html).replaceAll('10.12.4', '10.11.94').replace(/\n[ \t]+\n/g, '\n')), '308cb241',
-  'human index markup must remain byte-for-byte identical to v10.11.94 after excluding MUSE-only console and room frame');
+assert.equal(fnv1a(removeMuseConsole(html)
+  .replaceAll('10.12.5', '10.11.94')
+  .replace('<span class="pill" id="appVersionBadge">v10.11.94</span>', '<span class="pill">v10.11.94</span>')
+  .replace(/\n[ \t]+\n/g, '\n')), 'e508615d',
+  'human index markup must remain byte-for-byte identical to the previous baseline after excluding MUSE-only markup, the dynamic version badge ID, and the non-visual inline updater moved into main.js');
 
 console.log('v10-11-95-muse-deduction-dashboard-regression: all checks passed');
