@@ -183,7 +183,7 @@ function createUpdaterHarness({ version = '10.12.6', latest = '10.12.7', room = 
   assert.match(blocked.calls.banner, /暫緩更新/);
 
   // A one-shot auto-reload guard must leave a working manual update button.
-  const retryStorage = new Map([['gudong:update-refresh-target:v1', '10.12.6']]);
+  const retryStorage = new Map([['gudong:update-refresh-target:v1', '10.12.7']]);
   const retry = createUpdaterHarness({ storage: retryStorage });
   await retry.events['window:load']();
   await new Promise(resolve => setImmediate(resolve));
