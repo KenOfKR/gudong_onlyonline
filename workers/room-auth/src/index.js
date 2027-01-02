@@ -1170,7 +1170,8 @@ async function deactivateSeat(env, token, uid, code) {
     firestoreGet(env, token, roomDocPath(code)),
     firestoreGet(env, token, rootDocPath(code))
   ]);
-  if (!rootSnap) return { roomCode: code, deactivated: false };
+  if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到需要同步撤銷的房間授權。');
+  const room = roomSnap.data || {};
   const root = rootSnap.data || {};
   const generation = rootGeneration(root);
   const uidSnap = await firestoreGet(env, token, uidDocPath(code, uid, generation));
@@ -1197,7 +1198,7 @@ async function deactivateSeat(env, token, uid, code) {
     (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []).filter(id => String(id) !== playerId));
   const activeBindings = Object.assign({}, root.activeBindings || {});
   delete activeBindings[playerId];
-  const currentRoom = (roomSnap || {}).data || {};
+  const currentRoom = room;
   const reclaimable = currentRoom.status !== 'waiting' && currentRoom.status !== 'gameover' &&
     hasReclaimableBot(currentRoom, playerId);
   if (seatSnap.data.active !== true && uidSnap.data.active !== true &&
@@ -1205,13 +1206,15 @@ async function deactivateSeat(env, token, uid, code) {
       !activePlayerIds.includes(playerId) && !activeBindings[playerId]) {
     return { roomCode: code, playerId: playerId, deactivated: false, alreadyInactive: true };
   }
+  const touchedAt = Date.now();
   await firestoreCommit(env, token, [
+    patchWrite(env, roomDocPath(code), { updatedAt: touchedAt, lastActivityAt: touchedAt }, roomSnap.updateTime),
     patchWrite(env, rootDocPath(code), {
       activeSeats: Math.max(0, Number(root.activeSeats || 0) - (wasActive ? 1 : 0)),
       pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
       activePlayerIds: activePlayerIds,
       activeBindings: activeBindings,
-          activeUids: activeUidList(activeBindings)
+      activeUids: activeUidList(activeBindings)
     }, rootSnap.updateTime),
     patchWrite(env, seatDocPath(code, playerId, generation), Object.assign({}, seatSnap.data, {
       active: false, pendingUntil: 0, reclaimable: reclaimable,
@@ -1276,13 +1279,15 @@ const seatSnap = await firestoreGet(env, token, seatDocPath(code, targetPlayerId
     (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []).filter(id => String(id) !== targetPlayerId));
   const activeBindings = Object.assign({}, root.activeBindings || {});
   delete activeBindings[targetPlayerId];
+  const touchedAt = Date.now();
   await firestoreCommit(env, token, [
+    patchWrite(env, roomDocPath(code), { updatedAt: touchedAt, lastActivityAt: touchedAt }, roomSnap.updateTime),
     patchWrite(env, rootDocPath(code), {
       activeSeats: Math.max(0, Number(root.activeSeats || 0) - (wasActive ? 1 : 0)),
       pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
       activePlayerIds: activePlayerIds,
       activeBindings: activeBindings,
-          activeUids: activeUidList(activeBindings)
+      activeUids: activeUidList(activeBindings)
     }, rootSnap.updateTime),
     patchWrite(env, seatDocPath(code, targetPlayerId, generation), Object.assign({}, seatSnap.data, {
       active: false, pendingUntil: 0, reclaimable: reclaimable,
@@ -2957,6 +2962,10 @@ export const __test = Object.freeze({
   decodeRoomDocument,
   encodeRoomDocument,
   releaseSeat,
+  deactivateSeat,
+  deactivateSeatWithRetry,
+  deactivatePlayer,
+  deactivatePlayerWithRetry,
   transferAuthority,
   requestSeatTakeover,
   stableApplicantPlayerId,
