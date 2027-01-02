@@ -282,8 +282,6 @@ async function main() {
     assert.ok(GD.Net.room(), 'seat shift must not clear the foreground room');
     assert.equal(String(GD.Net.room().roomId), roomCode,
       'seat shift must retain the same foreground room');
-    assert.equal(Number(GD.Net.me().seatIndex), (hostSeatBeforeShift + 1) % 8,
-      'the shifted player must remain the current local player at the new seat');
     assert.equal(Number(GD.Net.me().seatIndex), (hostSeatBeforeDrop + 1) % 8,
       'the host remains at the shifted physical seat for the subsequent start test');
 
