@@ -22,11 +22,11 @@ assert.ok(html.includes('id="museFeatureGuide" hidden'), 'lobby guide must be MU
 for (const label of ['狀態列','八座表','獸首流水','邊際','邊界','閘門缺誰','留言註解','私人筆記','票型觀察']) assert.ok(html.includes(label), 'lobby guide missing: ' + label);
 assert.ok(home.includes('featureGuide.hidden = !enabled'), 'MUSE mode must reveal the lobby guide');
 assert.ok(board.includes('if (featureGuide) featureGuide.hidden = true;'), 'returning to the lobby must hide the MUSE-only guide until enabled');
-assert.ok(config.includes("VERSION: '10.12.6'"), 'config version must be bumped');
-assert.ok(sw.includes("const CACHE_VERSION = 'gudong-v10.12.6-shell';"), 'service worker shell cache must be invalidated for the new release');
-assert.ok(sw.includes('css/style.css?v=10.12.6'), 'service worker must cache the new CSS asset version');
+assert.ok(config.includes("VERSION: '10.12.7'"), 'config version must be bumped');
+assert.ok(sw.includes("const CACHE_VERSION = 'gudong-v10.12.7-shell';"), 'service worker shell cache must be invalidated for the new release');
+assert.ok(sw.includes('css/style.css?v=10.12.7'), 'service worker must cache the new CSS asset version');
 const frame = html.match(/<div class="muse-frame"[\s\S]*?<\/div>/);
 assert.ok(frame, 'MUSE perimeter must remain present');
 for (const edge of ['top','right','bottom','left']) assert.ok(frame[0].includes('muse-frame-' + edge));
 assert.ok(frame[0].includes('MUSE!@#$MUSE%^&*'), 'perimeter text must remain unchanged');
-console.log('v10.12.6 MUSE join/render, peek, pre-game panels and lobby guide regression: PASS');
+console.log('v10.12.7 MUSE join/render, peek, pre-game panels and lobby guide regression: PASS');
