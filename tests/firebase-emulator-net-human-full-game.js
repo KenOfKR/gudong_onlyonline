@@ -199,12 +199,17 @@ async function main() {
     assert.ok(room.players.every(player => !player.isBot), 'room must contain eight human seats and zero bots');
     assert.equal(new Set(room.players.map(player => player.authUid)).size, 8);
 
-    // The production payload stores explicit isBot=false in every public
-    // lobbyPlayers row. Keep this exact shape for the Rules transaction; the
-    // separate Worker projection assertion below covers legacy rows omitting
-    // isBot without trying to persist a deliberately malformed Room mutation.
-    assert.ok(room.players.every(player => player.isBot === false),
-      'the eight-human start fixture must match the production isBot=false payload');
+    // Reproduce the actual legacy split shape: private sealed player records
+    // omit isBot, while packRoom must still emit public lobbyPlayers.isBot=false
+    // for human seats. Persist through the real Net client and Rules (not Admin),
+    // so this catches the production projection bug rather than bypassing Rules.
+    assert.equal(await GD.Net.act(draft => {
+      draft.players.forEach(player => { delete player.isBot; });
+      return true;
+    }), true, 'legacy human Room records without isBot must persist as valid public human seats');
+    assert.ok(GD.Net.room().players.every(player =>
+      !Object.prototype.hasOwnProperty.call(player, 'isBot')),
+    'the live private Room records must truly omit isBot before start');
 
     // Exercise the real waiting-room seat-shift transaction before issuing the
     // start permit. A successful reorder must keep this client attached to the
@@ -236,7 +241,6 @@ async function main() {
       }
     }));
     const playerIds = identities.map(item => item.playerId);
-    assert.deepEqual(publicRoom.playerIds, playerIds);
     assert.equal(publicRoom.playerAuth.length, 8);
     assert.equal(publicRoom.lobbyPlayers.length, 8);
     assert.deepEqual(publicRoom.lobbyPlayers.map(player => player.seatIndex),
@@ -245,6 +249,12 @@ async function main() {
     assert.deepEqual(publicRoom.playerIds,
       publicRoom.lobbyPlayers.map(player => player.id),
       'playerIds must use the same canonical physical-seat order as lobbyPlayers');
+    assert.deepEqual(new Set(publicRoom.playerIds), new Set(playerIds),
+      'physical-seat serialization must preserve all eight joined player identities');
+    assert.ok(publicRoom.lobbyPlayers.every(player => player.isBot === false),
+      'legacy private players missing isBot must serialize as explicit public human rows');
+    assert.deepEqual(publicRoom.playerAuth.map(binding => binding.id), publicRoom.playerIds,
+      'playerAuth bindings must follow the same physical-seat order as public playerIds');
 
     // Seed the same trusted Root/seat/UID shape that the Worker owns in production.
     // Admin access is used only for test fixtures; all room/game writes below go
