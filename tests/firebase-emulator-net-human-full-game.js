@@ -837,12 +837,12 @@ async function main() {
     });
     assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
       'host trusted Seat/UID state must be restored after the rejoin failure test');
+    require('../js/ui/console.js');
     assert.equal(typeof GD.UI._acts.startNow, 'function',
       'the production start button handler must be registered');
     assert.equal(typeof GD.RoomSecurity.authorizeStart, 'function');
     assert.notEqual(GD.RoomSecurity.authorizeStart.toString().includes('authorized: true'), true,
       'production authorizeStart must not be replaced by a fixture');
-    require('../js/ui/console.js');
 
     // Non-host denial remains a real UI action; this account cannot obtain
     // the host-only permit from the production Worker.
