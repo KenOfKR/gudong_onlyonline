@@ -127,6 +127,7 @@ function waitForAuthUser(auth, previousUid = '') {
 }
 
 async function main() {
+  let joinForEmulatorSubscription = null;
   const env = await initializeTestEnvironment({
     projectId,
     firestore: { rules }
@@ -625,7 +626,7 @@ async function main() {
     };
     GD.CONFIG.ROOM_AUTH_URL = workerBase;
     // Preserve the raw Net join for the later Emulator subscription cases.
-    const joinForEmulatorSubscription = GD.Net.join.bind(GD.Net);
+    joinForEmulatorSubscription = GD.Net.join.bind(GD.Net);
     GD.UI = {
       state: {},
       _acts: {},
