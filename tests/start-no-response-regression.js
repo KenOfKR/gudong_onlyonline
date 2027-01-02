@@ -7,7 +7,7 @@ const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'js/ui/console.js'), 'utf8');
-const startAt = source.indexOf('  async function handleStartNow() {');
+const startAt = source.indexOf('  let startInFlight = false;');
 const startEnd = source.indexOf("  UI.on('startNow', handleStartNow);", startAt);
 assert(startAt >= 0 && startEnd > startAt, 'the registered production start handler must be extractable');
 const handlerSource = source.slice(startAt, startEnd) +
