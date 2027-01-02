@@ -592,7 +592,16 @@ function createFakeFirestore(initialRoom, concurrentRoom, initialRoot = null, op
         let pendingWrite = null;
         const tx = {
           get: async ref => snapshot(ref.path),
-          set: (ref, value) => { pendingWrite = { path: ref.path, value: cloneJson(value) }; }
+          set: (ref, value) => { pendingWrite = { path: ref.path, value: cloneJson(value) }; },
+          update: (ref, patch) => {
+            const previous = pendingWrite && pendingWrite.path === ref.path
+              ? pendingWrite.value
+              : (documents.get(ref.path) || {});
+            pendingWrite = {
+              path: ref.path,
+              value: Object.assign({}, cloneJson(previous), cloneJson(patch))
+            };
+          }
         };
         const result = await callback(tx);
         if (typeof options.beforeCommit === 'function') {
