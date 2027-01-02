@@ -656,6 +656,10 @@
     off = ref.onSnapshot(snapshot => {
       if (moduleDisposed || watcherEpoch !== moduleEpoch ||
           nowUid() !== watcherUid || String(Net.myId || '') !== watcherPlayerId) return;
+      // Firestore may deliver a cached Root snapshot after the server-confirmed
+      // refresh performed during afterJoin. A stale cached activeSessions value
+      // must never revoke the current page's freshly claimed Worker lease.
+      if (snapshot.metadata && snapshot.metadata.fromCache === true) return;
       const previous = authorityCache.get(key) || null;
       if (!snapshot.exists) {
         authorityCache.delete(key);
