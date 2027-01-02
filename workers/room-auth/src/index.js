@@ -100,7 +100,9 @@ function pathSegment(value) {
 
 function docsBase(env) {
   const project = env.FIREBASE_PROJECT_ID || PROJECT_ID;
-  return 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents';
+  const emulator = String(env.FIRESTORE_EMULATOR_HOST || '').trim();
+  const base = emulator ? 'http://' + emulator.replace(/^https?:\\/\\//, '') : 'https://firestore.googleapis.com';
+  return base + '/v1/projects/' + project + '/databases/(default)/documents';
 }
 
 function documentResourceName(env, path) {
@@ -118,6 +120,9 @@ function firestoreErrorMessage(payload, fallback) {
 }
 
 async function getAdminToken(env) {
+  // Firebase Emulator accepts the documented owner token for trusted Admin REST
+  // calls. This branch is reachable only when an explicit emulator host is set.
+  if (String(env.FIRESTORE_EMULATOR_HOST || '').trim()) return 'owner';
   const raw = env.FIREBASE_SERVICE_ACCOUNT;
   if (!raw) throw new HttpError(503, 'Worker 尚未設定 FIREBASE_SERVICE_ACCOUNT Secret。');
   let account;
@@ -167,8 +172,12 @@ async function verifyFirebaseToken(request, env) {
   const match = String(request.headers.get('authorization') || '').match(/^Bearer\s+(.+)$/i);
   if (!match) throw new HttpError(401, '缺少 Firebase ID Token。');
   if (!env.FIREBASE_API_KEY) throw new HttpError(503, 'Worker 尚未設定 FIREBASE_API_KEY。');
+  const authEmulator = String(env.FIREBASE_AUTH_EMULATOR_HOST || '').trim();
+  const authBase = authEmulator
+    ? 'http://' + authEmulator.replace(/^https?:\\/\\//, '') + '/identitytoolkit.googleapis.com/v1'
+    : 'https://identitytoolkit.googleapis.com/v1';
   const response = await fetch(
-    'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(env.FIREBASE_API_KEY),
+    authBase + '/accounts:lookup?key=' + encodeURIComponent(env.FIREBASE_API_KEY),
     {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
