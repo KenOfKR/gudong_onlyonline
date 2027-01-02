@@ -1042,9 +1042,23 @@ async function main() {
     assert.equal(await GD.RoomSecurity.afterJoin(reusedJoined), true,
       'new-generation successor host must pass trusted Seat/UID verification');
     assert.equal(GD.RoomSecurity.hasAuthority(reusedJoined), true);
-    const reusedStarted = await GD.Net.act(draft => GD.Engine.start(draft));
-    assert.equal(reusedStarted, true,
-      'new-generation trusted host must start the reused room with eight humans');
+
+    // The former host must be denied by the production button handler with a
+    // visible message after Root/public-host succession.
+    const realAuthorizeStart = GD.RoomSecurity.authorizeStart.bind(GD.RoomSecurity);
+    GD.RoomSecurity.authorizeStart = async () => ({ authorized: true, humanCount: 8 });
+    GD.Net.setMyId(identities[0].playerId);
+    await auth.signInWithEmailAndPassword(identities[0].email, password);
+    await auth.currentUser.getIdToken(true);
+    await GD.UI._acts.startNow();
+    assert.match(GD.UI.lastToast, /可信座位授權的房主|目前.*房主/,
+      'former host pressing Start must receive a visible denial');
+
+    await signInSeat(auth, reuseHost, password);
+    await GD.UI._acts.startNow();
+    assert.equal(GD.Net.room().status, 'playing',
+      'new-generation trusted host must start the reused room through the production button handler');
+    GD.RoomSecurity.authorizeStart = realAuthorizeStart;
     const reusedPersisted = await reusedRoomRef.get();
     assert.equal(reusedPersisted.data().status, 'playing',
       'reused room must persist the second game transition to playing');
