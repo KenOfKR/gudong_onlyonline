@@ -50,6 +50,11 @@ assert.ok(workerDeployWorkflow.includes('CLIENT_VERSION:${{ steps.release_versio
   'Worker deployment must stamp the frontend version from VERSION.txt');
 assert.ok(workerDeployWorkflow.includes("tr -d '[:space:]' < VERSION.txt"),
   'Worker deployment version must be read from the frontend VERSION.txt');
+assert.ok(workerDeployWorkflow.includes('Verify deployed Worker health identity'),
+  'deployment must verify the live Worker /health build SHA and frontend version after publish');
+assert.ok(workerDeployWorkflow.includes('https://kenofkr.github.io/gudong_onlyonline/VERSION.txt'),
+  'deployment must compare the live frontend release marker with Worker /health');
+
 
 assert.equal(read('VERSION.txt').trim(), currentVersion);
 assert.equal(JSON.parse(read('VERSION.json')).version, currentVersion);
