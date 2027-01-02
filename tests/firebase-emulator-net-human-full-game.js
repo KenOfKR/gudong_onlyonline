@@ -285,6 +285,60 @@ async function main() {
     assert.equal(Number(GD.Net.me().seatIndex), (hostSeatBeforeDrop + 1) % 8,
       'the host remains at the shifted physical seat for the subsequent start test');
 
+    // Real Emulator regression: kick the extra/wrong-seat human, then let a
+    // different Firebase UID (秋本) refill that exact white seat through Net.join.
+    const kickedIdentity = identities[5];
+    assert.equal(await GD.Net.act(draft => {
+      const target = draft.players.find(player => String(player.id) === String(kickedIdentity.playerId));
+      if (!target) return false;
+      target.name = '黃仁勳333';
+      return GD.Engine.kickPlayer(draft, host.playerId, kickedIdentity.playerId);
+    }), true, 'host kick of the extra/wrong-seat player must commit in the real Emulator');
+    assert.equal(GD.Net.room().players.length, 7,
+      'kick must leave exactly one physical seat vacant before refill');
+    const refillPlayerId = 'p_ci-human-refill';
+    const refillEmail = refillPlayerId + '@gudong-ci.invalid';
+    GD.Net.setMyId(refillPlayerId);
+    const refillCredential = await auth.createUserWithEmailAndPassword(refillEmail, password);
+    const refillUid = String(refillCredential.user.uid);
+    await refillCredential.user.getIdToken(true);
+    const refilledRoom = await GD.Net.join({
+      code: roomCode, name: '秋本', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    assert.equal(refilledRoom.players.length, 8,
+      'a different human must refill the kicked seat and restore 8/8');
+    const refilledPlayer = refilledRoom.players.find(player => String(player.id) === refillPlayerId);
+    assert.ok(refilledPlayer && String(refilledPlayer.authUid) === refillUid,
+      '秋本 must own a distinct authenticated human seat');
+    assert.equal(Number(refilledPlayer.seatIndex), Number(
+      room.players.find(player => String(player.id) === String(kickedIdentity.playerId)).seatIndex
+    ), 'the replacement human must occupy the exact released physical seat');
+    identities[5] = { playerId: refillPlayerId, uid: refillUid, email: refillEmail };
+    await signInSeat(auth, host, password, true);
+    await GD.Net.join({
+      code: roomCode, name: '真人測試1', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    const kickRefillSnapshot = await GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId).get();
+    const kickRefillData = kickRefillSnapshot.data();
+    const kickRefillCanonical = GD.Net.room().players.slice()
+      .sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
+    assert.deepEqual(kickRefillData.lobbyPlayers.map(player => ({
+      id: player.id, name: player.name, seatIndex: Number(player.seatIndex)
+    })), kickRefillCanonical.map(player => ({
+      id: player.id, name: player.name, seatIndex: Number(player.seatIndex)
+    })), 'real kick + refill must persist lobbyPlayers in exact authoritative physical-seat order');
+    assert.deepEqual(kickRefillData.playerIds, kickRefillCanonical.map(player => player.id),
+      'real kick + refill must keep playerIds aligned with lobbyPlayers');
+    console.log('[full-game] kick + refill 8/8 roster', JSON.stringify({
+      kicked: kickedIdentity.playerId, replacement: refillPlayerId,
+      replacementName: refilledPlayer.name, seatIndex: refilledPlayer.seatIndex,
+      publicIds: kickRefillData.playerIds,
+      publicSeats: kickRefillData.lobbyPlayers.map(player => player.seatIndex),
+      rosterMatches: true
+    }));
+
     const roomRef = GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId);
     // Inject stale public rows while leaving the sealed internal seat state intact.
     const internalBySeat = GD.Net.room().players.slice().sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
