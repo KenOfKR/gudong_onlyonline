@@ -173,6 +173,46 @@ test('same-UID already-active rejoin repairs Root activePlayerIds physical-seat 
     'same-UID rejoin must repair stale Root order even when UID projection is already correct');
 });
 
+test('same UID reopens a 7/8 room and receives the exact original physical seat', async () => {
+  const fixture = makeFixture();
+  const room = readRoomRecord(fixture);
+  const root = fixture.docs.get(rootPath).data;
+  room.status = 'waiting';
+  for (let index = 2; index < 7; index++) {
+    const playerId = 'p_extra_' + index;
+    const uid = 'uid_extra_' + index;
+    const player = { id: playerId, name: '額外真人' + index, isBot: false,
+      authUid: uid, seatStatus: 'active', seatIndex: index };
+    room.players.push(player);
+    room.playerIds.push(playerId);
+    room.playerAuth.push({ id: playerId, uid });
+    root.activePlayerIds.push(playerId);
+    root.activeBindings[playerId] = uid;
+    const seat = { roomId: CODE, playerId, authUid: uid, active: true,
+      pendingUntil: 0, schema: 2, generation: GENERATION };
+    fixture.docs.set(seatPath(playerId), { data: seat, updateTime: 'extra-seat-' + index });
+    fixture.docs.set(uidPath(uid), { data: seat, updateTime: 'extra-uid-' + index });
+  }
+  root.activeSeats = 7;
+  writeRoomRecord(fixture, room);
+  fixture.docs.set(rootPath, { data: root, updateTime: 'v2' });
+  installFirestoreMock(fixture.docs);
+
+  // New browser session has a different local tab ID; Firebase UID is unchanged.
+  const result = await __test.ensureSeatWithToken(
+    { ...env, FIREBASE_API_KEY: 'test-api-key', FIREBASE_SERVICE_ACCOUNT: '{}' },
+    'uid-old', { roomCode: CODE, displayName: '原玩家重開回座' }
+  );
+  assert.equal(result.playerId, 'p_old',
+    'Worker must return the immutable UID mapping, never the new tab-local player ID');
+  assert.equal(result.active, true);
+  assert.equal(result.alreadyActive, true);
+  const stored = readRoomRecord(fixture);
+  assert.equal(stored.players.length, 7, 'same UID rejoin must not allocate an eighth duplicate identity');
+  assert.equal(stored.players.find(player => player.id === 'p_old').seatIndex, 1,
+    'the original physical seat must remain unchanged');
+});
+
 test('all room statuses expire after ten minutes without Worker-verified human presence', () => {
   const now = Date.now();
   const stale = now - (10 * 60 * 1000 + 1);
