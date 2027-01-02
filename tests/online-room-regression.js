@@ -167,8 +167,10 @@ assert(lobby.includes('readWithRetry(() => db.collection(C.ROOM_COLLECTION)'),
   'the lobby query must retry transient failures rather than return a false empty room list');
 assert(net.includes('if (requireExistingRoom && !existing)'),
   'a lobby join must not create a replacement room if the intended cloud room was not read');
-assert(net.includes('無法讀取雲端房間：${cause}'),
-  'a failed room read must preserve the underlying timeout/network cause for the user');
+assert(net.includes('無法讀取雲端房間（${causeCode}）'),
+  'a failed room read must expose the safe Firestore error code, not a raw backend message');
+assert(net.includes("console.error('[net] 線上房間讀取失敗，拒絕降級為單機模式', { code: causeCode })"),
+  'room-read diagnostics must log only the error code and never raw backend details');
 
 // Normal human leave must stop binding listeners before Room.playerIds changes.
 const leaveSection = body(net, '    leave(silent, hardStop = false, markLobbyWander = true) {', '    adoptInBackground(data, srcMode) {');
