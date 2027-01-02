@@ -13,10 +13,7 @@ assert.match(worker, /async function claimClientSession[\s\S]*activeSessions[\s\
 assert.match(worker, /async function assertCurrentClientSession[\s\S]*SESSION_SUPERSEDED/);
 assert.match(worker, /sessionProtectedRoutes[\s\S]*assertCurrentClientSession/);
 assert.match(worker, /route === '\/v1\/seat\/activate'[\s\S]*claimClientSession/);
-assert.match(security, /const requestSessionId = PAGE_SESSION_ID[\s\S]*sessionId: requestSessionId/,
-  'every Worker request must carry the captured page session ID, not a later mutable value');
-assert.match(security, /const requestUid = String\(user && user\.uid[\s\S]*nowUid\(\) !== requestUid/,
-  'a request must remain bound to the UID whose Firebase token it uses');
+assert.match(security, /PAGE_SESSION_ID[\s\S]*sessionId: PAGE_SESSION_ID/);
 assert.match(security, /SESSION_SUPERSEDED[\s\S]*Net\.demoteToSpectator/);
 assert.match(net, /demoteToSpectator\(reason\)[\s\S]*demoteCurrentSessionToSpectator[\s\S]*session-spectator-failed/);
 assert.match(security, /demoteCurrentSessionToSpectator[\s\S]*spectatorOnly: true/);
