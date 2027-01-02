@@ -1129,7 +1129,8 @@ async function main() {
         await new Promise(resolve => setTimeout(resolve, 100));
       }
       if (!publishedProgress) {
-        const voteProgressDiagnostic = await env.withSecurityRulesDisabled(async context => {
+        let voteProgressDiagnostic = null;
+        await env.withSecurityRulesDisabled(async context => {
           const adminDb = context.firestore();
           const gameId = String(GD.Net.room().gameId || '');
           const roundKey = gameId + '_r' + round;
@@ -1140,7 +1141,7 @@ async function main() {
               .collection('roundVoteCommitments').doc(roundKey).collection('players').get(),
             adminDb.doc('GudongRoomSecurity/' + roomDocId).get()
           ]);
-          return {
+          voteProgressDiagnostic = {
             gameId, round,
             receiptCount: receipts.size,
             receiptIds: receipts.docs.map(doc => doc.id),
