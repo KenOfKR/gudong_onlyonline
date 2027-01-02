@@ -831,7 +831,8 @@ service cloud.firestore {
             && authority.get('roomId', '') == room.get('roomId', '')
             && authority.get('gameId', '') == room.get('gameId', '')
             && isRootActiveRoundPlayer(authority)
-            && room.get('status', '') == 'voting'
+            // The trusted seal remains readable after automatic R3 transition
+            // changes Room.status to person_voting; currentRoundIdx stays R3.
             && roundKey == room.get('gameId', '') + '_r' + string(room.get('currentRoundIdx', 0) + 1);
         }
         function hasTrustedSeal() {
