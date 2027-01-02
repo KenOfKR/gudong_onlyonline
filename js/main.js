@@ -32,6 +32,7 @@
       root.document.body.appendChild(updateBanner);
     }
     updateBanner.textContent = message;
+    updateBanner.style.pointerEvents = canUpdate ? 'auto' : 'none';
     if (canUpdate) {
       const button = root.document.createElement('button');
       button.type = 'button';
