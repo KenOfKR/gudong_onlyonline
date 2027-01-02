@@ -125,7 +125,7 @@ assert(!/btn jade" data-act="quick"/.test(speech), 'no green quick buttons left'
 assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: #fdf6e9; \}/.test(css), 'black button style must exist');
 
 assert.strictEqual(version, '10.12.5', 'VERSION.txt must match the rebuilt MUSE release');
-assert(/VERSION:\s*'10\.12\.4'/.test(read('js/config.js')), 'configured version must match the release');
+assert(/VERSION:\s*'10\.12\.5'/.test(read('js/config.js')), 'configured version must match the release');
 assert(idx.indexOf('id="museConsole"') < idx.indexOf('id="museTerminalTop"') && idx.indexOf('id="museTerminalTop"') < idx.indexOf('class="muse-action-strip"') && idx.indexOf('id="museConsole"') < idx.indexOf('<div class="mtabs">'), 'MUSE terminal must be first inside retained panel container, ahead of detail panels and tabs');
 for (const [selector, marker] of [['.muse-frame', 'class="muse-frame"'], ['#museConsole', 'id="museConsole"'], ['#museTerminalTop', 'id="museTerminalTop"']]) {
   const node = idx.match(new RegExp('<[^>]*' + marker + '[^>]*>'));
