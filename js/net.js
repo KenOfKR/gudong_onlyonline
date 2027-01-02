@@ -1502,12 +1502,19 @@
     return { ok: true, duplicate: receiptResult.duplicate && markerResult.duplicate, replacedAbstention: !!receiptResult.replacedAbstention, serverConfirmed: true };
   }
 
-  // Detect sessionStorage cloned into a duplicate tab before creating Firebase Auth.
+  // Keep one stable primary Firebase identity across a full browser restart so
+  // the Worker can resolve the same UID→playerId mapping and restore the seat.
+  // A concurrently duplicated tab is still detected and rotated to an isolated,
+  // session-only app below; it never takes over the primary account.
+  let tabAuthPersistence = 'LOCAL';
   async function resolveTabAuthAppName() {
     let id = '';
     try {
-      id = sessionStorage.getItem('gudong_v10_tab_auth_app') || U.uid('tab');
+      const primaryId = localStorage.getItem('gudong_v10_primary_auth_app') || U.uid('tab');
+      localStorage.setItem('gudong_v10_primary_auth_app', primaryId);
+      id = sessionStorage.getItem('gudong_v10_tab_auth_app') || primaryId;
       sessionStorage.setItem('gudong_v10_tab_auth_app', id);
+      tabAuthPersistence = id === primaryId ? 'LOCAL' : 'SESSION';
       tabAuthAppId = id;
       if (typeof BroadcastChannel === 'function') {
         if (!tabAuthChannel) {
@@ -1531,6 +1538,7 @@
         tabAuthChannel.removeEventListener('message', onMessage);
         if (collision) {
           id = U.uid('tab');
+          tabAuthPersistence = 'SESSION';
           sessionStorage.setItem('gudong_v10_tab_auth_app', id);
           // The duplicated tab also inherited the opener's playerId. Rotate both
           // identities together before the tab-scoped Firebase app is created.
@@ -1542,6 +1550,7 @@
       }
     } catch (_) {
       id = U.uid('tab');
+      tabAuthPersistence = 'SESSION';
       tabAuthAppId = id;
     }
     return 'gudong-tab-' + id;
@@ -1859,7 +1868,7 @@
         }
         if (auth && typeof auth.setPersistence === 'function' &&
             firebase.auth && firebase.auth.Auth && firebase.auth.Auth.Persistence) {
-          await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+          await auth.setPersistence(firebase.auth.Auth.Persistence[tabAuthPersistence] || firebase.auth.Auth.Persistence.SESSION);
         }
         auth.onAuthStateChanged(u => {
           if (u) {
