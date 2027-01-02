@@ -1570,7 +1570,27 @@
       watchAuthority(room);
       watchOwnBinding(room);
       watchActiveSeals(room);
-      if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
+      if (!authority || !this.hasAuthority(room)) {
+        const latestRoot = authorityCache.get(docId(room.roomId)) || {};
+        const ownPlayer = (room.players || []).find(player =>
+          player && !player.isBot && String(player.id || '') === String(Net.myId || ''));
+        console.error('[room-security][after-join] trusted seat verification incomplete', {
+          roomId: String(room.roomId || ''),
+          gameId: String(room.gameId || ''),
+          rootGameId: String(latestRoot.gameId || ''),
+          playerId: String(Net.myId || ''),
+          playerAuthUidMatches: !!(ownPlayer && String(ownPlayer.authUid || '') === nowUid()),
+          rootActive: !!(ownPlayer && Array.isArray(latestRoot.activePlayerIds) &&
+            latestRoot.activePlayerIds.map(String).includes(String(ownPlayer.id))),
+          rootBindingMatches: !!(ownPlayer && latestRoot.activeBindings &&
+            String(latestRoot.activeBindings[String(ownPlayer.id)] || '') === nowUid()),
+          localBindingVerified: !!(ownPlayer && boundKeys.has(
+            String(room.roomId) + '|' + nowUid() + '|' + String(ownPlayer.id))),
+          rootHostPlayerId: String(latestRoot.hostPlayerId || ''),
+          publicHostPlayerId: String(room.hostId || '')
+        });
+        throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
+      }
       Net.commit(Net.room() || room); // Re-evaluate vote coordination after the security cache is ready.
       if (!options || options.startPresence !== false) startRoomPresence(Net.room() || room);
       return true;
