@@ -7,7 +7,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const currentVersion = '10.12.7';
 const previousVersion = ['10', '12', '6'].join('.');
-const historicalFiles = new Set(['CHANGELOG-v10.12.6.md']);
+const historicalFiles = new Set(['CHANGELOG-v' + previousVersion + '.md']);
 const textExtensions = new Set([
   '.js', '.mjs', '.cjs', '.json', '.md', '.txt', '.html', '.css',
   '.yml', '.yaml', '.toml', '.xml', '.rules', '.sh', '.properties'
@@ -52,7 +52,7 @@ const swVersions = Array.from(read('sw.js').matchAll(/\?v=([0-9]+\.[0-9]+\.[0-9]
 assert.ok(swVersions.length > 0 && swVersions.every(version => version === currentVersion),
   'every Service Worker content-versioned asset URL must use the current release');
 
-const historical = read('CHANGELOG-v10.12.6.md');
+const historical = read('CHANGELOG-v' + previousVersion + '.md');
 assert.match(historical, /^# v10\.12\.6/m,
   'the prior release changelog remains intact as a historical record');
-console.log('v10.12.7 release consistency: PASS; scanned current text files; historical CHANGELOG-v10.12.6.md preserved.');
+console.log('v10.12.7 release consistency: PASS; scanned current text files; historical CHANGELOG-v' + previousVersion + '.md preserved.');
