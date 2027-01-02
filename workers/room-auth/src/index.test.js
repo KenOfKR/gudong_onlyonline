@@ -41,7 +41,7 @@ test('same-UID already-active rejoin repairs Root activePlayerIds physical-seat 
   fixture.docs.get(rootPath).data.activePlayerIds = ['p_old', 'p_host'];
   fixture.docs.get(rootPath).data.activeUids = ['uid-host', 'uid-old'];
   installFirestoreMock(fixture.docs);
-  const result = await __test.ensureSeatWithToken(env, 'uid-host', {
+  const result = await __test.ensureSeatWithToken({ ...env, FIREBASE_API_KEY: 'test-api-key', FIREBASE_SERVICE_ACCOUNT: '{}' }, 'uid-host', {
     roomCode: CODE, displayName: '房主'
   });
   assert.equal(result.alreadyActive, true);
