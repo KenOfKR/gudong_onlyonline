@@ -208,6 +208,17 @@ async function main() {
       'the existing room retains its immutable original appVersion while the same UID reclaims its seat');
     assert.equal(String(GD.Net.me() && GD.Net.me().id), String(host.playerId),
       'the upgraded client must reclaim the exact original UID-bound player seat');
+    // Restore the fixture version after proving the legacy-seat exception so
+    // later unrelated spectator/gameplay cases continue to test current-version
+    // policy rather than inheriting the deliberately downgraded test setup.
+    await env.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'GudongOnlineGame', roomDocId),
+        { appVersion: GD.CONFIG.VERSION }, { merge: true });
+    });
+    assert.equal(await GD.Net.act(draft => {
+      draft.appVersion = GD.CONFIG.VERSION;
+      return true;
+    }), true, 'the fixture must return to the current appVersion before later join scenarios');
     assert.ok(room.players.every(player => !player.isBot), 'room must contain eight human seats and zero bots');
     assert.equal(new Set(room.players.map(player => player.authUid)).size, 8);
 
