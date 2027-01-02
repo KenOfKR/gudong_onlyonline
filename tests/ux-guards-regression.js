@@ -124,7 +124,7 @@ assert(!/許願大家一起投|方震大家一起投/.test(speech),
 assert(!/btn jade" data-act="quick"/.test(speech), 'no green quick buttons left');
 assert(/\.btn\.ink\s*\{ background: linear-gradient\(#3a3632, #1d1b19\); color: #fdf6e9; \}/.test(css), 'black button style must exist');
 
-assert.strictEqual(version, '10.12.6', 'VERSION.txt must match the rebuilt MUSE release');
+assert.strictEqual(version, '10.12.7', 'VERSION.txt must match the rebuilt MUSE release');
 assert(/VERSION:\s*'10\.12\.6'/.test(read('js/config.js')), 'configured version must match the release');
 assert(idx.indexOf('id="museConsole"') < idx.indexOf('id="museTerminalTop"') && idx.indexOf('id="museTerminalTop"') < idx.indexOf('class="muse-action-strip"') && idx.indexOf('id="museConsole"') < idx.indexOf('<div class="mtabs">'), 'MUSE terminal must be first inside retained panel container, ahead of detail panels and tabs');
 for (const [selector, marker] of [['.muse-frame', 'class="muse-frame"'], ['#museConsole', 'id="museConsole"'], ['#museTerminalTop', 'id="museTerminalTop"']]) {
