@@ -654,16 +654,24 @@ async function main() {
     // that Firestore Rules rejected; keep the original rejection unchanged.
     const originalNetActForDiagnostics = GD.Net.act.bind(GD.Net);
     GD.Net.act = async function (mutator, ...args) {
+      const callerStack = String(new Error('Net.act caller').stack || '');
       try {
         return await originalNetActForDiagnostics(mutator, ...args);
       } catch (error) {
+        const active = GD.Net.room() || GD.Net.bgRoom();
         console.error('[full-game][net-act-failure]', JSON.stringify({
           playerId: String(GD.Net.myId || ''),
           uid: String(auth.currentUser && auth.currentUser.uid || ''),
-          roomId: String(GD.Net.room() && GD.Net.room().roomId || ''),
-          status: String(GD.Net.room() && GD.Net.room().status || ''),
+          roomId: String(active && active.roomId || ''),
+          status: String(active && active.status || ''),
+          gameId: String(active && active.gameId || ''),
+          currentRoundIdx: active && active.currentRoundIdx,
+          voteSealRound: active && active.voteSealRound,
+          hostId: String(active && active.hostId || ''),
+          currentTurnPlayerId: String(active && active.currentTurnPlayerId || ''),
           error: String(error && error.message || error),
-          stack: String(error && error.stack || '')
+          stack: String(error && error.stack || ''),
+          callerStack
         }));
         throw error;
       }
