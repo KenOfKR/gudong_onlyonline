@@ -490,6 +490,15 @@ test('Worker start authorization requires exactly eight active real humans', () 
   assert.throws(() => __test.startEligibility(room, root, 'uid_not_host'),
     error => error.code === 'START_HOST_REQUIRED');
   assert.throws(() => __test.startEligibility(room, {
+    ...root, roomId: '9999'
+  }, players[0].authUid), error => error.code === 'START_AUTHORITY_MISSING',
+  'a Root copied from another room must not authorize this Room');
+  assert.throws(() => __test.startEligibility(room, {
+    ...root, gameId: 'game_from_another_round'
+  }, players[0].authUid), error => error.code === 'START_GAME_MISMATCH',
+  'a Root from another game must not authorize this Room');
+
+  assert.throws(() => __test.startEligibility(room, {
     ...root, activeSeats: 7, pendingSeats: 1
   }, players[0].authUid), error => error.code === 'START_SEAT_AUTHORIZATION_INCOMPLETE');
 });
