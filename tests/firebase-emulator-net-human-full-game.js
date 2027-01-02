@@ -645,6 +645,21 @@ async function main() {
       html() {}
     };
     require('../js/room-security.js');
+    // This harness joined the Room before installing the Worker bridge and
+    // RoomSecurity module. Reproduce the real join sequence explicitly:
+    // Worker activation claims the page session lease before afterJoin starts
+    // the presence heartbeat or kick/refill can request deactivation.
+    const hostActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
+    assert.equal(hostActivation.active, true,
+      'the real Worker must activate the host seat and claim this page session');
+    const hostLeaseRoot = (await GD.Net.firestore()
+      .doc('GudongRoomSecurity/' + roomDocId).get()).data() || {};
+    assert.equal(String(hostLeaseRoot.activeSessions &&
+      hostLeaseRoot.activeSessions[host.playerId] &&
+      hostLeaseRoot.activeSessions[host.playerId].uid || ''), host.uid,
+    'the real Worker activation must persist the host UID session lease');
+    assert.ok(hostLeaseRoot.activeSessions[host.playerId].sessionId,
+      'the real Worker activation must persist the exact page session ID');
     assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
       'host must complete the production trusted Seat/UID binding before pressing Start');
 
