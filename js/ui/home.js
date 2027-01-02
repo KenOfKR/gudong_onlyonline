@@ -526,9 +526,6 @@
             '；請重新整理後再試。');
         }
       }
-      if (asMode === 'online') {
-        UI.toast('正在連線並恢復原本的真人座位…若連線逾時，畫面會顯示原因與重試方式。', 'warn');
-      }
       const joined = await Net.join({ code: roomCode, name: n, asMode, fillBots, requireExistingRoom });
       joinSucceeded = true;
       if (asMode === 'online' && Net.mode() === 'solo') UI.toast('無法連線至雲端，已改用單人本機模式', 'warn');
@@ -589,9 +586,9 @@
           category = '授權或座位狀態';
           next = '保留錯誤碼，重新同步房間與座位授權後再試';
         }
-        UI.toast(`MUSE ${source}失敗（${category}）：${raw}。下一步：${next}；確認狀態後可再次點擊加入重試。`, 'warn');
+        UI.toast(`MUSE ${source}失敗（${category}）：${raw}。下一步：${next}。`, 'warn');
       } else {
-        UI.toast('加入失敗：' + raw + '。請確認網路／登入狀態後，點擊「回到牌桌」重試。', 'warn');
+        UI.toast('加入失敗：' + raw, 'warn');
       }
     } finally {
       enterInFlight = false;
