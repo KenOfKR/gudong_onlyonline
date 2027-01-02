@@ -372,6 +372,11 @@ async function main() {
       where('gameId', '==', gameId),
       where('roundNum', '==', 1)
     )), 'before the trusted seal, even the coordinator cannot list receipts');
+    await assertFails(getDocs(query(
+      collection(attackerDb, 'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey, 'players'),
+      where('gameId', '==', gameId),
+      where('roundNum', '==', 1)
+    )), 'before the trusted seal, an outside-room UID cannot list receipts without roomId filter');
 
     await assertSucceeds(getDoc(hostReceiptRef));
     const hostMarkerRef = doc(
