@@ -804,6 +804,48 @@ async function main() {
       .doc('GudongRoomSecurity/' + roomDocId).get()).data() || {};
     assert.equal(rootBeforeWorker.startPermit, null,
       'no pre-seeded startPermit may exist before real Worker authorization');
+
+    // The production Worker must fail closed when even one identity field
+    // differs. Inject only a public display-name mismatch with Rules disabled
+    // as fixture setup; the real Worker then reads Auth/Firestore Emulator.
+    const realStartProjection = roomAuthWorker.__test.startRosterProjection(beforeRealStart);
+    const adminStartRoom = env.withSecurityRulesDisabled;
+    await adminStartRoom(async context => {
+      const ref = context.firestore().collection('GudongOnlineGame').doc(roomDocId);
+      const raw = (await ref.get()).data();
+      const alteredLobby = (raw.lobbyPlayers || []).map(player => ({ ...player }));
+      alteredLobby[0] = { ...alteredLobby[0], name: String(alteredLobby[0].name) + '（偽名）' };
+      await ref.update({ lobbyPlayers: alteredLobby });
+    });
+    await GD.UI._acts.startNow();
+    assert.match(String(GD.UI.lastToast || ''),
+      /公開名單與可信座位|START_ROSTER_IDENTITY_MISMATCH/,
+      'real Worker must surface the identity mismatch and refuse to rewrite it');
+    const rejectedRoom = (await GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId).get()).data();
+    const rejectedRoot = (await GD.Net.firestore().doc('GudongRoomSecurity/' + roomDocId).get()).data();
+    assert.equal(rejectedRoom.status, 'waiting',
+      'identity mismatch must not move the real room into playing');
+    assert.equal(rejectedRoot.startPermit, null,
+      'identity mismatch must not issue a start permit');
+    assert.match(rejectedRoom.lobbyPlayers[0].name, /（偽名）/,
+      'the Worker must not silently overwrite the mismatched public identity');
+    console.log('[full-game][worker] START_ROSTER_IDENTITY_MISMATCH fail-closed PASS', JSON.stringify({
+      roomId: roomCode, status: rejectedRoom.status, startPermit: !!rejectedRoot.startPermit
+    }));
+
+    // Restore exact rows but reverse only array order. The real Worker may
+    // repair this pure permutation, re-read, issue a permit, and let deployed
+    // Firestore Rules validate the unchanged production startNow transaction.
+    await adminStartRoom(async context => {
+      await context.firestore().collection('GudongOnlineGame').doc(roomDocId).update({
+        playerIds: realStartProjection.playerIds.slice().reverse(),
+        playerAuth: realStartProjection.playerAuth.slice().reverse(),
+        lobbyPlayers: realStartProjection.lobbyPlayers.slice().reverse()
+      });
+    });
+    console.log('[full-game][worker] injected pure ordering drift', JSON.stringify({
+      roomId: roomCode, projectionRows: realStartProjection.lobbyPlayers.length
+    }));
     console.log('[full-game] real startNow begin', JSON.stringify({
       roomId: roomCode, status: beforeRealStart.status,
       hostPlayerId: host.playerId, hostUid: host.uid,
