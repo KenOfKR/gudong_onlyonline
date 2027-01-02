@@ -766,7 +766,16 @@ async function main() {
       roomId: roomCode, originalPlayerId: returningIdentity.playerId,
       sameDisplayName: true, differentFirebaseUid: true, rejected: true
     }));
-    await signInSeat(auth, host, password);
+    // The rejected impostor join correctly detaches this single Net
+    // instance. Re-authenticate the real host, then rejoin the existing Room
+    // through the real Worker before continuing the same-process scenario.
+    await signInSeat(auth, host, password, true);
+    await GD.Net.join({
+      code: roomCode, name: '真人測試1', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    assert.ok(GD.Net.room() && String(GD.Net.room().roomId) === roomCode,
+      'the original host must rejoin the same existing room after impostor rejection');
     assert.equal(await GD.Net.act(draft => {
       draft.players.push(missingPlayerSnapshot);
       return true;
