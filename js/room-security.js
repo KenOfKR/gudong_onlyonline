@@ -28,6 +28,7 @@
   const ROOM_PRESENCE_INTERVAL_MS = 2 * 60 * 1000;
   let roomPresenceTimer = null;
   let roomPresenceInFlight = null;
+  let moduleDisposed = false;
   let roomPresenceRoomId = '';
   const explicitAuthorityHandoffs = new Set();
   const gameSyncInFlight = new Map();
@@ -191,7 +192,7 @@
     }
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result || result.ok !== true) {
-      if (String(result && result.code || '') === 'SESSION_SUPERSEDED' &&
+      if (!moduleDisposed && String(result && result.code || '') === 'SESSION_SUPERSEDED' &&
           Net && typeof Net.demoteToSpectator === 'function') {
         Net.demoteToSpectator(result.error || '此分頁已被同帳號的較新工作階段取代。');
       }
@@ -1739,6 +1740,7 @@
       return task;
     },
     stop() {
+      moduleDisposed = true;
       // A full browser reload naturally discards these closures. Test harnesses,
       // hot reloaders and embedded clients may dispose/recreate this module in
       // one JS realm; restore only wrappers still owned by this instance.
