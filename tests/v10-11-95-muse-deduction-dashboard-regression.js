@@ -180,7 +180,7 @@ function removeMuseConsole(source) {
   return source.replace(humanIntel, humanIntel + '\n        ' + notebook)
     // The new shared host label is independently guarded by room-host-label-regression;
     // omit only this additive node from the historical byte-for-byte v10.11.94 baseline.
-    .replace(/<strong class="room-host-label" id="bHostName"[^>]*><\\/strong>/, '')
+    .replace(/<strong class="room-host-label" id="bHostName"[^>]*><\/strong>/, '')
     .replace(/\s*<button class="btn" id="museConsoleToggle"[^>]*>[\s\S]*?<\/button>/, '')
     .replace(/<div class="muse-frame"[^>]*>[\s\S]*?<\/div>/, '')
     .replace(/\n[ \t]+\n/g, '\n');
