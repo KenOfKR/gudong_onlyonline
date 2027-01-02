@@ -805,6 +805,41 @@ async function main() {
     assert.equal(rootBeforeWorker.startPermit, null,
       'no pre-seeded startPermit may exist before real Worker authorization');
 
+    // A stale trusted Root from another game must not authorize the current
+    // Room, even when the caller is the current host with eight active seats.
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .update({ gameId: 'game_from_another_round' });
+    });
+    const fetchBeforeCrossGame = global.fetch;
+    let crossGameWorkerCalls = 0;
+    global.fetch = async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (new URL(request.url).origin === workerBase &&
+          new URL(request.url).pathname === '/v1/room/start-authorize') crossGameWorkerCalls += 1;
+      return fetchBeforeCrossGame(input, init);
+    };
+    try {
+      await GD.UI._acts.startNow();
+    } finally {
+      global.fetch = fetchBeforeCrossGame;
+    }
+    assert.ok(crossGameWorkerCalls > 0,
+      'cross-game denial must execute the real Worker start-authorize endpoint');
+    assert.match(String(GD.UI.lastToast || ''), /gameId 不一致|跨局使用座位授權/,
+      'real Worker must visibly reject a Root from another game');
+    const crossGameRoot = (await GD.Net.firestore()
+      .doc('GudongRoomSecurity/' + roomDocId).get()).data();
+    assert.equal(crossGameRoot.startPermit, null,
+      'cross-game mismatch must not issue a start permit');
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .update({ gameId: String(rootBeforeWorker.gameId || '') });
+    });
+    console.log('[full-game][worker] START_GAME_MISMATCH fail-closed PASS', JSON.stringify({
+      roomId: roomCode, workerCalls: crossGameWorkerCalls, startPermit: !!crossGameRoot.startPermit
+    }));
+
     // The production Worker must fail closed when even one identity field
     // differs. Inject only a public display-name mismatch with Rules disabled
     // as fixture setup; the real Worker then reads Auth/Firestore Emulator.
