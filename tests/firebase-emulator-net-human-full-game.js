@@ -1128,6 +1128,31 @@ async function main() {
         }
         await new Promise(resolve => setTimeout(resolve, 100));
       }
+      if (!publishedProgress) {
+        const voteProgressDiagnostic = await env.withSecurityRulesDisabled(async context => {
+          const adminDb = context.firestore();
+          const gameId = String(GD.Net.room().gameId || '');
+          const roundKey = gameId + '_r' + round;
+          const [receipts, commitments, rootSnap] = await Promise.all([
+            adminDb.collection('GudongOnlineGame').doc(roomDocId)
+              .collection('roundVoteReceipts').doc(roundKey).collection('players').get(),
+            adminDb.collection('GudongOnlineGame').doc(roomDocId)
+              .collection('roundVoteCommitments').doc(roundKey).collection('players').get(),
+            adminDb.doc('GudongRoomSecurity/' + roomDocId).get()
+          ]);
+          return {
+            gameId, round,
+            receiptCount: receipts.size,
+            receiptIds: receipts.docs.map(doc => doc.id),
+            commitmentCount: commitments.size,
+            commitmentIds: commitments.docs.map(doc => doc.id),
+            rootActivePlayerIds: rootSnap.exists
+              ? (rootSnap.data().activePlayerIds || []).map(String) : [],
+            localProgress: GD.Net.room() && GD.Net.room().voteProgress || null
+          };
+        });
+        console.error('[full-game][vote-progress-diagnostic]', JSON.stringify(voteProgressDiagnostic));
+      }
       assert.ok(publishedProgress,
         'coordinator subscription must publish eight committed human ballots before settlement; progress=' +
         JSON.stringify(GD.Net.room() && GD.Net.room().voteProgress || null));
