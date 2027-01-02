@@ -652,6 +652,12 @@ async function main() {
     'fixture must reach 7/8 by removing a different player while preserving the returning UID seat');
     assert.equal(GD.Net.room().players.length, 7);
     await GD.Net.leave(true, true);
+    GD.RoomSecurity.stop();
+    // Recreate the page-scoped security module so PAGE_SESSION_ID is fresh,
+    // matching a fully closed browser and a newly opened page.
+    GD.Net.join = joinForEmulatorSubscription;
+    delete require.cache[require.resolve('../js/room-security.js')];
+    require('../js/room-security.js');
     await auth.signInWithEmailAndPassword(returningIdentity.email, password);
     await auth.currentUser.getIdToken(true);
     GD.Net.setMyId('p_ci_reopened_tab_new_id');
@@ -676,6 +682,7 @@ async function main() {
       sameFirebaseUid: true,
       workerEnsureAndActivate: 'real in-process Worker'
     }));
+    await signInSeat(auth, host, password);
     assert.equal(await GD.Net.act(draft => {
       draft.players.push(missingPlayerSnapshot);
       return true;
