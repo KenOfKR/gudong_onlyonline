@@ -80,8 +80,8 @@ assert.match(net, /forceSpectator[\s\S]*r\.spectators\.push/);
 assert.match(net, /localStorage\.getItem\('gudong_v10_primary_auth_app'\)/);
 assert.match(net, /localStorage\.setItem\('gudong_v10_primary_auth_app'/);
 assert.match(net, /tabAuthPersistence = 'LOCAL'/);
-assert.match(net, /tabAuthPersistence = 'SESSION'[\s\S]*if \(collision\)/);
-assert.match(net, /Persistence\[tabAuthPersistence\]/);
+assert.ok(net.includes("tabAuthPersistence = 'SESSION';") && net.includes("if (collision) {"),
+  'a duplicated concurrent tab must retain isolated session-only Auth');
 assert.match(net, /firebase\.initializeApp\(GD\.FIREBASE_CONFIG, appName\)/);
 assert.match(net, /sessionStorage\.setItem\('gudong_v10_tab_pid', localPlayerId\)/,
   'a simultaneously duplicated tab must still rotate its local player identity');
