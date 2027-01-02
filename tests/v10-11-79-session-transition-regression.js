@@ -22,7 +22,14 @@ assert.ok(net.includes('async function resolveTabAuthAppName'), 'tab-scoped Fire
 assert.ok(net.includes("new BroadcastChannel('gudong-v10-auth-tab-isolation')"), 'duplicate tabs must detect cloned sessionStorage');
 assert.ok(net.includes("sessionStorage.setItem('gudong_v10_tab_pid', localPlayerId)") && net.includes('Net.myId = localPlayerId'), 'a duplicated tab must rotate both playerId and Firebase app identity');
 assert.ok(net.includes('firebase.initializeApp(GD.FIREBASE_CONFIG, appName)'), 'each tab must use its own named Firebase app');
-assert.ok(net.includes('auth.setPersistence(firebase.auth.Auth.Persistence.SESSION)'), 'Firebase Auth must persist only for the tab session');
+assert.match(net, /localStorage\\.getItem\\('gudong_v10_primary_auth_app'\\)/,
+  'the primary Firebase app identity must survive a full browser close/reopen');
+assert.match(net, /tabAuthPersistence = 'LOCAL'/,
+  'the primary authenticated UID must persist across browser restarts');
+assert.match(net, /tabAuthPersistence = 'SESSION'[\\s\\S]*if \\(collision\\)/,
+  'a duplicated concurrent tab must retain isolated session-only Auth');
+assert.match(net, /Persistence\\[tabAuthPersistence\\]/,
+  'Auth persistence must follow the primary-versus-duplicate tab policy');
 assert.ok(net.includes('firestore: () => db') && net.includes('authService: () => auth'), 'Net must expose the tab-scoped services');
 assert.ok(security.includes('Net.firestore()') && security.includes('Net.authService()'), 'room-security must use the same tab-scoped services');
 assert.ok(board.includes("const onlineLobby = Net.mode() === 'online' || String(room.mode || '').toLowerCase() === 'online';"),
