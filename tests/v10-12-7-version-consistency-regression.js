@@ -30,7 +30,8 @@ for (const absolute of walk(root)) {
   const relative = path.relative(root, absolute).replaceAll(path.sep, '/');
   if (historicalFiles.has(relative)) continue;
   const content = fs.readFileSync(absolute, 'utf8');
-  if (content.includes(previousVersion)) staleReferences.push(relative);
+  const normalizedContent = content.replaceAll('\\\\.', '.');
+  if (normalizedContent.includes(previousVersion)) staleReferences.push(relative);
 }
 assert.deepEqual(staleReferences, [],
   'no current source, test, fixture, or document may retain the previous release version');
