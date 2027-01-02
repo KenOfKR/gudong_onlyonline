@@ -2805,6 +2805,8 @@ async function handleRequest(request, env) {
   const url = new URL(request.url);
   if (request.method === 'GET' && url.pathname === '/health') {
     return json({ ok: true, service: 'gudong-room-auth', schema: 2,
+      buildSha: String(env.WORKER_BUILD_SHA || 'unknown'),
+      clientVersion: String(env.CLIENT_VERSION || 'unknown'),
       idleTimeoutMs: ROOM_IDLE_TIMEOUT_MS, roomCleanupCron: 'every minute' }, 200, origin);
   }
   if (request.method === 'GET' && url.pathname === '/maintenance/room-cleanup') {
