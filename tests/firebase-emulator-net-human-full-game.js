@@ -199,6 +199,23 @@ async function main() {
     assert.ok(room.players.every(player => !player.isBot), 'room must contain eight human seats and zero bots');
     assert.equal(new Set(room.players.map(player => player.authUid)).size, 8);
 
+    // Exercise the real waiting-room seat-shift transaction before issuing the
+    // start permit. A successful reorder must keep this client attached to the
+    // same foreground room and preserve its player identity.
+    const hostSeatBeforeShift = Number((GD.Net.room().players || []).find(player =>
+      String(player.id) === String(host.playerId)).seatIndex);
+    assert.equal(await GD.Net.act(draft => GD.Engine.shiftSeat(draft, host.playerId, 1)), true,
+      'a valid online seat shift must commit');
+    assert.ok(GD.Net.room(), 'seat shift must not clear the foreground room');
+    assert.equal(String(GD.Net.room().roomId), roomCode,
+      'seat shift must retain the same foreground room');
+    assert.equal(Number(GD.Net.me().seatIndex), (hostSeatBeforeShift + 1) % 8,
+      'the shifted player must remain the current local player at the new seat');
+    assert.equal(await GD.Net.act(draft => GD.Engine.shiftSeat(draft, host.playerId, -1)), true,
+      'the seat-shift fixture must restore the original seat order');
+    assert.equal(Number(GD.Net.me().seatIndex), hostSeatBeforeShift,
+      'the seat-shift fixture must restore the original host seat');
+
     const roomRef = GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId);
     const roomSnap = await roomRef.get();
     assert.ok(roomSnap.exists, 'Net.join must have persisted the room in Firestore Emulator');
@@ -306,8 +323,29 @@ async function main() {
       activePlayerIds: startRootData.activePlayerIds, activeBindings: startRootData.activeBindings,
       activeUids: startRootData.activeUids, startPermit: startRootData.startPermit
     }));
-    const started = await GD.Net.act(draft => GD.Engine.start(draft));
-    assert.equal(started, true, 'Net transaction must start the eight-human Firestore room');
+    // Load the production start handler and invoke its registered UI action.
+    // Worker authorization is represented by the already-seeded permit fixture;
+    // the Rules Emulator still validates the real Room transaction and Root.
+    GD.UI = {
+      state: {},
+      _acts: {},
+      on(name, fn) { this._acts[name] = fn; },
+      me() { return GD.Net.me(); },
+      toast(message) { this.lastToast = String(message || ''); },
+      render() {},
+      byId() { return null; },
+      html() {}
+    };
+    require('../js/room-security.js');
+    const authorizeStartFromFixture = GD.RoomSecurity.authorizeStart.bind(GD.RoomSecurity);
+    GD.RoomSecurity.authorizeStart = async () => ({ authorized: true, humanCount: 8 });
+    require('../js/ui/console.js');
+    assert.equal(typeof GD.UI._acts.startNow, 'function',
+      'the production start button handler must be registered');
+    await GD.UI._acts.startNow();
+    assert.equal(GD.Net.room().status, 'playing',
+      'the production start button handler must commit the eight-human room to playing');
+    GD.RoomSecurity.authorizeStart = authorizeStartFromFixture;
     assert.equal(GD.Net.room().status, 'playing');
     // The Worker start permit is intentionally expired after the initial start.
     // R1 -> R2 is a trusted sealed-round advance, not a second game start.
