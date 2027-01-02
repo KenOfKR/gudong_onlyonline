@@ -766,7 +766,9 @@ async function main() {
     // security module; a late old-page heartbeat must not race the fresh page
     // session claim after the simulated full browser close.
     await GD.RoomSecurity.pausePresence();
-    await GD.Net.leave(true, true);
+    // The subsequent production Net.join performs the hard room detach itself.
+    // Avoid double-detaching the same shared Firestore client in this one-page
+    // emulator harness; a real browser close discards the client with the page.
     GD.RoomSecurity.stop();
     // Recreate the page-scoped security module so PAGE_SESSION_ID is fresh,
     // matching a fully closed browser and a newly opened page.
