@@ -1573,12 +1573,13 @@
       for (const [key, off] of sealWatchers.entries()) {
         if (!key.includes(`|${room.roomId}|`)) { try { off(); } catch (_) {} sealWatchers.delete(key); }
       }
-      // Do not attach the Root listener until the Worker activation has been
-      // confirmed by a fresh server read. Otherwise its initial snapshot can
-      // race the activation refresh and falsely fence this newly claimed page.
+      // Complete Worker seat registration first, then verify the final Root
+      // from the Firestore server. Attaching the listener before this final
+      // read can let its initial cached snapshot race activation and falsely
+      // fence this newly claimed page.
       await syncTrustedGame(room);
-      const authority = await refreshOwnSeatAuthorization(room, 6, true);
       await registerOwnSeat(room);
+      const authority = await refreshOwnSeatAuthorization(room, 6, true);
 
       watchAuthority(room);
       watchOwnBinding(room);
