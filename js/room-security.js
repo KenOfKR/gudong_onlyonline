@@ -28,6 +28,7 @@
   const ROOM_PRESENCE_INTERVAL_MS = 2 * 60 * 1000;
   let roomPresenceTimer = null;
   let roomPresenceInFlight = null;
+  let roomPresenceEpoch = 0;
   let moduleDisposed = false;
   let moduleEpoch = 0;
   let roomPresenceRoomId = '';
@@ -221,13 +222,18 @@
 
 
   function stopRoomPresence() {
+    // Invalidate callbacks already queued by setInterval before clearing it.
+    // A queued callback must never send an old page-session ID with a newly
+    // switched Firebase Auth UID.
+    roomPresenceEpoch += 1;
     if (roomPresenceTimer) root.clearInterval(roomPresenceTimer);
     roomPresenceTimer = null;
     roomPresenceRoomId = '';
     roomPresenceInFlight = null;
   }
 
-  async function sendRoomPresence(room) {
+  async function sendRoomPresence(room, expectedEpoch = roomPresenceEpoch) {
+    if (expectedEpoch !== roomPresenceEpoch) return false;
     const current = Net.room() || Net.bgRoom();
     if (!room || !current || String(current.roomId || '') !== String(room.roomId || '') ||
         Net.mode() !== 'online' || (Net.isSpectator && Net.isSpectator(current))) return false;
@@ -259,6 +265,7 @@
 
   function startRoomPresence(room) {
     stopRoomPresence();
+    const presenceEpoch = roomPresenceEpoch;
     const current = Net.room() || Net.bgRoom();
     if (!room || !current || String(current.roomId || '') !== String(room.roomId || '') ||
         Net.mode() !== 'online' || (Net.isSpectator && Net.isSpectator(current))) return;
@@ -266,14 +273,15 @@
       item && !item.isBot && String(item.id || '') === String(Net.myId || ''));
     if (!player || String(player.seatStatus || 'active') !== 'active') return;
     roomPresenceRoomId = String(room.roomId);
-    void sendRoomPresence(room);
+    void sendRoomPresence(room, presenceEpoch);
     roomPresenceTimer = root.setInterval(() => {
+      if (presenceEpoch !== roomPresenceEpoch) return;
       const latest = Net.room() || Net.bgRoom();
       if (!latest || String(latest.roomId || '') !== roomPresenceRoomId) {
         stopRoomPresence();
         return;
       }
-      void sendRoomPresence(latest);
+      void sendRoomPresence(latest, presenceEpoch);
     }, ROOM_PRESENCE_INTERVAL_MS);
   }
 
