@@ -334,30 +334,42 @@
   /* ---------------- 動作 ---------------- */
   const act = fn => (arg, el) => { const me = UI.me(); if (me) Net.act(r => fn(r, me, arg, el)); };
 
-  UI.on('startNow', async () => {
+  // A start click must always produce visible feedback. Serialize repeated
+  // clicks while the Worker preflight / Firestore transaction is in flight.
+  let startInFlight = false;
+  async function handleStartNow() {
+    if (startInFlight) {
+      UI.toast('開局檢查正在進行中，請稍候。', 'warn');
+      return;
+    }
     const active = Net.room();
     const me = UI.me();
-    if (!active || !me) return;
-    const onlineRoom = Net.mode() === 'online' || String(active.mode || '').toLowerCase() === 'online';
-    if (onlineRoom && (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(active) ||
-        !GD.RoomSecurity.hasAuthority(active) ||
-        String(active.hostId || '') !== String(me.id || '') ||
-        String(Net.myId || '') !== String(active.hostId || ''))) {
-      UI.toast('線上房間只能由已完成可信座位授權的房主開始對局。', 'warn');
+    if (!active || !me) {
+      UI.toast('房間資料尚未同步，無法開始；請稍候再試。', 'warn');
       return;
     }
-    const activeSeatIndexes = active.players.map(player => Number(player && player.seatIndex));
-    const validSeatIndexes = !onlineRoom || (activeSeatIndexes.length === 8 &&
-      activeSeatIndexes.every(index => Number.isInteger(index) && index >= 0 && index < 8) &&
-      new Set(activeSeatIndexes).size === 8);
-    const validRoster = active.players.length === 8 && validSeatIndexes &&
-      active.players.every(player => player && !player.isBot &&
-        String(player.seatStatus || 'active') === 'active');
-    if (!validRoster) {
-      UI.toast('必須 8 位真人全部有效入座才能開始，線上房間不補電腦。', 'warn');
-      return;
-    }
+    startInFlight = true;
+    UI.toast('正在確認八位真人座位授權並開始遊戲…');
     try {
+      const onlineRoom = Net.mode() === 'online' || String(active.mode || '').toLowerCase() === 'online';
+      if (onlineRoom && (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(active) ||
+          !GD.RoomSecurity.hasAuthority(active) ||
+          String(active.hostId || '') !== String(me.id || '') ||
+          String(Net.myId || '') !== String(active.hostId || ''))) {
+        UI.toast('線上房間只能由已完成可信座位授權的房主開始對局。', 'warn');
+        return;
+      }
+      const activeSeatIndexes = active.players.map(player => Number(player && player.seatIndex));
+      const validSeatIndexes = !onlineRoom || (activeSeatIndexes.length === 8 &&
+        activeSeatIndexes.every(index => Number.isInteger(index) && index >= 0 && index < 8) &&
+        new Set(activeSeatIndexes).size === 8);
+      const validRoster = active.players.length === 8 && validSeatIndexes &&
+        active.players.every(player => player && !player.isBot &&
+          String(player.seatStatus || 'active') === 'active');
+      if (!validRoster) {
+        UI.toast('必須 8 位真人全部有效入座才能開始，線上房間不補電腦。', 'warn');
+        return;
+      }
       let preflight = null;
       if (onlineRoom) {
         if (!GD.RoomSecurity || typeof GD.RoomSecurity.preflightStart !== 'function') {
@@ -380,11 +392,21 @@
         requireTrustedSeatAuthorization: true,
         seatAuthorizationPreflight: preflight
       } : {});
-      if (!started && !onlineRoom) UI.toast('開局未完成，請確認房間人數與狀態後再試。', 'warn');
+      const latest = Net.room();
+      const observedPlaying = !!(latest && String(latest.roomId || '') === String(active.roomId || '') &&
+        String(latest.status || '') !== 'waiting');
+      if (!started && !observedPlaying) {
+        UI.toast('開局未成功，房間仍在等待發牌；請檢查授權／連線後重試。', 'warn');
+        return;
+      }
+      if (started || observedPlaying) UI.toast('已成功開始遊戲。', 'ok');
     } catch (error) {
-      UI.toast('開局前座位授權檢查失敗，已阻止開局：' + String(error && error.message || error), 'warn');
+      UI.toast('開局失敗：' + String(error && error.message || error) + '；請修正後重試。', 'warn');
+    } finally {
+      startInFlight = false;
     }
-  });
+  }
+  UI.on('startNow', handleStartNow);
 
   UI.on('skill', act((r, me, a) => {
     if (a === 'skip') return Engine.skill(r, me.id, { kind: 'skip' });
