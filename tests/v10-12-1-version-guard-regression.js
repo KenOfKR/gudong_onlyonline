@@ -39,6 +39,7 @@ const versionMarker = read('VERSION.txt').trim();
 assert.equal(versionMarker, '10.12.5', 'the deployed version marker must match the loaded client build');
 assert.match(config, /VERSION:\\s*'10\\.12\\.5'/, 'the actual JS config version must match the deployed marker');
 assert.match(html, /id="appVersionBadge">v10\\.12\\.5</, 'the visible version badge must be driven from the loaded JS build');
+assert.match(html, /id="museVersionBadge">v10\\.12\\.5</, 'the MUSE version label must also be driven from the loaded JS build');
 assert.match(html, /css\\/style\\.css\\?v=10\\.12\\.5/, 'CSS URL must change with each release version');
 assert.match(html, /js\\/main\\.js\\?v=10\\.12\\.5/, 'main JS URL must change with each release version');
 assert.doesNotMatch(html, /(?:src|href)="(?:js|css)\\/[^"]+\\?v=10\\.12\\.4/, 'no local asset may retain the previous cache key');
@@ -98,7 +99,7 @@ function createUpdaterHarness({ version = '10.12.5', latest = '10.12.6', room = 
     location: { href: 'https://kenofkr.github.io/gudong_onlyonline/', replace(url) { calls.reloads.push(url); } },
     URL, console, fetch: async () => ({ ok: true, text: async () => latest }),
     addEventListener(name, callback) { events['window:' + name] = callback; },
-    setTimeout, clearTimeout
+    setTimeout, clearTimeout, setInterval: () => 1
   };
   context.window = context;
   vm.runInNewContext(mainSource, context, { filename: 'js/main.js' });
