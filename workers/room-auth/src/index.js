@@ -2025,7 +2025,7 @@ function publicLobbyPlayer(player) {
   return {
     id: player.id,
     name: player.name,
-    isBot: player.isBot,
+    isBot: player.isBot === true,
     seatStatus: player.seatStatus || 'active',
     seatIndex: player.seatIndex !== null && player.seatIndex !== undefined &&
       Number.isInteger(Number(player.seatIndex)) && Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8
