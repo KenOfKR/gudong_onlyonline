@@ -2360,10 +2360,18 @@
     retryVoteSettlement: typeof wrappedRetryVoteSettlement === 'function' ? wrappedRetryVoteSettlement : null
   };
 
+  // The lightweight event bus does not expose unsubscribe handles. A module
+  // disposed by hot reload/test page recreation must therefore make its
+  // retained callbacks inert; otherwise an old PAGE_SESSION_ID can reinstall
+  // stale authority listeners and demote the newly opened page.
   GD.bus && GD.bus.on('room', room => {
+    if (moduleDisposed) return;
     if (room && Net.mode() === 'online' && !(Net.isSpectator && Net.isSpectator(room))) {
       void Security.refresh(room).catch(error => warn('房間安全授權同步失敗，投票會保持鎖定。' + (error && error.message ? `（${error.message}）` : '')));
     }
   });
-  GD.bus && GD.bus.on('left', () => { if (!Net.room() && !Net.bgRoom()) Security.stop(); });
+  GD.bus && GD.bus.on('left', () => {
+    if (moduleDisposed) return;
+    if (!Net.room() && !Net.bgRoom()) Security.stop();
+  });
 })(typeof window !== 'undefined' ? window : globalThis);
