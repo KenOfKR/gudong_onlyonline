@@ -62,6 +62,12 @@ GD.FIREBASE_CONFIG.authDomain = projectId + '.firebaseapp.com';
 
 
 async function signInSeat(auth, identity, password, allowDetached = false) {
+  // A single-process integration test reuses one page for multiple UIDs.
+  // Stop and drain the old UID's heartbeat before changing Firebase Auth;
+  // otherwise the old page-session ID can be paired with the next UID token.
+  if (GD.RoomSecurity && typeof GD.RoomSecurity.pausePresence === 'function') {
+    await GD.RoomSecurity.pausePresence();
+  }
   // Update the local seat identity before Auth emits its account-change event.
   // Otherwise the shared single-client Emulator harness briefly tries to restore
   // the previous seat's receipt using the incoming user's UID, which correctly
