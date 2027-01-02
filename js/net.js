@@ -528,11 +528,23 @@
     voteProgressPublicationState.set(key, signature);
     // Net.commit after the serialized transaction is the only UI notification.
     const expectedStatus = phase === 'beast' ? 'voting' : 'person_voting';
+    console.info('[vote-progress][publish-attempt]', JSON.stringify({
+      gameId: progress.gameId, roundNum: progress.roundNum,
+      submittedCount: progress.submittedCount, totalCount: progress.totalCount,
+      authUid: String(auth && auth.currentUser && auth.currentUser.uid || ''),
+      playerId: String(Net.myId || ''), coordinator: !!GD.RoomSecurity.isCoordinator(target),
+      targetStatus: String(target.status || ''), expectedStatus
+    }));
     Net.actOnRoom(target, draft => {
       if (String(draft.gameId || '') !== progress.gameId || draft.status !== expectedStatus) return false;
       draft.voteProgress = progress;
       return true;
     }, mode, { throwOnFinalError: true, maxOuterAttempts: 1, transactionMaxAttempts: 2 }).then(ok => {
+      console.info('[vote-progress][publish-result]', JSON.stringify({
+        ok: !!ok, gameId: progress.gameId, roundNum: progress.roundNum,
+        localStatus: String((room || bgRoom || {}).status || ''),
+        localProgress: (room || bgRoom || {}).voteProgress || null
+      }));
       if (!ok && voteProgressPublicationState.get(key) === signature) voteProgressPublicationState.delete(key);
     }).catch(error => {
       if (voteProgressPublicationState.get(key) === signature) voteProgressPublicationState.delete(key);
