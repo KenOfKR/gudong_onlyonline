@@ -682,13 +682,18 @@ function writeRoomRecord(fixture, room) {
   fixture.docs.set(roomPath, { data: __test.encodeRoomDocument(room), updateTime: current.updateTime });
 }
 
-function installFirestoreMock(docs) {
+function installFirestoreMock(docs, beforeCommit) {
   let version = 10;
+  let beforeCommitCalled = false;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(String(input));
     if (url.pathname.endsWith(':commit')) {
       const payload = JSON.parse(init.body || '{}');
       const writes = payload.writes || [];
+      if (beforeCommit && !beforeCommitCalled) {
+        beforeCommitCalled = true;
+        await beforeCommit(writes, docs);
+      }
       const keyFor = resource => decodeURIComponent(resource.split('/documents/')[1]);
       for (const write of writes) {
         const resource = write.update ? write.update.name : write.delete;
@@ -741,6 +746,64 @@ async function releaseFixture(fixture) {
   installFirestoreMock(fixture.docs);
   return __test.releaseSeat(env, token, 'uid-host', CODE, 'p_old', GAME);
 }
+
+test('deactivatePlayer atomically CAS-locks Room with Root, Seat and UID on normal kick', async () => {
+  const fixture = makeFixture();
+  fixture.room.players = fixture.room.players.filter(player => player.id !== 'p_old');
+  fixture.room.playerIds = ['p_host'];
+  fixture.room.playerAuth = [{ id: 'p_host', uid: 'uid-host' }];
+  writeRoomRecord(fixture, fixture.room);
+  const roomVersionBefore = fixture.docs.get(roomPath).updateTime;
+  installFirestoreMock(fixture.docs);
+  const result = await __test.deactivatePlayerWithRetry(env, token, 'uid-host', CODE, 'p_old', false);
+  assert.equal(result.deactivated, true);
+  assert.notEqual(fixture.docs.get(roomPath).updateTime, roomVersionBefore,
+    'Room must participate in the same atomic commit as Root/Seat/UID');
+  assert.equal(fixture.docs.get(rootPath).data.activeBindings.p_old, undefined);
+  assert.equal(fixture.docs.get(seatPath('p_old')).data.active, false);
+  assert.equal(fixture.docs.get(uidPath('uid-old')).data.active, false);
+});
+
+test('deactivatePlayer CAS conflict re-reads Room and refuses a concurrent reinserted human', async () => {
+  const fixture = makeFixture();
+  fixture.room.players = fixture.room.players.filter(player => player.id !== 'p_old');
+  fixture.room.playerIds = ['p_host'];
+  fixture.room.playerAuth = [{ id: 'p_host', uid: 'uid-host' }];
+  writeRoomRecord(fixture, fixture.room);
+  installFirestoreMock(fixture.docs, () => {
+    const latest = readRoomRecord(fixture);
+    latest.players.push({ id: 'p_old', name: '並發回座玩家', authUid: 'uid-old',
+      isBot: false, seatStatus: 'active', seatIndex: 1 });
+    latest.playerIds = ['p_host', 'p_old'];
+    latest.playerAuth = [{ id: 'p_host', uid: 'uid-host' }, { id: 'p_old', uid: 'uid-old' }];
+    fixture.docs.set(roomPath, { data: __test.encodeRoomDocument(latest), updateTime: 'interleaved-room-v99' });
+  });
+  await assert.rejects(
+    __test.deactivatePlayerWithRetry(env, token, 'uid-host', CODE, 'p_old', false),
+    error => error && error.status === 409,
+    'a Room write between read and commit must force revalidation and reject a still-listed human'
+  );
+  assert.equal(fixture.docs.get(rootPath).data.activeBindings.p_old, 'uid-old',
+    'the failed stale deactivation must not remove the current Root binding');
+  assert.equal(fixture.docs.get(seatPath('p_old')).data.active, true);
+  assert.equal(fixture.docs.get(uidPath('uid-old')).data.active, true);
+});
+
+test('deactivateSeat also includes a Room updateTime precondition in its atomic revoke', async () => {
+  const fixture = makeFixture();
+  fixture.room.players = fixture.room.players.filter(player => player.id !== 'p_old');
+  fixture.room.playerIds = ['p_host'];
+  fixture.room.playerAuth = [{ id: 'p_host', uid: 'uid-host' }];
+  writeRoomRecord(fixture, fixture.room);
+  const roomVersionBefore = fixture.docs.get(roomPath).updateTime;
+  installFirestoreMock(fixture.docs);
+  const result = await __test.deactivateSeatWithRetry(env, token, 'uid-old', CODE);
+  assert.equal(result.deactivated, true);
+  assert.notEqual(fixture.docs.get(roomPath).updateTime, roomVersionBefore);
+  assert.equal(fixture.docs.get(rootPath).data.activeBindings.p_old, undefined);
+  assert.equal(fixture.docs.get(seatPath('p_old')).data.active, false);
+  assert.equal(fixture.docs.get(uidPath('uid-old')).data.active, false);
+});
 
 test('seat release cannot kick the trusted host or be invoked by a non-host', async () => {
   const hostTarget = makeFixture();
