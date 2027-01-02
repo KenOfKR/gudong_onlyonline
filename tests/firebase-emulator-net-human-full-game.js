@@ -835,6 +835,9 @@ async function main() {
       code: roomCode, name: '真人測試1', asMode: 'online',
       fillBots: false, requireExistingRoom: true
     });
+    const recoveryActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
+    assert.equal(recoveryActivation.active, true,
+      'the production Worker must restore the host session lease after the forced 503 test');
     assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
       'host trusted Seat/UID state must be restored after the rejoin failure test');
     require('../js/ui/console.js');
