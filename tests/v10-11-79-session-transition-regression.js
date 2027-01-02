@@ -109,7 +109,6 @@ assert.match(worker, /async function ensureSeat[\s\S]*if \(isCurrentHuman\)[\s\S
 // release its in-flight lock. The trusted rebind layer owns the actionable retry
 // instruction so the human layout does not need a home.js patch.
 const home = read('js/ui/home.js');
-const security = read('js/room-security.js');
 assert.match(home, /UI\.toast\('加入失敗：' \+ raw, 'warn'\)/);
 assert.match(home, /finally \{\s*enterInFlight = false;/);
 assert.match(security, /房間授權服務連線失敗[\s\S]*原始錯誤[\s\S]*回到牌桌重試/);
