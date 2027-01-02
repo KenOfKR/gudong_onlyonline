@@ -2330,22 +2330,16 @@ async function authorizeRoomStartAttempt(env, token, uid, code) {
   const rosterComparison = compareStartRosterProjection(publicData, expected);
   if (!rosterComparison.matches) {
     if (!rosterComparison.orderOnly) {
-      console.error('[room-auth] refusing public roster repair: identity or membership mismatch', {
-        roomId: String(code),
-        code: 'START_ROSTER_IDENTITY_MISMATCH',
-        differences: rosterComparison.differences
-      });
-      throw new HttpError(409,
-        '不能開局：公開名單與可信座位的 UID／玩家 ID／名稱／座位索引不一致，或有缺漏、重複、多出資料；為避免覆寫身分差異，已拒絕自動修復。原始差異：' +
-        JSON.stringify(rosterComparison.differences),
+      const fieldPaths = rosterComparison.differences.map(item => String(item && item.field || '(unknown)'));
+      console.error('[room-auth] public roster mismatch', { code: 'START_ROSTER_IDENTITY_MISMATCH', fieldPaths });
+      throw new HttpError(409, '不能開局：公開名單身分不一致，拒絕自動修復。欄位：' + fieldPaths.join(', '),
         false, 'START_ROSTER_IDENTITY_MISMATCH');
     }
     // Only a pure permutation of identical public rows is repairable. The
     // updateTime precondition makes this ordering-only projection repair race-safe.
-    console.warn('[room-auth] repairing pure public roster ordering drift before start', {
-      roomId: String(code),
+    console.warn('[room-auth] public roster order repaired', {
       code: 'START_ROSTER_ORDER_REPAIRED',
-      differences: rosterComparison.differences
+      fieldPaths: rosterComparison.differences.map(item => String(item && item.field || '(unknown)'))
     });
     await firestoreCommit(env, token, [patchWrite(env, roomDocPath(code), {
       playerIds: expected.playerIds,
@@ -2409,8 +2403,8 @@ async function authorizeRoomStart(env, token, uid, code) {
         );
       if (!casConflict || casRetries >= 2) throw error;
       casRetries += 1;
-      console.warn('[room-auth] start authorization CAS conflict; re-reading Room + trusted Root and re-running full authorization', {
-        roomId: String(code), retry: casRetries, error: String(error.message || error)
+      console.warn('[room-auth] start authorization CAS conflict', {
+        code: 'START_AUTH_CAS_CONFLICT', retry: casRetries
       });
     }
   }
