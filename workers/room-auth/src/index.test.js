@@ -52,7 +52,7 @@ test('start authorization re-reads Room and Root after one CAS conflict and re-r
         // Simulate a host handoff + seat movement winning the CAS race after
         // the first paired reads. The second attempt must fetch both new docs.
         [players[0].seatIndex, players[1].seatIndex] = [1, 0];
-        room = { ...room, players: players.slice(), hostId: players[2].id, rev: 9 };
+        room = { ...room, players: players.slice(), hostId: players[0].id, rev: 9 };
         root = { ...root, activePlayerIds: players.slice().sort((a,b) => a.seatIndex-b.seatIndex).map(p => p.id) };
         return new Response(JSON.stringify({
           error: { message: 'the stored version does not match the required base version' }
