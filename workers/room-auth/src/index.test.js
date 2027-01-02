@@ -465,12 +465,15 @@ test('release reads and writes the real _sealed room format without exposing pla
 test('host authority transfer requires the current trusted host and an active target seat', async () => {
   const fixture = makeFixture();
   fixture.room.hostId = 'p_old';
+  fixture.docs.get(rootPath).data.activePlayerIds = ['p_old', 'p_host'];
   writeRoomRecord(fixture, fixture.room);
   installFirestoreMock(fixture.docs);
   const result = await __test.transferAuthority(env, token, 'uid-host', CODE, 'p_old');
   assert.equal(result.transferred, true);
   assert.equal(fixture.docs.get(rootPath).data.hostPlayerId, 'p_old');
   assert.equal(fixture.docs.get(rootPath).data.hostUid, 'uid-old');
+  assert.deepEqual(fixture.docs.get(rootPath).data.activePlayerIds, ['p_host', 'p_old'],
+    'host succession must normalize Root activePlayerIds without changing membership');
 
   const denied = makeFixture();
   denied.room.hostId = 'p_old';
