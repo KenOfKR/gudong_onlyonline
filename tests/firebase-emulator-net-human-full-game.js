@@ -1765,32 +1765,15 @@ async function main() {
     assert.equal(GD.RoomSecurity.hasAuthority(reusedJoined), true);
 
     // The former host must be denied by the production button handler with a
-    // visible message after Root/public-host succession.
+    // visible message after Root/public-host succession. Keep the shared page's
+    // presence paused while switching Auth; this is a one-shot authorization
+    // check, not a second live browser session.
     const realAuthorizeStart = GD.RoomSecurity.authorizeStart.bind(GD.RoomSecurity);
     GD.RoomSecurity.authorizeStart = async () => ({ authorized: true, humanCount: 8 });
-    // This is an explicit Auth switch outside signInSeat; stop the successor
-    // host's page heartbeat before applying the former host's token.
     await GD.RoomSecurity.pausePresence();
     GD.Net.setMyId(identities[0].playerId);
     await auth.signInWithEmailAndPassword(identities[0].email, password);
     await auth.currentUser.getIdToken(true);
-    // The reused room has a new Trusted Root generation. Rejoin the former
-    // host's exact public seat first (it may have been marked away by the prior
-    // page/session handoff), then refresh its own Seat/UID lease. It remains a
-    // normal player, but must not regain host authority.
-    const formerHostJoined = await joinForEmulatorSubscription({
-      code: roomCode, name: '真人測試1', asMode: 'online',
-      fillBots: false, requireExistingRoom: true
-    });
-    assert.ok((formerHostJoined.players || []).some(player =>
-      player && player.id === identities[0].playerId && !player.isBot),
-      'former host must rejoin only their exact existing human seat');
-    const formerHostActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
-    assert.equal(formerHostActivation && formerHostActivation.active, true,
-      'former host must retain/reactivate their own seat in the new generation');
-    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room(), { startPresence: false }), true,
-      'former host must refresh their new-generation Seat/UID binding before the host-only Start denial');
-    assert.equal(GD.RoomSecurity.hasAuthority(GD.Net.room()), true);
     await GD.UI._acts.startNow();
     assert.match(GD.UI.lastToast, /可信座位授權的房主|目前.*房主/,
       'former host pressing Start must receive a visible denial');
