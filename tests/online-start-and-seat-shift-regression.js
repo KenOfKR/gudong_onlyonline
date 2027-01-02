@@ -35,8 +35,10 @@ assert.ok(shiftHandler.includes('throwOnFinalError: true'),
   'seat-shift transaction errors must reach the UI handler');
 assert.ok(shiftHandler.includes('GD.RoomSecurity.refreshRoomPresence'),
   'a successful online seat shift must immediately refresh Worker-owned room activity');
-assert.ok(shiftHandler.indexOf('if (!moved)') < shiftHandler.indexOf('refreshRoomPresence'),
-  'room presence refresh must occur only after the seat-shift transaction succeeds');
+assert.ok(shiftHandler.indexOf('refreshRoomPresence') < shiftHandler.indexOf('Net.act('),
+  'Worker-owned room activity must be confirmed before committing the seat shift');
+assert.ok(shiftHandler.indexOf('if (!refreshed)') < shiftHandler.indexOf('Net.act('),
+  'a failed Worker presence check must stop the seat-shift transaction');
 assert.ok(shiftHandler.includes('換座失敗：'),
   'seat-shift errors must be visible to the player');
 
