@@ -9,6 +9,8 @@ assert.match(rules,/function roomServerFieldsUnchanged\(\)[\s\S]*?appVersion/,'F
 const versionGuard=net.slice(net.indexOf("if (existing && !isClosedOrStaleRoom(existing))"),net.indexOf("if (existing && existing.forcedClosed",net.indexOf("if (existing && !isClosedOrStaleRoom(existing))")));
 assert.match(versionGuard,/existing\.appVersion/);
 assert.match(versionGuard,/roomVersion !== localVersion/);
+assert.match(versionGuard,/uidOwnsExistingHumanSeat/,'only the same authenticated UID already bound to an active human seat may cross a room-version boundary for rejoin');
+assert.match(versionGuard,/if \(!uidOwnsExistingHumanSeat &&/,'new players and spectators must retain the strict room-version gate');
 assert.match(versionGuard,/房間版本 \$\{roomVersion \|\| '未標示'\}；你的版本 \$\{localVersion/);
 assert.match(home,/版本不一致/);
 assert.match(home,/source = 'Firebase';\s*category = '權限拒絕'/,'MUSE permission errors must retain their Firebase source and explicit permission category');
