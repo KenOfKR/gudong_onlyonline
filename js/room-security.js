@@ -19,6 +19,7 @@
   // Keep wrapper ownership explicit so a disposed/reloaded module cannot leave
   // stale PAGE_SESSION_ID closures wrapped around the live Net methods.
   const netMethodOriginals = {
+    join: Net.join,
     actOnRoom: Net.actOnRoom,
     act: Net.act,
     retryVoteSettlement: Net.retryVoteSettlement
@@ -1790,6 +1791,7 @@
       // hot reloaders and embedded clients may dispose/recreate this module in
       // one JS realm; restore only wrappers still owned by this instance.
       if (netMethodWrappers) {
+        if (Net.join === netMethodWrappers.join) Net.join = netMethodOriginals.join;
         if (Net.actOnRoom === netMethodWrappers.actOnRoom) Net.actOnRoom = netMethodOriginals.actOnRoom;
         if (Net.act === netMethodWrappers.act) Net.act = netMethodOriginals.act;
         if (netMethodOriginals.retryVoteSettlement &&
@@ -1913,7 +1915,7 @@
     });
   };
 
-  const originalJoin = Net.join.bind(Net);
+  const originalJoin = netMethodOriginals.join.bind(Net);
 
   Security.demoteCurrentSessionToSpectator = async (room, reason) => {
     if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) throw new Error('房間資料不完整，無法切換觀戰。');
@@ -1950,7 +1952,7 @@
     throw new Error('SPECTATOR_RETRY_EXHAUSTED：' + String(lastError && lastError.message || lastError || '觀戰驗證失敗'));
   };
 
-  Net.join = async options => {
+  const wrappedJoin = async options => {
     if (!options || options.asMode !== 'online') {
       if (Net.room() || Net.bgRoom()) {
         const leaveResult = Net.leave(true);
@@ -2152,6 +2154,8 @@
       pendingSeatActivation.delete(targetRoomCode);
     }
   };
+
+  Net.join = wrappedJoin;
 
   // A takeover approval can seat a spectator while this tab is still using
   // its obs_* session ID. Promote that tab to the trusted UID-bound player ID
@@ -2358,6 +2362,7 @@
   };
   Net.act = wrappedAct;
   netMethodWrappers = {
+    join: wrappedJoin,
     actOnRoom: wrappedActOnRoom,
     act: wrappedAct,
     retryVoteSettlement: typeof wrappedRetryVoteSettlement === 'function' ? wrappedRetryVoteSettlement : null
