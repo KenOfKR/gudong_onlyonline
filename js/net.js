@@ -937,7 +937,12 @@
     const retryKey = [target.roomId, target.gameId, 'beast', Number(target.currentRoundIdx) || 0].join('|');
     if (voteSubscriptionPermanentFailures.has(retryKey)) { stopRoundVoteSubscription(); return; }
     const key = `${roundVoteKey(target, rd)}|${sealed ? 'sealed-receipts' : 'commitment-markers'}`;
-    if (key === watchedRoundVoteKey) {
+    // A shared tab can change Firebase Auth identities (for example, after
+    // sign-out/rejoin). Firestore listener authorization is UID-scoped, so a
+    // coordinator listener must be rebound when the authenticated UID changes
+    // even when room/game/round remain identical.
+    const listenerKey = `${key}|uid:${String(currentUid)}`;
+    if (listenerKey === watchedRoundVoteKey) {
       if (sealed) {
         applyCachedRoundVotes(target);
         maybeFinalizeRoundVotes(target);
@@ -951,7 +956,7 @@
       return;
     }
     stopRoundVoteSubscription();
-    watchedRoundVoteKey = key;
+    watchedRoundVoteKey = listenerKey;
     const collection = sealed
       ? roundVoteCollection(target, rd).where('gameId', '==', target.gameId).where('roundNum', '==', Number(rd.roundNum))
       : roundVoteCommitmentCollection(target, rd).where('gameId', '==', target.gameId).where('roundNum', '==', Number(rd.roundNum));
