@@ -26,3 +26,128 @@ assert.match(gate,/room\.currentSpeakerId/);
 assert.equal((speech.match(/document\.body\.classList\.contains\('muse-mode'\)/g)||[]).length>=3,true,'extra live speech guard must be MUSE-scoped only');
 assert.match(speech,/if \(!myTurn \|\| !me \|\| !room\) return UI\.toast\('還沒輪到您發言'/,'human send path must retain its original local turn guard');
 console.log('v10.12.2 version mismatch and MUSE Firebase error classification regression: PASS');
+
+
+// v10.12.5 deployment/update lifecycle: content-versioned assets, safe SW
+// activation, one-shot stale-client reload, and UID-bound waiting-seat restore.
+const vm = require('node:vm');
+const mainSource = read('js/main.js');
+const swSource = read('sw.js');
+const html = read('index.html');
+const config = read('js/config.js');
+const versionMarker = read('VERSION.txt').trim();
+assert.equal(versionMarker, '10.12.5', 'the deployed version marker must match the loaded client build');
+assert.match(config, /VERSION:\\s*'10\\.12\\.5'/, 'the actual JS config version must match the deployed marker');
+assert.match(html, /id="appVersionBadge">v10\\.12\\.5</, 'the visible version badge must be driven from the loaded JS build');
+assert.match(html, /css\\/style\\.css\\?v=10\\.12\\.5/, 'CSS URL must change with each release version');
+assert.match(html, /js\\/main\\.js\\?v=10\\.12\\.5/, 'main JS URL must change with each release version');
+assert.doesNotMatch(html, /(?:src|href)="(?:js|css)\\/[^"]+\\?v=10\\.12\\.4/, 'no local asset may retain the previous cache key');
+assert.match(swSource, /CACHE_VERSION = 'gudong-v10\\.12\\.5-shell'/, 'each release must get a distinct Service Worker cache');
+assert.doesNotMatch(swSource.slice(swSource.indexOf("self.addEventListener('install'"), swSource.indexOf("self.addEventListener('activate'")), /skipWaiting/, 'install must not take control during an active game');
+assert.match(swSource, /GUDONG_ACTIVATE_UPDATE[\\s\\S]*?self\\.skipWaiting\\(\\)/, 'SW activation must require an explicit safe-client message');
+assert.match(mainSource, /function isGameInProgress\\(room\\)[\\s\\S]*?status[^\\n]*playing/, 'the updater must detect an active game');
+assert.match(mainSource, /if \\(isGameInProgress\\(room\\)\\)/, 'active games must defer the update');
+assert.match(mainSource, /gudong:update-seat-rejoin:v1/, 'waiting-seat restore must use a one-shot session marker');
+
+function createUpdaterHarness({ version = '10.12.5', latest = '10.12.6', room = null, me = null, storage = new Map() } = {}) {
+  const events = {};
+  const documentEvents = {};
+  const calls = { reloads: [], joins: [], board: 0, toasts: [], banner: '' };
+  const fakeDocument = {
+    readyState: 'loading',
+    body: { classList: { contains: () => false }, appendChild() {} },
+    addEventListener(name, callback) { documentEvents[name] = callback; },
+    querySelector() { return null; },
+    getElementById(id) { return id === 'appVersionBadge' ? { textContent: '' } : null; },
+    createElement() {
+      return {
+        style: {}, children: [], setAttribute() {}, appendChild(node) { this.children.push(node); },
+        addEventListener() {}, set textContent(value) { this._text = value; calls.banner = value; },
+        get textContent() { return this._text || ''; }
+      };
+    }
+  };
+  const session = {
+    getItem(key) { return storage.has(key) ? storage.get(key) : null; },
+    setItem(key, value) { storage.set(key, String(value)); },
+    removeItem(key) { storage.delete(key); }
+  };
+  const GD = {
+    CONFIG: { VERSION: version, STORAGE: { name: 'player-name' } },
+    store: { get: () => '更新測試玩家' },
+    Net: {
+      init: () => Promise.resolve(true),
+      room: () => room,
+      me: () => me,
+      async join(args) {
+        calls.joins.push(args);
+        room = { roomId: args.code, status: 'waiting', mode: 'online', players: [{ id: me.id }] };
+        return room;
+      }
+    },
+    Art: { probe() {} },
+    UI: {
+      initHome() {}, showHome() {}, showBoard() { calls.board += 1; },
+      toast(message) { calls.toasts.push(String(message)); }
+    },
+    DialogueBank: { count: () => 700 },
+    bus: { on(name, callback) { events[name] = callback; } }
+  };
+  const context = {
+    GD, document: fakeDocument, navigator: {}, sessionStorage: session,
+    location: { href: 'https://kenofkr.github.io/gudong_onlyonline/', replace(url) { calls.reloads.push(url); } },
+    URL, console, fetch: async () => ({ ok: true, text: async () => latest }),
+    addEventListener(name, callback) { events['window:' + name] = callback; },
+    setTimeout, clearTimeout
+  };
+  context.window = context;
+  vm.runInNewContext(mainSource, context, { filename: 'js/main.js' });
+  documentEvents.DOMContentLoaded();
+  return { context, events, calls, storage, session, GD };
+}
+
+(async () => {
+  // An active game must neither navigate nor lose its in-memory room.
+  const active = createUpdaterHarness({
+    room: { roomId: '7896', status: 'playing', mode: 'online' },
+    me: { id: 'p_active', name: '進行中玩家' }
+  });
+  await active.events['window:load']();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(active.calls.reloads.length, 0, 'a newer release must never force-reload a playing room');
+  assert.match(active.calls.banner, /牌局進行中/, 'active players must see a clear deferred-update notice');
+
+  // A waiting-room reload stores the exact UID-owned player ID before the
+  // one-shot navigation, then the new build re-enters using the same Auth tab.
+  const seatStorage = new Map();
+  const waiting = createUpdaterHarness({
+    room: { roomId: '6842', status: 'waiting', mode: 'online' },
+    me: { id: 'p_original_seat', name: '等待更新玩家' },
+    storage: seatStorage
+  });
+  await waiting.events['window:load']();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(waiting.calls.reloads.length, 1, 'a waiting-room client must automatically reload once');
+  const savedSeat = JSON.parse(seatStorage.get('gudong:update-seat-rejoin:v1'));
+  assert.deepEqual(
+    { roomCode: savedSeat.roomCode, playerId: savedSeat.playerId, name: savedSeat.name, targetVersion: savedSeat.targetVersion },
+    { roomCode: '6842', playerId: 'p_original_seat', name: '等待更新玩家', targetVersion: '10.12.6' },
+    'the update navigation must preserve the exact waiting-room seat identity'
+  );
+  const restored = createUpdaterHarness({
+    version: '10.12.6', latest: '10.12.6',
+    me: { id: 'p_original_seat', name: '等待更新玩家' },
+    storage: seatStorage
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(restored.calls.joins.length, 1, 'the new client must automatically rejoin the saved room');
+  assert.equal(restored.calls.joins[0].code, '6842');
+  assert.equal(restored.calls.joins[0].requireExistingRoom, true);
+  assert.equal(restored.calls.board, 1, 'the original seat must be restored to the board');
+  assert.equal(seatStorage.has('gudong:update-seat-rejoin:v1'), false, 'the seat restore marker must be consumed once');
+  console.log('v10.12.5 safe auto-update, active-game deferral and waiting-seat restore: PASS');
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
