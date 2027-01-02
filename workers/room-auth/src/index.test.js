@@ -12,14 +12,16 @@ test('start authorization re-reads Room and Root after one CAS conflict and re-r
     id: 'p_cas_' + index, name: 'CAS座位' + index, isBot: false,
     authUid: 'uid_cas_' + index, seatStatus: 'active', seatIndex: index
   }));
+  // The previous host (seat 3 in the real incident) has dropped; seat 1
+  // is now the trusted successor before the new host presses Start.
   let room = {
     roomId: '1357', gameId: 'game_cas_1357', status: 'waiting', closed: false,
-    hostId: players[2].id, players, rev: 8
+    hostId: players[0].id, players, rev: 8
   };
   let root = {
     schema: 2, roomId: '1357', gameId: room.gameId,
     generation: 'generation_cas_1357_current',
-    hostUid: players[2].authUid, hostPlayerId: players[2].id,
+    hostUid: players[0].authUid, hostPlayerId: players[0].id,
     activeSeats: 8, pendingSeats: 0,
     activePlayerIds: players.map(player => player.id),
     activeBindings: Object.fromEntries(players.map(player => [player.id, player.authUid]))
@@ -63,14 +65,14 @@ test('start authorization re-reads Room and Root after one CAS conflict and re-r
       const permit = __test.decodeFields(rootWrite.update.fields).startPermit;
       assert.deepEqual(permit.playerIds, players.slice().sort((a,b) => a.seatIndex-b.seatIndex).map(p => p.id),
         'permit must be built from the re-read physical seat order');
-      assert.equal(permit.hostUid, players[2].authUid);
+      assert.equal(permit.hostUid, players[0].authUid);
       return new Response(JSON.stringify({ writeResults: [{ updateTime: '2027-01-02T00:00:04.000Z' }] }), { status: 200 });
     }
     throw new Error('Unexpected mocked Worker fetch: ' + target);
   };
   try {
     const result = await __test.authorizeRoomStart({ FIREBASE_PROJECT_ID: 'demo' }, 'test-token',
-      players[2].authUid, '1357');
+      players[0].authUid, '1357');
     assert.equal(result.authorized, true);
     assert.equal(roomReads, 2, 'Room must be re-read after the first CAS conflict');
     assert.equal(rootReads, 2, 'trusted Root must be re-read in the same retry attempt');
