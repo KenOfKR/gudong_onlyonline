@@ -2,34 +2,19 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const vm = require('vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'js/ui/gameover.js'), 'utf8');
-const GD = {
-  U: { esc: value => String(value) },
-  UI: { byId: () => ({}) },
-  Net: {},
-  Roster: { GENE_LABELS: {} },
-  Genes: { KEYS: [] }
-};
-vm.runInNewContext(source, { window: { GD } });
-assert.strictEqual(typeof GD.UI.gameOverScoreBreakdownHtml, 'function', 'score breakdown formatter must be exposed for regression tests');
 
-const caught = GD.UI.gameOverScoreBreakdownHtml({
-  savedReal: 2, laoCaught: true, votesForLao: 3, goodCount: 5,
-  fangCaught: true, xuCaught: true
-});
-assert.match(caught, /抓到老朝奉（3\/5）[\s\S]*\+1/, 'a caught Lao Chaofeng must say caught and award +1');
-assert.match(caught, /方震被抓[\s\S]*\+0/, 'a caught Fang Zhen must say caught and award +0');
-assert.match(caught, /許願被抓[\s\S]*\+0/, 'a caught Xu Yuan must say caught and award +0');
+// S5 keeps all human UI files byte-for-byte aligned with main. Verify the
+// existing baseline score wording/conditions without adding a UI formatter.
+assert.match(source, /抓到老朝奉（\$\{g\.votesForLao\}\/\$\{g\.goodCount\}）/);
+assert.match(source, /g\.laoCaught \? '\+1' : '\+0'/,
+  'the baseline Lao Chaofeng capture score must remain +1 when caught and +0 otherwise');
+assert.match(source, /方震\$\{g\.fangCaught \? '被抓 <b style="color:#b91c1c">\+0<\/b>' : '未被抓 <b style="color:#15803d">\+1<\/b>'\}/,
+  'the baseline Fang Zhen wording and score must remain unchanged');
+assert.match(source, /許願\$\{g\.xuCaught \? '被抓 <b style="color:#b91c1c">\+0<\/b>' : '未被抓 <b style="color:#15803d">\+2<\/b>'\}/,
+  'the baseline Xu Yuan wording and score must remain unchanged');
+assert.doesNotMatch(source, /gameOverScoreBreakdownHtml/,
+  'no new game-over UI formatter may be introduced under the no-UI-diff requirement');
 
-const notCaught = GD.UI.gameOverScoreBreakdownHtml({
-  savedReal: 2, laoCaught: false, votesForLao: 2, goodCount: 5,
-  fangCaught: false, xuCaught: false
-});
-assert.match(notCaught, /老朝奉未被抓（2\/5）[\s\S]*\+0/, 'an uncaught Lao Chaofeng must say not caught and award +0');
-assert.doesNotMatch(notCaught, /抓到老朝奉/, 'an uncaught Lao Chaofeng must never be described as caught');
-assert.match(notCaught, /方震未被抓[\s\S]*\+1/, 'an uncaught Fang Zhen must say not caught and award +1');
-assert.match(notCaught, /許願未被抓[\s\S]*\+2/, 'an uncaught Xu Yuan must say not caught and award +2');
-
-console.log('gameover capture wording and score regression: PASS');
+console.log('gameover baseline wording and no-UI-diff regression: PASS');
