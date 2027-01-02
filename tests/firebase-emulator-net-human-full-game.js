@@ -1754,7 +1754,21 @@ async function main() {
     assert.match(GD.UI.lastToast, /可信座位授權的房主|目前.*房主/,
       'former host pressing Start must receive a visible denial');
 
-    await signInSeat(auth, reuseHost, password);
+    // The former-host denial may demote/detach this shared Net instance.
+    // Rejoin the successor host before checking that the legitimate host can start.
+    GD.Net.setMyId(reuseHost.playerId);
+    await auth.signInWithEmailAndPassword(reuseHost.email, password);
+    await auth.currentUser.getIdToken(true);
+    const successorRejoined = await joinForEmulatorSubscription({
+      code: roomCode, name: '重用房號真人2', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    assert.equal(successorRejoined.hostId, reuseHost.playerId);
+    const successorActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
+    assert.equal(successorActivation.active, true,
+      'successor host must reclaim a fresh page-session lease after former-host denial');
+    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
+      'successor host must refresh trusted Seat/UID authority before starting');
     await GD.UI._acts.startNow();
     assert.equal(GD.Net.room().status, 'playing',
       'new-generation trusted host must start the reused room through the production button handler');
