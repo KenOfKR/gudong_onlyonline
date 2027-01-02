@@ -17,9 +17,12 @@
   let pendingSkillSelection = null;
 
   let startFailureMessage = '';
+  let startFailureRoomId = '';
 
   function reportStartFailure(message) {
     startFailureMessage = String(message || '開局失敗：未取得伺服器成功確認。');
+    const activeRoom = Net.room();
+    startFailureRoomId = String(activeRoom && activeRoom.roomId || '');
     console.error('[startNow] ' + startFailureMessage);
     if (UI.toast) UI.toast(startFailureMessage, 'warn');
     if (UI.render) UI.render();
@@ -200,7 +203,7 @@
         GD.RoomSecurity.isCoordinator(room) && GD.RoomSecurity.hasAuthority(room)) &&
         !!me && String(room.hostId || '') === String(me.id || '') &&
         String(Net.myId || '') === String(room.hostId || ''));
-      const startError = startFailureMessage
+      const startError = startFailureMessage && startFailureRoomId === String(room.roomId || '')
         ? `<div class="note center sm" role="alert" style="border:1px solid rgba(220,38,38,.55);white-space:normal;overflow-wrap:anywhere">${U.esc(startFailureMessage)}</div>`
         : '';
       const startControl = isFull && trustedHost
@@ -349,6 +352,7 @@
 
   UI.on('startNow', async () => {
     startFailureMessage = '';
+    startFailureRoomId = '';
     const active = Net.room();
     const me = UI.me();
     if (!active || !me) {
@@ -405,6 +409,7 @@
         return;
       }
       startFailureMessage = '';
+      startFailureRoomId = '';
       if (UI.render) UI.render();
     } catch (error) {
       const code = error && error.code ? ' [' + String(error.code) + ']' : '';
