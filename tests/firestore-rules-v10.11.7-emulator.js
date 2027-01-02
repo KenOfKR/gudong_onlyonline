@@ -8,7 +8,7 @@ const {
   assertSucceeds,
   assertFails
 } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, Timestamp } = require('firebase/firestore');
+const { doc, getDoc, getDocs, collection, query, where, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, Timestamp } = require('firebase/firestore');
 
 const projectId = 'demo-gudong-vote-rules';
 const rules = fs.readFileSync(
@@ -367,6 +367,11 @@ async function main() {
       submittedAt: 1796306033051,
       schema: 1
     }));
+    await assertFails(getDocs(query(
+      collection(hostDb, 'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey, 'players'),
+      where('gameId', '==', gameId),
+      where('roundNum', '==', 1)
+    )), 'before the trusted seal, even the coordinator cannot list receipts');
 
     await assertSucceeds(getDoc(hostReceiptRef));
     const hostMarkerRef = doc(
@@ -663,6 +668,20 @@ async function main() {
       'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey,
       'players', hostPlayerId
     )));
+    const sealedRoundQuery = query(
+      collection(guestDb, 'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey, 'players'),
+      where('roomId', '==', roomId),
+      where('gameId', '==', gameId),
+      where('roundNum', '==', 1)
+    );
+    const sealedRoundRows = await assertSucceeds(getDocs(sealedRoundQuery));
+    assert.equal(sealedRoundRows.size, 8,
+      'after seal, in-room players can list all eight receipts with roomId filter');
+    await assertFails(getDocs(query(
+      collection(guestDb, 'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey, 'players'),
+      where('gameId', '==', gameId),
+      where('roundNum', '==', 1)
+    )), 'after seal, list without roomId filter must be rejected');
 
     await assertFails(getDoc(doc(
       attackerDb,
@@ -746,6 +765,18 @@ async function main() {
     await assertSucceeds(setDoc(personSealRef, {
       roomId, gameId, sealedBy: hostUid, sealedAt: serverTimestamp(), schema: 1
     }));
+    const sealedPersonQuery = query(
+      collection(hostDb, 'GudongOnlineGame', roomDocId, 'personVoteReceipts', gameId, 'players'),
+      where('roomId', '==', roomId),
+      where('gameId', '==', gameId)
+    );
+    const sealedPersonRows = await assertSucceeds(getDocs(sealedPersonQuery));
+    assert.equal(sealedPersonRows.size, 8,
+      'after person seal, the coordinator can list all eight receipts with roomId filter');
+    await assertFails(getDocs(query(
+      collection(hostDb, 'GudongOnlineGame', roomDocId, 'personVoteReceipts', gameId, 'players'),
+      where('gameId', '==', gameId)
+    )), 'after person seal, list without roomId filter must be rejected');
 
     await assertFails(getDoc(doc(
       guestDb, 'GudongOnlineGame', roomDocId,
