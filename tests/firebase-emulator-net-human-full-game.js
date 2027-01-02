@@ -624,6 +624,8 @@ async function main() {
       return originalFetch(input, init);
     };
     GD.CONFIG.ROOM_AUTH_URL = workerBase;
+    // Preserve the raw Net join for the later Emulator subscription cases.
+    const joinForEmulatorSubscription = GD.Net.join.bind(GD.Net);
     GD.UI = {
       state: {},
       _acts: {},
