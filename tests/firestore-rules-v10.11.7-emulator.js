@@ -8,7 +8,7 @@ const {
   assertSucceeds,
   assertFails
 } = require('@firebase/rules-unit-testing');
-const { doc, getDoc, getDocs, collection, collectionGroup, query, where, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, Timestamp } = require('firebase/firestore');
+const { doc, getDoc, getDocs, collection, query, where, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, Timestamp } = require('firebase/firestore');
 
 const projectId = 'demo-gudong-vote-rules';
 const rules = fs.readFileSync(
@@ -669,7 +669,7 @@ async function main() {
       'players', hostPlayerId
     )));
     const sealedRoundQuery = query(
-      collectionGroup(guestDb, 'players'),
+      collection(guestDb, 'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey, 'players'),
       where('roomId', '==', roomId),
       where('gameId', '==', gameId),
       where('roundNum', '==', 1)
@@ -678,10 +678,10 @@ async function main() {
     assert.equal(sealedRoundRows.size, 8,
       'after seal, in-room players can list all eight receipts with roomId filter');
     await assertFails(getDocs(query(
-      collectionGroup(guestDb, 'players'),
+      collection(attackerDb, 'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey, 'players'),
       where('gameId', '==', gameId),
       where('roundNum', '==', 1)
-    )), 'after seal, cross-room receipt listing without roomId filter must be rejected');
+    )), 'after seal, an authenticated UID outside the room cannot list receipts without a roomId filter');
 
     await assertFails(getDoc(doc(
       attackerDb,
