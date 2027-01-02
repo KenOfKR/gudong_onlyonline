@@ -680,6 +680,12 @@ async function main() {
     // new tab-scoped player ID, but the same Firebase UID must reclaim its
     // original playerId and physical seat in a 7/8 room.
     const returningIdentity = identities[1];
+    const returningPlayerBeforeClose = GD.Net.room().players.find(player =>
+      String(player.id) === returningIdentity.playerId);
+    assert.ok(returningPlayerBeforeClose, 'returning identity must have an original internal seat before tab close');
+    const returningSeatBeforeClose = Number(returningPlayerBeforeClose.seatIndex);
+    assert.ok(Number.isInteger(returningSeatBeforeClose) && returningSeatBeforeClose >= 0 &&
+      returningSeatBeforeClose <= 7, 'the original physical seat must be captured before tab close');
     const missingIdentity = identities[7];
     const missingPlayerSnapshot = JSON.parse(JSON.stringify(
       GD.Net.room().players.find(player => String(player.id) === missingIdentity.playerId)
@@ -716,8 +722,8 @@ async function main() {
     const reboundSeat = rejoinedAfterFullClose.players.find(player =>
       String(player.id) === returningIdentity.playerId);
     assert.ok(reboundSeat, 'the original Worker UID mapping must restore the old playerId');
-    assert.equal(Number(reboundSeat.seatIndex), 1,
-      'the returning player must recover the exact original physical seat');
+    assert.equal(Number(reboundSeat.seatIndex), returningSeatBeforeClose,
+      'the returning player must recover the exact original physical seat captured before tab close');
     assert.equal(String(reboundSeat.authUid), returningIdentity.uid);
     assert.equal(String(GD.Net.me().id), returningIdentity.playerId);
     const reboundSnapshot = await GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId).get();
