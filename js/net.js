@@ -947,6 +947,15 @@
     const rd = target.rounds && target.rounds[target.currentRoundIdx];
     if (!rd || rd.voteResults) { stopRoundVoteSubscription(); return; }
     const sealed = !!(GD.RoomSecurity && GD.RoomSecurity.isBeastSealed(target, rd.roundNum));
+    if (sealed) {
+      // If this tab observed the eight immutable markers before its Auth
+      // identity changed, preserve that verified count when it re-enters
+      // directly through the sealed-receipt path. A fresh tab still rebuilds
+      // the same count from the sealed receipt snapshot below.
+      const priorMarkerKey = `${roundVoteKey(target, rd)}|commitment-markers`;
+      const priorCommittedIds = roundCommitmentCache.get(priorMarkerKey);
+      if (priorCommittedIds) publishVoteProgress(target, 'beast', priorCommittedIds);
+    }
     const retryKey = [target.roomId, target.gameId, 'beast', Number(target.currentRoundIdx) || 0].join('|');
     if (voteSubscriptionPermanentFailures.has(retryKey)) { stopRoundVoteSubscription(); return; }
     const key = `${roundVoteKey(target, rd)}|${sealed ? 'sealed-receipts' : 'commitment-markers'}`;
