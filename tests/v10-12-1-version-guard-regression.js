@@ -149,11 +149,11 @@ function createUpdaterHarness({ version = '10.12.6', latest = '10.12.7', room = 
   const savedSeat = JSON.parse(seatStorage.get('gudong:update-seat-rejoin:v1'));
   assert.deepEqual(
     { roomCode: savedSeat.roomCode, playerId: savedSeat.playerId, name: savedSeat.name, targetVersion: savedSeat.targetVersion },
-    { roomCode: '6842', playerId: 'p_original_seat', name: '等待更新玩家', targetVersion: '10.12.6' },
+    { roomCode: '6842', playerId: 'p_original_seat', name: '等待更新玩家', targetVersion: '10.12.7' },
     'the update navigation must preserve the exact waiting-room seat identity'
   );
   const restored = createUpdaterHarness({
-    version: '10.12.6', latest: '10.12.6',
+    version: '10.12.7', latest: '10.12.7',
     me: { id: 'p_original_seat', name: '等待更新玩家' },
     storage: seatStorage
   });
