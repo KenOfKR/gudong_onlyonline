@@ -298,6 +298,10 @@ assert(startRules.includes("permit.get('priorGameId', '') == normalizedCurrentGa
   'a start permit must be bound to the normalized Room gameId it was issued against');
 assert(worker.includes("priorGameId: String(room.gameId || '')"),
   'Worker start authorization must stamp the prior Room gameId into its permit');
+assert(worker.includes("generation: String(rootGeneration(root) || '')"),
+  'Worker start authorization must stamp the current Root generation into its permit');
+assert(startRules.includes("permit.get('generation', '') == authority.get('generation', '')"),
+  'Firestore Rules must reject permits issued under an older room generation');
 const transferStart = worker.indexOf('async function transferAuthority(');
 const transferEnd = worker.indexOf('async function rejectAuthorityTransfer(', transferStart);
 assert(transferStart >= 0 && transferEnd > transferStart &&
