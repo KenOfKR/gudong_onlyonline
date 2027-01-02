@@ -669,9 +669,18 @@ async function main() {
     require('../js/room-security.js');
     await auth.signInWithEmailAndPassword(returningIdentity.email, password);
     await auth.currentUser.getIdToken(true);
+    // Reproduce the ghost-seat condition: the public/internal human seat and
+    // immutable Worker Seat remain, but a partial cleanup lost only the UID
+    // index. The same Firebase UID must recover the exact original mapping.
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().doc(
+        'GudongRoomSecurity/' + roomDocId + '/generations/' +
+        String(startRootData.generation) + '/uids/' + returningIdentity.uid
+      ).delete();
+    });
     GD.Net.setMyId('p_ci_reopened_tab_new_id');
     const rejoinedAfterFullClose = await GD.Net.join({
-      code: roomCode, name: '真人測試2重開回座', asMode: 'online',
+      code: roomCode, name: '真人測試2', asMode: 'online',
       fillBots: false, requireExistingRoom: true
     });
     assert.equal(rejoinedAfterFullClose.players.length, 7,
@@ -689,7 +698,28 @@ async function main() {
       seatIndex: reboundSeat.seatIndex,
       roomCount: rejoinedAfterFullClose.players.length,
       sameFirebaseUid: true,
+      sameDisplayName: true,
+      recoveredLostUidIndexFromTrustedSeat: true,
       workerEnsureAndActivate: 'real in-process Worker'
+    }));
+
+    // A different Firebase UID must not inherit the recovered human seat
+    // merely by supplying the same display name.
+    const impostorEmail = 'p_ci_same_name_impostor@gudong-ci.invalid';
+    await auth.createUserWithEmailAndPassword(impostorEmail, password);
+    await auth.currentUser.getIdToken(true);
+    GD.Net.setMyId('p_ci_same_name_impostor');
+    await assert.rejects(
+      GD.Net.join({
+        code: roomCode, name: '真人測試2', asMode: 'online',
+        fillBots: false, requireExistingRoom: true
+      }),
+      error => /名稱已在房間內使用/.test(String(error && error.message || error)),
+      'a different Firebase UID using the original human display name must remain rejected'
+    );
+    console.log('[full-game] same-name different-UID rejection PASS', JSON.stringify({
+      roomId: roomCode, originalPlayerId: returningIdentity.playerId,
+      sameDisplayName: true, differentFirebaseUid: true, rejected: true
     }));
     await signInSeat(auth, host, password);
     assert.equal(await GD.Net.act(draft => {
