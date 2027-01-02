@@ -76,4 +76,23 @@ assert.match(rules, /allow read, write: if request\.auth != null/);
 assert.match(legacyStart, /Engine\.start\(onlineStartRoom\)/);
 assert.match(net, /existing = snap\.exists \? unpackRoom\(snap\.data\(\)\) : null/);
 assert.match(net, /forceSpectator[\s\S]*r\.spectators\.push/);
-console.log('PASS v10.11.79 session transition, CAS, old/new client rollout compatibility and 320/375px layout guards.');
+
+// A closed browser loses sessionStorage, but the primary Firebase Auth app and
+// anonymous UID must survive. Concurrent duplicate tabs still rotate to an
+// isolated SESSION app so they cannot steal the primary player's seat.
+assert.match(net, /localStorage\.getItem\('gudong_v10_primary_auth_app'\)/);
+assert.match(net, /localStorage\.setItem\('gudong_v10_primary_auth_app'/);
+assert.match(net, /tabAuthPersistence = 'LOCAL'/);
+assert.match(net, /tabAuthPersistence = 'SESSION'[\s\S]*if \(collision\)/);
+assert.match(net, /Persistence\[tabAuthPersistence\]/);
+assert.match(net, /firebase\.initializeApp\(GD\.FIREBASE_CONFIG, appName\)/);
+assert.match(net, /sessionStorage\.setItem\('gudong_v10_tab_pid', localPlayerId\)/,
+  'a simultaneously duplicated tab must still rotate its local player identity');
+assert.match(worker, /async function ensureSeat[\s\S]*if \(isCurrentHuman\)[\s\S]*alreadyActive: true/);
+
+// Every failed click must surface the original backend message and a visible retry instruction.
+const home = read('js/ui/home.js');
+assert.match(home, /加入失敗：' \+ raw \+ '。請確認網路／登入狀態後，點擊「回到牌桌」重試。/);
+assert.match(home, /下一步：\$\{next\}；確認狀態後可再次點擊加入重試/);
+
+console.log('PASS v10.11.79 session transition, persistent UID rejoin, duplicate-tab isolation and visible retry guards.');
