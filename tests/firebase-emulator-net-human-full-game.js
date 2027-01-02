@@ -54,7 +54,7 @@ GD.FIREBASE_CONFIG.projectId = projectId;
 GD.FIREBASE_CONFIG.authDomain = projectId + '.firebaseapp.com';
 
 
-async function signInSeat(auth, identity, password) {
+async function signInSeat(auth, identity, password, allowDetached = false) {
   // Update the local seat identity before Auth emits its account-change event.
   // Otherwise the shared single-client Emulator harness briefly tries to restore
   // the previous seat's receipt using the incoming user's UID, which correctly
@@ -72,6 +72,7 @@ async function signInSeat(auth, identity, password) {
   // Net instance. Each switched user must execute the same trusted post-join
   // Seat/UID refresh that a separate real browser performs after Net.join.
   const activeRoom = GD.Net.room();
+  if (!activeRoom && allowDetached) return;
   assert.ok(activeRoom, 'the shared Net client must still be attached to the test room');
   if (GD.RoomSecurity) {
     assert.equal(await GD.RoomSecurity.afterJoin(activeRoom), true,
@@ -211,7 +212,7 @@ async function main() {
     // Restore the original host account and re-enter through Net so the actual
     // online client state and Firestore snapshot are aligned before starting.
     const host = identities[0];
-    await signInSeat(auth, host, password);
+    await signInSeat(auth, host, password, true);
     const room = await GD.Net.join({
       code: roomCode,
       name: '真人測試1',
@@ -220,6 +221,10 @@ async function main() {
       requireExistingRoom: true
     });
     assert.equal(room.players.length, 8);
+    assert.equal(await GD.RoomSecurity.afterJoin(room), true,
+      'the upgraded client must complete trusted UID/Seat verification after reclaiming its original waiting-room seat');
+    assert.equal(GD.RoomSecurity.hasAuthority(room), true,
+      'the upgraded client must retain trusted authority only for its original UID-bound seat');
     assert.equal(room.appVersion, '10.12.4',
       'the existing room retains its immutable original appVersion while the same UID reclaims its seat');
     assert.equal(String(GD.Net.me() && GD.Net.me().id), String(host.playerId),
