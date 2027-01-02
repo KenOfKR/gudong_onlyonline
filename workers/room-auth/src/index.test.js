@@ -81,7 +81,7 @@ test('legacy human seats without isBot are emitted as explicit false in start pe
   }));
   const room = { roomId: '7391', status: 'waiting', closed: false, hostId: players[0].id, players };
   const root = {
-    schema: 2, roomId: '7391', gameId: '',
+    schema: 2, roomId: '7391', generation: 'generation_7391_current', gameId: '',
     hostPlayerId: players[0].id, hostUid: players[0].authUid,
     activeSeats: 8, pendingSeats: 0,
     activePlayerIds: players.map(player => player.id),
