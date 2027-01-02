@@ -13,6 +13,8 @@ assert.match(worker, /async function claimClientSession[\s\S]*activeSessions[\s\
 assert.match(worker, /async function assertCurrentClientSession[\s\S]*SESSION_SUPERSEDED/);
 assert.match(worker, /sessionProtectedRoutes[\s\S]*assertCurrentClientSession/);
 assert.match(worker, /route === '\/v1\/seat\/activate'[\s\S]*claimClientSession/);
+assert.match(worker, /async function requireProjectConfig\(env\)[\s\S]*FIRESTORE_EMULATOR_HOST[\s\S]*!env\.FIREBASE_SERVICE_ACCOUNT/,
+  'Emulator may use its owner token, but production must still require the service-account secret');
 assert.match(security, /PAGE_SESSION_ID[\s\S]*sessionId: PAGE_SESSION_ID/);
 assert.match(security, /SESSION_SUPERSEDED[\s\S]*Net\.demoteToSpectator/);
 assert.match(net, /demoteToSpectator\(reason\)[\s\S]*demoteCurrentSessionToSpectator[\s\S]*session-spectator-failed/);
