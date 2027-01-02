@@ -1518,7 +1518,7 @@
       authorityCache.set(docId(room.roomId), snapshot.data() || {});
       return result;
     },
-    async afterJoin(room) {
+    async afterJoin(room, options = {}) {
       if (!room || Net.mode() !== 'online') return true;
       moduleDisposed = false;
       if (Net.isSpectator && Net.isSpectator(room)) {
@@ -1555,7 +1555,7 @@
       watchActiveSeals(room);
       if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
       Net.commit(Net.room() || room); // Re-evaluate vote coordination after the security cache is ready.
-      startRoomPresence(Net.room() || room);
+      if (!options || options.startPresence !== false) startRoomPresence(Net.room() || room);
       return true;
     },
     registerOwnSeat,
