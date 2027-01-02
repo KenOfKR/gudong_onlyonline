@@ -1,0 +1,58 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const currentVersion = '10.12.7';
+const previousVersion = ['10', '12', '6'].join('.');
+const historicalFiles = new Set(['CHANGELOG-v10.12.6.md']);
+const textExtensions = new Set([
+  '.js', '.mjs', '.cjs', '.json', '.md', '.txt', '.html', '.css',
+  '.yml', '.yaml', '.toml', '.xml', '.rules', '.sh', '.properties'
+]);
+
+function walk(directory, files = []) {
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    if (entry.name === '.git' || entry.name === 'node_modules' ||
+        entry.name === '.firebase' || entry.name === 'coverage' ||
+        entry.name === 'dist') continue;
+    const absolute = path.join(directory, entry.name);
+    if (entry.isDirectory()) walk(absolute, files);
+    else if (textExtensions.has(path.extname(entry.name).toLowerCase())) files.push(absolute);
+  }
+  return files;
+}
+
+const staleReferences = [];
+for (const absolute of walk(root)) {
+  const relative = path.relative(root, absolute).replaceAll(path.sep, '/');
+  if (historicalFiles.has(relative)) continue;
+  const content = fs.readFileSync(absolute, 'utf8');
+  if (content.includes(previousVersion)) staleReferences.push(relative);
+}
+assert.deepEqual(staleReferences, [],
+  'no current source, test, fixture, or document may retain the previous release version');
+
+const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
+assert.equal(read('VERSION.txt').trim(), currentVersion);
+assert.ok(read('js/config.js').includes("VERSION: '" + currentVersion + "'"));
+assert.ok(read('index.html').includes('v' + currentVersion));
+assert.ok(read('package.json').includes('"version": "' + currentVersion + '"'));
+assert.ok(read('package-lock.json').includes('"version": "' + currentVersion + '"'));
+assert.ok(read('sw.js').includes("CACHE_VERSION = 'gudong-v" + currentVersion + "-shell'"));
+
+const indexVersions = Array.from(read('index.html').matchAll(/\\?v=([0-9]+\\.[0-9]+\\.[0-9]+)/g),
+  match => match[1]);
+assert.ok(indexVersions.length > 0 && indexVersions.every(version => version === currentVersion),
+  'every index.html content-versioned asset URL must use the current release');
+const swVersions = Array.from(read('sw.js').matchAll(/\\?v=([0-9]+\\.[0-9]+\\.[0-9]+)/g),
+  match => match[1]);
+assert.ok(swVersions.length > 0 && swVersions.every(version => version === currentVersion),
+  'every Service Worker content-versioned asset URL must use the current release');
+
+const historical = read('CHANGELOG-v10.12.6.md');
+assert.match(historical, /^# v10\\.12\\.6/m,
+  'the prior release changelog remains intact as a historical record');
+console.log('v10.12.7 release consistency: PASS; scanned current text files; historical CHANGELOG-v10.12.6.md preserved.');
