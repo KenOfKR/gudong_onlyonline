@@ -715,7 +715,22 @@ async function main() {
     // RoomSecurity module. Reproduce the real join sequence explicitly:
     // Worker activation claims the page session lease before afterJoin starts
     // the presence heartbeat or kick/refill can request deactivation.
-    const hostActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
+    let activationRoom = GD.Net.room() || GD.Net.bgRoom();
+    if (!activationRoom) {
+      // Earlier fixture phases may deliberately detach the shared Net client.
+      // Reattach the exact existing host seat before exercising Worker session
+      // activation; do not let a null local pointer masquerade as an auth failure.
+      GD.Net.setMyId(host.playerId);
+      await auth.signInWithEmailAndPassword(host.email, password);
+      await auth.currentUser.getIdToken(true);
+      activationRoom = await joinForEmulatorSubscription({
+        code: roomCode, name: '真人測試1', asMode: 'online',
+        fillBots: false, requireExistingRoom: true
+      });
+    }
+    assert.equal(String(activationRoom && activationRoom.roomId || ''), roomCode,
+      'the human full-game fixture must reattach its existing room before Worker activation');
+    const hostActivation = await GD.RoomSecurity.activateOwnSeat(activationRoom);
     assert.equal(hostActivation.active, true,
       'the real Worker must activate the host seat and claim this page session');
     const hostLeaseRoot = (await GD.Net.firestore()
