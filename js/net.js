@@ -2913,7 +2913,18 @@
             draft.rev = (base.rev || 0) + 1;
             draft.updatedAt = Date.now();
             const clean = clone(draft);
-            tx.set(ref, packRoom(clean));
+            const packed = packRoom(clean);
+            if (snap && snap.exists) {
+              // Worker owns lastActivityAt and refreshes it independently in
+              // /v1/room/presence. A full-document client set can replay the
+              // transaction's older timestamp after that server write and be
+              // rejected by roomServerFieldsUnchanged() (Rules line 703).
+              // Preserve the live server value by excluding it from updates.
+              delete packed.lastActivityAt;
+              tx.update(ref, packed);
+            } else {
+              tx.set(ref, packed);
+            }
             return { aborted: false, clean };
           // Keep SDK-level retries bounded. A 429/resource-exhausted response is not
           // a useful conflict retry; ten internal attempts can amplify quota pressure.
