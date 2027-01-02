@@ -16,6 +16,15 @@
   let skillHoldTimer = 0;
   let pendingSkillSelection = null;
 
+  let startFailureMessage = '';
+
+  function reportStartFailure(message) {
+    startFailureMessage = String(message || '開局失敗：未取得伺服器成功確認。');
+    console.error('[startNow] ' + startFailureMessage);
+    if (UI.toast) UI.toast(startFailureMessage, 'warn');
+    if (UI.render) UI.render();
+  }
+
   function revealRoundKey(gameId, roundNum) {
     return `${String(gameId || '')}|${Number(roundNum)}`;
   }
@@ -191,12 +200,16 @@
         GD.RoomSecurity.isCoordinator(room) && GD.RoomSecurity.hasAuthority(room)) &&
         !!me && String(room.hostId || '') === String(me.id || '') &&
         String(Net.myId || '') === String(room.hostId || ''));
+      const startError = startFailureMessage
+        ? `<div class="note center sm" role="alert" style="border:1px solid rgba(220,38,38,.55);white-space:normal;overflow-wrap:anywhere">${U.esc(startFailureMessage)}</div>`
+        : '';
       const startControl = isFull && trustedHost
         ? `<button class="btn red big block" data-act="startNow">🎮 全真人 8 人就緒・立即開始遊戲 ➔</button>`
         : isFull
           ? `<div class="note center sm">8 位真人已入座，等待可信房主開始。</div>`
           : `<div class="note center sm">⏳ 等待真人掌眼人入座（目前 ${humanSeats} / 8 人，滿 8 位真人即可開始）</div>`;
       return UI.html(box, `<div class="center col"><b class="lg">真人入座 ${humanSeats} / 8</b>
+        ${startError}
         <p class="sm" style="margin:0">開局前可點「◀ 換座 ▶」調整發言順序，並選擇印章顏色。多人連線時請其他玩家用同一個房號加入。</p>
         ${startControl}</div>`);
     }
@@ -335,15 +348,19 @@
   const act = fn => (arg, el) => { const me = UI.me(); if (me) Net.act(r => fn(r, me, arg, el)); };
 
   UI.on('startNow', async () => {
+    startFailureMessage = '';
     const active = Net.room();
     const me = UI.me();
-    if (!active || !me) return;
+    if (!active || !me) {
+      reportStartFailure('開局失敗：目前畫面沒有有效的房間或本人座位資料，請重新同步房間。');
+      return;
+    }
     const onlineRoom = Net.mode() === 'online' || String(active.mode || '').toLowerCase() === 'online';
     if (onlineRoom && (!GD.RoomSecurity || !GD.RoomSecurity.isCoordinator(active) ||
         !GD.RoomSecurity.hasAuthority(active) ||
         String(active.hostId || '') !== String(me.id || '') ||
         String(Net.myId || '') !== String(active.hostId || ''))) {
-      UI.toast('線上房間只能由已完成可信座位授權的房主開始對局。', 'warn');
+      reportStartFailure('線上房間只能由目前已完成可信座位授權的房主開始對局。');
       return;
     }
     const activeSeatIndexes = active.players.map(player => Number(player && player.seatIndex));
@@ -354,19 +371,19 @@
       active.players.every(player => player && !player.isBot &&
         String(player.seatStatus || 'active') === 'active');
     if (!validRoster) {
-      UI.toast('必須 8 位真人全部有效入座才能開始，線上房間不補電腦。', 'warn');
+      reportStartFailure('開局條件不符：必須 8 位真人全部有效入座、座位編號完整且不可重複；線上房間不補電腦。');
       return;
     }
     try {
       let preflight = null;
       if (onlineRoom) {
         if (!GD.RoomSecurity || typeof GD.RoomSecurity.preflightStart !== 'function') {
-          UI.toast('無法確認全體真人座位授權，已阻止開局。', 'warn');
+          reportStartFailure('開局授權失敗：目前版本沒有載入可信座位授權檢查器，已阻止開局。');
           return;
         }
         preflight = await GD.RoomSecurity.preflightStart(active);
         if (!preflight || preflight.ok !== true) {
-          UI.toast(preflight && preflight.message || '全體真人座位授權檢查未通過，已阻止開局。', 'warn');
+          reportStartFailure(preflight && preflight.message || '全體真人座位授權檢查未通過，已阻止開局。');
           return;
         }
         await GD.RoomSecurity.authorizeStart(active);
@@ -378,11 +395,19 @@
         return r.players.length === 8 && Engine.start(r);
       }, onlineRoom ? {
         requireTrustedSeatAuthorization: true,
-        seatAuthorizationPreflight: preflight
-      } : {});
-      if (!started && !onlineRoom) UI.toast('開局未完成，請確認房間人數與狀態後再試。', 'warn');
+        seatAuthorizationPreflight: preflight,
+        throwOnFinalError: true
+      } : { throwOnFinalError: true });
+      if (!started) {
+        reportStartFailure(onlineRoom
+          ? '線上開局交易未提交：Net/Firestore 回傳 false，請檢查座位名單、授權世代與房間狀態後再試。'
+          : '開局未完成：房間狀態或玩家資料不符合開局條件。');
+        return;
+      }
+      startFailureMessage = '';
+      if (UI.render) UI.render();
     } catch (error) {
-      UI.toast('開局前座位授權檢查失敗，已阻止開局：' + String(error && error.message || error), 'warn');
+      reportStartFailure('開局失敗：' + String(error && error.message || error || '未知錯誤'));
     }
   });
 
