@@ -1805,7 +1805,10 @@ async function main() {
     const successorActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
     assert.equal(successorActivation.active, true,
       'successor host must reclaim a fresh page-session lease after former-host denial');
-    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
+    // This integration harness switches eight Firebase Auth UIDs inside one
+    // page. Keep the presence timer paused here so a background heartbeat from
+    // the shared page cannot race the explicit successor-host start assertion.
+    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room(), { startPresence: false }), true,
       'successor host must refresh trusted Seat/UID authority before starting');
     await GD.UI._acts.startNow();
     assert.equal(GD.Net.room().status, 'playing',
