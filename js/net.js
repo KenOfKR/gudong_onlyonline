@@ -1878,6 +1878,13 @@
         }
         auth.onAuthStateChanged(u => {
           authStateEpoch += 1;
+          // Firestore listeners are authorized as the current Firebase UID.
+          // Tear down the previous identity's coordinator query immediately,
+          // then re-evaluate it for the new authenticated identity.
+          if (room || bgRoom) {
+            stopRoundVoteSubscription();
+            if (u) syncRoundVoteSubscription(room || bgRoom);
+          }
           if (u) {
             firebaseAuthError = '';
             GD.bus.emit('firebase-state', { available: true, pending: false, anonymous: !!u.isAnonymous });
