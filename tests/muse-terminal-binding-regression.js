@@ -64,7 +64,7 @@ const store = new Map();
 const busHandlers={};
 root.querySelectorAll = selector => selector === '[data-muse-marker-pick]' ? [markerPick] : [];
 const GD = {
-  CONFIG:{VERSION:'10.12.4'},
+  CONFIG:{VERSION:'10.12.5'},
   bus:{on(name,handler){busHandlers[name]=handler;}},
   Net:{myId:'p1',room:()=>room,mode:()=> 'online'},
    RoomSecurity:{isCoordinator:()=>coordinator},
@@ -86,7 +86,7 @@ const document = {body:{classList:{contains:name=>name==='muse-mode' && museMode
 const window = {GD};
 vm.runInNewContext(terminalSource,{window,document,setInterval:()=>1,clearInterval(){}});
 for (let i=0;i<5;i++) window.GD.UI.renderMuseTopTerminal(room,me,{roundNum:1,turnLogs:{}});
-assert.equal(document.title,'古董局中局 v10.12.4｜MUSE 終端','MUSE mode must retain its own title when no turn alert is active');
+assert.equal(document.title,'古董局中局 v10.12.5｜MUSE 終端','MUSE mode must retain its own title when no turn alert is active');
 assert.equal((preview.listeners.click || []).length,1,'preview handler must be bound exactly once across repeated renders');
 assert.equal((send.listeners.click || []).length,1,'send handler must be bound exactly once across repeated renders');
 assert.equal((document.listeners.click || []).length,1,'MUSE dangerous quick capture guard must be bound exactly once');
