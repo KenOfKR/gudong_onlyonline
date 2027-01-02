@@ -1059,6 +1059,22 @@ async function main() {
     assert.equal(sameUidPresence[0].id, 'obs_ci_same_uid_tab_b',
       'the latest active observer tab must own the canonical presence row');
 
+    // The observer join above deliberately reused this single Net instance and
+    // therefore replaced its page-session lease. Re-enter as the original host
+    // through the raw join before switching back through the eight human UIDs;
+    // afterJoin alone cannot resurrect a session that the observer superseded.
+    await GD.Net.leave(true, true);
+    await signInSeat(auth, host, password, true);
+    await joinForEmulatorSubscription({
+      code: roomCode, name: '真人測試1', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    const postObserverHostActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
+    assert.equal(postObserverHostActivation.active, true,
+      'host must reclaim a fresh page-session lease after the shared-client observer test');
+    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
+      'host Seat/UID authority must refresh after the observer session is detached');
+
     for (const identity of identities) {
       await signInSeat(auth, identity, password);
     }
