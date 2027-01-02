@@ -7,6 +7,35 @@ globalThis.crypto ||= webcrypto;
 const originalFetch = globalThis.fetch;
 test.afterEach(() => { globalThis.fetch = originalFetch; });
 
+test('Worker writes rebuild public roster arrays from internal seats in physical-seat order', () => {
+  const players = Array.from({ length: 8 }, (_, index) => ({
+    id: 'p_roster_' + index, name: '座位' + index, isBot: false,
+    authUid: 'uid_roster_' + index, seatStatus: 'active', seatIndex: index
+  }));
+  [players[0].seatIndex, players[1].seatIndex] = [players[1].seatIndex, players[0].seatIndex];
+  const room = { roomId: '1357', gameId: 'game-roster', status: 'waiting',
+    hostId: players[2].id, players, playerIds: ['stale-id'],
+    playerAuth: [{ id: 'stale-id', uid: 'stale-uid' }],
+    lobbyPlayers: [{ id: 'stale-id', name: '舊名', seatIndex: 0 }] };
+  const packed = __test.encodeRoomDocument(room);
+  const expected = players.slice().sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
+  assert.deepEqual(packed.playerIds, expected.map(player => player.id));
+  assert.deepEqual(packed.playerAuth, expected.map(player => ({ id: player.id, uid: player.authUid })));
+  assert.deepEqual(packed.lobbyPlayers.map(player => ({ id: player.id, name: player.name, seatIndex: player.seatIndex })),
+    expected.map(player => ({ id: player.id, name: player.name, seatIndex: player.seatIndex })));
+  assert.deepEqual(__test.decodeRoomDocument(packed).players.map(player => player.id),
+    players.map(player => player.id), 'private player order remains unchanged');
+  assert.equal(packed.players, undefined);
+});
+
+test('activePlayerIds are ordered by physical seat without changing membership', () => {
+  const players = [{ id: 'p_c', seatIndex: 2 }, { id: 'p_a', seatIndex: 0 }, { id: 'p_b', seatIndex: 1 }];
+  assert.deepEqual(__test.orderActivePlayerIdsByRoom({ players }, ['p_c', 'p_b', 'p_a']),
+    ['p_a', 'p_b', 'p_c']);
+  assert.deepEqual(__test.orderActivePlayerIdsByRoom({ players }, ['p_c', 'p_unknown', 'p_a', 'p_b']),
+    ['p_a', 'p_b', 'p_c', 'p_unknown']);
+});
+
 test('all room statuses expire after ten minutes without Worker-verified human presence', () => {
   const now = Date.now();
   const stale = now - (10 * 60 * 1000 + 1);
@@ -111,8 +140,11 @@ test('legacy human seats without isBot are emitted as explicit false in start pe
       seatIndex: player.seatIndex, replacedHumanId: '', reclaimable: false
     }))
   };
-  assert.equal(__test.compareStartRosterProjection(oldUnsortedPublicProjection, shiftedProjection).matches,
-    true, 'Worker must compare existing pre-normalization public rows by physical seat order');
+  const unsortedComparison = __test.compareStartRosterProjection(oldUnsortedPublicProjection, shiftedProjection);
+  assert.equal(unsortedComparison.matches, false,
+    'Worker must reject raw public arrays that are not in canonical physical-seat order');
+  assert.ok(unsortedComparison.differences.some(item => item.field === 'playerIds[0]'));
+  assert.ok(unsortedComparison.differences.some(item => item.field === 'lobbyPlayers[0].id'));
 });
 
 test('Worker start authorization requires exactly eight active real humans', () => {
