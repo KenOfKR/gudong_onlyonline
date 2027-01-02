@@ -638,6 +638,85 @@ async function main() {
     require('../js/room-security.js');
     assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
       'host must complete the production trusted Seat/UID binding before pressing Start');
+
+    // Real Worker + Firestore Emulator regression: a closed browser receives a
+    // new tab-scoped player ID, but the same Firebase UID must reclaim its
+    // original playerId and physical seat in a 7/8 room.
+    const returningIdentity = identities[1];
+    const missingIdentity = identities[7];
+    const missingPlayerSnapshot = JSON.parse(JSON.stringify(
+      GD.Net.room().players.find(player => String(player.id) === missingIdentity.playerId)
+    ));
+    assert.equal(await GD.Net.act(draft =>
+      GD.Engine.kickPlayer(draft, host.playerId, missingIdentity.playerId)), true,
+    'fixture must reach 7/8 by removing a different player while preserving the returning UID seat');
+    assert.equal(GD.Net.room().players.length, 7);
+    await GD.Net.leave(true, true);
+    await auth.signInWithEmailAndPassword(returningIdentity.email, password);
+    await auth.currentUser.getIdToken(true);
+    GD.Net.setMyId('p_ci_reopened_tab_new_id');
+    const rejoinedAfterFullClose = await GD.Net.join({
+      code: roomCode, name: '真人測試2重開回座', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    assert.equal(rejoinedAfterFullClose.players.length, 7,
+      'returning player must reclaim the existing seat, not append a duplicate eighth identity');
+    const reboundSeat = rejoinedAfterFullClose.players.find(player =>
+      String(player.id) === returningIdentity.playerId);
+    assert.ok(reboundSeat, 'the original Worker UID mapping must restore the old playerId');
+    assert.equal(Number(reboundSeat.seatIndex), 1,
+      'the returning player must recover the exact original physical seat');
+    assert.equal(String(reboundSeat.authUid), returningIdentity.uid);
+    assert.equal(String(GD.Net.me().id), returningIdentity.playerId);
+    console.log('[full-game] 7/8 full-close/reopen rebind PASS', JSON.stringify({
+      newTabPlayerId: 'p_ci_reopened_tab_new_id',
+      reboundPlayerId: reboundSeat.id,
+      seatIndex: reboundSeat.seatIndex,
+      roomCount: rejoinedAfterFullClose.players.length,
+      sameFirebaseUid: true,
+      workerEnsureAndActivate: 'real in-process Worker'
+    }));
+    assert.equal(await GD.Net.act(draft => {
+      draft.players.push(missingPlayerSnapshot);
+      return true;
+    }), true, 'restore the temporarily removed seat so subsequent eight-human start tests remain unchanged');
+    assert.equal(GD.Net.room().players.length, 8);
+
+    // Forced Worker rejection must propagate the original error text with an
+    // actionable retry instruction; the caller must not silently remain pending.
+    await GD.Net.leave(true, true);
+    await auth.signInWithEmailAndPassword(returningIdentity.email, password);
+    await auth.currentUser.getIdToken(true);
+    GD.Net.setMyId('p_ci_reopened_failure_tab');
+    const workerFetch = global.fetch;
+    global.fetch = async (input, init = {}) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (new URL(request.url).origin === workerBase &&
+          new URL(request.url).pathname === '/v1/seat/ensure') {
+        return new Response(JSON.stringify({
+          ok: false, error: 'temporary worker outage', code: 'WORKER_UNAVAILABLE'
+        }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return workerFetch(input, init);
+    };
+    try {
+      await assert.rejects(
+        GD.Net.join({ code: roomCode, name: '真人測試2重開回座', asMode: 'online',
+          fillBots: false, requireExistingRoom: true }),
+        error => /temporary worker outage/.test(String(error && error.message || error)),
+        'forced Worker rejection must preserve its original response text'
+      );
+      console.log('[full-game] forced Worker rebind failure surfaced original reason: PASS');
+    } finally {
+      global.fetch = workerFetch;
+    }
+    await signInSeat(auth, host, password, true);
+    await joinForEmulatorSubscription({
+      code: roomCode, name: '真人測試1', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
+      'host trusted Seat/UID state must be restored after the rejoin failure test');
     assert.equal(typeof GD.UI._acts.startNow, 'function',
       'the production start button handler must be registered');
     assert.equal(typeof GD.RoomSecurity.authorizeStart, 'function');
