@@ -618,7 +618,9 @@
   }
 
   function watchAuthority(room) {
-    if (!room || !db()) return;
+    // Event-bus callbacks from a stopped module can still be queued in the same JS realm.
+    // Never let a disposed module attach a fresh Root listener after its stop() call.
+    if (moduleDisposed || !room || !db()) return;
     const key = docId(room.roomId);
     const retryKey = `authority|${key}`;
     const watcherUid = nowUid();
