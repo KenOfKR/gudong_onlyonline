@@ -45,6 +45,13 @@ assert.match(html, /id="museVersionBadge">v10\\.12\\.5</, 'the MUSE version labe
 assert.match(html, /css\\/style\\.css\\?v=10\\.12\\.5/, 'CSS URL must change with each release version');
 assert.match(html, /js\\/main\\.js\\?v=10\\.12\\.5/, 'main JS URL must change with each release version');
 assert.doesNotMatch(html, /(?:src|href)="(?:js|css)\\/[^"]+\\?v=10\\.12\\.4/, 'no local asset may retain the previous cache key');
+const allLocalAssets = [...html.matchAll(/(?:src|href)="((?:js|css)\\/[^"]+)"/g)].map(match => match[1]);
+assert.ok(allLocalAssets.length > 0 && allLocalAssets.every(url => url.endsWith('?v=10.12.5')),
+  'every local JS/CSS resource must carry the current release cache key');
+const workerAssetPaths = [...swSource.matchAll(/'((?:\\.\\/)?(?:js|css)\\/[^']+)'/g)]
+  .map(match => match[1].replace(/^\\.\\//, ''));
+assert.ok(allLocalAssets.every(url => workerAssetPaths.includes(url)),
+  'the new Service Worker must precache every versioned JS/CSS resource from index.html');
 assert.match(swSource, /CACHE_VERSION = 'gudong-v10\\.12\\.5-shell'/, 'each release must get a distinct Service Worker cache');
 assert.doesNotMatch(swSource.slice(swSource.indexOf("self.addEventListener('install'"), swSource.indexOf("self.addEventListener('activate'")), /skipWaiting/, 'install must not take control during an active game');
 assert.match(swSource, /GUDONG_ACTIVATE_UPDATE[\\s\\S]*?self\\.skipWaiting\\(\\)/, 'SW activation must require an explicit safe-client message');
@@ -56,6 +63,7 @@ function createUpdaterHarness({ version = '10.12.5', latest = '10.12.6', room = 
   const events = {};
   const documentEvents = {};
   const calls = { reloads: [], joins: [], board: 0, toasts: [], banner: '' };
+  const createdElements = [];
   const fakeDocument = {
     readyState: 'loading',
     body: { classList: { contains: () => false }, appendChild() {} },
@@ -63,11 +71,14 @@ function createUpdaterHarness({ version = '10.12.5', latest = '10.12.6', room = 
     querySelector() { return null; },
     getElementById(id) { return id === 'appVersionBadge' ? { textContent: '' } : null; },
     createElement() {
-      return {
+      const element = {
         style: {}, children: [], setAttribute() {}, appendChild(node) { this.children.push(node); },
-        addEventListener() {}, set textContent(value) { this._text = value; calls.banner = value; },
+        addEventListener(name, callback) { this['on' + name] = callback; },
+        set textContent(value) { this._text = value; calls.banner = value; },
         get textContent() { return this._text || ''; }
       };
+      createdElements.push(element);
+      return element;
     }
   };
   const session = {
@@ -106,7 +117,7 @@ function createUpdaterHarness({ version = '10.12.5', latest = '10.12.6', room = 
   context.window = context;
   vm.runInNewContext(mainSource, context, { filename: 'js/main.js' });
   documentEvents.DOMContentLoaded();
-  return { context, events, calls, storage, session, GD };
+  return { context, events, calls, storage, session, GD, createdElements };
 }
 
 (async () => {
@@ -149,6 +160,19 @@ function createUpdaterHarness({ version = '10.12.5', latest = '10.12.6', room = 
   assert.equal(restored.calls.joins[0].requireExistingRoom, true);
   assert.equal(restored.calls.board, 1, 'the original seat must be restored to the board');
   assert.equal(seatStorage.has('gudong:update-seat-rejoin:v1'), false, 'the seat restore marker must be consumed once');
+
+  // A one-shot auto-reload guard must leave a working manual update button.
+  const retryStorage = new Map([['gudong:update-refresh-target:v1', '10.12.6']]);
+  const retry = createUpdaterHarness({ storage: retryStorage });
+  await retry.events['window:load']();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(retry.calls.reloads.length, 0, 'the same build must not auto-reload indefinitely');
+  assert.match(retry.calls.banner, /立即更新|請按/);
+  const retryButton = retry.createdElements.find(element => element.textContent === '立即更新');
+  assert.ok(retryButton && typeof retryButton.onclick === 'function', 'the fallback update button must be wired');
+  retryButton.onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(retry.calls.reloads.length, 1, 'the manual update button must perform the guarded reload');
   console.log('v10.12.5 safe auto-update, active-game deferral and waiting-seat restore: PASS');
 })().catch(error => {
   console.error(error);
