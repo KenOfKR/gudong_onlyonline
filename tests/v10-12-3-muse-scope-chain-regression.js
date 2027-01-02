@@ -24,5 +24,5 @@ const drawerBlock = home.slice(drawerAt, drawerEnd);
 assert.ok(drawerBlock.includes("const active = document.body.classList.contains('muse-mode') && board && board.hidden === false;") && drawerBlock.includes('if (terminal) terminal.hidden = !active;'), 'room-entry sync must show the MUSE terminal only after the MUSE board is visible');
 assert.ok(home.slice(drawerAt).includes("GD.bus.on('room', syncMuseDrawerButton)"), 'successful room event must sync the MUSE drawer');
 assert.ok(home.slice(drawerAt).includes("GD.bus.on('left', syncMuseDrawerButton)"), 'leaving a room must sync the MUSE drawer');
-assert.ok(config.includes("VERSION: '10.12.4'"), 'release version must be v10.12.4');
-console.log('v10.12.4 MUSE C scope, identity peek, applyMuseMode and syncMuseDrawerButton regression: PASS');
+assert.ok(config.includes("VERSION: '10.12.5'"), 'release version must be v10.12.5');
+console.log('v10.12.5 MUSE C scope, identity peek, applyMuseMode and syncMuseDrawerButton regression: PASS');
