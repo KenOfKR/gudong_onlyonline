@@ -63,7 +63,7 @@ assert.ok(mainSource.includes('function isGameInProgress(room)'), 'the updater m
 assert.ok(mainSource.includes('if (isGameInProgress(room))'), 'active games must defer the update');
 assert.ok(mainSource.includes('gudong:update-seat-rejoin:v1'), 'waiting-seat restore must use a one-shot session marker');
 
-function createUpdaterHarness({ version = '10.12.7', latest = '10.12.7', room = null, me = null, storage = new Map() } = {}) {
+function createUpdaterHarness({ version = '10.12.6', latest = '10.12.7', room = null, me = null, storage = new Map() } = {}) {
   const events = {};
   const documentEvents = {};
   const calls = { reloads: [], joins: [], board: 0, toasts: [], banner: '' };
