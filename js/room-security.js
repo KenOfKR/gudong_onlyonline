@@ -167,11 +167,13 @@
     });
   }
 
-  async function workerRequest(path, payload) {
+  async function workerRequest(path, payload, options = {}) {
     const base = roomAuthUrl();
     if (!base) throw new Error('尚未設定房間授權 Worker URL。請先部署 gudong-room-auth，再設定 CONFIG.ROOM_AUTH_URL。');
     const user = await waitForFirebaseUser();
     const requestEpoch = moduleEpoch;
+    const requestPresenceEpoch = options && Number.isFinite(Number(options.presenceEpoch))
+      ? Number(options.presenceEpoch) : null;
     const idToken = await user.getIdToken();
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     let timeoutId = null;
@@ -196,6 +198,7 @@
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result || result.ok !== true) {
       if (!moduleDisposed && requestEpoch === moduleEpoch &&
+          (requestPresenceEpoch === null || requestPresenceEpoch === roomPresenceEpoch) &&
           String(result && result.code || '') === 'SESSION_SUPERSEDED' &&
           Net && typeof Net.demoteToSpectator === 'function') {
         Net.demoteToSpectator(result.error || '此分頁已被同帳號的較新工作階段取代。');
@@ -241,7 +244,9 @@
       item && !item.isBot && String(item.id || '') === String(Net.myId || ''));
     if (!player || String(player.seatStatus || 'active') !== 'active') return false;
     if (roomPresenceInFlight) return roomPresenceInFlight;
-    const task = workerRequest('/v1/room/presence', { roomCode: String(room.roomId) })
+    const task = workerRequest('/v1/room/presence', { roomCode: String(room.roomId) }, {
+      presenceEpoch: expectedEpoch
+    })
       .then(result => {
         console.debug('[room-security][presence] verified', {
           roomId: String(room.roomId), playerId: String(Net.myId || ''),
