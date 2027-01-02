@@ -836,7 +836,7 @@ async function main() {
       const lobbyPlayers = makeLobbyPlayers(allPlayers);
       const permit = {
         schema: 1, roomId: startRoomId, hostUid: startHost.uid,
-        hostPlayerId: startHost.playerId, priorGameId: '', roomRev: 0,
+        hostPlayerId: startHost.playerId, generation: startGeneration, priorGameId: '', roomRev: 0,
         playerIds: startPlayerIds, playerAuth, lobbyPlayers,
         issuedAt: Timestamp.now(),
         expiresAt: Timestamp.fromMillis(Date.now() + 30_000)
