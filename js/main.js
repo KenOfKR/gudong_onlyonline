@@ -11,6 +11,7 @@
   let deferredUpdate = false;
   let updateBanner = null;
   let lastVersionCheckAt = 0;
+  let workerRegistration = null;
 
   function currentRoom() {
     try { return GD.Net && typeof GD.Net.room === 'function'
@@ -171,6 +172,7 @@
   function registerServiceWorker() {
     if (!('serviceWorker' in root.navigator)) return;
     root.navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(registration => {
+      workerRegistration = registration;
       registration.update().catch(error => console.warn('[app-update] worker update check failed', error));
       activateWaitingWorker(registration);
       registration.addEventListener('updatefound', () => {
@@ -186,6 +188,12 @@
         // Assets are content-versioned and the current document already loaded
         // its matching build. Never reload here: that could interrupt a live game.
         console.info('[app-update] service worker controller changed without page reload');
+      });
+      root.navigator.serviceWorker.addEventListener('message', event => {
+        if (event && event.data && event.data.type === 'GUDONG_UPDATE_DEFERRED' &&
+            event.data.reason === 'other-app-tabs-open') {
+          showUpdateNotice('新版已下載；其他分頁仍開啟中。為避免舊分頁的自動重載中斷牌局，將等其他分頁關閉後安全套用。', false);
+        }
       });
     }).catch(error => console.warn('[app-update] Service Worker registration failed', error));
   }
@@ -224,17 +232,28 @@
     root.addEventListener('load', () => {
       registerServiceWorker();
       void checkForUpdate(false);
-      root.setInterval(() => void checkForUpdate(false), 60000);
+      root.setInterval(() => {
+        void checkForUpdate(false);
+        // A waiting worker may have been held back by another open tab. Retry
+        // when the user returns and periodically; the SW independently checks
+        // that this is now the only app client before calling skipWaiting.
+        if (workerRegistration) activateWaitingWorker(workerRegistration);
+      }, 60000);
     }, { once: true });
     root.document.addEventListener('visibilitychange', () => {
-      if (root.document.visibilityState === 'visible') void checkForUpdate(false);
+      if (root.document.visibilityState === 'visible') {
+        void checkForUpdate(false);
+        if (workerRegistration) activateWaitingWorker(workerRegistration);
+      }
     });
     if (GD.bus && typeof GD.bus.on === 'function') {
       GD.bus.on('room', room => {
         if (deferredUpdate && !isGameInProgress(room)) void checkForUpdate(false);
+        if (workerRegistration && !isGameInProgress(room)) activateWaitingWorker(workerRegistration);
       });
       GD.bus.on('left', () => {
         if (deferredUpdate) void checkForUpdate(false);
+        if (workerRegistration && !isGameInProgress(currentRoom())) activateWaitingWorker(workerRegistration);
       });
     }
   };
