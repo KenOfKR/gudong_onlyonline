@@ -27,7 +27,14 @@ assert.match(security, /console\.error\('\[room-security\] observer fallback blo
   'the still-present human seat guard must fail closed and emit only a denial code');
 assert.match(security, /previousGameId === activeGameId && nextGameId !== activeGameId[\s\S]*STALE_AUTHORITY_GAME_SNAPSHOT/,
   'a delayed Root snapshot for another game must not overwrite the server-verified active-game authority cache');
-assert.match(security, /await refreshOwnSeatAuthorization\(room, 6, true\);[\s\S]*await registerOwnSeat\(room\);[\s\S]*authority = await refreshOwnSeatAuthorization\(room, 6, true\);/,
+const afterJoinStart = security.indexOf('async afterJoin(room, options = {}) {');
+const afterJoinEnd = security.indexOf('registerOwnSeat,', afterJoinStart);
+const afterJoin = security.slice(afterJoinStart, afterJoinEnd);
+const preRegisterRefreshAt = afterJoin.indexOf('await refreshOwnSeatAuthorization(room, 6, true);');
+const registerSeatAt = afterJoin.indexOf('await registerOwnSeat(room);', preRegisterRefreshAt);
+const postRegisterRefreshAt = afterJoin.indexOf('authority = await refreshOwnSeatAuthorization(room, 6, true);', registerSeatAt);
+assert(preRegisterRefreshAt >= 0 && registerSeatAt > preRegisterRefreshAt &&
+  postRegisterRefreshAt > registerSeatAt,
   'afterJoin must verify Root before Seat/UID reads and again after Worker registration completes');
 assert.match(security, /const latestRoot = authority \|\| \{\};[\s\S]*if \(!authority \|\| !ownPlayer \|\| !rootGameMatchesRoom \|\|/,
   'the final afterJoin gate must use the server-refreshed Root object, not a potentially stale listener cache');
