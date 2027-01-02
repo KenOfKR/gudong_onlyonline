@@ -431,7 +431,7 @@ test('start authorization fails closed for any public roster identity, name, sea
         error => error && error.status === 409 &&
           error.code === 'START_ROSTER_IDENTITY_MISMATCH' &&
           /公開名單與可信座位/.test(error.message) &&
-          /\\"field\\"/.test(error.message),
+          /"field"/.test(error.message),
         label + ' mismatch must be explicitly rejected with its diagnostic'
       );
       assert.equal(commits, 0, label + ' mismatch must never be overwritten');
