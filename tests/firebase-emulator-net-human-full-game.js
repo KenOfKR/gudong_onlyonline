@@ -772,12 +772,12 @@ async function main() {
     GD.RoomSecurity.stop();
     // Recreate the page-scoped security module so PAGE_SESSION_ID is fresh,
     // matching a fully closed browser and a newly opened page.
+    // Restore the raw Net.join helper before loading a fresh security module.
+    // Security.stop now restores its owned wrapper; the new module must capture
+    // this raw method, while fixture-only observer joins below intentionally use it.
+    GD.Net.join = joinForEmulatorSubscription;
     delete require.cache[require.resolve('../js/room-security.js')];
     require('../js/room-security.js');
-    // The previous bound Net.join captured the disposed RoomSecurity module
-    // and its old PAGE_SESSION_ID. Refresh the helper from the newly wrapped
-    // join method so later rejoin/host-start cases use the current page lease.
-    joinForEmulatorSubscription = GD.Net.join.bind(GD.Net);
     await auth.signInWithEmailAndPassword(returningIdentity.email, password);
     await auth.currentUser.getIdToken(true);
     // Reproduce the ghost-seat condition: the public/internal human seat and
