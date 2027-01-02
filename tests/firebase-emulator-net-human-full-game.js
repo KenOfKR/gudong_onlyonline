@@ -1758,6 +1758,16 @@ async function main() {
     GD.Net.setMyId(identities[0].playerId);
     await auth.signInWithEmailAndPassword(identities[0].email, password);
     await auth.currentUser.getIdToken(true);
+    // The reused room has a new Trusted Root generation. The former host
+    // remains an ordinary human seat, so refresh that exact seat/session before
+    // asserting that host-only Start is denied; a stale old-generation lease
+    // must not turn this into an unrelated spectator/session error.
+    const formerHostActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
+    assert.equal(formerHostActivation && formerHostActivation.active, true,
+      'former host must retain/reactivate their own seat in the new generation');
+    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
+      'former host must refresh their new-generation Seat/UID binding before the host-only Start denial');
+    assert.equal(GD.RoomSecurity.hasAuthority(GD.Net.room()), true);
     await GD.UI._acts.startNow();
     assert.match(GD.UI.lastToast, /可信座位授權的房主|目前.*房主/,
       'former host pressing Start must receive a visible denial');
