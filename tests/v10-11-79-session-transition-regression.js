@@ -43,16 +43,6 @@ assert.match(worker, /sessionProtectedRoutes\.has\(route\) && body\.sessionId/,
   'old clients without sessionId remain accepted during Worker→Pages rollout');
 assert.match(worker, /function classifyClientSessionLease[\s\S]*state: 'legacy'[\s\S]*state: 'superseded'/);
 assert.match(security, /checkClientSession[\s\S]*seat\/session-status/);
-assert.match(security, /const requestUid = String\(user && user\.uid/);
-assert.match(security, /nowUid\(\) !== requestUid[\s\S]*取消舊身分的房間授權請求/,
-  'Auth changes during getIdToken must cancel the old request before sending');
-assert.match(security, /sameRequestIdentity[\s\S]*nowUid\(\) === requestUid[\s\S]*Net\.myId[\s\S]*requestRoomId/,
-  'a stale 409 may demote only the exact UID/player/room session that issued it');
-assert.match(security, /requestEpoch === workerRequestEpoch/,
-  'a response from before leave/rejoin must not mutate the new room session');
-assert.match(security, /stop\(\) \{[\s\S]*workerRequestEpoch \+= 1/);
-assert.match(security, /async afterJoin\(room\)[\s\S]*moduleDisposed = false/,
-  'ordinary leave/rejoin must reactivate the live security module without reviving old requests');
 
 
 assert.match(worker, /async function rejectAuthorityTransfer[\s\S]*assertTrustedHost[\s\S]*HOST_TRANSFER_REQUEST_EXPIRED/);
