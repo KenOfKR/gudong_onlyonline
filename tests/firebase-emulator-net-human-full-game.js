@@ -1785,7 +1785,7 @@ async function main() {
     const formerHostActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
     assert.equal(formerHostActivation && formerHostActivation.active, true,
       'former host must retain/reactivate their own seat in the new generation');
-    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
+    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room(), { startPresence: false }), true,
       'former host must refresh their new-generation Seat/UID binding before the host-only Start denial');
     assert.equal(GD.RoomSecurity.hasAuthority(GD.Net.room()), true);
     await GD.UI._acts.startNow();
