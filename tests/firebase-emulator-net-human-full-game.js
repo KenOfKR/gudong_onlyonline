@@ -849,7 +849,9 @@ async function main() {
 
     // Non-host denial remains a real UI action; this account cannot obtain
     // the host-only permit from the production Worker.
-    assert.equal((await GD.RoomSecurity.preflightStart(GD.Net.room())).ok, true);
+    const recoveredHostPreflight = await GD.RoomSecurity.preflightStart(GD.Net.room());
+    assert.equal(recoveredHostPreflight.ok, true,
+      'recovered host must pass fresh production start preflight: ' + JSON.stringify(recoveredHostPreflight));
     GD.Net.setMyId(identities[1].playerId);
     await auth.signInWithEmailAndPassword(identities[1].email, password);
     await auth.currentUser.getIdToken(true);
