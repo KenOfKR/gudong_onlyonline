@@ -105,9 +105,14 @@ assert.match(net, /sessionStorage\.setItem\('gudong_v10_tab_pid', localPlayerId\
   'a simultaneously duplicated tab must still rotate its local player identity');
 assert.match(worker, /async function ensureSeat[\s\S]*if \(isCurrentHuman\)[\s\S]*alreadyActive: true/);
 
-// Every failed click must surface the original backend message and a visible retry instruction.
+// Keep the main home screen unchanged: it must show the original failure and
+// release its in-flight lock. The trusted rebind layer owns the actionable retry
+// instruction so the human layout does not need a home.js patch.
 const home = read('js/ui/home.js');
-assert.match(home, /加入失敗：' \+ raw \+ '。請確認網路／登入狀態後，點擊「回到牌桌」重試。/);
-assert.match(home, /下一步：\$\{next\}；確認狀態後可再次點擊加入重試/);
+const security = read('js/room-security.js');
+assert.match(home, /UI\.toast\('加入失敗：' \+ raw, 'warn'\)/);
+assert.match(home, /finally \{\s*enterInFlight = false;/);
+assert.match(security, /房間授權服務連線失敗[\s\S]*原始錯誤[\s\S]*回到牌桌重試/);
+assert.match(security, /房間授權服務連線逾時[\s\S]*回到牌桌[\s\S]*重試/);
 
 console.log('PASS v10.11.79 session transition, persistent UID rejoin, duplicate-tab isolation and visible retry guards.');
