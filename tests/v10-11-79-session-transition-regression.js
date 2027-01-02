@@ -47,8 +47,12 @@ const authorityWatch = security.slice(security.indexOf('function watchAuthority'
 assert.match(authorityWatch, /const watcherUid = nowUid\(\)/);
 assert.match(authorityWatch, /existingWatcher\.__uid === watcherUid[\s\S]*existingWatcher\(\)/,
   'same-room listeners must be replaced when Firebase UID or player identity changes');
-assert.match(authorityWatch, /nowUid\(\) !== watcherUid \|\| String\(Net\.myId \|\| ''\) !== watcherPlayerId\) return/,
-  'snapshots from the previous Auth identity must not mutate the new page session');
+assert.match(authorityWatch, /const watcherEpoch = moduleEpoch/);
+assert.match(authorityWatch, /moduleDisposed \|\| watcherEpoch !== moduleEpoch[\s\S]*nowUid\(\) !== watcherUid[\s\S]*Net\.myId/,
+  'queued snapshots from a stopped module or prior Auth identity must not mutate the new page session');
+assert.match(security, /stop\(\) \{[\s\S]*moduleDisposed = true;[\s\S]*moduleEpoch \+= 1/);
+assert.match(security, /async afterJoin\(room\)[\s\S]*moduleDisposed = false/,
+  'a fresh successful join may reactivate the module while its old callbacks stay fenced');
 assert.match(authorityWatch, /previousLease\.uid \|\| ''\) === watcherUid/);
 
 
