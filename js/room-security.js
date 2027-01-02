@@ -216,9 +216,12 @@
         return true;
       })
       .catch(error => {
+        const detail = String(error && (error.code || error.message) || error || '未知錯誤');
         console.warn('[room-security][presence] worker heartbeat failed', {
-          roomId: String(room.roomId), error: String(error && error.message || error)
+          roomId: String(room.roomId), error: detail
         });
+        GD.bus.emit('netwarn', '房間真人在席更新失敗（' + detail +
+          '）；請確認網路與座位授權，避免房間因逾時被清理。');
         return false;
       })
       .finally(() => { if (roomPresenceInFlight === task) roomPresenceInFlight = null; });
@@ -1392,6 +1395,9 @@
 
   const Security = {
     isNewMidGameJoinRejection,
+    refreshRoomPresence(room) {
+      return sendRoomPresence(room);
+    },
     startPermitRosterProjection(room) {
       return startPermitRosterProjection(room);
     },
