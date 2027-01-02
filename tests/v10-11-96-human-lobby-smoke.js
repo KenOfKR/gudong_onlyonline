@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 const board=read('js/ui/board.js'),home=read('js/ui/home.js'),html=read('index.html'),css=read('css/style.css');
-assert.equal(read('VERSION.txt').trim(),'10.12.5');
+assert.equal(read('VERSION.txt').trim(),'10.12.6');
 assert.match(read('js/config.js'),/VERSION:\s*'10\.12\.5'/);
 assert.match(html,/css\/style\.css\?v=10\.12\.5/);
 for(const id of ['home','gPortrait','gTitle','inName','inRoom','btnOnline','lobbyList'])assert(html.includes('id="'+id+'"'),'human lobby node missing '+id);
