@@ -224,7 +224,7 @@ assert(startOnline.includes('spectator.lobbyWander !== true'),
 const reconcileHost = body(security, '  async function reconcileJoinedHostAuthority(room) {', '  const Security = {');
 assert(reconcileHost.includes('trustedHostIsActive') &&
   reconcileHost.includes('Net.actOnRoom(room, draft =>') &&
-  reconcileHost.includes('public-host-restored-to-trusted-host'),
+  reconcileHost.includes("code: 'PUBLIC_HOST_RESTORED'"),
   'a returning player must not leave room.hostId pointing away from the active trusted coordinator');
 
 assert(security.includes("workerRequest('/v1/seat/release'"),
