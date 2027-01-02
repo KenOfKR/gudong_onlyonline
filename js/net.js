@@ -1991,7 +1991,17 @@
         if (existing && !isClosedOrStaleRoom(existing)) {
           const roomVersion = String(existing.appVersion || '').trim();
           const localVersion = String(C.VERSION || '').trim();
-          if (!roomVersion || (localVersion && roomVersion !== localVersion)) {
+          const signedInUid = String(auth && auth.currentUser && auth.currentUser.uid || '');
+          // A release update must not strand a player in a waiting room they
+          // already own. Permit only the exact authenticated UID already bound
+          // to an active human seat; RoomSecurity/Worker still revalidates the
+          // immutable Seat/UID generation before the client becomes a player.
+          const uidOwnsExistingHumanSeat = !!signedInUid && (existing.players || []).some(player =>
+            player && player.isBot !== true &&
+            String(player.seatStatus || 'active') === 'active' &&
+            String(player.authUid || '') === signedInUid);
+          if (!uidOwnsExistingHumanSeat &&
+              (!roomVersion || (localVersion && roomVersion !== localVersion))) {
             throw new Error(`版本不一致：房間版本 ${roomVersion || '未標示'}；你的版本 ${localVersion || '未知'}。請房主更新並建立同版本房間，再重新加入。`);
           }
         }
