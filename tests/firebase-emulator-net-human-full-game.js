@@ -346,6 +346,53 @@ async function main() {
       }
     });
 
+    // Negative Rules proof: preserve every identity and valid UID binding, but
+    // deliberately submit the original players[]/join order after the host has
+    // moved from seat 0 to seat 1. Even with a matching permit in that same
+    // incorrect order, Rules must reject it because lobby[seatIndex] is not
+    // the physical seat represented by that array position.
+    const insertionOrderPlayers = GD.Net.room().players.slice();
+    const unsortedPermit = {
+      ...permit,
+      playerIds: insertionOrderPlayers.map(player => player.id),
+      playerAuth: insertionOrderPlayers
+        .filter(player => player && player.isBot !== true && player.authUid)
+        .map(player => ({ id: player.id, uid: String(player.authUid) })),
+      lobbyPlayers: insertionOrderPlayers.map(player => ({
+        id: player.id,
+        name: player.name,
+        isBot: player.isBot === true,
+        seatStatus: player.seatStatus || 'active',
+        seatIndex: Number(player.seatIndex),
+        replacedHumanId: player.replacedHumanId || '',
+        reclaimable: player.reclaimable === true
+      }))
+    };
+    assert.notDeepEqual(unsortedPermit.playerIds, permit.playerIds,
+      'the negative fixture must differ from the canonical seat order');
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .set({ startPermit: unsortedPermit }, { merge: true });
+    });
+    let unsortedRosterDenied = false;
+    try {
+      await roomRef.update({
+        status: 'playing',
+        rev: Number(publicRoom.rev || 0) + 1,
+        playerIds: unsortedPermit.playerIds,
+        playerAuth: unsortedPermit.playerAuth,
+        lobbyPlayers: unsortedPermit.lobbyPlayers
+      });
+    } catch (error) {
+      unsortedRosterDenied = String(error && error.code || '').includes('permission-denied');
+    }
+    assert.equal(unsortedRosterDenied, true,
+      'Firestore Rules must deny the same eight identities when lobbyPlayers/playerIds are in join order rather than seatIndex order');
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .set({ startPermit: permit }, { merge: true });
+    });
+
     await signInSeat(auth, host, password);
     const startRootSnapshot = await GD.Net.firestore().doc('GudongRoomSecurity/' + roomDocId).get();
     const startRootData = startRootSnapshot.data() || {};
