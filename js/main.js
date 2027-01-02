@@ -10,6 +10,7 @@
   let updateCheckInFlight = false;
   let deferredUpdate = false;
   let updateBanner = null;
+  let lastVersionCheckAt = 0;
 
   function currentRoom() {
     try { return GD.Net && typeof GD.Net.room === 'function' ? GD.Net.room() : null; }
@@ -94,7 +95,7 @@
     }
   }
 
-  function reloadForVersion(latest) {
+  function reloadForVersion(latest, force) {
     const room = currentRoom();
     if (isGameInProgress(room)) {
       deferredUpdate = true;
@@ -104,7 +105,7 @@
     if (room && String(room.status || '') === 'waiting') rememberWaitingSeat(room, latest);
     let previous = '';
     try { previous = root.sessionStorage.getItem(RELOAD_KEY) || ''; } catch (_) {}
-    if (previous === latest) {
+    if (previous === latest && !force) {
       showUpdateNotice('新版 v' + latest + ' 已發布，但本分頁仍載入 v' + GD.CONFIG.VERSION + '。請按「立即更新」再載入一次。', true);
       return false;
     }
@@ -118,6 +119,8 @@
 
   async function checkForUpdate(force) {
     if (updateCheckInFlight) return;
+    if (!force && Date.now() - lastVersionCheckAt < 15000) return;
+    lastVersionCheckAt = Date.now();
     updateCheckInFlight = true;
     try {
       const response = await root.fetch('./VERSION.txt?check=' + Date.now(), { cache: 'no-store' });
@@ -133,10 +136,10 @@
       }
       const room = currentRoom();
       if (isGameInProgress(room) && !force) {
-        reloadForVersion(latest);
+        reloadForVersion(latest, force);
         return;
       }
-      reloadForVersion(latest);
+      reloadForVersion(latest, force);
     } catch (error) {
       console.warn('[app-update] version check failed', error);
     } finally {
@@ -183,6 +186,8 @@
     const version = String(GD.CONFIG && GD.CONFIG.VERSION || '未知');
     const badge = root.document && root.document.getElementById('appVersionBadge');
     if (badge) badge.textContent = 'v' + version;
+    const museBadge = root.document && root.document.getElementById('museVersionBadge');
+    if (museBadge) museBadge.textContent = 'v' + version;
     if (root.document && !root.document.body.classList.contains('muse-mode')) {
       root.document.title = '古董局中局 v' + version + '｜Gemini 自主玩家系統';
     }
@@ -211,7 +216,11 @@
     root.addEventListener('load', () => {
       registerServiceWorker();
       void checkForUpdate(false);
+      root.setInterval(() => void checkForUpdate(false), 60000);
     }, { once: true });
+    root.document.addEventListener('visibilitychange', () => {
+      if (root.document.visibilityState === 'visible') void checkForUpdate(false);
+    });
     if (GD.bus && typeof GD.bus.on === 'function') {
       GD.bus.on('room', room => {
         if (deferredUpdate && !isGameInProgress(room)) void checkForUpdate(false);
