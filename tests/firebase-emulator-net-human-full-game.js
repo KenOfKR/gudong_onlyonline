@@ -511,7 +511,7 @@ async function main() {
         activePlayerIds: publicRoom.playerIds,
         activeBindings: bindings,
         activeUids: identities.map(item => item.uid),
-        startPermit: permit
+        startPermit: null
       });
       for (const identity of identities) {
         const seat = {
@@ -576,7 +576,7 @@ async function main() {
       'Firestore Rules must deny the same eight identities when lobbyPlayers/playerIds are in join order rather than seatIndex order');
     await env.withSecurityRulesDisabled(async context => {
       await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
-        .set({ startPermit: permit }, { merge: true });
+        .set({ startPermit: null }, { merge: true });
     });
 
     await signInSeat(auth, host, password);
@@ -608,6 +608,17 @@ async function main() {
     global.fetch = (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init);
       if (new URL(request.url).origin === workerBase) {
+        if (new URL(request.url).pathname === '/v1/room/start-authorize') {
+          const body = await request.clone().json();
+          const uid = String(auth.currentUser && auth.currentUser.uid || '');
+          const playerId = Object.keys(bindings).find(id => String(bindings[id]) === uid);
+          assert.ok(playerId, 'Worker request UID must map to the authenticated host seat');
+          assert.ok(body.sessionId, 'production workerRequest must carry its real page session ID');
+          await env.withSecurityRulesDisabled(async context => {
+            await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+              .set({ activeSessions: { [playerId]: { uid, sessionId: String(body.sessionId) } } }, { merge: true });
+          });
+        }
         console.log('[full-game][worker] request', request.method, new URL(request.url).pathname);
         return roomAuthWorker.default.fetch(request, workerEnv);
       }
@@ -655,7 +666,7 @@ async function main() {
     assert.equal(beforeRealStart.status, 'waiting');
     const rootBeforeWorker = (await GD.Net.firestore()
       .doc('GudongRoomSecurity/' + roomDocId).get()).data() || {};
-    assert.equal(rootBeforeWorker.startPermit, undefined,
+    assert.equal(rootBeforeWorker.startPermit, null,
       'no pre-seeded startPermit may exist before real Worker authorization');
     console.log('[full-game] real startNow begin', JSON.stringify({
       roomId: roomCode, status: beforeRealStart.status,
