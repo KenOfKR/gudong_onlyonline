@@ -37,6 +37,7 @@ assert.deepEqual(staleReferences, [],
 
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
 assert.equal(read('VERSION.txt').trim(), currentVersion);
+assert.equal(JSON.parse(read('VERSION.json')).version, currentVersion);
 assert.ok(read('js/config.js').includes("VERSION: '" + currentVersion + "'"));
 assert.ok(read('index.html').includes('v' + currentVersion));
 assert.ok(read('package.json').includes('"version": "' + currentVersion + '"'));
