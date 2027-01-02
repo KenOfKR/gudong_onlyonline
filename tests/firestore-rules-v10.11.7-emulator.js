@@ -368,10 +368,10 @@ async function main() {
       schema: 1
     }));
     await assertFails(getDocs(query(
-      collectionGroup(hostDb, 'players'),
+      collection(hostDb, 'GudongOnlineGame', roomDocId, 'roundVoteReceipts', roundKey, 'players'),
       where('gameId', '==', gameId),
       where('roundNum', '==', 1)
-    )), 'before the trusted seal, cross-room receipt listing without roomId must be denied');
+    )), 'before the trusted seal, even the coordinator cannot list receipts');
 
     await assertSucceeds(getDoc(hostReceiptRef));
     const hostMarkerRef = doc(
