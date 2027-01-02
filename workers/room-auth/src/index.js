@@ -2034,8 +2034,14 @@ function publicLobbyPlayer(player) {
     reclaimable: player.reclaimable === true
   };
 }
+function orderStartPlayersBySeat(players) {
+  return [...players].sort((a, b) => {
+    const ai = Number(a && a.seatIndex), bi = Number(b && b.seatIndex);
+    return ai - bi;
+  });
+}
 function startRosterProjection(room) {
-  const players = Array.isArray(room && room.players) ? room.players : [];
+  const players = orderStartPlayersBySeat(Array.isArray(room && room.players) ? room.players : []);
   return {
     playerIds: players.map(player => player && player.id).filter(Boolean),
     playerAuth: players.filter(player => player && player.isBot !== true && player.authUid)
@@ -2045,15 +2051,6 @@ function startRosterProjection(room) {
 }
 function normalizeStartRosterProjection(source) {
   const data = source && typeof source === 'object' ? source : {};
-  const playerIds = Array.isArray(data.playerIds)
-    ? data.playerIds.map(value => String(value == null ? '' : value)).filter(Boolean)
-    : [];
-  const playerAuth = Array.isArray(data.playerAuth)
-    ? data.playerAuth.map(binding => ({
-        id: String(binding && binding.id != null ? binding.id : ''),
-        uid: String(binding && binding.uid != null ? binding.uid : '')
-      }))
-    : [];
   const lobbyPlayers = Array.isArray(data.lobbyPlayers)
     ? data.lobbyPlayers.map(player => {
         const seatIndexValue = player && player.seatIndex;
@@ -2073,6 +2070,17 @@ function normalizeStartRosterProjection(source) {
         };
       })
     : [];
+  lobbyPlayers.sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
+  const playerIds = lobbyPlayers.length
+    ? lobbyPlayers.map(player => player.id)
+    : (Array.isArray(data.playerIds) ? data.playerIds.map(value => String(value == null ? '' : value)).filter(Boolean) : []);
+  const rawAuth = Array.isArray(data.playerAuth) ? data.playerAuth : [];
+  const authById = new Map(rawAuth.map(binding => [
+    String(binding && binding.id != null ? binding.id : ''),
+    String(binding && binding.uid != null ? binding.uid : '')
+  ]));
+  const playerAuth = playerIds.map(id => ({ id, uid: authById.get(id) || '' }))
+    .filter(binding => binding.uid);
   return { playerIds, playerAuth, lobbyPlayers };
 }
 
