@@ -199,6 +199,18 @@ async function main() {
     assert.ok(room.players.every(player => !player.isBot), 'room must contain eight human seats and zero bots');
     assert.equal(new Set(room.players.map(player => player.authUid)).size, 8);
 
+    // Reproduce the production legacy shape on the actual Room document:
+    // human player records may omit isBot entirely. Engine/start handler must
+    // still recognize all eight as humans; packRoom must keep the public
+    // lobbyPlayers projection explicit so Rules do not treat missing as Bot.
+    assert.equal(await GD.Net.act(draft => {
+      draft.players.forEach(player => { delete player.isBot; });
+      return true;
+    }), true, 'legacy human Room shape without isBot must persist');
+    assert.ok(GD.Net.room().players.every(player =>
+      !Object.prototype.hasOwnProperty.call(player, 'isBot')),
+    'the live Room records must truly omit isBot before the button-handler start');
+
     // Exercise the real waiting-room seat-shift transaction before issuing the
     // start permit. A successful reorder must keep this client attached to the
     // same foreground room and preserve its player identity.
@@ -245,8 +257,8 @@ async function main() {
     // (missing isBot remains denied at the Rules boundary).
     const roomAuthWorker = await import('../workers/room-auth/src/index.js');
     const legacyWorkerRoom = {
-      ...room,
-      players: room.players.map(({ isBot, ...player }) => player)
+      ...GD.Net.room(),
+      players: GD.Net.room().players.map(({ isBot, ...player }) => player)
     };
     const workerRootFixture = {
       schema: 2,
