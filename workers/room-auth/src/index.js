@@ -2258,15 +2258,25 @@ async function authorizeRoomStartAttempt(env, token, uid, code) {
   const expected = result.roster;
   const rosterComparison = compareStartRosterProjection(publicData, expected);
   if (!rosterComparison.matches) {
-    console.error('[room-auth] public roster projection mismatch', {
+    // Legacy clients / older Worker serializers may leave public roster arrays
+    // in players[] insertion order after a kick + refill. Internal Room seats
+    // have already passed the full eight-human + trusted UID/Root checks above.
+    // Repair only the three denormalized public projections from that authority.
+    // The Room updateTime precondition makes this idempotent and race-safe: a
+    // concurrent join/seat change rejects this repair and the outer flow rereads
+    // Room + Root before deciding whether the newer roster is eligible.
+    console.warn('[room-auth] repairing stale public roster projection before start', {
       roomId: String(code),
       differences: rosterComparison.differences
     });
-    throw new HttpError(409,
-      '不能開局：公開大廳名單與房間內部八人座位資料不同步（' +
-      rosterComparison.differences.map(item => item.field).slice(0, 8).join(', ') +
-      '）；請檢查房間名單同步狀態。',
-      false, 'START_PUBLIC_ROSTER_MISMATCH');
+    await firestoreCommit(env, token, [patchWrite(env, roomDocPath(code), {
+      playerIds: expected.playerIds,
+      playerAuth: expected.playerAuth,
+      lobbyPlayers: expected.lobbyPlayers,
+      rev: Math.max(0, Number(room.rev || 0)) + 1,
+      updatedAt: Date.now()
+    }, roomSnap.updateTime)]);
+    return { roomCode: String(code), repaired: true, humanCount: 8 };
   }
   const activityAt = Date.now();
   const expiresAt = activityAt + 30_000;
@@ -2297,25 +2307,36 @@ async function authorizeRoomStartAttempt(env, token, uid, code) {
 
 async function authorizeRoomStart(env, token, uid, code) {
   // A start authorization is a two-document CAS (Room + trusted Root).
-  // If either document advances between the paired reads and commit, discard
-  // the entire stale attempt, re-read both documents, and re-run every host,
-  // generation, seat/UID and exact public-roster check exactly once.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  // One additional read/validate cycle is allowed after an idempotent public
+  // roster repair. CAS conflicts still force a fresh paired Room + Root read;
+  // neither a stale roster nor a stale host permit is ever reused.
+  let repairUsed = false;
+  let casRetries = 0;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
-      return await authorizeRoomStartAttempt(env, token, uid, code);
+      const result = await authorizeRoomStartAttempt(env, token, uid, code);
+      if (result && result.repaired === true) {
+        if (repairUsed) {
+          throw new HttpError(409, '公開座位名單修復後仍不一致，已停止開局。', false, 'START_PUBLIC_ROSTER_REPAIR_FAILED');
+        }
+        repairUsed = true;
+        continue;
+      }
+      return result;
     } catch (error) {
       const casConflict = error instanceof HttpError && error.retryable === true &&
         (Number(error.status) === 409 || Number(error.status) === 412) &&
         /stored version|base version|updateTime|precondition|ABORTED|FAILED_PRECONDITION/i.test(
           String(error.message || '')
         );
-      if (!casConflict || attempt === 1) throw error;
+      if (!casConflict || casRetries >= 2) throw error;
+      casRetries += 1;
       console.warn('[room-auth] start authorization CAS conflict; re-reading Room + trusted Root and re-running full authorization', {
-        roomId: String(code), attempt: attempt + 1, error: String(error.message || error)
+        roomId: String(code), retry: casRetries, error: String(error.message || error)
       });
     }
   }
-  throw new HttpError(409, '開局授權版本連續衝突，請確認最新座位名單後再試。', false, 'START_AUTH_CAS_RETRY_EXHAUSTED');
+  throw new HttpError(409, '開局名單修復／授權版本連續衝突，請確認最新座位名單後再試。', false, 'START_AUTH_CAS_RETRY_EXHAUSTED');
 }
 async function recordRoomPresence(env, token, uid, code) {
   const [roomSnap, rootSnap] = await Promise.all([
