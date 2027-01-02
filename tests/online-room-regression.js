@@ -499,7 +499,7 @@ assert(joinFlow.includes("if (mode === 'online' && requireExistingRoom)") &&
   'an existing online room with an unresolved host identity must reject the join rather than promote the joining player');
 assert(joinFlow.includes("replaceClosedOrStale: mode === 'online' && startFreshRoom"),
   'only fresh online joins may request closed-room replacement');
-const secureJoinFlow = body(security, '  Net.join = async options => {', '  // Read-only, runs once after /v1/seat/activate');
+const secureJoinFlow = body(security, '  const wrappedJoin = async options => {', '  // Read-only, runs once after /v1/seat/activate');
 assert(secureJoinFlow.indexOf('joined = await originalJoin(joinOptions)') <
   secureJoinFlow.indexOf('await Security.activateOwnSeat(joined)'),
   'seat activation must remain after the room write/join completes');
