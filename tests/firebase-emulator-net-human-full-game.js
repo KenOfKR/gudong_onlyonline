@@ -809,8 +809,7 @@ async function main() {
     // differs. Inject only a public display-name mismatch with Rules disabled
     // as fixture setup; the real Worker then reads Auth/Firestore Emulator.
     const realStartProjection = roomAuthWorker.__test.startRosterProjection(beforeRealStart);
-    const adminStartRoom = env.withSecurityRulesDisabled;
-    await adminStartRoom(async context => {
+    await env.withSecurityRulesDisabled(async context => {
       const ref = context.firestore().collection('GudongOnlineGame').doc(roomDocId);
       const raw = (await ref.get()).data();
       const alteredLobby = (raw.lobbyPlayers || []).map(player => ({ ...player }));
@@ -836,7 +835,7 @@ async function main() {
     // Restore exact rows but reverse only array order. The real Worker may
     // repair this pure permutation, re-read, issue a permit, and let deployed
     // Firestore Rules validate the unchanged production startNow transaction.
-    await adminStartRoom(async context => {
+    await env.withSecurityRulesDisabled(async context => {
       await context.firestore().collection('GudongOnlineGame').doc(roomDocId).update({
         playerIds: realStartProjection.playerIds.slice().reverse(),
         playerAuth: realStartProjection.playerAuth.slice().reverse(),
