@@ -104,7 +104,13 @@
       showUpdateNotice('偵測到新版 v' + latest + '。目前牌局進行中，已暫緩更新；牌局結束或離開牌桌後會自動更新。', false);
       return false;
     }
-    if (room && String(room.status || '') === 'waiting') rememberWaitingSeat(room, latest);
+    if (room && String(room.status || '') === 'waiting' && !rememberWaitingSeat(room, latest)) {
+      // Never reload a seated waiting-room client unless the exact seat identity
+      // has been persisted for this same-tab navigation.
+      showUpdateNotice('新版 v' + latest + ' 已發布，但目前無法安全保存原座位資訊；為避免掉座，已暫緩更新。離開房間後會自動更新。', false);
+      deferredUpdate = true;
+      return false;
+    }
     let previous = '';
     try { previous = root.sessionStorage.getItem(RELOAD_KEY) || ''; } catch (_) {}
     if (previous === latest && !force) {
