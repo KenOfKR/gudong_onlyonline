@@ -33,6 +33,8 @@ assert.match(security, /const latestRoot = authority \|\| \{\};[\s\S]*if \(!auth
   'the final afterJoin gate must use the server-refreshed Root object, not a potentially stale listener cache');
 assert.match(security, /watchAuthority\(room\);[\s\S]*authorityCache\.set\(docId\(room\.roomId\), authority\);[\s\S]*watchOwnBinding\(room\);/,
   'afterJoin must restore the server-verified Root after attaching its listener');
+assert.match(security, /const joinPlayerId = String\(Net\.myId \|\| ''\);[\s\S]*const isJoinSessionCurrent = \(\) =>[\s\S]*if \(!isJoinSessionCurrent\(\)\) return true;/,
+  'an async afterJoin flow must stop if session fencing changes its player identity or UID mid-flight');
 assert.doesNotMatch(security, /UID-matched human seat remains in room; observer fallback blocked/,
   'session fencing diagnostics must not leak the old identity-bearing message');
 assert.match(rules, /allow create, update, delete: if false/);
