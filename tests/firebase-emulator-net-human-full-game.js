@@ -1750,6 +1750,9 @@ async function main() {
     // visible message after Root/public-host succession.
     const realAuthorizeStart = GD.RoomSecurity.authorizeStart.bind(GD.RoomSecurity);
     GD.RoomSecurity.authorizeStart = async () => ({ authorized: true, humanCount: 8 });
+    // This is an explicit Auth switch outside signInSeat; stop the successor
+    // host's page heartbeat before applying the former host's token.
+    await GD.RoomSecurity.pausePresence();
     GD.Net.setMyId(identities[0].playerId);
     await auth.signInWithEmailAndPassword(identities[0].email, password);
     await auth.currentUser.getIdToken(true);
