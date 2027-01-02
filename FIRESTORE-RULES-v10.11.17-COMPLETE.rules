@@ -669,6 +669,7 @@ service cloud.firestore {
           && request.resource.data.get('roomId', '') == resource.data.get('roomId', '')
           && permit.get('hostUid', '') == request.auth.uid
           && permit.get('hostPlayerId', '') == resource.data.hostId
+          && permit.get('generation', '') == authority.get('generation', '')
           && permit.get('priorGameId', '') == normalizedCurrentGameId
           && permit.get('expiresAt', timestamp.date(1970, 1, 1)) is timestamp
           && permit.get('expiresAt', timestamp.date(1970, 1, 1)) > request.time
