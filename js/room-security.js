@@ -671,7 +671,7 @@
       const next = snapshot.data() || {};
       const activeClient = Net.room() || Net.bgRoom();
       const activeGameId = activeClient && String(activeClient.roomId || '') === String(room.roomId || '')
-        ? String(activeClient.gameId || '') : '';
+        ? String(room.gameId || '') : '';
       const previousGameId = String(previous && previous.gameId || '');
       const nextGameId = String(next.gameId || '');
       // afterJoin has already server-verified and cached a Root matching the
