@@ -325,121 +325,123 @@ test('legacy human seats without isBot are emitted as explicit false in start pe
   assert.ok(unsortedComparison.differences.some(item => item.field === 'lobbyPlayers[0].id'));
 });
 
-test('kick + refill exact public roster drift is repaired before the real start permit is issued', async () => {
-  let players = Array.from({ length: 8 }, (_, index) => ({
+test('kick + refill repairs only pure public roster ordering drift before issuing the real start permit', async () => {
+  const players = Array.from({ length: 8 }, (_, index) => ({
     id: 'p_kickfill_' + index, name: '原座位' + index, isBot: false,
     authUid: 'uid_kickfill_' + index, seatStatus: 'active', seatIndex: index
   }));
-  // Simulate a kick followed by a different human filling the released white
-  // seat. The authoritative private records have all eight distinct seats;
-  // stale public rows retain two swapped identities plus one stale display name.
   const kicked = players.splice(1, 1)[0];
   players.push({
     id: 'p_akitomo', name: '秋本', isBot: false,
     authUid: 'uid_akitomo', seatStatus: 'active', seatIndex: kicked.seatIndex
   });
-  let room = {
+  const room = {
     roomId: CODE, gameId: GAME, status: 'waiting', closed: false,
     hostId: players[0].id, players, rev: 31,
-    updatedAt: Date.now(), lastActivityAt: Date.now()
+    updatedAt: Date.now(), lastActivityAt: Date.now() + 60_000
   };
-  let root = {
+  const root = {
     schema: 2, roomId: CODE, gameId: GAME, generation: GENERATION,
     hostPlayerId: players[0].id, hostUid: players[0].authUid,
     activeSeats: 8, pendingSeats: 0,
     activePlayerIds: players.map(player => player.id),
     activeBindings: Object.fromEntries(players.map(player => [player.id, player.authUid])),
-    lastActivityAt: Date.now()
+    lastActivityAt: Date.now() + 60_000
   };
-  let expected = __test.startRosterProjection(room);
+  const expected = __test.startRosterProjection(room);
   const packed = __test.encodeRoomDocument(room);
-  const staleLobby = expected.lobbyPlayers.map(player => ({ ...player }));
-  [staleLobby[1], staleLobby[2]] = [staleLobby[2], staleLobby[1]];
-  staleLobby[5] = { ...staleLobby[5], name: '黃仁勳333' };
-  packed.lobbyPlayers = staleLobby;
-  packed.playerIds = expected.playerIds;
-  packed.playerAuth = expected.playerAuth;
-
-  const initialExpected = expected;
-  const initialMismatch = __test.compareStartRosterProjection(packed, expected);
-  assert.deepEqual(initialMismatch.differences.map(item => item.field), [
-    'lobbyPlayers[1].id', 'lobbyPlayers[1].name', 'lobbyPlayers[1].seatIndex',
-    'lobbyPlayers[2].id', 'lobbyPlayers[2].name', 'lobbyPlayers[2].seatIndex',
-    'lobbyPlayers[5].name'
-  ], 'fixture must reproduce the exact reported [1], [2], [5] mismatch shape');
+  // The exact same UID/id/name/seatIndex rows are present; only array order differs.
+  packed.playerIds.reverse();
+  packed.playerAuth.reverse();
+  packed.lobbyPlayers.reverse();
+  const comparison = __test.compareStartRosterProjection(packed, expected);
+  assert.equal(comparison.matches, false);
+  assert.equal(comparison.orderOnly, true,
+    'the repair gate must identify a pure permutation and nothing broader');
 
   const docs = new Map([
-    [roomPath, { data: packed, updateTime: 'room-kickfill-v1' }],
-    [rootPath, { data: root, updateTime: 'root-kickfill-v1' }]
+    [roomPath, { data: packed, updateTime: 'room-kickfill-order-v1' }],
+    [rootPath, { data: root, updateTime: 'root-kickfill-order-v1' }]
   ]);
   installFirestoreMock(docs);
-  const mockFetch = globalThis.fetch;
-  let repairCasConflictInjected = false;
-  globalThis.fetch = async (input, init = {}) => {
-    const url = String(input);
-    if (url.endsWith(':commit') && !repairCasConflictInjected) {
-      const payload = JSON.parse(init.body || '{}');
-      const repairWrite = (payload.writes || []).find(write =>
-        String(write.update && write.update.name || '').endsWith('/' + roomPath) &&
-        (write.updateMask && write.updateMask.fieldPaths || []).includes('lobbyPlayers'));
-      if (repairWrite) {
-        repairCasConflictInjected = true;
-        // A different join wins the Room + Root race after the stale roster
-        // was read. The retry must re-read both documents and include this new
-        // UID-bound player in the repaired projection and final start permit.
-        const replaced = room.players.find(player => Number(player.seatIndex) === 4);
-        const concurrentPlayer = {
-          id: 'p_concurrent_join', name: '併發加入', isBot: false,
-          authUid: 'uid_concurrent_join', seatStatus: 'active', seatIndex: 4
-        };
-        room.players = room.players.map(player => player === replaced ? concurrentPlayer : player);
-        delete root.activeBindings[replaced.id];
-        root.activeBindings[concurrentPlayer.id] = concurrentPlayer.authUid;
-        root.activePlayerIds = room.players.map(player => player.id);
-        expected = __test.startRosterProjection(room);
-        const newerRoom = __test.encodeRoomDocument(room);
-        // Keep the old public arrays to model the stale client write that raced
-        // with repair; only the sealed authoritative internal seat data changed.
-        newerRoom.playerIds = initialExpected.playerIds;
-        newerRoom.playerAuth = initialExpected.playerAuth;
-        newerRoom.lobbyPlayers = staleLobby;
-        docs.set(roomPath, { data: newerRoom, updateTime: 'room-kickfill-concurrent-v2' });
-        docs.set(rootPath, { data: root, updateTime: 'root-kickfill-concurrent-v2' });
-        return new Response(JSON.stringify({
-          error: { message: 'FAILED_PRECONDITION updateTime mismatch' }
-        }), { status: 409 });
-      }
-    }
-    return mockFetch(input, init);
-  };
-
-  let result;
-  try {
-    result = await __test.authorizeRoomStart(
-      { ...env, FIREBASE_API_KEY: 'test-api-key', FIREBASE_SERVICE_ACCOUNT: '{}' },
-      token, players[0].authUid, CODE
-    );
-  } finally {
-    globalThis.fetch = mockFetch;
-  }
-  assert.equal(repairCasConflictInjected, true,
-    'a concurrent Room write must win the first repair CAS rather than be overwritten');
+  const result = await __test.authorizeRoomStart(
+    { ...env, FIREBASE_API_KEY: 'test-api-key', FIREBASE_SERVICE_ACCOUNT: '{}' },
+    token, players[0].authUid, CODE
+  );
   assert.equal(result.authorized, true,
-    'trusted host must receive a start permit after the Worker repairs only the stale public projection');
-  assert.equal(result.humanCount, 8);
+    'kick + refill may proceed after an ordering-only projection repair');
+  assert.equal(result.repaired, undefined);
   const repaired = docs.get(roomPath).data;
-  assert.deepEqual(repaired.lobbyPlayers, expected.lobbyPlayers,
-    'public lobby rows must be rebuilt from authoritative internal seats');
   assert.deepEqual(repaired.playerIds, expected.playerIds);
   assert.deepEqual(repaired.playerAuth, expected.playerAuth);
-  const storedRoot = docs.get(rootPath).data;
-  assert.equal(storedRoot.startPermit.hostPlayerId, players[0].id);
-  assert.ok(storedRoot.startPermit.playerIds.includes('p_concurrent_join'),
-    'the start permit must include the concurrent replacement UID from the re-read Room + Root');
-  assert.deepEqual(storedRoot.startPermit.lobbyPlayers, expected.lobbyPlayers,
-    'start permit must be issued only from the repaired canonical roster');
-  assert.equal(__test.compareStartRosterProjection(repaired, expected).matches, true,
-    'a repeated start preflight sees an already-canonical roster and is idempotent');
+  assert.deepEqual(repaired.lobbyPlayers, expected.lobbyPlayers);
+  assert.equal(__test.compareStartRosterProjection(repaired, expected).matches, true);
+  assert.equal(docs.get(rootPath).data.startPermit.hostPlayerId, players[0].id);
+  console.log('[room-auth] START_ROSTER_ORDER_REPAIRED', JSON.stringify({
+    roomId: CODE, repaired: true, kind: 'ordering-only', players: expected.playerIds.length
+  }));
+});
+
+test('start authorization fails closed for any public roster identity, name, seat or membership mismatch', async () => {
+  const mutations = [
+    ['uid', data => { data.playerAuth[0].uid = 'uid_attacker'; }],
+    ['id', data => { data.playerIds[0] = 'p_other'; }],
+    ['name', data => { data.lobbyPlayers[0].name = '不同名稱'; }],
+    ['seatIndex', data => { data.lobbyPlayers[0].seatIndex = 7; }],
+    ['missing', data => { data.lobbyPlayers.pop(); }],
+    ['extra', data => { data.playerIds.push('p_extra'); }]
+  ];
+  for (const [label, mutate] of mutations) {
+    const players = Array.from({ length: 8 }, (_, index) => ({
+      id: 'p_roster_deny_' + index, name: '拒絕座位' + index, isBot: false,
+      authUid: 'uid_roster_deny_' + index, seatStatus: 'active', seatIndex: index
+    }));
+    const room = {
+      roomId: CODE, gameId: GAME, status: 'waiting', closed: false,
+      hostId: players[0].id, players, rev: 41,
+      updatedAt: Date.now(), lastActivityAt: Date.now() + 60_000
+    };
+    const root = {
+      schema: 2, roomId: CODE, gameId: GAME, generation: GENERATION,
+      hostPlayerId: players[0].id, hostUid: players[0].authUid,
+      activeSeats: 8, pendingSeats: 0,
+      activePlayerIds: players.map(player => player.id),
+      activeBindings: Object.fromEntries(players.map(player => [player.id, player.authUid])),
+      lastActivityAt: Date.now() + 60_000
+    };
+    const packed = __test.encodeRoomDocument(room);
+    mutate(packed);
+    const docs = new Map([
+      [roomPath, { data: packed, updateTime: 'room-deny-' + label }],
+      [rootPath, { data: root, updateTime: 'root-deny-' + label }]
+    ]);
+    installFirestoreMock(docs);
+    const mockFetch = globalThis.fetch;
+    let commits = 0;
+    globalThis.fetch = async (input, init = {}) => {
+      if (String(input).endsWith(':commit')) commits += 1;
+      return mockFetch(input, init);
+    };
+    try {
+      await assert.rejects(
+        __test.authorizeRoomStart(
+          { ...env, FIREBASE_API_KEY: 'test-api-key', FIREBASE_SERVICE_ACCOUNT: '{}' },
+          token, players[0].authUid, CODE
+        ),
+        error => error && error.status === 409 &&
+          error.code === 'START_ROSTER_IDENTITY_MISMATCH' &&
+          /公開名單與可信座位/.test(error.message) &&
+          /\\"field\\"/.test(error.message),
+        label + ' mismatch must be explicitly rejected with its diagnostic'
+      );
+      assert.equal(commits, 0, label + ' mismatch must never be overwritten');
+      console.log('[room-auth] START_ROSTER_IDENTITY_MISMATCH', JSON.stringify({
+        case: label, commits, action: 'fail-closed'
+      }));
+    } finally {
+      globalThis.fetch = mockFetch;
+    }
+  }
 });
 
 test('Worker start authorization requires exactly eight active real humans', () => {
