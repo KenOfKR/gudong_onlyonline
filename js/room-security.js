@@ -16,6 +16,14 @@
   const C = GD.CONFIG;
   const FirestoreRetry = GD.FirestoreRetry || null;
   const authorityCache = new Map();
+  // Keep wrapper ownership explicit so a disposed/reloaded module cannot leave
+  // stale PAGE_SESSION_ID closures wrapped around the live Net methods.
+  const netMethodOriginals = {
+    actOnRoom: Net.actOnRoom,
+    act: Net.act,
+    retryVoteSettlement: Net.retryVoteSettlement
+  };
+  let netMethodWrappers = null;
   const pendingSeatActivation = new Set();
   const ROOM_PRESENCE_INTERVAL_MS = 2 * 60 * 1000;
   let roomPresenceTimer = null;
@@ -1731,6 +1739,18 @@
       return task;
     },
     stop() {
+      // A full browser reload naturally discards these closures. Test harnesses,
+      // hot reloaders and embedded clients may dispose/recreate this module in
+      // one JS realm; restore only wrappers still owned by this instance.
+      if (netMethodWrappers) {
+        if (Net.actOnRoom === netMethodWrappers.actOnRoom) Net.actOnRoom = netMethodOriginals.actOnRoom;
+        if (Net.act === netMethodWrappers.act) Net.act = netMethodOriginals.act;
+        if (netMethodOriginals.retryVoteSettlement &&
+            Net.retryVoteSettlement === netMethodWrappers.retryVoteSettlement) {
+          Net.retryVoteSettlement = netMethodOriginals.retryVoteSettlement;
+        }
+        netMethodWrappers = null;
+      }
       stopRoomPresence();
       authorityWatchers.forEach(off => { try { off(); } catch (_) {} });
       authorityWatchers.clear();
@@ -2241,8 +2261,8 @@
   // Only transactions initiated by this client may request an authority handoff
   // or issue a seal. Remote room snapshots must never cause this client to accept
   // a forged public hostId / seal marker as an authorized command.
-  const originalActOnRoom = Net.actOnRoom.bind(Net);
-  Net.actOnRoom = async (target, fn, targetMode, options) => {
+  const originalActOnRoom = netMethodOriginals.actOnRoom.bind(Net);
+  const wrappedActOnRoom = async (target, fn, targetMode, options) => {
     const before = target ? { roomId: target.roomId, gameId: target.gameId, hostId: target.hostId,
       personVoteSealGameId: String(target.personVoteSealGameId || ''), status: target.status,
       humanPlayerIds: (target.players || []).filter(player => player && !player.isBot).map(player => String(player.id)) } : null;
@@ -2253,19 +2273,21 @@
     }
     return ok;
   };
-  if (typeof Net.retryVoteSettlement === 'function') {
-    const originalRetryVoteSettlement = Net.retryVoteSettlement.bind(Net);
-    Net.retryVoteSettlement = async phase => {
+  Net.actOnRoom = wrappedActOnRoom;
+  if (typeof netMethodOriginals.retryVoteSettlement === 'function') {
+    const originalRetryVoteSettlement = netMethodOriginals.retryVoteSettlement.bind(Net);
+    const wrappedRetryVoteSettlement = async phase => {
       const active = Net.room() || Net.bgRoom();
       if (GD.Engine && GD.Engine.hasVacantOnlineSeats && GD.Engine.hasVacantOnlineSeats(active)) {
         return { ok: false, reason: '房間有空位，必須等真人接手並經房主同意後才能結算。' };
       }
       return originalRetryVoteSettlement(phase);
     };
+    Net.retryVoteSettlement = wrappedRetryVoteSettlement;
   }
 
-  const originalAct = Net.act.bind(Net);
-  Net.act = async (fn, options = {}) => {
+  const originalAct = netMethodOriginals.act.bind(Net);
+  const wrappedAct = async (fn, options = {}) => {
     const active = Net.room() || Net.bgRoom();
     const before = active ? { roomId: active.roomId, gameId: active.gameId, hostId: active.hostId,
       personVoteSealGameId: String(active.personVoteSealGameId || ''), status: active.status,
@@ -2276,6 +2298,12 @@
       if (latest && latest.roomId === before.roomId) await afterCommitted(before, latest);
     }
     return ok;
+  };
+  Net.act = wrappedAct;
+  netMethodWrappers = {
+    actOnRoom: wrappedActOnRoom,
+    act: wrappedAct,
+    retryVoteSettlement: typeof wrappedRetryVoteSettlement === 'function' ? wrappedRetryVoteSettlement : null
   };
 
   GD.bus && GD.bus.on('room', room => {
