@@ -3,9 +3,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 const css=read('css/style.css'),board=read('js/ui/board.js'),html=read('index.html'),home=read('js/ui/home.js');
 assert.equal(read('VERSION.txt').trim(),'10.12.6');
-assert.match(read('js/config.js'),/VERSION:\s*'10\.12\.5'/);
-assert.match(html,/css\/style\.css\?v=10\.12\.5/);
-assert.match(read('sw.js'),/gudong-v10\.12\.5-shell/);
+assert.match(read('js/config.js'),/VERSION:\s*'10\.12\.6'/);
+assert.match(html,/css\/style\.css\?v=10\.12\.6/);
+assert.match(read('sw.js'),/gudong-v10\.12\.6-shell/);
 const theme=css.slice(css.indexOf('/* v10.12.1 MUSE rebuild'));
 assert(theme.length>0,'rebuilt MUSE theme must exist');
 for(const selector of ['body.muse-mode #board > .cols','body.muse-mode #colL','body.muse-mode #colC','body.muse-mode #colR','body.muse-mode #home:not([hidden])'])
