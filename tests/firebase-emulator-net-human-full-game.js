@@ -608,13 +608,6 @@ async function main() {
     const workerEnv = {
       FIREBASE_PROJECT_ID: projectId,
       FIREBASE_API_KEY: 'fake-api-key-for-auth-emulator',
-      // requireProjectConfig enforces presence of this setting; getAdminToken
-      // deliberately uses the Emulator's documented owner token and never
-      // parses/signs this placeholder while FIRESTORE_EMULATOR_HOST is set.
-      FIREBASE_SERVICE_ACCOUNT: JSON.stringify({
-        client_email: 'emulator-test-only@example.invalid',
-        private_key: 'unused-emulator-only-placeholder'
-      }),
       FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099',
       FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080',
       ALLOWED_ORIGIN: 'http://localhost'
