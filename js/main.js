@@ -43,7 +43,7 @@
   function rememberWaitingSeat(room, latest) {
     if (!room || room.mode !== 'online' || String(room.status || '') !== 'waiting') return false;
     const me = GD.Net && typeof GD.Net.me === 'function' ? GD.Net.me() : null;
-    if (!me || !me.id || !/^\\d{4}$/.test(String(room.roomId || ''))) return false;
+    if (!me || !me.id || !/^\d{4}$/.test(String(room.roomId || ''))) return false;
     const payload = {
       roomCode: String(room.roomId),
       playerId: String(me.id),
@@ -66,7 +66,7 @@
     // same-tab navigation, so the Worker can reclaim the UID-bound seat.
     try { root.sessionStorage.removeItem(REJOIN_KEY); } catch (_) {}
     if (String(payload.targetVersion) !== String(GD.CONFIG.VERSION) ||
-        !/^\\d{4}$/.test(String(payload.roomCode || '')) || !payload.playerId) return;
+        !/^\d{4}$/.test(String(payload.roomCode || '')) || !payload.playerId) return;
     try {
       await initPromise;
       const joined = await GD.Net.join({
@@ -200,7 +200,7 @@
       topHeader.querySelectorAll('#dialogueCountBadge, [data-dialogue-count-badge], .dialogue-count-badge')
         .forEach(node => node.remove());
       topHeader.querySelectorAll('span, small, b, strong, em, div').forEach(node => {
-        if (node.children.length === 0 && /(?:台詞庫|1,068\\s*條|1068\\s*條)/i.test(node.textContent || '')) node.remove();
+        if (node.children.length === 0 && /(?:台詞庫|1,068\s*條|1068\s*條)/i.test(node.textContent || '')) node.remove();
       });
     }
     const dialogueCount = GD.DialogueBank && typeof GD.DialogueBank.count === 'function'
