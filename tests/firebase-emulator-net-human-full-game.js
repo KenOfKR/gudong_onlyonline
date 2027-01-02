@@ -802,6 +802,19 @@ async function main() {
     }), true, 'restore the temporarily removed seat so subsequent eight-human start tests remain unchanged');
     assert.equal(GD.Net.room().players.length, 8);
 
+    // Restoring the Room fixture alone must not silently restore trusted
+    // authorization. Re-activate the exact original UID through the real
+    // Worker after the same human seat is present again, then return to host.
+    GD.Net.setMyId(missingIdentity.playerId);
+    await auth.signInWithEmailAndPassword(missingIdentity.email, password);
+    await auth.currentUser.getIdToken(true);
+    const restoredSeatActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
+    assert.equal(restoredSeatActivation.active, true,
+      'the original human UID must reactivate its restored exact seat through the production Worker');
+    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
+      'the restored human must refresh its trusted Seat/UID binding before the host start test');
+    await signInSeat(auth, host, password, true);
+
     // Forced Worker rejection must propagate the original error text with an
     // actionable retry instruction; the caller must not silently remain pending.
     await GD.Net.leave(true, true);
