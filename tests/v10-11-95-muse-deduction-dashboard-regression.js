@@ -77,9 +77,9 @@ assert.match(css, /body\.muse-mode:has\(#board:not\(\[hidden\]\)\) \.muse-frame\
 for (const id of ['museSeats','museBeasts','museClaims','museVote','museEffects','museMarkers']) {
   assert(html.includes('id="' + id + '"'), 'missing MUSE region: ' + id);
 }
-assert.match(html, /js\/ui\/board\.js\?v=10\.12\.5/);
-assert.match(html, /js\/ui\/board\.js\?v=10\.12\.5/);
-assert.match(html, /js\/ui\/board\.js\?v=10\.12\.5/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.12\.6/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.12\.6/);
+assert.match(html, /js\/ui\/board\.js\?v=10\.12\.6/);
 assert.match(css, /body\.muse-mode #museConsole:not\(\[hidden\]\)/);
 assert.match(board, /museSeats/);
 assert.match(board, /museEffects/);
