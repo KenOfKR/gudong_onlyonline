@@ -11,6 +11,7 @@
   let db = null, auth = null, authApp = null, authReady = Promise.resolve(false), unsub = null;
   let firebaseInitError = '', firebaseAuthError = '';
   let tabAuthAppId = '', tabAuthChannel = null;
+  let authStateEpoch = 0;
   let room = null, bgRoom = null, mode = 'solo';
   let chain = Promise.resolve();
   // Each foreground join starts a new local room lifecycle. Results and queued
@@ -941,7 +942,7 @@
     // sign-out/rejoin). Firestore listener authorization is UID-scoped, so a
     // coordinator listener must be rebound when the authenticated UID changes
     // even when room/game/round remain identical.
-    const listenerKey = `${key}|uid:${String(currentUid)}`;
+    const listenerKey = `${key}|uid:${String(currentUid)}|auth:${authStateEpoch}`;
     if (listenerKey === watchedRoundVoteKey) {
       if (sealed) {
         applyCachedRoundVotes(target);
@@ -1876,6 +1877,7 @@
           await auth.setPersistence(firebase.auth.Auth.Persistence[tabAuthPersistence] || firebase.auth.Auth.Persistence.SESSION);
         }
         auth.onAuthStateChanged(u => {
+          authStateEpoch += 1;
           if (u) {
             firebaseAuthError = '';
             GD.bus.emit('firebase-state', { available: true, pending: false, anonymous: !!u.isAnonymous });
