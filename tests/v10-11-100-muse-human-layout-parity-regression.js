@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 const css=read('css/style.css'),html=read('index.html'),config=read('js/config.js'),sw=read('sw.js');
-assert.equal(read('VERSION.txt').trim(),'10.12.5');
+assert.equal(read('VERSION.txt').trim(),'10.12.6');
 assert.match(config,/VERSION:\s*'10\.12\.5'/);
 assert.match(html,/css\/style\.css\?v=10\.12\.5/);
 assert.match(sw,/gudong-v10\.12\.5-shell/);
