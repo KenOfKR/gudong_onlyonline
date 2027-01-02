@@ -691,7 +691,11 @@ async function reserveExistingWaitingSeat(env, token, code, generation, uid, pla
 
 async function requireProjectConfig(env) {
   if (!env.FIREBASE_API_KEY) throw new HttpError(503, 'Worker 尚未設定 FIREBASE_API_KEY。');
-  if (!env.FIREBASE_SERVICE_ACCOUNT) throw new HttpError(503, 'Worker 尚未設定 FIREBASE_SERVICE_ACCOUNT Secret。');
+  // The emulator Admin REST path uses its documented owner token and never
+  // exchanges a service-account JWT. Keep the secret mandatory in production.
+  if (!String(env.FIRESTORE_EMULATOR_HOST || '').trim() && !env.FIREBASE_SERVICE_ACCOUNT) {
+    throw new HttpError(503, 'Worker 尚未設定 FIREBASE_SERVICE_ACCOUNT Secret。');
+  }
 }
 
 async function ensureSeat(request, env, uid, body, tokenOverride) {
