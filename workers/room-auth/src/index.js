@@ -174,7 +174,7 @@ async function verifyFirebaseToken(request, env) {
   if (!env.FIREBASE_API_KEY) throw new HttpError(503, 'Worker 尚未設定 FIREBASE_API_KEY。');
   const authEmulator = String(env.FIREBASE_AUTH_EMULATOR_HOST || '').trim();
   const authBase = authEmulator
-    ? 'http://' + authEmulator.replace(/^https?:\\/\\//, '') + '/identitytoolkit.googleapis.com/v1'
+    ? 'http://' + authEmulator.replace(/^https?:\/\//, '') + '/identitytoolkit.googleapis.com/v1'
     : 'https://identitytoolkit.googleapis.com/v1';
   const response = await fetch(
     authBase + '/accounts:lookup?key=' + encodeURIComponent(env.FIREBASE_API_KEY),
