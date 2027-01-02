@@ -762,6 +762,10 @@ async function main() {
       GD.Engine.kickPlayer(draft, host.playerId, missingIdentity.playerId)), true,
     'fixture must reach 7/8 by removing a different player while preserving the returning UID seat');
     assert.equal(GD.Net.room().players.length, 7);
+    // Drain the current page's Worker presence request before disposing its
+    // security module; a late old-page heartbeat must not race the fresh page
+    // session claim after the simulated full browser close.
+    await GD.RoomSecurity.pausePresence();
     await GD.Net.leave(true, true);
     GD.RoomSecurity.stop();
     // Recreate the page-scoped security module so PAGE_SESSION_ID is fresh,
