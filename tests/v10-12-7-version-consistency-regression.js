@@ -40,15 +40,15 @@ assert.deepEqual(staleReferences, [],
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
 const workerSource = read('workers/room-auth/src/index.js');
 const workerDeployWorkflow = read('.github/workflows/room-auth-worker.yml');
-assert.match(workerSource,/buildSha:\\s*String\\(env\\.WORKER_BUILD_SHA \\|\\| 'unknown'\\)/,
+assert.ok(workerSource.includes("buildSha: String(env.WORKER_BUILD_SHA || 'unknown')"),
   'Worker /health must expose the deployed source build SHA');
-assert.match(workerSource,/clientVersion:\\s*String\\(env\\.CLIENT_VERSION \\|\\| 'unknown'\\)/,
+assert.ok(workerSource.includes("clientVersion: String(env.CLIENT_VERSION || 'unknown')"),
   'Worker /health must expose the frontend release version');
-assert.match(workerDeployWorkflow,/WORKER_BUILD_SHA:\\$\\{\\{ github\\.sha \\}\\}/,
+assert.ok(workerDeployWorkflow.includes('WORKER_BUILD_SHA:${{ github.sha }}'),
   'Worker deployment must stamp the exact source SHA');
-assert.match(workerDeployWorkflow,/CLIENT_VERSION:\\$\\{\\{ steps\\.release_version\\.outputs\\.version \\}\\}/,
+assert.ok(workerDeployWorkflow.includes('CLIENT_VERSION:${{ steps.release_version.outputs.version }}'),
   'Worker deployment must stamp the frontend version from VERSION.txt');
-assert.match(workerDeployWorkflow,/tr -d '[:space:]' < VERSION\\.txt/,
+assert.ok(workerDeployWorkflow.includes("tr -d '[:space:]' < VERSION.txt"),
   'Worker deployment version must be read from the frontend VERSION.txt');
 
 assert.equal(read('VERSION.txt').trim(), currentVersion);
