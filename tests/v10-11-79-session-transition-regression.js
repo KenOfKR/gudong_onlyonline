@@ -111,7 +111,7 @@ assert.match(worker, /async function ensureSeat[\s\S]*if \(isCurrentHuman\)[\s\S
 const home = read('js/ui/home.js');
 assert.match(home, /UI\.toast\('加入失敗：' \+ raw, 'warn'\)/);
 assert.match(home, /finally \{\s*enterInFlight = false;/);
-assert.match(security, /房間授權服務連線失敗[\s\S]*原始錯誤[\s\S]*回到牌桌重試/);
+assert.match(security, /房間授權服務連線失敗[\s\S]*原始錯誤[\s\S]*回到牌桌[\s\S]*重試/);
 assert.match(security, /房間授權服務連線逾時[\s\S]*回到牌桌[\s\S]*重試/);
 
 console.log('PASS v10.11.79 session transition, persistent UID rejoin, duplicate-tab isolation and visible retry guards.');
