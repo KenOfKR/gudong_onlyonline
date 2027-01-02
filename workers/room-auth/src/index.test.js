@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import { __test } from './index.js';
+import worker, { __test } from './index.js';
 
 globalThis.crypto ||= webcrypto;
 const originalFetch = globalThis.fetch;
@@ -1103,4 +1103,18 @@ test('any signed-in third party can apply for a host-released vacancy; host appr
   const seated = after.players.find(p => p.id === approved.playerId);
   assert.equal(seated.authUid, 'uid-third-party');
   assert.equal(seated.seatStatus, 'active');
+});
+
+
+test('health reports deployed Worker build SHA and matching frontend version', async () => {
+  const response = await worker.fetch(new Request('https://worker.test/health'), {
+    ALLOWED_ORIGIN: 'https://kenofkr.github.io',
+    WORKER_BUILD_SHA: 'abc123buildsha',
+    CLIENT_VERSION: '10.12.7'
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.buildSha, 'abc123buildsha');
+  assert.equal(body.clientVersion, '10.12.7');
 });
