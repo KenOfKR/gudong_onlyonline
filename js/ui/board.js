@@ -255,8 +255,26 @@
   UI.on('shift', async d => {
     const museMode = document.body.classList.contains('muse-mode');
     const delta = museMode ? (Number(d) >= 0 ? 2 : -2) : +d;
-    const moved = await Net.act(r => Engine.shiftSeat(r, Net.myId, delta));
-    if (museMode && !moved) UI.toast('目前無法移至非相鄰座位，請確認空位與房間狀態。', 'warn');
+    const active = Net.room();
+    try {
+      const moved = await Net.act(r => Engine.shiftSeat(r, Net.myId, delta), { throwOnFinalError: true });
+      if (!moved) {
+        UI.toast(museMode
+          ? '換座未完成：目前無法移至非相鄰座位，請確認空位與房間狀態。'
+          : '換座未完成：房間狀態或座位資料不符合換座條件。', 'warn');
+        return;
+      }
+      if (Net.mode() === 'online' && GD.RoomSecurity &&
+          typeof GD.RoomSecurity.refreshRoomPresence === 'function') {
+        const refreshed = await GD.RoomSecurity.refreshRoomPresence(Net.room() || active);
+        if (!refreshed) {
+          UI.toast('座位已調整，但伺服器尚未確認真人在席更新；請留意房間同步警告，勿重複換座。', 'warn');
+        }
+      }
+    } catch (error) {
+      UI.toast('換座失敗：' + String(error && error.code ? error.code + '：' : '') +
+        String(error && error.message || error || '未知錯誤'), 'warn');
+    }
   });
   UI.on('color', id => Net.act(r => Engine.setColor(r, Net.myId, id)));
 
