@@ -619,6 +619,8 @@ async function main() {
       FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080',
       ALLOWED_ORIGIN: 'http://localhost'
     };
+    assert.equal(workerEnv.FIREBASE_SERVICE_ACCOUNT, undefined,
+      'the real in-process Emulator Worker must use the owner token without a production service-account secret');
     global.fetch = async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init);
       if (new URL(request.url).origin === workerBase) {
