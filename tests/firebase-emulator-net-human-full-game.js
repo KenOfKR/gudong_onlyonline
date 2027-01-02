@@ -373,7 +373,7 @@ async function main() {
       hostPlayerId: host.playerId,
       activeSeats: 8,
       pendingSeats: 0,
-      activePlayerIds: playerIds,
+      activePlayerIds: publicRoom.playerIds,
       activeBindings: bindings
     };
     const workerEligibility = roomAuthWorker.__test.startEligibility(
@@ -406,7 +406,7 @@ async function main() {
         hostPlayerId: host.playerId,
         activeSeats: 8,
         pendingSeats: 0,
-        activePlayerIds: playerIds,
+        activePlayerIds: publicRoom.playerIds,
         activeBindings: bindings,
         activeUids: identities.map(item => item.uid),
         startPermit: permit
@@ -487,6 +487,8 @@ async function main() {
       activePlayerIds: startRootData.activePlayerIds, activeBindings: startRootData.activeBindings,
       activeUids: startRootData.activeUids, startPermit: startRootData.startPermit
     }));
+    assert.deepEqual(startRootData.activePlayerIds, publicRoom.playerIds,
+      'trusted Root activePlayerIds must share the same physical-seat order as public playerIds');
     // Load the production start handler and invoke its registered UI action.
     // Worker authorization is represented by the already-seeded permit fixture;
     // the Rules Emulator still validates the real Room transaction and Root.
