@@ -16,10 +16,22 @@
   const C = GD.CONFIG;
   const FirestoreRetry = GD.FirestoreRetry || null;
   const authorityCache = new Map();
+  // Keep wrapper ownership explicit so a disposed/reloaded module cannot leave
+  // stale PAGE_SESSION_ID closures wrapped around the live Net methods.
+  const netMethodOriginals = {
+    join: Net.join,
+    actOnRoom: Net.actOnRoom,
+    act: Net.act,
+    retryVoteSettlement: Net.retryVoteSettlement
+  };
+  let netMethodWrappers = null;
   const pendingSeatActivation = new Set();
   const ROOM_PRESENCE_INTERVAL_MS = 2 * 60 * 1000;
   let roomPresenceTimer = null;
   let roomPresenceInFlight = null;
+  let roomPresenceEpoch = 0;
+  let moduleDisposed = false;
+  let moduleEpoch = 0;
   let roomPresenceRoomId = '';
   const explicitAuthorityHandoffs = new Set();
   const gameSyncInFlight = new Map();
@@ -52,6 +64,7 @@
   const MID_GAME_JOIN_REJECTION = '賽局已開始，新帳號不能中途加入。';
   const OWN_SEAT_REJOIN_REJECTION = '原座位目前無法恢復，改以唯讀觀戰身分重新加入。';
   const OBSERVER_SESSION_KEY = 'gudong_v10_observer_id';
+  const WORKER_REQUEST_TIMEOUT_MS = 15000;
   const PAGE_SESSION_ID = (() => { try { return 'sess_' + (root.crypto && root.crypto.randomUUID ? root.crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`); } catch (_) { return `sess_${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } })();
   const PAGE_OBSERVER_NONCE = (() => { try { return root.crypto && root.crypto.randomUUID ? root.crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } catch (_) { return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } })();
   let pageObserverId = '';
@@ -155,19 +168,39 @@
     });
   }
 
-  async function workerRequest(path, payload) {
+  async function workerRequest(path, payload, options = {}) {
     const base = roomAuthUrl();
     if (!base) throw new Error('尚未設定房間授權 Worker URL。請先部署 gudong-room-auth，再設定 CONFIG.ROOM_AUTH_URL。');
     const user = await waitForFirebaseUser();
+    const requestEpoch = moduleEpoch;
+    const requestPresenceEpoch = options && Number.isFinite(Number(options.presenceEpoch))
+      ? Number(options.presenceEpoch) : null;
     const idToken = await user.getIdToken();
-    const response = await fetch(base + path, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + idToken },
-      body: JSON.stringify(Object.assign({}, payload || {}, { sessionId: PAGE_SESSION_ID }))
-    });
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    let timeoutId = null;
+    let response;
+    if (controller) timeoutId = root.setTimeout(() => controller.abort(), WORKER_REQUEST_TIMEOUT_MS);
+    try {
+      response = await fetch(base + path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + idToken },
+        body: JSON.stringify(Object.assign({}, payload || {}, { sessionId: PAGE_SESSION_ID })),
+        ...(controller ? { signal: controller.signal } : {})
+      });
+    } catch (networkError) {
+      const detail = String(networkError && networkError.message || networkError || '未知連線錯誤');
+      if (networkError && networkError.name === 'AbortError') {
+        throw new Error(`房間授權服務連線逾時（${path}，${Math.round(WORKER_REQUEST_TIMEOUT_MS / 1000)} 秒）。原始錯誤：${detail}。請確認網路後點擊「回到牌桌」重試。`);
+      }
+      throw new Error(`房間授權服務連線失敗（${path}）。原始錯誤：${detail}。請確認網路後點擊「回到牌桌」重試。`);
+    } finally {
+      if (timeoutId !== null) root.clearTimeout(timeoutId);
+    }
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result || result.ok !== true) {
-      if (String(result && result.code || '') === 'SESSION_SUPERSEDED' &&
+      if (!moduleDisposed && requestEpoch === moduleEpoch &&
+          (requestPresenceEpoch === null || requestPresenceEpoch === roomPresenceEpoch) &&
+          String(result && result.code || '') === 'SESSION_SUPERSEDED' &&
           Net && typeof Net.demoteToSpectator === 'function') {
         Net.demoteToSpectator(result.error || '此分頁已被同帳號的較新工作階段取代。');
       }
@@ -178,12 +211,12 @@
       error.code = String(result && result.code || '');
       error.retryAfterMs = Math.max(0, Number(result && result.retryAfterMs) || 0);
       if (isNewMidGameJoinRejection(error)) {
-        console.info('[room-security] 新帳號不能取得中途玩家座位，改走唯讀觀戰流程。', {
-          path: error.path, status: error.status
+        console.info('[room-security] observer fallback', {
+          code: error.code || 'SEAT_DENIED', path: error.path, status: error.status
         });
       } else {
         console.error('[room-security] Worker request rejected', {
-          path: error.path, status: error.status, error: message
+          code: error.code || 'WORKER_REJECTED', path: error.path, status: error.status
         });
       }
       throw error;
@@ -193,13 +226,18 @@
 
 
   function stopRoomPresence() {
+    // Invalidate callbacks already queued by setInterval before clearing it.
+    // A queued callback must never send an old page-session ID with a newly
+    // switched Firebase Auth UID.
+    roomPresenceEpoch += 1;
     if (roomPresenceTimer) root.clearInterval(roomPresenceTimer);
     roomPresenceTimer = null;
     roomPresenceRoomId = '';
     roomPresenceInFlight = null;
   }
 
-  async function sendRoomPresence(room) {
+  async function sendRoomPresence(room, expectedEpoch = roomPresenceEpoch) {
+    if (expectedEpoch !== roomPresenceEpoch) return false;
     const current = Net.room() || Net.bgRoom();
     if (!room || !current || String(current.roomId || '') !== String(room.roomId || '') ||
         Net.mode() !== 'online' || (Net.isSpectator && Net.isSpectator(current))) return false;
@@ -207,20 +245,21 @@
       item && !item.isBot && String(item.id || '') === String(Net.myId || ''));
     if (!player || String(player.seatStatus || 'active') !== 'active') return false;
     if (roomPresenceInFlight) return roomPresenceInFlight;
-    const task = workerRequest('/v1/room/presence', { roomCode: String(room.roomId) })
+    const task = workerRequest('/v1/room/presence', { roomCode: String(room.roomId) }, {
+      presenceEpoch: expectedEpoch
+    })
       .then(result => {
         console.debug('[room-security][presence] verified', {
-          roomId: String(room.roomId), playerId: String(Net.myId || ''),
-          lastActivityAt: Number(result.lastActivityAt) || 0
+          roomId: String(room.roomId), lastActivityAt: Number(result.lastActivityAt) || 0
         });
         return true;
       })
       .catch(error => {
-        const detail = String(error && (error.code || error.message) || error || '未知錯誤');
+        const errorCode = String(error && error.code || 'PRESENCE_FAILED');
         console.warn('[room-security][presence] worker heartbeat failed', {
-          roomId: String(room.roomId), error: detail
+          roomId: String(room.roomId), code: errorCode
         });
-        GD.bus.emit('netwarn', '房間真人在席更新失敗（' + detail +
+        GD.bus.emit('netwarn', '房間真人在席更新失敗（' + errorCode +
           '）；請確認網路與座位授權，避免房間因逾時被清理。');
         return false;
       })
@@ -231,6 +270,7 @@
 
   function startRoomPresence(room) {
     stopRoomPresence();
+    const presenceEpoch = roomPresenceEpoch;
     const current = Net.room() || Net.bgRoom();
     if (!room || !current || String(current.roomId || '') !== String(room.roomId || '') ||
         Net.mode() !== 'online' || (Net.isSpectator && Net.isSpectator(current))) return;
@@ -238,14 +278,15 @@
       item && !item.isBot && String(item.id || '') === String(Net.myId || ''));
     if (!player || String(player.seatStatus || 'active') !== 'active') return;
     roomPresenceRoomId = String(room.roomId);
-    void sendRoomPresence(room);
+    void sendRoomPresence(room, presenceEpoch);
     roomPresenceTimer = root.setInterval(() => {
+      if (presenceEpoch !== roomPresenceEpoch) return;
       const latest = Net.room() || Net.bgRoom();
       if (!latest || String(latest.roomId || '') !== roomPresenceRoomId) {
         stopRoomPresence();
         return;
       }
-      void sendRoomPresence(latest);
+      void sendRoomPresence(latest, presenceEpoch);
     }, ROOM_PRESENCE_INTERVAL_MS);
   }
 
@@ -590,12 +631,35 @@
   }
 
   function watchAuthority(room) {
-    if (!room || !db()) return;
+    // Event-bus callbacks from a stopped module can still be queued in the same JS realm.
+    // Never let a disposed module attach a fresh Root listener after its stop() call.
+    if (moduleDisposed || !room || !db()) return;
     const key = docId(room.roomId);
     const retryKey = `authority|${key}`;
-    if (authorityWatchers.has(key) || listenerPermanentFailures.has(retryKey)) return;
+    const watcherUid = nowUid();
+    const watcherPlayerId = String(Net.myId || '');
+    const watcherEpoch = moduleEpoch;
+    const existingWatcher = authorityWatchers.get(key);
+    if (existingWatcher) {
+      if (existingWatcher.__uid === watcherUid &&
+          existingWatcher.__playerId === watcherPlayerId &&
+          existingWatcher.__epoch === watcherEpoch) return;
+      // A same-room Auth/player switch must not keep the prior identity's
+      // listener. Its snapshots could otherwise demote the newly joined user.
+      try { existingWatcher(); } catch (_) {}
+      authorityWatchers.delete(key);
+      authorityCache.delete(key);
+    }
+    if (listenerPermanentFailures.has(retryKey)) return;
     const ref = rootRef(room);
-    const off = ref.onSnapshot(snapshot => {
+    let off = null;
+    off = ref.onSnapshot(snapshot => {
+      if (moduleDisposed || watcherEpoch !== moduleEpoch ||
+          nowUid() !== watcherUid || String(Net.myId || '') !== watcherPlayerId) return;
+      // Firestore may deliver a cached Root snapshot after the server-confirmed
+      // refresh performed during afterJoin. A stale cached activeSessions value
+      // must never revoke the current page's freshly claimed Worker lease.
+      if (snapshot.metadata && snapshot.metadata.fromCache === true) return;
       const previous = authorityCache.get(key) || null;
       if (!snapshot.exists) {
         authorityCache.delete(key);
@@ -605,16 +669,31 @@
         return;
       }
       const next = snapshot.data() || {};
+      const activeClient = Net.room() || Net.bgRoom();
+      const activeGameId = activeClient && String(activeClient.roomId || '') === String(room.roomId || '')
+        ? String(room.gameId || '') : '';
+      const previousGameId = String(previous && previous.gameId || '');
+      const nextGameId = String(next.gameId || '');
+      // afterJoin has already server-verified and cached a Root matching the
+      // active Room. A delayed listener snapshot for an older game must not
+      // overwrite that trusted state or make the newly joined seat appear
+      // inactive. The next authoritative Room/game transition will be checked
+      // against its own server refresh.
+      if (activeGameId && previousGameId === activeGameId && nextGameId !== activeGameId) {
+        console.warn('[room-security][authority] ignored stale Root game snapshot', {
+          roomId: String(room.roomId), code: 'STALE_AUTHORITY_GAME_SNAPSHOT'
+        });
+        return;
+      }
       // Once this tab has held the trusted lease, a later Root update that
       // replaces it is authoritative proof that this tab was superseded.
       // Do not compare an unclaimed tab against an older lease during join.
-      const playerKey = String(Net.myId || '');
+      const playerKey = watcherPlayerId;
       const previousLease = previous && previous.activeSessions && previous.activeSessions[playerKey];
       const nextLease = next.activeSessions && next.activeSessions[playerKey];
-      const activeClient = Net.room() || Net.bgRoom();
-      if (previousLease && String(previousLease.uid || '') === nowUid() &&
+      if (previousLease && String(previousLease.uid || '') === watcherUid &&
           String(previousLease.sessionId || '') === PAGE_SESSION_ID &&
-          nextLease && String(nextLease.uid || '') === nowUid() &&
+          nextLease && String(nextLease.uid || '') === watcherUid &&
           String(nextLease.sessionId || '') !== PAGE_SESSION_ID &&
           activeClient && String(activeClient.roomId || '') === String(room.roomId || '') &&
           Net.demoteToSpectator) {
@@ -645,9 +724,14 @@
         void ensureTrustedSeals(latest);
       }
     }, error => {
-      authorityWatchers.delete(key);
+      if (authorityWatchers.get(key) === off) authorityWatchers.delete(key);
+      if (moduleDisposed || watcherEpoch !== moduleEpoch ||
+          nowUid() !== watcherUid || String(Net.myId || '') !== watcherPlayerId) return;
       scheduleSecurityListenerRetry(retryKey, room, error, latest => watchAuthority(latest));
     });
+    off.__uid = watcherUid;
+    off.__playerId = watcherPlayerId;
+    off.__epoch = watcherEpoch;
     authorityWatchers.set(key, off);
   }
 
@@ -1030,7 +1114,6 @@
     sealRetryAttempts.set(phaseKey, attempt);
     console.error('[trusted-seal] failed', {
       stage, code: info.code, retryable: info.retryable,
-      message: String(error && (error.message || error.code) || '').slice(0, 240),
       roomId: String(room.roomId), gameId: String(room.gameId),
       phase: String(phaseKey.split('|').slice(2).join('|')), attempt
     });
@@ -1212,20 +1295,15 @@
         return true;
       }, 'online', { throwOnFinalError: true });
       if (!synced) throw new Error('房間公開房主與可信房主不同步，無法安全修復。');
-      console.warn('[room-security][host-reconcile] public-host-restored-to-trusted-host', {
-        roomId: String(room.roomId),
-        publicHostBefore: String(room.hostId || ''),
-        trustedHostPlayerId: trustedHostId
+      console.warn('[room-security][host-reconcile] public host restored', {
+        roomId: String(room.roomId), code: 'PUBLIC_HOST_RESTORED'
       });
       return false; // The joining player is not the trusted coordinator.
     }
 
-    console.warn('[room-security][host-reconcile] trusted-host-not-current-client', {
-      roomId: String(room.roomId),
-      publicHostPlayerId: String(room.hostId || ''),
-      trustedHostPlayerId: trustedHostId,
-      trustedHostIsActive,
-      trustedHostPlayerPresent: !!trustedHostPlayer,
+    console.warn('[room-security][host-reconcile] trusted host is not current client', {
+      roomId: String(room.roomId), code: 'TRUSTED_HOST_NOT_CURRENT_CLIENT',
+      trustedHostIsActive, trustedHostPlayerPresent: !!trustedHostPlayer,
       currentClientIsTrustedHost: isCurrentUid,
       heartbeatAgeMs: heartbeatAt ? Math.max(0, Date.now() - heartbeatAt) : null
     });
@@ -1267,7 +1345,9 @@
         explicitAuthorityHandoffs.delete(key);
       }
     } catch (error) {
-      console.warn('[room-security][host-handoff] public-host rollback failed', error && error.message || error);
+      console.warn('[room-security][host-handoff] public-host rollback failed', {
+        code: String(error && error.code || 'HOST_ROLLBACK_FAILED')
+      });
       return false;
     }
   }
@@ -1438,11 +1518,14 @@
           }))
         };
       } catch (error) {
-        console.error('[room-security] start preflight failed', error);
+        console.error('[room-security] start preflight failed', {
+          code: String(error && error.code || 'START_PREFLIGHT_FAILED'),
+          path: String(error && error.path || '')
+        });
         return {
           ok: false,
-          message: '開局前無法確認可信座位授權，已安全阻止開局：' +
-            String(error && error.message || error || '未知錯誤'),
+          message: '開局前無法確認可信座位授權，已安全阻止開局（' +
+            String(error && error.code || 'START_PREFLIGHT_FAILED') + '）。',
           failures: ['可信授權 Root 讀取失敗'],
           roster: []
         };
@@ -1466,12 +1549,17 @@
       authorityCache.set(docId(room.roomId), snapshot.data() || {});
       return result;
     },
-    async afterJoin(room) {
+    async afterJoin(room, options = {}) {
       if (!room || Net.mode() !== 'online') return true;
+      moduleDisposed = false;
       if (Net.isSpectator && Net.isSpectator(room)) {
         this.stop();
         return true;
       }
+      const joinPlayerId = String(Net.myId || '');
+      const joinUid = nowUid();
+      const isJoinSessionCurrent = () =>
+        String(Net.myId || '') === joinPlayerId && nowUid() === joinUid;
       const activeKey = docId(room.roomId);
       clearListenerRetry(`authority|${activeKey}`, true);
       for (const retryKey of [...listenerPermanentFailures]) {
@@ -1489,20 +1577,72 @@
       for (const [key, off] of sealWatchers.entries()) {
         if (!key.includes(`|${room.roomId}|`)) { try { off(); } catch (_) {} sealWatchers.delete(key); }
       }
-      watchAuthority(room);
-      // Do not trust the snapshot listener or a prior tab's in-memory cache
-      // immediately after Worker activation. Read the Admin-written Root from
-      // the server, then verify the current player's Seat/UID documents from
-      // the server before allowing the client to finish joining.
-      await syncTrustedGame(room);
-      const authority = await refreshOwnSeatAuthorization(room, 6, true);
-      await registerOwnSeat(room);
+      // Complete Worker seat registration first, then verify the final Root
+      // from the Firestore server. Attaching the listener before this final
+      // read can let its initial cached snapshot race activation and falsely
+      // fence this newly claimed page.
+      try {
+        await syncTrustedGame(room);
+      } catch (error) {
+        if (!isJoinSessionCurrent()) return true;
+        throw error;
+      }
+      if (!isJoinSessionCurrent()) return true;
+      // First refresh the server Root before checking the Seat/UID documents;
+      // registerOwnSeat uses this verified generation to resolve those paths.
+      try {
+        await refreshOwnSeatAuthorization(room, 6, true);
+      } catch (error) {
+        if (!isJoinSessionCurrent()) return true;
+        throw error;
+      }
+      if (!isJoinSessionCurrent()) return true;
+      try {
+        await registerOwnSeat(room);
+      } catch (error) {
+        if (!isJoinSessionCurrent()) return true;
+        throw error;
+      }
+      if (!isJoinSessionCurrent()) return true;
+      // Re-read Root after Worker registration so the final authority check
+      // cannot be satisfied by an older local cache snapshot.
+      let authority;
+      try {
+        authority = await refreshOwnSeatAuthorization(room, 6, true);
+      } catch (error) {
+        if (!isJoinSessionCurrent()) return true;
+        throw error;
+      }
+      if (!isJoinSessionCurrent()) return true;
 
+      watchAuthority(room);
+      // The listener may synchronously deliver an older cached Root snapshot.
+      // Reinstall the just server-verified Root after attaching it; later stale
+      // snapshots are rejected by the gameId guard in watchAuthority.
+      authorityCache.set(docId(room.roomId), authority);
       watchOwnBinding(room);
       watchActiveSeals(room);
-      if (!authority || !this.hasAuthority(room)) throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
+      const latestRoot = authority || {};
+      const ownPlayer = (room.players || []).find(player =>
+        player && !player.isBot && String(player.id || '') === joinPlayerId);
+      const rootGameMatchesRoom = String(latestRoot.gameId || '') === String(room.gameId || '');
+      const rootActive = !!(ownPlayer && Array.isArray(latestRoot.activePlayerIds) &&
+        latestRoot.activePlayerIds.map(String).includes(String(ownPlayer.id)));
+      const rootBindingMatches = !!(ownPlayer && latestRoot.activeBindings &&
+        String(latestRoot.activeBindings[String(ownPlayer.id)] || '') === joinUid);
+      const localBindingVerified = !!(ownPlayer && boundKeys.has(
+        String(room.roomId) + '|' + joinUid + '|' + String(ownPlayer.id)));
+      if (!authority || !ownPlayer || !rootGameMatchesRoom || !rootActive ||
+          !rootBindingMatches || !localBindingVerified) {
+        console.error('[room-security][after-join] trusted seat verification incomplete', {
+          code: 'TRUSTED_SEAT_VERIFICATION_INCOMPLETE',
+          rootGameMatchesRoom, ownSeatPresent: !!ownPlayer,
+          rootActive, rootBindingMatches, localBindingVerified
+        });
+        throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
+      }
       Net.commit(Net.room() || room); // Re-evaluate vote coordination after the security cache is ready.
-      startRoomPresence(Net.room() || room);
+      if (!options || options.startPresence !== false) startRoomPresence(Net.room() || room);
       return true;
     },
     registerOwnSeat,
@@ -1606,11 +1746,7 @@
       // Worker re-reads Root, host Seat/UID, departed Seat/UID and the current
       // room, and remains the sole authority that can grant the approval.
       console.info('[room-security][bot-takeover] approval-request', {
-        roomId: String(active.roomId),
-        gameId: String(active.gameId || ''),
-        botId: String(bot.id || ''),
-        replacedHumanId: String(bot.replacedHumanId || ''),
-        trustedHostPlayerId: String((authorityCache.get(docId(active.roomId)) || {}).hostPlayerId || ''),
+        roomId: String(active.roomId), code: 'BOT_TAKEOVER_APPROVAL_REQUESTED',
         trustedHostIsCurrentClient: this.isCoordinator(active),
         cachedSeatReady: this.isBotTakeoverReady(active, bot)
       });
@@ -1715,6 +1851,21 @@
       return task;
     },
     stop() {
+      moduleDisposed = true;
+      moduleEpoch += 1;
+      // A full browser reload naturally discards these closures. Test harnesses,
+      // hot reloaders and embedded clients may dispose/recreate this module in
+      // one JS realm; restore only wrappers still owned by this instance.
+      if (netMethodWrappers) {
+        if (Net.join === netMethodWrappers.join) Net.join = netMethodOriginals.join;
+        if (Net.actOnRoom === netMethodWrappers.actOnRoom) Net.actOnRoom = netMethodOriginals.actOnRoom;
+        if (Net.act === netMethodWrappers.act) Net.act = netMethodOriginals.act;
+        if (netMethodOriginals.retryVoteSettlement &&
+            Net.retryVoteSettlement === netMethodWrappers.retryVoteSettlement) {
+          Net.retryVoteSettlement = netMethodOriginals.retryVoteSettlement;
+        }
+        netMethodWrappers = null;
+      }
       stopRoomPresence();
       authorityWatchers.forEach(off => { try { off(); } catch (_) {} });
       authorityWatchers.clear();
@@ -1748,10 +1899,20 @@
     return workerRequest('/v1/seat/session-status', { roomCode: String(room.roomId) });
   };
 
+  Security.pausePresence = async () => {
+    // Stop and drain the old page-session heartbeat before Firebase Auth is
+    // switched to another UID in the shared-page integration harness.
+    const previousPresence = roomPresenceInFlight;
+    stopRoomPresence();
+    if (previousPresence) await previousPresence;
+    return true;
+  };
+
   Security.activateOwnSeat = async room => {
     if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) {
       throw new Error('加入流程未取得有效房間資料（roomId 缺失），已停止啟用座位授權。請重新整理後再加入。');
     }
+    await Security.pausePresence();
     const result = await workerRequest('/v1/seat/activate', {
       roomCode: String(room.roomId)
     });
@@ -1820,7 +1981,7 @@
     });
   };
 
-  const originalJoin = Net.join.bind(Net);
+  const originalJoin = netMethodOriginals.join.bind(Net);
 
   Security.demoteCurrentSessionToSpectator = async (room, reason) => {
     if (!room || !/^\d{4}$/.test(String(room.roomId || ''))) throw new Error('房間資料不完整，無法切換觀戰。');
@@ -1857,7 +2018,7 @@
     throw new Error('SPECTATOR_RETRY_EXHAUSTED：' + String(lastError && lastError.message || lastError || '觀戰驗證失敗'));
   };
 
-  Net.join = async options => {
+  const wrappedJoin = async options => {
     if (!options || options.asMode !== 'online') {
       if (Net.room() || Net.bgRoom()) {
         const leaveResult = Net.leave(true);
@@ -1910,11 +2071,9 @@
             displayName: String(options.name || '')
           });
         } catch (retryError) {
-          console.error('[room-security] UID-matched human seat remains in room; observer fallback blocked', {
-            roomCode: targetRoomCode,
-            status: Number(retryError && retryError.status || 0),
-            code: String(retryError && retryError.code || ''),
-            message: String(retryError && retryError.message || retryError || '').slice(0, 180)
+          console.error('[room-security] observer fallback blocked', {
+            roomCode: targetRoomCode, status: Number(retryError && retryError.status || 0),
+            code: String(retryError && retryError.code || 'SEAT_RESTORE_DENIED')
           });
           throw new Error('房間名單仍保留本人真人座位，但授權服務暫時拒絕恢復。為保護原座位，已停止降級觀戰；請保留房間狀態並重試。');
         }
@@ -1956,11 +2115,8 @@
     }
 
     console.info('[room-security][fresh-room]', 'reservation-received', {
-      roomCode: targetRoomCode,
-      reservationPlayerId: String(reservation.playerId || ''),
-      reservationIsNewRoom: reservation.isNewRoom === true,
-      reservationActive: reservation.active === true,
-      currentPlayerIdBeforeReservation: String(Net.myId || '')
+      roomCode: targetRoomCode, reservationIsNewRoom: reservation.isNewRoom === true,
+      reservationActive: reservation.active === true
     });
 
     if (!isRejoiningSameRoom && (Net.room() || Net.bgRoom())) {
@@ -1985,17 +2141,10 @@
         throw new Error('房間交易未回傳有效的本人座位（roomId/playerId 不一致），已停止後續授權啟用。');
       }
       console.info('[room-security][fresh-room]', 'join-returned', {
-        roomCode: targetRoomCode,
-        reservationPlayerId: String(reservation.playerId || ''),
-        netPlayerId: String(Net.myId || ''),
-        roomHostId: String(joined && joined.hostId || ''),
-        roomRev: Number(joined && joined.rev || 0),
+        roomCode: targetRoomCode, roomRev: Number(joined && joined.rev || 0),
         roomPlayerCount: Array.isArray(joined && joined.players) ? joined.players.length : -1,
         joinedContainsReservationPlayer: Array.isArray(joined && joined.players) &&
-          joined.players.some(player => String(player && player.id || '') === String(reservation.playerId)),
-        joinedPlayerIds: Array.isArray(joined && joined.players)
-          ? joined.players.map(player => String(player && player.id || ''))
-          : []
+          joined.players.some(player => String(player && player.id || '') === String(reservation.playerId))
       });
       try { await Security.activateOwnSeat(joined); }
       catch (activateError) {
@@ -2008,9 +2157,6 @@
       const trusted = authorityCache.get(docId(finalRoom.roomId)) || {};
       console.info('[room-security][fresh-room]', 'security-ready', {
         roomCode: String(finalRoom.roomId || ''),
-        netPlayerId: String(Net.myId || ''),
-        roomHostId: String(finalRoom.hostId || ''),
-        trustedHostPlayerId: String(trusted.hostPlayerId || ''),
         trustedHostIsCurrentClient: Security.isCoordinator(finalRoom),
         hostAuthorityReady: !!hostAuthorityReady,
         trustedGameMatchesRoom: String(trusted.gameId || '') === String(finalRoom.gameId || '')
@@ -2018,15 +2164,9 @@
       Net.commit(finalRoom);
       return finalRoom;
     } catch (error) {
-      console.error('[room-security][fresh-room]', 'join-or-activation-failed', {
-        roomCode: targetRoomCode,
-        reservationPlayerId: String(reservation && reservation.playerId || ''),
-        netPlayerId: String(Net.myId || ''),
-        errorStatus: Number(error && error.status || 0),
-        errorPath: String(error && error.path || ''),
-        errorMessage: String(error && error.message || error || '').slice(0, 240),
-        errorName: String(error && error.name || 'Error'),
-        errorStack: String(error && error.stack || '').slice(0, 1200)
+      console.error('[room-security][fresh-room] join-or-activation-failed', {
+        roomCode: targetRoomCode, code: String(error && error.code || 'JOIN_ACTIVATION_FAILED'),
+        errorStatus: Number(error && error.status || 0), errorPath: String(error && error.path || '')
       });
       // If the public join transaction already committed this exact reservation,
       // roll back only this tab's own seat. Normal leave removes the waiting-room
@@ -2045,8 +2185,7 @@
         } catch (cleanupError) {
           console.error('[room-security][fresh-room] own-seat rollback failed', {
             roomCode: targetRoomCode,
-            playerId: String(reservation && reservation.playerId || ''),
-            error: String(cleanupError && cleanupError.message || cleanupError)
+            code: String(cleanupError && cleanupError.code || 'SEAT_ROLLBACK_FAILED')
           });
           try { Net.leave(true, true); } catch (_) {}
         }
@@ -2059,6 +2198,8 @@
       pendingSeatActivation.delete(targetRoomCode);
     }
   };
+
+  Net.join = wrappedJoin;
 
   // A takeover approval can seat a spectator while this tab is still using
   // its obs_* session ID. Promote that tab to the trusted UID-bound player ID
@@ -2102,7 +2243,9 @@
         await Security.afterJoin(Net.room() || target);
         observerPromotionKey = key;
       } catch (error) {
-        console.warn('[room-security] approved seat promotion deferred; observer identity retained', error);
+        console.warn('[room-security] approved seat promotion deferred', {
+          code: String(error && error.code || 'SEAT_PROMOTION_DEFERRED')
+        });
       } finally {
         observerPromotionPending.delete(key);
       }
@@ -2148,9 +2291,13 @@
           } catch (e) { out[label] = 'unreadable:' + (e.code || e.message); }
         }
       } catch (e) { out.root = 'unreadable:' + (e.code || e.message); }
-      console.error('[room-security] activate-403 diagnosis', out);
+      console.error('[room-security] activate-403 diagnosis', {
+        code: 'ACTIVATE_DENIED_DIAGNOSIS', fieldPaths: Object.keys(out).filter(key => key !== 'roomCode')
+      });
     } catch (e) {
-      console.error('[room-security] activate-403 diagnosis failed', e && (e.code || e.message));
+      console.error('[room-security] activate-403 diagnosis failed', {
+        code: String(e && e.code || 'ACTIVATE_DIAGNOSIS_FAILED')
+      });
     }
   }
 
@@ -2225,8 +2372,8 @@
   // Only transactions initiated by this client may request an authority handoff
   // or issue a seal. Remote room snapshots must never cause this client to accept
   // a forged public hostId / seal marker as an authorized command.
-  const originalActOnRoom = Net.actOnRoom.bind(Net);
-  Net.actOnRoom = async (target, fn, targetMode, options) => {
+  const originalActOnRoom = netMethodOriginals.actOnRoom.bind(Net);
+  const wrappedActOnRoom = async (target, fn, targetMode, options) => {
     const before = target ? { roomId: target.roomId, gameId: target.gameId, hostId: target.hostId,
       personVoteSealGameId: String(target.personVoteSealGameId || ''), status: target.status,
       humanPlayerIds: (target.players || []).filter(player => player && !player.isBot).map(player => String(player.id)) } : null;
@@ -2237,19 +2384,21 @@
     }
     return ok;
   };
-  if (typeof Net.retryVoteSettlement === 'function') {
-    const originalRetryVoteSettlement = Net.retryVoteSettlement.bind(Net);
-    Net.retryVoteSettlement = async phase => {
+  Net.actOnRoom = wrappedActOnRoom;
+  if (typeof netMethodOriginals.retryVoteSettlement === 'function') {
+    const originalRetryVoteSettlement = netMethodOriginals.retryVoteSettlement.bind(Net);
+    const wrappedRetryVoteSettlement = async phase => {
       const active = Net.room() || Net.bgRoom();
       if (GD.Engine && GD.Engine.hasVacantOnlineSeats && GD.Engine.hasVacantOnlineSeats(active)) {
         return { ok: false, reason: '房間有空位，必須等真人接手並經房主同意後才能結算。' };
       }
       return originalRetryVoteSettlement(phase);
     };
+    Net.retryVoteSettlement = wrappedRetryVoteSettlement;
   }
 
-  const originalAct = Net.act.bind(Net);
-  Net.act = async (fn, options = {}) => {
+  const originalAct = netMethodOriginals.act.bind(Net);
+  const wrappedAct = async (fn, options = {}) => {
     const active = Net.room() || Net.bgRoom();
     const before = active ? { roomId: active.roomId, gameId: active.gameId, hostId: active.hostId,
       personVoteSealGameId: String(active.personVoteSealGameId || ''), status: active.status,
@@ -2261,11 +2410,26 @@
     }
     return ok;
   };
+  Net.act = wrappedAct;
+  netMethodWrappers = {
+    join: wrappedJoin,
+    actOnRoom: wrappedActOnRoom,
+    act: wrappedAct,
+    retryVoteSettlement: typeof wrappedRetryVoteSettlement === 'function' ? wrappedRetryVoteSettlement : null
+  };
 
+  // The lightweight event bus does not expose unsubscribe handles. A module
+  // disposed by hot reload/test page recreation must therefore make its
+  // retained callbacks inert; otherwise an old PAGE_SESSION_ID can reinstall
+  // stale authority listeners and demote the newly opened page.
   GD.bus && GD.bus.on('room', room => {
+    if (moduleDisposed) return;
     if (room && Net.mode() === 'online' && !(Net.isSpectator && Net.isSpectator(room))) {
       void Security.refresh(room).catch(error => warn('房間安全授權同步失敗，投票會保持鎖定。' + (error && error.message ? `（${error.message}）` : '')));
     }
   });
-  GD.bus && GD.bus.on('left', () => { if (!Net.room() && !Net.bgRoom()) Security.stop(); });
+  GD.bus && GD.bus.on('left', () => {
+    if (moduleDisposed) return;
+    if (!Net.room() && !Net.bgRoom()) Security.stop();
+  });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -31,8 +31,8 @@ function body(source, start, end) {
 }
 
 // Net.act decorators must preserve transaction options used by fresh-room verification.
-const actWrapper = body(security, '  const originalAct = Net.act.bind(Net);', '\n\n  GD.bus');
-assert(actWrapper.includes('Net.act = async (fn, options = {}) => {'),
+const actWrapper = body(security, '  const originalAct = netMethodOriginals.act.bind(Net);', '  Net.act = wrappedAct;');
+assert(actWrapper.includes('const wrappedAct = async (fn, options = {}) => {'),
   'room-security Net.act wrapper must accept transaction options');
 assert(actWrapper.includes('originalAct(fn, options)'),
   'room-security Net.act wrapper must forward transaction options');
@@ -48,7 +48,7 @@ assert(rootWatcher.includes('syncOwnBindingFromAuthority(room, next)') &&
   rootWatcher.includes('localBindingChanged'),
   'trusted Root snapshots must update local binding without waking unrelated clients');
 
-const afterJoin = body(security, '    async afterJoin(room) {', '    registerOwnSeat,');
+const afterJoin = body(security, '    async afterJoin(room, options = {}) {', '    registerOwnSeat,');
 assert(afterJoin.indexOf('await registerOwnSeat(room)') >= 0,
   'afterJoin must run trusted registration');
 assert(afterJoin.indexOf('watchOwnBinding(room)') > afterJoin.indexOf('await registerOwnSeat(room)'),
@@ -167,8 +167,10 @@ assert(lobby.includes('readWithRetry(() => db.collection(C.ROOM_COLLECTION)'),
   'the lobby query must retry transient failures rather than return a false empty room list');
 assert(net.includes('if (requireExistingRoom && !existing)'),
   'a lobby join must not create a replacement room if the intended cloud room was not read');
-assert(net.includes('無法讀取雲端房間：${cause}'),
-  'a failed room read must preserve the underlying timeout/network cause for the user');
+assert(net.includes('無法讀取雲端房間（${causeCode}）'),
+  'a failed room read must expose the safe Firestore error code, not a raw backend message');
+assert(net.includes("console.error('[net] 線上房間讀取失敗，拒絕降級為單機模式', { code: causeCode })"),
+  'room-read diagnostics must log only the error code and never raw backend details');
 
 // Normal human leave must stop binding listeners before Room.playerIds changes.
 const leaveSection = body(net, '    leave(silent, hardStop = false, markLobbyWander = true) {', '    adoptInBackground(data, srcMode) {');
@@ -222,7 +224,7 @@ assert(startOnline.includes('spectator.lobbyWander !== true'),
 const reconcileHost = body(security, '  async function reconcileJoinedHostAuthority(room) {', '  const Security = {');
 assert(reconcileHost.includes('trustedHostIsActive') &&
   reconcileHost.includes('Net.actOnRoom(room, draft =>') &&
-  reconcileHost.includes('public-host-restored-to-trusted-host'),
+  reconcileHost.includes("code: 'PUBLIC_HOST_RESTORED'"),
   'a returning player must not leave room.hostId pointing away from the active trusted coordinator');
 
 assert(security.includes("workerRequest('/v1/seat/release'"),
@@ -497,7 +499,7 @@ assert(joinFlow.includes("if (mode === 'online' && requireExistingRoom)") &&
   'an existing online room with an unresolved host identity must reject the join rather than promote the joining player');
 assert(joinFlow.includes("replaceClosedOrStale: mode === 'online' && startFreshRoom"),
   'only fresh online joins may request closed-room replacement');
-const secureJoinFlow = body(security, '  Net.join = async options => {', '  // Read-only, runs once after /v1/seat/activate');
+const secureJoinFlow = body(security, '  const wrappedJoin = async options => {', '  // Read-only, runs once after /v1/seat/activate');
 assert(secureJoinFlow.indexOf('joined = await originalJoin(joinOptions)') <
   secureJoinFlow.indexOf('await Security.activateOwnSeat(joined)'),
   'seat activation must remain after the room write/join completes');
@@ -590,7 +592,16 @@ function createFakeFirestore(initialRoom, concurrentRoom, initialRoot = null, op
         let pendingWrite = null;
         const tx = {
           get: async ref => snapshot(ref.path),
-          set: (ref, value) => { pendingWrite = { path: ref.path, value: cloneJson(value) }; }
+          set: (ref, value) => { pendingWrite = { path: ref.path, value: cloneJson(value) }; },
+          update: (ref, patch) => {
+            const previous = pendingWrite && pendingWrite.path === ref.path
+              ? pendingWrite.value
+              : (documents.get(ref.path) || {});
+            pendingWrite = {
+              path: ref.path,
+              value: Object.assign({}, cloneJson(previous), cloneJson(patch))
+            };
+          }
         };
         const result = await callback(tx);
         if (typeof options.beforeCommit === 'function') {

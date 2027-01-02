@@ -67,6 +67,11 @@ jobs:
           else
             echo "available=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Read frontend release version
+        if: steps.cloudflare_credentials.outputs.available == 'true'
+        id: release_version
+        shell: bash
+        run: echo "version=$(tr -d '[:space:]' < VERSION.txt)" >> "$GITHUB_OUTPUT"
       - name: Deploy gudong-room-auth
         if: steps.cloudflare_credentials.outputs.available == 'true'
         uses: cloudflare/wrangler-action@v3
@@ -74,7 +79,20 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: workers/room-auth
-          command: deploy
+          command: deploy --var WORKER_BUILD_SHA:${{ github.sha }} --var CLIENT_VERSION:${{ steps.release_version.outputs.version }}
+      - name: Verify deployed Worker health identity
+        if: steps.cloudflare_credentials.outputs.available == 'true'
+        env:
+          EXPECTED_BUILD_SHA: ${{ github.sha }}
+          EXPECTED_CLIENT_VERSION: ${{ steps.release_version.outputs.version }}
+        shell: bash
+        run: |
+          health="$(curl --fail --silent --show-error https://gudong-room-auth.gjack61112.workers.dev/health)"
+          echo "$health"
+          echo "$health" | jq -e --arg sha "$EXPECTED_BUILD_SHA" --arg version "$EXPECTED_CLIENT_VERSION" '.buildSha == $sha and .clientVersion == $version'
+          frontend_version="$(curl --fail --silent --show-error https://kenofkr.github.io/gudong_onlyonline/VERSION.txt | tr -d '[:space:]')"
+          test "$frontend_version" = "$EXPECTED_CLIENT_VERSION"
+          echo "Worker build SHA, Worker client version, and live frontend VERSION.txt are synchronized."
       - name: Report deployment skipped
         if: steps.cloudflare_credentials.outputs.available != 'true'
         run: |

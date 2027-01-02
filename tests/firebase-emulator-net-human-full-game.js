@@ -43,8 +43,15 @@ global.sessionStorage = {
   setItem: (key, value) => session.set(key, String(value)),
   removeItem: key => session.delete(key)
 };
+const local = new Map();
+global.localStorage = {
+  getItem: key => local.has(key) ? local.get(key) : null,
+  setItem: (key, value) => local.set(key, String(value)),
+  removeItem: key => local.delete(key)
+};
 
 const tabAuthId = 'ci-net-human-full-game';
+local.set('gudong_v10_primary_auth_app', tabAuthId);
 const appName = 'gudong-tab-' + tabAuthId;
 session.set('gudong_v10_tab_auth_app', tabAuthId);
 session.set('gudong_v10_tab_pid', 'p_ci-human-1');
@@ -55,6 +62,12 @@ GD.FIREBASE_CONFIG.authDomain = projectId + '.firebaseapp.com';
 
 
 async function signInSeat(auth, identity, password, allowDetached = false) {
+  // A single-process integration test reuses one page for multiple UIDs.
+  // Stop and drain the old UID's heartbeat before changing Firebase Auth;
+  // otherwise the old page-session ID can be paired with the next UID token.
+  if (GD.RoomSecurity && typeof GD.RoomSecurity.pausePresence === 'function') {
+    await GD.RoomSecurity.pausePresence();
+  }
   // Update the local seat identity before Auth emits its account-change event.
   // Otherwise the shared single-client Emulator harness briefly tries to restore
   // the previous seat's receipt using the incoming user's UID, which correctly
@@ -75,6 +88,9 @@ async function signInSeat(auth, identity, password, allowDetached = false) {
   if (!activeRoom && allowDetached) return;
   assert.ok(activeRoom, 'the shared Net client must still be attached to the test room');
   if (GD.RoomSecurity) {
+    const activation = await GD.RoomSecurity.activateOwnSeat(activeRoom);
+    assert.equal(activation && activation.active, true,
+      'each switched Auth user must activate the exact human seat and page session through the Worker');
     assert.equal(await GD.RoomSecurity.afterJoin(activeRoom), true,
       'each switched Auth user must complete the production trusted Seat/UID afterJoin flow');
     assert.equal(GD.RoomSecurity.hasAuthority(activeRoom), true,
@@ -127,6 +143,7 @@ function waitForAuthUser(auth, previousUid = '') {
 }
 
 async function main() {
+  let joinForEmulatorSubscription = null;
   const env = await initializeTestEnvironment({
     projectId,
     firestore: { rules }
@@ -285,6 +302,108 @@ async function main() {
     assert.equal(Number(GD.Net.me().seatIndex), (hostSeatBeforeDrop + 1) % 8,
       'the host remains at the shifted physical seat for the subsequent start test');
 
+    // Real Emulator regression: kick the extra/wrong-seat human, then let a
+    // different Firebase UID (秋本) refill that exact white seat through Net.join.
+    const kickedIdentity = identities[5];
+    assert.equal(await GD.Net.act(draft => {
+      const target = draft.players.find(player => String(player.id) === String(kickedIdentity.playerId));
+      if (!target) return false;
+      target.name = '黃仁勳333';
+      return GD.Engine.kickPlayer(draft, host.playerId, kickedIdentity.playerId);
+    }), true, 'host kick of the extra/wrong-seat player must commit in the real Emulator');
+    assert.equal(GD.Net.room().players.length, 7,
+      'kick must leave exactly one physical seat vacant before refill');
+    const refillPlayerId = 'p_ci-human-refill';
+    const refillEmail = refillPlayerId + '@gudong-ci.invalid';
+    GD.Net.setMyId(refillPlayerId);
+    const refillCredential = await auth.createUserWithEmailAndPassword(refillEmail, password);
+    const refillUid = String(refillCredential.user.uid);
+    await refillCredential.user.getIdToken(true);
+    const refilledRoom = await GD.Net.join({
+      code: roomCode, name: '秋本', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    assert.equal(refilledRoom.players.length, 8,
+      'a different human must refill the kicked seat and restore 8/8');
+    const refilledPlayer = refilledRoom.players.find(player => String(player.id) === refillPlayerId);
+    assert.ok(refilledPlayer && String(refilledPlayer.authUid) === refillUid,
+      '秋本 must own a distinct authenticated human seat');
+    assert.equal(Number(refilledPlayer.seatIndex), Number(
+      room.players.find(player => String(player.id) === String(kickedIdentity.playerId)).seatIndex
+    ), 'the replacement human must occupy the exact released physical seat');
+    identities[5] = { playerId: refillPlayerId, uid: refillUid, email: refillEmail };
+    await signInSeat(auth, host, password, true);
+    await GD.Net.join({
+      code: roomCode, name: '真人測試1', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    const kickRefillSnapshot = await GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId).get();
+    const kickRefillData = kickRefillSnapshot.data();
+    const kickRefillCanonical = GD.Net.room().players.slice()
+      .sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
+    assert.deepEqual(kickRefillData.lobbyPlayers.map(player => ({
+      id: player.id, name: player.name, seatIndex: Number(player.seatIndex)
+    })), kickRefillCanonical.map(player => ({
+      id: player.id, name: player.name, seatIndex: Number(player.seatIndex)
+    })), 'real kick + refill must persist lobbyPlayers in exact authoritative physical-seat order');
+    assert.deepEqual(kickRefillData.playerIds, kickRefillCanonical.map(player => player.id),
+      'real kick + refill must keep playerIds aligned with lobbyPlayers');
+    console.log('[full-game] kick + refill 8/8 roster', JSON.stringify({
+      kicked: kickedIdentity.playerId, replacement: refillPlayerId,
+      replacementName: refilledPlayer.name, seatIndex: refilledPlayer.seatIndex,
+      publicIds: kickRefillData.playerIds,
+      publicSeats: kickRefillData.lobbyPlayers.map(player => player.seatIndex),
+      rosterMatches: true
+    }));
+
+    // Repeat the cycle at a different physical seat to catch stale seat caches
+    // and order assumptions that only work for one vacancy position.
+    const secondKickedIdentity = identities[2];
+    assert.equal(await GD.Net.act(draft => {
+      const target = draft.players.find(player => String(player.id) === String(secondKickedIdentity.playerId));
+      if (!target) return false;
+      target.name = '黃仁勳333-2';
+      return GD.Engine.kickPlayer(draft, host.playerId, secondKickedIdentity.playerId);
+    }), true, 'a second host kick at a different physical seat must commit');
+    assert.equal(GD.Net.room().players.length, 7);
+    const secondRefillPlayerId = 'p_ci-human-refill-2';
+    const secondRefillEmail = secondRefillPlayerId + '@gudong-ci.invalid';
+    GD.Net.setMyId(secondRefillPlayerId);
+    const secondRefillCredential = await auth.createUserWithEmailAndPassword(secondRefillEmail, password);
+    const secondRefillUid = String(secondRefillCredential.user.uid);
+    await secondRefillCredential.user.getIdToken(true);
+    const secondRefilledRoom = await GD.Net.join({
+      code: roomCode, name: '秋本二', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    assert.equal(secondRefilledRoom.players.length, 8,
+      'a repeated kick + refill must restore 8/8 without moving the other seats');
+    const secondRefilledPlayer = secondRefilledRoom.players.find(player =>
+      String(player.id) === secondRefillPlayerId);
+    assert.ok(secondRefilledPlayer && String(secondRefilledPlayer.authUid) === secondRefillUid);
+    assert.equal(Number(secondRefilledPlayer.seatIndex), 2,
+      'the second replacement must occupy the different released seat 2');
+    identities[2] = { playerId: secondRefillPlayerId, uid: secondRefillUid, email: secondRefillEmail };
+    await signInSeat(auth, host, password, true);
+    await GD.Net.join({
+      code: roomCode, name: '真人測試1', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    const repeatedKickRefillSnapshot = await GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId).get();
+    const repeatedKickRefillData = repeatedKickRefillSnapshot.data();
+    const repeatedCanonical = GD.Net.room().players.slice()
+      .sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
+    assert.deepEqual(repeatedKickRefillData.lobbyPlayers.map(player => ({
+      id: player.id, name: player.name, seatIndex: Number(player.seatIndex)
+    })), repeatedCanonical.map(player => ({
+      id: player.id, name: player.name, seatIndex: Number(player.seatIndex)
+    })), 'repeated kick + refill must keep every public row aligned to the authoritative physical seat');
+    console.log('[full-game] repeated kick + refill seats 5 and 2: PASS', JSON.stringify({
+      replacements: [refillPlayerId, secondRefillPlayerId],
+      seatIndexes: [refilledPlayer.seatIndex, secondRefilledPlayer.seatIndex],
+      publicSeats: repeatedKickRefillData.lobbyPlayers.map(player => player.seatIndex)
+    }));
+
     const roomRef = GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId);
     // Inject stale public rows while leaving the sealed internal seat state intact.
     const internalBySeat = GD.Net.room().players.slice().sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
@@ -409,7 +528,7 @@ async function main() {
         activePlayerIds: publicRoom.playerIds,
         activeBindings: bindings,
         activeUids: identities.map(item => item.uid),
-        startPermit: permit
+        startPermit: null
       });
       for (const identity of identities) {
         const seat = {
@@ -474,7 +593,7 @@ async function main() {
       'Firestore Rules must deny the same eight identities when lobbyPlayers/playerIds are in join order rather than seatIndex order');
     await env.withSecurityRulesDisabled(async context => {
       await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
-        .set({ startPermit: permit }, { merge: true });
+        .set({ startPermit: null }, { merge: true });
     });
 
     await signInSeat(auth, host, password);
@@ -489,9 +608,43 @@ async function main() {
     }));
     assert.deepEqual(startRootData.activePlayerIds, publicRoom.playerIds,
       'trusted Root activePlayerIds must share the same physical-seat order as public playerIds');
-    // Load the production start handler and invoke its registered UI action.
-    // Worker authorization is represented by the already-seeded permit fixture;
-    // the Rules Emulator still validates the real Room transaction and Root.
+    // Run the real Worker handler in-process. Browser requests to this local
+    // URL enter the production fetch handler; its Identity Toolkit and Firestore
+    // REST calls go to the live Auth/Firestore emulators. No permit is seeded
+    // and authorizeStart is never replaced.
+    const originalFetch = global.fetch.bind(global);
+    const workerBase = 'http://room-auth-emulator.test';
+    const workerEnv = {
+      FIREBASE_PROJECT_ID: projectId,
+      FIREBASE_API_KEY: 'fake-api-key-for-auth-emulator',
+      FIREBASE_AUTH_EMULATOR_HOST: '127.0.0.1:9099',
+      FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080',
+      ALLOWED_ORIGIN: 'http://localhost'
+    };
+    assert.equal(workerEnv.FIREBASE_SERVICE_ACCOUNT, undefined,
+      'the real in-process Emulator Worker must use the owner token without a production service-account secret');
+    global.fetch = async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (new URL(request.url).origin === workerBase) {
+        if (new URL(request.url).pathname === '/v1/room/start-authorize') {
+          const body = await request.clone().json();
+          const uid = String(auth.currentUser && auth.currentUser.uid || '');
+          const playerId = Object.keys(bindings).find(id => String(bindings[id]) === uid);
+          assert.ok(playerId, 'Worker request UID must map to the authenticated host seat');
+          assert.ok(body.sessionId, 'production workerRequest must carry its real page session ID');
+          await env.withSecurityRulesDisabled(async context => {
+            await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+              .set({ activeSessions: { [playerId]: { uid, sessionId: String(body.sessionId) } } }, { merge: true });
+          });
+        }
+        console.log('[full-game][worker] request', request.method, new URL(request.url).pathname);
+        return roomAuthWorker.default.fetch(request, workerEnv);
+      }
+      return originalFetch(input, init);
+    };
+    GD.CONFIG.ROOM_AUTH_URL = workerBase;
+    // Preserve the raw Net join for the later Emulator subscription cases.
+    joinForEmulatorSubscription = GD.Net.join.bind(GD.Net);
     GD.UI = {
       state: {},
       _acts: {},
@@ -502,21 +655,275 @@ async function main() {
       byId() { return null; },
       html() {}
     };
-    // Preserve the raw Net join before RoomSecurity installs its production wrapper.
-    const joinForEmulatorSubscription = GD.Net.join.bind(GD.Net);
-    GD.CONFIG.ROOM_AUTH_URL = '';
     require('../js/room-security.js');
+    // On CI failures, identify the exact production Net mutation and caller
+    // that Firestore Rules rejected; keep the original rejection unchanged.
+    const originalNetActForDiagnostics = GD.Net.act.bind(GD.Net);
+    GD.Net.act = async function (mutator, ...args) {
+      const callerStack = String(new Error('Net.act caller').stack || '');
+      try {
+        return await originalNetActForDiagnostics(mutator, ...args);
+      } catch (error) {
+        const active = GD.Net.room() || GD.Net.bgRoom();
+        console.error('[full-game][net-act-failure]', JSON.stringify({
+          playerId: String(GD.Net.myId || ''),
+          uid: String(auth.currentUser && auth.currentUser.uid || ''),
+          roomId: String(active && active.roomId || ''),
+          status: String(active && active.status || ''),
+          gameId: String(active && active.gameId || ''),
+          currentRoundIdx: active && active.currentRoundIdx,
+          voteSealRound: active && active.voteSealRound,
+          hostId: String(active && active.hostId || ''),
+          currentTurnPlayerId: String(active && active.currentTurnPlayerId || ''),
+          error: String(error && error.message || error),
+          stack: String(error && error.stack || ''),
+          callerStack
+        }));
+        throw error;
+      }
+    };
+    const originalDemoteToSpectator = GD.Net.demoteToSpectator;
+    GD.Net.demoteToSpectator = function (reason) {
+      console.error('[full-game][diagnostic] demoteToSpectator invoked', JSON.stringify({
+        reason: String(reason || ''), uid: auth.currentUser && auth.currentUser.uid,
+        playerId: String(GD.Net.myId || ''), stack: new Error().stack
+      }));
+      return originalDemoteToSpectator.call(this, reason);
+    };
+    const originalSetMyId = GD.Net.setMyId;
+    GD.Net.setMyId = function (nextId) {
+      if (/^obs_/.test(String(nextId || ''))) {
+        console.error('[full-game][diagnostic] observer ID assigned', JSON.stringify({
+          nextId: String(nextId), uid: auth.currentUser && auth.currentUser.uid,
+          previousPlayerId: String(GD.Net.myId || ''), stack: new Error().stack
+        }));
+      }
+      return originalSetMyId.call(this, nextId);
+    };
+    // The preceding Rules/round regressions intentionally spend several
+    // minutes on one fixture. Refresh only the Worker-owned presence markers
+    // before exercising the real activation path so this test measures session
+    // fencing, not the independent idle-room timeout.
+    await env.withSecurityRulesDisabled(async context => {
+      const now = Date.now();
+      await context.firestore().collection('GudongOnlineGame').doc(roomDocId)
+        .update({ lastActivityAt: now });
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .update({ lastActivityAt: now });
+    });
+    // This harness joined the Room before installing the Worker bridge and
+    // RoomSecurity module. Reproduce the real join sequence explicitly:
+    // Worker activation claims the page session lease before afterJoin starts
+    // the presence heartbeat or kick/refill can request deactivation.
+    let activationRoom = GD.Net.room() || GD.Net.bgRoom();
+    if (!activationRoom) {
+      // Earlier fixture phases may deliberately detach the shared Net client.
+      // Reattach the exact existing host seat before exercising Worker session
+      // activation; do not let a null local pointer masquerade as an auth failure.
+      GD.Net.setMyId(host.playerId);
+      await auth.signInWithEmailAndPassword(host.email, password);
+      await auth.currentUser.getIdToken(true);
+      activationRoom = await joinForEmulatorSubscription({
+        code: roomCode, name: '真人測試1', asMode: 'online',
+        fillBots: false, requireExistingRoom: true
+      });
+    }
+    assert.equal(String(activationRoom && activationRoom.roomId || ''), roomCode,
+      'the human full-game fixture must reattach its existing room before Worker activation');
+    const hostActivation = await GD.RoomSecurity.activateOwnSeat(activationRoom);
+    assert.equal(hostActivation.active, true,
+      'the real Worker must activate the host seat and claim this page session');
+    const hostLeaseRoot = (await GD.Net.firestore()
+      .doc('GudongRoomSecurity/' + roomDocId).get()).data() || {};
+    assert.equal(String(hostLeaseRoot.activeSessions &&
+      hostLeaseRoot.activeSessions[host.playerId] &&
+      hostLeaseRoot.activeSessions[host.playerId].uid || ''), host.uid,
+    'the real Worker activation must persist the host UID session lease');
+    assert.ok(hostLeaseRoot.activeSessions[host.playerId].sessionId,
+      'the real Worker activation must persist the exact page session ID');
     assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
       'host must complete the production trusted Seat/UID binding before pressing Start');
-    const authorizeStartFromFixture = GD.RoomSecurity.authorizeStart.bind(GD.RoomSecurity);
-    GD.RoomSecurity.authorizeStart = async () => ({ authorized: true, humanCount: 8 });
+
+    // Real Worker + Firestore Emulator regression: a closed browser receives a
+    // new tab-scoped player ID, but the same Firebase UID must reclaim its
+    // original playerId and physical seat in a 7/8 room.
+    const returningIdentity = identities[1];
+    const returningPlayerBeforeClose = GD.Net.room().players.find(player =>
+      String(player.id) === returningIdentity.playerId);
+    assert.ok(returningPlayerBeforeClose, 'returning identity must have an original internal seat before tab close');
+    const returningSeatBeforeClose = Number(returningPlayerBeforeClose.seatIndex);
+    assert.ok(Number.isInteger(returningSeatBeforeClose) && returningSeatBeforeClose >= 0 &&
+      returningSeatBeforeClose <= 7, 'the original physical seat must be captured before tab close');
+    const missingIdentity = identities[7];
+    const missingPlayerSnapshot = JSON.parse(JSON.stringify(
+      GD.Net.room().players.find(player => String(player.id) === missingIdentity.playerId)
+    ));
+    assert.equal(await GD.Net.act(draft =>
+      GD.Engine.kickPlayer(draft, host.playerId, missingIdentity.playerId)), true,
+    'fixture must reach 7/8 by removing a different player while preserving the returning UID seat');
+    assert.equal(GD.Net.room().players.length, 7);
+    // Drain the current page's Worker presence request before disposing its
+    // security module; a late old-page heartbeat must not race the fresh page
+    // session claim after the simulated full browser close.
+    await GD.RoomSecurity.pausePresence();
+    // The subsequent production Net.join performs the hard room detach itself.
+    // Avoid double-detaching the same shared Firestore client in this one-page
+    // emulator harness; a real browser close discards the client with the page.
+    GD.RoomSecurity.stop();
+    // Recreate the page-scoped security module so PAGE_SESSION_ID is fresh,
+    // matching a fully closed browser and a newly opened page.
+    // Restore the raw Net.join helper before loading a fresh security module.
+    // Security.stop now restores its owned wrapper; the new module must capture
+    // this raw method, while fixture-only observer joins below intentionally use it.
+    GD.Net.join = joinForEmulatorSubscription;
+    delete require.cache[require.resolve('../js/room-security.js')];
+    require('../js/room-security.js');
+    await auth.signInWithEmailAndPassword(returningIdentity.email, password);
+    await auth.currentUser.getIdToken(true);
+    // Reproduce the ghost-seat condition: the public/internal human seat and
+    // immutable Worker Seat remain, but a partial cleanup lost only the UID
+    // index. The same Firebase UID must recover the exact original mapping.
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().doc(
+        'GudongRoomSecurity/' + roomDocId + '/generations/' +
+        String(startRootData.generation) + '/uids/' + returningIdentity.uid
+      ).delete();
+    });
+    GD.Net.setMyId('p_ci_reopened_tab_new_id');
+    const rejoinedAfterFullClose = await GD.Net.join({
+      code: roomCode, name: '真人測試2', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    assert.equal(rejoinedAfterFullClose.players.length, 7,
+      'returning player must reclaim the existing seat, not append a duplicate eighth identity');
+    const reboundSeat = rejoinedAfterFullClose.players.find(player =>
+      String(player.id) === returningIdentity.playerId);
+    assert.ok(reboundSeat, 'the original Worker UID mapping must restore the old playerId');
+    assert.equal(Number(reboundSeat.seatIndex), returningSeatBeforeClose,
+      'the returning player must recover the exact original physical seat captured before tab close');
+    assert.equal(String(reboundSeat.authUid), returningIdentity.uid);
+    assert.equal(String(GD.Net.me().id), returningIdentity.playerId);
+    const reboundSnapshot = await GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId).get();
+    const reboundData = reboundSnapshot.data() || {};
+    const reboundCanonical = GD.Net.room().players.slice()
+      .sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
+    assert.deepEqual(reboundData.lobbyPlayers.map(player => ({
+      id: player.id, name: player.name, seatIndex: Number(player.seatIndex)
+    })), reboundCanonical.map(player => ({
+      id: player.id, name: player.name, seatIndex: Number(player.seatIndex)
+    })), 'same-identity ghost-seat rebind must republish lobbyPlayers in exact internal physical-seat order');
+    assert.deepEqual(reboundData.playerIds, reboundCanonical.map(player => player.id),
+      'same-identity ghost-seat rebind must keep playerIds aligned with the internal roster');
+    console.log('[full-game] 7/8 full-close/reopen rebind PASS', JSON.stringify({
+      newTabPlayerId: 'p_ci_reopened_tab_new_id',
+      reboundPlayerId: reboundSeat.id,
+      seatIndex: reboundSeat.seatIndex,
+      roomCount: rejoinedAfterFullClose.players.length,
+      sameFirebaseUid: true,
+      sameDisplayName: true,
+      recoveredLostUidIndexFromTrustedSeat: true,
+      workerEnsureAndActivate: 'real in-process Worker'
+    }));
+
+    // A different Firebase UID must not inherit the recovered human seat
+    // merely by supplying the same display name.
+    const impostorEmail = 'p_ci_same_name_impostor@gudong-ci.invalid';
+    await auth.createUserWithEmailAndPassword(impostorEmail, password);
+    await auth.currentUser.getIdToken(true);
+    GD.Net.setMyId('p_ci_same_name_impostor');
+    await assert.rejects(
+      GD.Net.join({
+        code: roomCode, name: '真人測試2', asMode: 'online',
+        fillBots: false, requireExistingRoom: true
+      }),
+      error => /名稱已在房間內使用/.test(String(error && error.message || error)),
+      'a different Firebase UID using the original human display name must remain rejected'
+    );
+    console.log('[full-game] same-name different-UID rejection PASS', JSON.stringify({
+      roomId: roomCode, originalPlayerId: returningIdentity.playerId,
+      sameDisplayName: true, differentFirebaseUid: true, rejected: true
+    }));
+    // The rejected impostor join correctly detaches this single Net
+    // instance. Re-authenticate the real host, then rejoin the existing Room
+    // through the real Worker before continuing the same-process scenario.
+    await signInSeat(auth, host, password, true);
+    if (!GD.Net.room()) {
+      await GD.Net.join({
+        code: roomCode, name: '真人測試1', asMode: 'online',
+        fillBots: false, requireExistingRoom: true
+      });
+    }
+    assert.ok(GD.Net.room() && String(GD.Net.room().roomId) === roomCode,
+      'the original host must remain or rejoin the same existing room after impostor rejection');
+    assert.equal(await GD.Net.act(draft => {
+      draft.players.push(missingPlayerSnapshot);
+      return true;
+    }), true, 'restore the temporarily removed seat so subsequent eight-human start tests remain unchanged');
+    assert.equal(GD.Net.room().players.length, 8);
+
+    // Restoring the Room fixture alone must not silently restore trusted
+    // authorization. Re-activate the exact original UID through the real
+    // Worker after the same human seat is present again, then return to host.
+    GD.Net.setMyId(missingIdentity.playerId);
+    await auth.signInWithEmailAndPassword(missingIdentity.email, password);
+    await auth.currentUser.getIdToken(true);
+    const restoredSeatActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
+    assert.equal(restoredSeatActivation.active, true,
+      'the original human UID must reactivate its restored exact seat through the production Worker');
+    // Do not start a second page-presence heartbeat for this temporary
+    // single-process Auth switch; the real host afterJoin below owns the page.
+    await signInSeat(auth, host, password, true);
+
+    // Forced Worker rejection must propagate the original error text with an
+    // actionable retry instruction; the caller must not silently remain pending.
+    await GD.Net.leave(true, true);
+    await auth.signInWithEmailAndPassword(returningIdentity.email, password);
+    await auth.currentUser.getIdToken(true);
+    GD.Net.setMyId('p_ci_reopened_failure_tab');
+    const workerFetch = global.fetch;
+    global.fetch = async (input, init = {}) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (new URL(request.url).origin === workerBase &&
+          new URL(request.url).pathname === '/v1/seat/ensure') {
+        return new Response(JSON.stringify({
+          ok: false, error: 'temporary worker outage', code: 'WORKER_UNAVAILABLE'
+        }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return workerFetch(input, init);
+    };
+    try {
+      await assert.rejects(
+        GD.Net.join({ code: roomCode, name: '真人測試2重開回座', asMode: 'online',
+          fillBots: false, requireExistingRoom: true }),
+        error => /temporary worker outage/.test(String(error && error.message || error)),
+        'forced Worker rejection must preserve its original response text'
+      );
+      console.log('[full-game] forced Worker rebind failure surfaced original reason: PASS');
+    } finally {
+      global.fetch = workerFetch;
+    }
+    await signInSeat(auth, host, password, true);
+    await joinForEmulatorSubscription({
+      code: roomCode, name: '真人測試1', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    const recoveryActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
+    assert.equal(recoveryActivation.active, true,
+      'the production Worker must restore the host session lease after the forced 503 test');
+    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
+      'host trusted Seat/UID state must be restored after the rejoin failure test');
     require('../js/ui/console.js');
     assert.equal(typeof GD.UI._acts.startNow, 'function',
       'the production start button handler must be registered');
+    assert.equal(typeof GD.RoomSecurity.authorizeStart, 'function');
+    assert.notEqual(GD.RoomSecurity.authorizeStart.toString().includes('authorized: true'), true,
+      'production authorizeStart must not be replaced by a fixture');
 
-    // Prime the real trusted Root cache, then exercise the non-host button
-    // path without invoking any external Worker endpoint from Emulator Auth.
-    assert.equal((await GD.RoomSecurity.preflightStart(GD.Net.room())).ok, true);
+    // Non-host denial remains a real UI action; this account cannot obtain
+    // the host-only permit from the production Worker.
+    const recoveredHostPreflight = await GD.RoomSecurity.preflightStart(GD.Net.room());
+    assert.equal(recoveredHostPreflight.ok, true,
+      'recovered host must pass fresh production start preflight: ' + JSON.stringify(recoveredHostPreflight));
     GD.Net.setMyId(identities[1].playerId);
     await auth.signInWithEmailAndPassword(identities[1].email, password);
     await auth.currentUser.getIdToken(true);
@@ -524,29 +931,129 @@ async function main() {
     assert.match(GD.UI.lastToast, /目前.*房主|可信座位授權的房主/,
       'a non-host pressing Start must receive a visible host-only error');
 
-    // Stale-generation permit UI path: keep the old permit otherwise valid,
-    // but change only its generation. The real Net transaction must be denied
-    // by Firestore Rules and the production handler must surface the error.
+    // Switch back to the authenticated host. The Worker must read the live
+    // Room and Root, issue its own CAS-protected permit, then Rules Emulator
+    // validates the unchanged production startNow transaction.
     GD.Net.setMyId(host.playerId);
     await auth.signInWithEmailAndPassword(host.email, password);
     await auth.currentUser.getIdToken(true);
+    const beforeRealStart = decodeEmulatorRoom((await GD.Net.firestore()
+      .doc('GudongOnlineGame/' + roomDocId).get()).data() || {});
+    assert.equal(beforeRealStart.status, 'waiting');
+    const rootBeforeWorker = (await GD.Net.firestore()
+      .doc('GudongRoomSecurity/' + roomDocId).get()).data() || {};
+    assert.equal(rootBeforeWorker.startPermit, null,
+      'no pre-seeded startPermit may exist before real Worker authorization');
+
+    // A stale trusted Root from another game must not authorize the current
+    // Room, even when the caller is the current host with eight active seats.
     await env.withSecurityRulesDisabled(async context => {
       await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
-        .set({ startPermit: { ...permit, generation: 'stale_ci_generation_0001' } }, { merge: true });
+        .update({ gameId: 'game_from_another_round' });
+    });
+    const fetchBeforeCrossGame = global.fetch;
+    let crossGameWorkerCalls = 0;
+    global.fetch = async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (new URL(request.url).origin === workerBase &&
+          new URL(request.url).pathname === '/v1/room/start-authorize') crossGameWorkerCalls += 1;
+      return fetchBeforeCrossGame(input, init);
+    };
+    let crossGameError = null;
+    try {
+      await assert.rejects(
+        GD.RoomSecurity.authorizeStart(GD.Net.room()),
+        error => /gameId 不一致|跨局使用座位授權/.test(String(error && error.message || error)),
+        'real Worker must reject a Root from another game with its original error'
+      );
+    } catch (error) {
+      crossGameError = error;
+      throw error;
+    } finally {
+      global.fetch = fetchBeforeCrossGame;
+    }
+    assert.ok(crossGameWorkerCalls > 0,
+      'cross-game denial must execute the real Worker start-authorize endpoint');
+    assert.equal(crossGameError, null);
+    const crossGameRoot = (await GD.Net.firestore()
+      .doc('GudongRoomSecurity/' + roomDocId).get()).data();
+    assert.equal(crossGameRoot.startPermit, null,
+      'cross-game mismatch must not issue a start permit');
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .update({ gameId: String(rootBeforeWorker.gameId || '') });
+    });
+    console.log('[full-game][worker] START_GAME_MISMATCH fail-closed PASS', JSON.stringify({
+      roomId: roomCode, workerCalls: crossGameWorkerCalls, startPermit: !!crossGameRoot.startPermit
+    }));
+
+    // The production Worker must fail closed when even one identity field
+    // differs. Inject only a public display-name mismatch with Rules disabled
+    // as fixture setup; the real Worker then reads Auth/Firestore Emulator.
+    const realStartProjection = roomAuthWorker.__test.startRosterProjection(beforeRealStart);
+    await env.withSecurityRulesDisabled(async context => {
+      const ref = context.firestore().collection('GudongOnlineGame').doc(roomDocId);
+      const raw = (await ref.get()).data();
+      const alteredLobby = (raw.lobbyPlayers || []).map(player => ({ ...player }));
+      alteredLobby[0] = { ...alteredLobby[0], name: String(alteredLobby[0].name) + '（偽名）' };
+      await ref.update({ lobbyPlayers: alteredLobby });
     });
     await GD.UI._acts.startNow();
-    assert.match(GD.UI.lastToast, /permission-denied|Firestore 權限遭拒|開局失敗/,
-      'an old-generation permit must produce a visible production-handler error');
-    await env.withSecurityRulesDisabled(async context => {
-      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
-        .set({ startPermit: permit }, { merge: true });
-    });
+    assert.match(String(GD.UI.lastToast || ''),
+      /公開名單與可信座位|START_ROSTER_IDENTITY_MISMATCH/,
+      'real Worker must surface the identity mismatch and refuse to rewrite it');
+    const rejectedRoom = (await GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId).get()).data();
+    const rejectedRoot = (await GD.Net.firestore().doc('GudongRoomSecurity/' + roomDocId).get()).data();
+    assert.equal(rejectedRoom.status, 'waiting',
+      'identity mismatch must not move the real room into playing');
+    assert.equal(rejectedRoot.startPermit, null,
+      'identity mismatch must not issue a start permit');
+    assert.match(rejectedRoom.lobbyPlayers[0].name, /（偽名）/,
+      'the Worker must not silently overwrite the mismatched public identity');
+    console.log('[full-game][worker] START_ROSTER_IDENTITY_MISMATCH fail-closed PASS', JSON.stringify({
+      roomId: roomCode, status: rejectedRoom.status, startPermit: !!rejectedRoot.startPermit
+    }));
 
+    // Restore exact rows but reverse only array order. The real Worker may
+    // repair this pure permutation, re-read, issue a permit, and let deployed
+    // Firestore Rules validate the unchanged production startNow transaction.
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongOnlineGame').doc(roomDocId).update({
+        playerIds: realStartProjection.playerIds.slice().reverse(),
+        playerAuth: realStartProjection.playerAuth.slice().reverse(),
+        lobbyPlayers: realStartProjection.lobbyPlayers.slice().reverse()
+      });
+    });
+    console.log('[full-game][worker] injected pure ordering drift', JSON.stringify({
+      roomId: roomCode, projectionRows: realStartProjection.lobbyPlayers.length
+    }));
+    console.log('[full-game] real startNow begin', JSON.stringify({
+      roomId: roomCode, status: beforeRealStart.status,
+      hostPlayerId: host.playerId, hostUid: host.uid,
+      activeSeats: rootBeforeWorker.activeSeats,
+      playerIds: beforeRealStart.playerIds
+    }));
     await GD.UI._acts.startNow();
     assert.equal(GD.Net.room().status, 'playing',
-      'the production start button handler must commit the eight-human room to playing');
-    GD.RoomSecurity.authorizeStart = authorizeStartFromFixture;
-    assert.equal(GD.Net.room().status, 'playing');
+      'real Worker authorize + Rules Emulator must commit waiting -> playing');
+    const afterRealStartRoot = (await GD.Net.firestore()
+      .doc('GudongRoomSecurity/' + roomDocId).get()).data() || {};
+    const afterRealStartRoom = decodeEmulatorRoom((await GD.Net.firestore()
+      .doc('GudongOnlineGame/' + roomDocId).get()).data() || {});
+    assert.ok(afterRealStartRoot.startPermit,
+      'the production Worker must persist the start permit through its CAS');
+    assert.equal(afterRealStartRoom.status, 'playing');
+    console.log('[full-game] REAL WORKER START PASS', JSON.stringify({
+      transition: beforeRealStart.status + '->' + afterRealStartRoom.status,
+      permitGeneration: afterRealStartRoot.startPermit.generation,
+      permitHostPlayerId: afterRealStartRoot.startPermit.hostPlayerId,
+      permitPlayerIds: afterRealStartRoot.startPermit.playerIds,
+      roomPlayerIds: afterRealStartRoom.playerIds,
+      roomRev: afterRealStartRoom.rev
+    }));
+    // Keep the in-process Worker bridge installed for subsequent trusted
+    // seat activation/rejoin checks; only its non-Worker requests delegate to
+    // originalFetch. Restoring native fetch here would break later Worker calls.
     // The Worker start permit is intentionally expired after the initial start.
     // R1 -> R2 is a trusted sealed-round advance, not a second game start.
     await env.withSecurityRulesDisabled(async context => {
@@ -589,6 +1096,22 @@ async function main() {
       'two observer tabs authenticated as the same UID must persist only one public spectator row');
     assert.equal(sameUidPresence[0].id, 'obs_ci_same_uid_tab_b',
       'the latest active observer tab must own the canonical presence row');
+
+    // The observer join above deliberately reused this single Net instance and
+    // therefore replaced its page-session lease. Re-enter as the original host
+    // through the raw join before switching back through the eight human UIDs;
+    // afterJoin alone cannot resurrect a session that the observer superseded.
+    await GD.Net.leave(true, true);
+    await signInSeat(auth, host, password, true);
+    await joinForEmulatorSubscription({
+      code: roomCode, name: '真人測試1', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    const postObserverHostActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
+    assert.equal(postObserverHostActivation.active, true,
+      'host must reclaim a fresh page-session lease after the shared-client observer test');
+    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
+      'host Seat/UID authority must refresh after the observer session is detached');
 
     for (const identity of identities) {
       await signInSeat(auth, identity, password);
@@ -656,18 +1179,15 @@ async function main() {
       await signInSeat(auth, host, password);
       // The harness switches eight UIDs through one Auth/Net instance, unlike
       // production where the coordinator remains a separate authenticated client.
-      // Re-enter as the host so Net.join reattaches the coordinator-only marker
-      // subscription; the production listener must publish aggregate progress
-      // from the eight real commitment documents before settlement is retried.
-      const coordinatorRoom = await joinForEmulatorSubscription({
-        code: roomCode,
-        name: '真人測試1',
-        asMode: 'online',
-        fillBots: false,
-        requireExistingRoom: true
-      });
-      assert.equal(coordinatorRoom.roomId, roomCode,
-        'host reconnect must restore the production coordinator room subscription');
+      // signInSeat above performs the real Worker activation and afterJoin
+      // flow. afterJoin commits the refreshed trusted Root/Seat state, which
+      // re-evaluates the production coordinator subscription; a second raw
+      // Net.join here would unnecessarily leave/rewrite a live voting room.
+      const coordinatorRoom = GD.Net.room();
+      assert.equal(coordinatorRoom && coordinatorRoom.roomId, roomCode,
+        'host re-authentication must retain the production coordinator room subscription');
+      assert.equal(GD.RoomSecurity.hasAuthority(coordinatorRoom), true,
+        'coordinator listener must start only after the host has fresh trusted authority');
       let publishedProgress = null;
       for (let attempt = 0; attempt < 60; attempt++) {
         const latest = GD.Net.room();
@@ -681,6 +1201,41 @@ async function main() {
           break;
         }
         await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      if (!publishedProgress) {
+        let voteProgressDiagnostic = null;
+        await env.withSecurityRulesDisabled(async context => {
+          const adminDb = context.firestore();
+          const gameId = String(GD.Net.room().gameId || '');
+          const roundKey = gameId + '_r' + round;
+          const commitmentCollection = adminDb.collection('GudongOnlineGame').doc(roomDocId)
+            .collection('roundVoteCommitments').doc(roundKey).collection('players');
+          const [receipts, commitments, matchingCommitments, rootSnap] = await Promise.all([
+            adminDb.collection('GudongOnlineGame').doc(roomDocId)
+              .collection('roundVoteReceipts').doc(roundKey).collection('players').get(),
+            commitmentCollection.get(),
+            commitmentCollection.where('gameId', '==', gameId).where('roundNum', '==', round).get(),
+            adminDb.doc('GudongRoomSecurity/' + roomDocId).get()
+          ]);
+          const summarize = snapshot => snapshot.docs.map(doc => {
+            const row = doc.data() || {};
+            return { id: doc.id, playerId: row.playerId || '', receiptId: row.receiptId || '',
+              gameId: row.gameId || '', roundNum: row.roundNum, authUid: row.authUid || '' };
+          });
+          voteProgressDiagnostic = {
+            gameId, round,
+            receiptCount: receipts.size,
+            receiptRows: summarize(receipts),
+            commitmentCount: commitments.size,
+            commitmentRows: summarize(commitments),
+            matchingCommitmentCount: matchingCommitments.size,
+            matchingCommitmentRows: summarize(matchingCommitments),
+            rootActivePlayerIds: rootSnap.exists
+              ? (rootSnap.data().activePlayerIds || []).map(String) : [],
+            localProgress: GD.Net.room() && GD.Net.room().voteProgress || null
+          };
+        });
+        console.error('[full-game][vote-progress-diagnostic]', JSON.stringify(voteProgressDiagnostic));
       }
       assert.ok(publishedProgress,
         'coordinator subscription must publish eight committed human ballots before settlement; progress=' +
@@ -1216,9 +1771,12 @@ async function main() {
     assert.equal(GD.RoomSecurity.hasAuthority(reusedJoined), true);
 
     // The former host must be denied by the production button handler with a
-    // visible message after Root/public-host succession.
+    // visible message after Root/public-host succession. Keep the shared page's
+    // presence paused while switching Auth; this is a one-shot authorization
+    // check, not a second live browser session.
     const realAuthorizeStart = GD.RoomSecurity.authorizeStart.bind(GD.RoomSecurity);
     GD.RoomSecurity.authorizeStart = async () => ({ authorized: true, humanCount: 8 });
+    await GD.RoomSecurity.pausePresence();
     GD.Net.setMyId(identities[0].playerId);
     await auth.signInWithEmailAndPassword(identities[0].email, password);
     await auth.currentUser.getIdToken(true);
@@ -1226,7 +1784,24 @@ async function main() {
     assert.match(GD.UI.lastToast, /可信座位授權的房主|目前.*房主/,
       'former host pressing Start must receive a visible denial');
 
-    await signInSeat(auth, reuseHost, password);
+    // The former-host denial may demote/detach this shared Net instance.
+    // Rejoin the successor host before checking that the legitimate host can start.
+    GD.Net.setMyId(reuseHost.playerId);
+    await auth.signInWithEmailAndPassword(reuseHost.email, password);
+    await auth.currentUser.getIdToken(true);
+    const successorRejoined = await joinForEmulatorSubscription({
+      code: roomCode, name: '重用房號真人2', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    assert.equal(successorRejoined.hostId, reuseHost.playerId);
+    const successorActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
+    assert.equal(successorActivation.active, true,
+      'successor host must reclaim a fresh page-session lease after former-host denial');
+    // This integration harness switches eight Firebase Auth UIDs inside one
+    // page. Keep the presence timer paused here so a background heartbeat from
+    // the shared page cannot race the explicit successor-host start assertion.
+    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room(), { startPresence: false }), true,
+      'successor host must refresh trusted Seat/UID authority before starting');
     await GD.UI._acts.startNow();
     assert.equal(GD.Net.room().status, 'playing',
       'new-generation trusted host must start the reused room through the production button handler');

@@ -11,8 +11,10 @@ assert.match(security, /function hasOwnPublicHumanSeat\(roomData, uid\)[\s\S]*ro
   'the fallback guard must identify a non-vacant, non-bot public seat bound to the current Firebase UID');
 assert.match(security, /const publicRoom = await readRoomForSpectating\(targetRoomCode\);[\s\S]*hasOwnPublicHumanSeat\(publicRoom, nowUid\(\)\)[\s\S]*setTimeout\(resolve, 200\)[\s\S]*workerRequest\('\/v1\/seat\/ensure'/,
   'a still-listed UID-matched human must get one ensure retry before any observer fallback');
-assert.match(security, /UID-matched human seat remains in room; observer fallback blocked[\s\S]*已停止降級觀戰/,
-  'if the retry still fails, fail closed and preserve the player identity instead of changing to obs_*');
+assert.match(security, /console\.error\('\[room-security\] observer fallback blocked', \{[\s\S]*code: String\(retryError && retryError\.code \|\| 'SEAT_RESTORE_DENIED'\)/,
+  'if the retry still fails, fail closed and log only the denial code without exposing player or UID values');
+assert.doesNotMatch(security, /UID-matched human seat remains in room; observer fallback blocked/,
+  'the former diagnostic containing identity details must not remain in production logs');
 assert.match(security, /if \(hasOwnPublicHumanSeat\(publicRoom, nowUid\(\)\)\) \{[\s\S]*reservation = await workerRequest[\s\S]*\} else \{[\s\S]*const spectatorId = getObserverId\(\)/,
   'observer fallback is only reachable when no matching human seat remains in the public roster');
 
