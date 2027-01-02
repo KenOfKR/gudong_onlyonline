@@ -340,6 +340,8 @@ async function main() {
     const joinForEmulatorSubscription = GD.Net.join.bind(GD.Net);
     GD.CONFIG.ROOM_AUTH_URL = '';
     require('../js/room-security.js');
+    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
+      'host must complete the production trusted Seat/UID binding before pressing Start');
     const authorizeStartFromFixture = GD.RoomSecurity.authorizeStart.bind(GD.RoomSecurity);
     GD.RoomSecurity.authorizeStart = async () => ({ authorized: true, humanCount: 8 });
     require('../js/ui/console.js');
