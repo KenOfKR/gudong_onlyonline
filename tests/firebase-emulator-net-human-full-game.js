@@ -595,7 +595,6 @@ async function main() {
     // URL enter the production fetch handler; its Identity Toolkit and Firestore
     // REST calls go to the live Auth/Firestore emulators. No permit is seeded
     // and authorizeStart is never replaced.
-    const roomAuthWorker = await import('../workers/room-auth/src/index.js');
     const originalFetch = global.fetch.bind(global);
     const workerBase = 'http://room-auth-emulator.test';
     const workerEnv = {
