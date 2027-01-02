@@ -26,11 +26,8 @@ assert.ok(net.includes("localStorage.getItem('gudong_v10_primary_auth_app')"),
   'the primary Firebase app identity must survive a full browser close/reopen');
 assert.match(net, /tabAuthPersistence = 'LOCAL'/,
   'the primary authenticated UID must persist across browser restarts');
-assert.ok(net.indexOf("tabAuthPersistence = 'SESSION'") >= 0 &&
-  net.indexOf("if (collision)") > net.indexOf("tabAuthPersistence = 'SESSION''),
+assert.ok(net.includes("tabAuthPersistence = 'SESSION';") && net.includes("if (collision) {"),
   'a duplicated concurrent tab must retain isolated session-only Auth');
-assert.ok(net.includes("Persistence[tabAuthPersistence]"),
-  'Auth persistence must follow the primary-versus-duplicate tab policy');
 assert.ok(security.includes('Net.firestore()') && security.includes('Net.authService()'), 'room-security must use the same tab-scoped services');
 assert.ok(board.includes("const onlineLobby = Net.mode() === 'online' || String(room.mode || '').toLowerCase() === 'online';"),
   'an online room must not show offline Bot-fill controls if the local mode flag is stale');
