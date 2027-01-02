@@ -407,7 +407,8 @@
       startFailureMessage = '';
       if (UI.render) UI.render();
     } catch (error) {
-      reportStartFailure('開局失敗：' + String(error && error.message || error || '未知錯誤'));
+      const code = error && error.code ? ' [' + String(error.code) + ']' : '';
+      reportStartFailure('開局失敗' + code + '：' + String(error && error.message || error || '未知錯誤'));
     }
   });
 
