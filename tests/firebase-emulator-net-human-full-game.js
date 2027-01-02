@@ -221,10 +221,8 @@ async function main() {
       requireExistingRoom: true
     });
     assert.equal(room.players.length, 8);
-    assert.equal(await GD.RoomSecurity.afterJoin(room), true,
-      'the upgraded client must complete trusted UID/Seat verification after reclaiming its original waiting-room seat');
-    assert.equal(GD.RoomSecurity.hasAuthority(room), true,
-      'the upgraded client must retain trusted authority only for its original UID-bound seat');
+    // RoomSecurity is loaded later in this harness, then its real afterJoin
+    // verification is asserted below before the start permit is exercised.
     assert.equal(room.appVersion, '10.12.4',
       'the existing room retains its immutable original appVersion while the same UID reclaims its seat');
     assert.equal(String(GD.Net.me() && GD.Net.me().id), String(host.playerId),
