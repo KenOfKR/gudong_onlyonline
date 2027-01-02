@@ -22,8 +22,12 @@ assert.ok(net.includes('async function resolveTabAuthAppName'), 'tab-scoped Fire
 assert.ok(net.includes("new BroadcastChannel('gudong-v10-auth-tab-isolation')"), 'duplicate tabs must detect cloned sessionStorage');
 assert.ok(net.includes("sessionStorage.setItem('gudong_v10_tab_pid', localPlayerId)") && net.includes('Net.myId = localPlayerId'), 'a duplicated tab must rotate both playerId and Firebase app identity');
 assert.ok(net.includes('firebase.initializeApp(GD.FIREBASE_CONFIG, appName)'), 'each tab must use its own named Firebase app');
-assert.ok(net.includes('auth.setPersistence(firebase.auth.Auth.Persistence.SESSION)'), 'Firebase Auth must persist only for the tab session');
-assert.ok(net.includes('firestore: () => db') && net.includes('authService: () => auth'), 'Net must expose the tab-scoped services');
+assert.ok(net.includes("localStorage.getItem('gudong_v10_primary_auth_app')"),
+  'the primary Firebase app identity must survive a full browser close/reopen');
+assert.match(net, /tabAuthPersistence = 'LOCAL'/,
+  'the primary authenticated UID must persist across browser restarts');
+assert.ok(net.includes("tabAuthPersistence = 'SESSION';") && net.includes("if (collision) {"),
+  'a duplicated concurrent tab must retain isolated session-only Auth');
 assert.ok(security.includes('Net.firestore()') && security.includes('Net.authService()'), 'room-security must use the same tab-scoped services');
 assert.ok(board.includes("const onlineLobby = Net.mode() === 'online' || String(room.mode || '').toLowerCase() === 'online';"),
   'an online room must not show offline Bot-fill controls if the local mode flag is stale');
@@ -39,6 +43,24 @@ assert.match(worker, /sessionProtectedRoutes\.has\(route\) && body\.sessionId/,
   'old clients without sessionId remain accepted during Worker→Pages rollout');
 assert.match(worker, /function classifyClientSessionLease[\s\S]*state: 'legacy'[\s\S]*state: 'superseded'/);
 assert.match(security, /checkClientSession[\s\S]*seat\/session-status/);
+const authorityWatch = security.slice(security.indexOf('function watchAuthority'), security.indexOf('function watchOwnBinding'));
+assert.match(authorityWatch, /const watcherUid = nowUid\(\)/);
+assert.match(authorityWatch, /existingWatcher\.__uid === watcherUid[\s\S]*existingWatcher\(\)/,
+  'same-room listeners must be replaced when Firebase UID or player identity changes');
+assert.match(authorityWatch, /const watcherEpoch = moduleEpoch/);
+assert.match(authorityWatch, /moduleDisposed \|\| watcherEpoch !== moduleEpoch[\s\S]*nowUid\(\) !== watcherUid[\s\S]*Net\.myId/,
+  'queued snapshots from a stopped module or prior Auth identity must not mutate the new page session');
+assert.match(security, /stop\(\) \{[\s\S]*moduleDisposed = true;[\s\S]*moduleEpoch \+= 1/);
+assert.match(security, /async afterJoin\([^)]*\)[\s\S]*moduleDisposed = false/,
+  'a fresh successful join may reactivate the module while its old callbacks stay fenced');
+assert.match(security, /roomPresenceEpoch \+= 1[\s\S]*async function sendRoomPresence\(room, expectedEpoch = roomPresenceEpoch\)[\s\S]*expectedEpoch !== roomPresenceEpoch[\s\S]*presenceEpoch !== roomPresenceEpoch/,
+  'queued presence timer callbacks must be fenced before an Auth UID switch');
+assert.match(security, /requestPresenceEpoch === null \|\| requestPresenceEpoch === roomPresenceEpoch/,
+  'an in-flight stale presence response must not demote the Auth identity after its epoch is stopped');
+assert.match(authorityWatch, /previousLease\.uid \|\| ''\) === watcherUid/);
+
+
+
 assert.match(worker, /async function rejectAuthorityTransfer[\s\S]*assertTrustedHost[\s\S]*HOST_TRANSFER_REQUEST_EXPIRED/);
 assert.match(worker, /route === '\/v1\/authority\/reject-transfer'/);
 assert.match(security, /authority\/reject-transfer[\s\S]*requestId/);
@@ -69,4 +91,27 @@ assert.match(rules, /allow read, write: if request\.auth != null/);
 assert.match(legacyStart, /Engine\.start\(onlineStartRoom\)/);
 assert.match(net, /existing = snap\.exists \? unpackRoom\(snap\.data\(\)\) : null/);
 assert.match(net, /forceSpectator[\s\S]*r\.spectators\.push/);
-console.log('PASS v10.11.79 session transition, CAS, old/new client rollout compatibility and 320/375px layout guards.');
+
+// A closed browser loses sessionStorage, but the primary Firebase Auth app and
+// anonymous UID must survive. Concurrent duplicate tabs still rotate to an
+// isolated SESSION app so they cannot steal the primary player's seat.
+assert.match(net, /localStorage\.getItem\('gudong_v10_primary_auth_app'\)/);
+assert.match(net, /localStorage\.setItem\('gudong_v10_primary_auth_app'/);
+assert.match(net, /tabAuthPersistence = 'LOCAL'/);
+assert.ok(net.includes("tabAuthPersistence = 'SESSION';") && net.includes("if (collision) {"),
+  'a duplicated concurrent tab must retain isolated session-only Auth');
+assert.match(net, /firebase\.initializeApp\(GD\.FIREBASE_CONFIG, appName\)/);
+assert.match(net, /sessionStorage\.setItem\('gudong_v10_tab_pid', localPlayerId\)/,
+  'a simultaneously duplicated tab must still rotate its local player identity');
+assert.match(worker, /async function ensureSeat[\s\S]*if \(isCurrentHuman\)[\s\S]*alreadyActive: true/);
+
+// Keep the main home screen unchanged: it must show the original failure and
+// release its in-flight lock. The trusted rebind layer owns the actionable retry
+// instruction so the human layout does not need a home.js patch.
+const home = read('js/ui/home.js');
+assert.match(home, /UI\.toast\('加入失敗：' \+ raw, 'warn'\)/);
+assert.match(home, /finally \{\s*enterInFlight = false;/);
+assert.match(security, /房間授權服務連線失敗[\s\S]*原始錯誤[\s\S]*回到牌桌[\s\S]*重試/);
+assert.match(security, /房間授權服務連線逾時[\s\S]*回到牌桌[\s\S]*重試/);
+
+console.log('PASS v10.11.79 session transition, persistent UID rejoin, duplicate-tab isolation and visible retry guards.');

@@ -11,6 +11,7 @@
   let db = null, auth = null, authApp = null, authReady = Promise.resolve(false), unsub = null;
   let firebaseInitError = '', firebaseAuthError = '';
   let tabAuthAppId = '', tabAuthChannel = null;
+  let authStateEpoch = 0;
   let room = null, bgRoom = null, mode = 'solo';
   let chain = Promise.resolve();
   // Each foreground join starts a new local room lifecycle. Results and queued
@@ -424,7 +425,8 @@
           : !!receipt.targetId && String(receipt.targetId) !== pid && !!U.byId(target, String(receipt.targetId));
         if (!identityValid || !phaseValid) {
           console.error('[vote-restore] own receipt identity/phase mismatch', {
-            phase, roomId: target.roomId, gameId: target.gameId, playerId: pid
+            code: 'OWN_RECEIPT_IDENTITY_MISMATCH', phase,
+            roomId: target.roomId, gameId: target.gameId
           });
           return publishOwnVoteRestoreState(target, phase, 'error', pid);
         }
@@ -527,11 +529,22 @@
     voteProgressPublicationState.set(key, signature);
     // Net.commit after the serialized transaction is the only UI notification.
     const expectedStatus = phase === 'beast' ? 'voting' : 'person_voting';
+    console.info('[vote-progress][publish-attempt]', JSON.stringify({
+      gameId: progress.gameId, roundNum: progress.roundNum,
+      submittedCount: progress.submittedCount, totalCount: progress.totalCount,
+      coordinator: !!GD.RoomSecurity.isCoordinator(target),
+      targetStatus: String(target.status || ''), expectedStatus
+    }));
     Net.actOnRoom(target, draft => {
       if (String(draft.gameId || '') !== progress.gameId || draft.status !== expectedStatus) return false;
       draft.voteProgress = progress;
       return true;
     }, mode, { throwOnFinalError: true, maxOuterAttempts: 1, transactionMaxAttempts: 2 }).then(ok => {
+      console.info('[vote-progress][publish-result]', JSON.stringify({
+        ok: !!ok, gameId: progress.gameId, roundNum: progress.roundNum,
+        localStatus: String((room || bgRoom || {}).status || ''),
+        localProgress: (room || bgRoom || {}).voteProgress || null
+      }));
       if (!ok && voteProgressPublicationState.get(key) === signature) voteProgressPublicationState.delete(key);
     }).catch(error => {
       if (voteProgressPublicationState.get(key) === signature) voteProgressPublicationState.delete(key);
@@ -682,7 +695,7 @@
     if (voteSealInFlight.has(key) || voteSealPermanentFailures.has(key)) return;
     voteSealInFlight.add(key);
     Promise.resolve(GD.RoomSecurity.ensureTrustedSeals(target))
-      .catch(error => console.warn('[vote-seal] trusted round seal deferred', error && (error.code || error.message) || 'unknown'))
+      .catch(error => console.warn('[vote-seal] trusted round seal deferred', String(error && error.code || 'ROUND_SEAL_DEFERRED')))
       .finally(() => voteSealInFlight.delete(key));
   }
 
@@ -934,10 +947,24 @@
     const rd = target.rounds && target.rounds[target.currentRoundIdx];
     if (!rd || rd.voteResults) { stopRoundVoteSubscription(); return; }
     const sealed = !!(GD.RoomSecurity && GD.RoomSecurity.isBeastSealed(target, rd.roundNum));
+    if (sealed) {
+      // If this tab observed the eight immutable markers before its Auth
+      // identity changed, preserve that verified count when it re-enters
+      // directly through the sealed-receipt path. A fresh tab still rebuilds
+      // the same count from the sealed receipt snapshot below.
+      const priorMarkerKey = `${roundVoteKey(target, rd)}|commitment-markers`;
+      const priorCommittedIds = roundCommitmentCache.get(priorMarkerKey);
+      if (priorCommittedIds) publishVoteProgress(target, 'beast', priorCommittedIds);
+    }
     const retryKey = [target.roomId, target.gameId, 'beast', Number(target.currentRoundIdx) || 0].join('|');
     if (voteSubscriptionPermanentFailures.has(retryKey)) { stopRoundVoteSubscription(); return; }
     const key = `${roundVoteKey(target, rd)}|${sealed ? 'sealed-receipts' : 'commitment-markers'}`;
-    if (key === watchedRoundVoteKey) {
+    // A shared tab can change Firebase Auth identities (for example, after
+    // sign-out/rejoin). Firestore listener authorization is UID-scoped, so a
+    // coordinator listener must be rebound when the authenticated UID changes
+    // even when room/game/round remain identical.
+    const listenerKey = `${key}|uid:${String(currentUid)}|auth:${authStateEpoch}`;
+    if (listenerKey === watchedRoundVoteKey) {
       if (sealed) {
         applyCachedRoundVotes(target);
         maybeFinalizeRoundVotes(target);
@@ -951,9 +978,9 @@
       return;
     }
     stopRoundVoteSubscription();
-    watchedRoundVoteKey = key;
+    watchedRoundVoteKey = listenerKey;
     const collection = sealed
-      ? roundVoteCollection(target, rd).where('gameId', '==', target.gameId).where('roundNum', '==', Number(rd.roundNum))
+      ? roundVoteCollection(target, rd).where('roomId', '==', target.roomId).where('gameId', '==', target.gameId).where('roundNum', '==', Number(rd.roundNum))
       : roundVoteCommitmentCollection(target, rd).where('gameId', '==', target.gameId).where('roundNum', '==', Number(rd.roundNum));
     try {
       unsubRoundVotes = collection.onSnapshot(snapshot => {
@@ -969,6 +996,21 @@
           });
           roundVoteCache.set(roundVoteKey(target, rd), receipts);
           applyCachedRoundVotes(latest);
+          // A coordinator may attach after the last marker has already caused
+          // the trusted seal. In that case this listener starts directly in
+          // sealed-receipts mode and never receives the commitment snapshot
+          // that normally publishes aggregate progress. Rebuild the final
+          // marker count from the sealed receipt identities before settlement.
+          const sealedProgressPublished = publishVoteProgress(latest, 'beast', new Set(Object.keys(receipts)));
+          console.info('[net][sealed-round-progress]', JSON.stringify({
+            roomId: String(latest.roomId || ''),
+            gameId: String(latest.gameId || ''),
+            roundNum: Number(rd.roundNum),
+            receiptCount: Object.keys(receipts).length,
+            coordinator: !!(GD.RoomSecurity && GD.RoomSecurity.isCoordinator(latest)),
+            accepted: sealedProgressPublished,
+            progress: latest.voteProgress || null
+          }));
           Net.persistLocal();
           GD.bus.emit('room', latest);
           maybeFinalizeRoundVotes(latest, receipts);
@@ -1192,7 +1234,7 @@
     stopRoundVoteSubscription();
     watchedRoundVoteKey = key;
     const collection = sealed
-      ? personVoteCollection(target).where('gameId', '==', gameId)
+      ? personVoteCollection(target).where('roomId', '==', target.roomId).where('gameId', '==', gameId)
       : personVoteCommitmentCollection(target).where('gameId', '==', gameId);
     try {
       unsubRoundVotes = collection.onSnapshot(snapshot => {
@@ -1250,7 +1292,9 @@
       });
     } catch (error) {
       watchedRoundVoteKey = null;
-      console.error('[net] cannot attach person-vote subscription', error);
+      console.error('[net] cannot attach person-vote subscription', {
+        code: String(error && error.code || 'PERSON_VOTE_SUBSCRIPTION_FAILED')
+      });
     }
   }
 
@@ -1502,12 +1546,19 @@
     return { ok: true, duplicate: receiptResult.duplicate && markerResult.duplicate, replacedAbstention: !!receiptResult.replacedAbstention, serverConfirmed: true };
   }
 
-  // Detect sessionStorage cloned into a duplicate tab before creating Firebase Auth.
+  // Keep one stable primary Firebase identity across a full browser restart so
+  // the Worker can resolve the same UID→playerId mapping and restore the seat.
+  // A concurrently duplicated tab is still detected and rotated to an isolated,
+  // session-only app below; it never takes over the primary account.
+  let tabAuthPersistence = 'LOCAL';
   async function resolveTabAuthAppName() {
     let id = '';
     try {
-      id = sessionStorage.getItem('gudong_v10_tab_auth_app') || U.uid('tab');
+      const primaryId = localStorage.getItem('gudong_v10_primary_auth_app') || U.uid('tab');
+      localStorage.setItem('gudong_v10_primary_auth_app', primaryId);
+      id = sessionStorage.getItem('gudong_v10_tab_auth_app') || primaryId;
       sessionStorage.setItem('gudong_v10_tab_auth_app', id);
+      tabAuthPersistence = id === primaryId ? 'LOCAL' : 'SESSION';
       tabAuthAppId = id;
       if (typeof BroadcastChannel === 'function') {
         if (!tabAuthChannel) {
@@ -1531,6 +1582,7 @@
         tabAuthChannel.removeEventListener('message', onMessage);
         if (collision) {
           id = U.uid('tab');
+          tabAuthPersistence = 'SESSION';
           sessionStorage.setItem('gudong_v10_tab_auth_app', id);
           // The duplicated tab also inherited the opener's playerId. Rotate both
           // identities together before the tab-scoped Firebase app is created.
@@ -1542,6 +1594,7 @@
       }
     } catch (_) {
       id = U.uid('tab');
+      tabAuthPersistence = 'SESSION';
       tabAuthAppId = id;
     }
     return 'gudong-tab-' + id;
@@ -1859,9 +1912,17 @@
         }
         if (auth && typeof auth.setPersistence === 'function' &&
             firebase.auth && firebase.auth.Auth && firebase.auth.Auth.Persistence) {
-          await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
+          await auth.setPersistence(firebase.auth.Auth.Persistence[tabAuthPersistence] || firebase.auth.Auth.Persistence.SESSION);
         }
         auth.onAuthStateChanged(u => {
+          authStateEpoch += 1;
+          // Firestore listeners are authorized as the current Firebase UID.
+          // Tear down the previous identity's coordinator query immediately,
+          // then re-evaluate it for the new authenticated identity.
+          if (room || bgRoom) {
+            stopRoundVoteSubscription();
+            if (u) syncRoundVoteSubscription(room || bgRoom);
+          }
           if (u) {
             firebaseAuthError = '';
             GD.bus.emit('firebase-state', { available: true, pending: false, anonymous: !!u.isAnonymous });
@@ -1984,9 +2045,9 @@
           const snap = await readWithRetry(() => db.doc(`${C.ROOM_COLLECTION}/${key}`).get(), 15000, '房間');
           existing = snap.exists ? unpackRoom(snap.data()) : null;
         } catch (e) {
-          console.error('[net] 線上房間讀取失敗，拒絕降級為單機模式', e);
-          const cause = String(e && e.message || e || '未知錯誤');
-          throw new Error(`無法讀取雲端房間：${cause}；為避免誤開本機房間，線上加入已取消。請檢查網路後重試。`);
+          const causeCode = String(e && e.code || 'ROOM_READ_FAILED');
+          console.error('[net] 線上房間讀取失敗，拒絕降級為單機模式', { code: causeCode });
+          throw new Error(`無法讀取雲端房間（${causeCode}）；為避免誤開本機房間，線上加入已取消。請檢查網路後重試。`);
         }
         if (existing && !isClosedOrStaleRoom(existing)) {
           const roomVersion = String(existing.appVersion || '').trim();
@@ -2149,11 +2210,9 @@
            !(room.players || []).some(player => player && !player.isBot &&
              String(player.id || '') === String(Net.myId)))) {
         console.error('[net][fresh-room] join-postcondition-failed', {
-          roomId: String(code),
-          playerId: String(Net.myId || ''),
-          roomHostId: String(room && room.hostId || ''),
+          roomId: String(code), code: 'JOIN_POSTCONDITION_FAILED',
           roomRev: Number(room && room.rev || 0),
-          playerIds: Array.isArray(room && room.players) ? room.players.map(player => String(player && player.id || '')) : []
+          roomPlayerCount: Array.isArray(room && room.players) ? room.players.length : -1
         });
         throw new Error('新房間交易後未確認預約真人座位，已停止啟用授權。請重新加入。');
       }
@@ -2294,7 +2353,9 @@
             return true;
           }, leavingMode);
           pendingSeatTakeover = task.catch(error => {
-            console.error('[net] 線上玩家暫離狀態寫入失敗', error);
+            console.error('[net] 線上玩家暫離狀態寫入失敗', {
+              code: String(error && error.code || 'AWAY_WRITE_FAILED')
+            });
             GD.bus.emit('netwarn', '手動暫離狀態同步失敗，伺服器仍保留原座位狀態。診斷碼：AWAY_WRITE_FAILED');
             return false;
           });
@@ -2592,7 +2653,6 @@
       if (!freshReservationRequired) return;
       console.info('[net][fresh-room]', stage, {
         roomId: String(active.roomId || ''),
-        playerId: String(Net.myId || ''),
         ...details
       });
     };
@@ -2852,7 +2912,18 @@
             draft.rev = (base.rev || 0) + 1;
             draft.updatedAt = Date.now();
             const clean = clone(draft);
-            tx.set(ref, packRoom(clean));
+            const packed = packRoom(clean);
+            if (snap && snap.exists) {
+              // Worker owns lastActivityAt and refreshes it independently in
+              // /v1/room/presence. A full-document client set can replay the
+              // transaction's older timestamp after that server write and be
+              // rejected by roomServerFieldsUnchanged() (Rules line 703).
+              // Preserve the live server value by excluding it from updates.
+              delete packed.lastActivityAt;
+              tx.update(ref, packed);
+            } else {
+              tx.set(ref, packed);
+            }
             return { aborted: false, clean };
           // Keep SDK-level retries bounded. A 429/resource-exhausted response is not
           // a useful conflict retry; ten internal attempts can amplify quota pressure.

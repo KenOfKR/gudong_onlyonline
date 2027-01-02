@@ -36,7 +36,7 @@ assert(register.includes("seatRef.get({ source: 'server' })") &&
   register.includes("uidRef.get({ source: 'server' })"),
   'Seat and UID verification must bypass stale local cache');
 
-const afterJoinStart = source.indexOf('    async afterJoin(room) {');
+const afterJoinStart = source.indexOf('    async afterJoin(room, options = {}) {');
 const afterJoinEnd = source.indexOf('    registerOwnSeat,', afterJoinStart);
 const afterJoin = source.slice(afterJoinStart, afterJoinEnd);
 assert(afterJoin.includes('await refreshOwnSeatAuthorization(room, 6, true)'),

@@ -100,7 +100,9 @@ function pathSegment(value) {
 
 function docsBase(env) {
   const project = env.FIREBASE_PROJECT_ID || PROJECT_ID;
-  return 'https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents';
+  const emulator = String(env.FIRESTORE_EMULATOR_HOST || '').trim();
+  const base = emulator ? 'http://' + emulator.replace(/^https?:\/\//, '') : 'https://firestore.googleapis.com';
+  return base + '/v1/projects/' + project + '/databases/(default)/documents';
 }
 
 function documentResourceName(env, path) {
@@ -118,6 +120,9 @@ function firestoreErrorMessage(payload, fallback) {
 }
 
 async function getAdminToken(env) {
+  // Firebase Emulator accepts the documented owner token for trusted Admin REST
+  // calls. This branch is reachable only when an explicit emulator host is set.
+  if (String(env.FIRESTORE_EMULATOR_HOST || '').trim()) return 'owner';
   const raw = env.FIREBASE_SERVICE_ACCOUNT;
   if (!raw) throw new HttpError(503, 'Worker 尚未設定 FIREBASE_SERVICE_ACCOUNT Secret。');
   let account;
@@ -167,8 +172,12 @@ async function verifyFirebaseToken(request, env) {
   const match = String(request.headers.get('authorization') || '').match(/^Bearer\s+(.+)$/i);
   if (!match) throw new HttpError(401, '缺少 Firebase ID Token。');
   if (!env.FIREBASE_API_KEY) throw new HttpError(503, 'Worker 尚未設定 FIREBASE_API_KEY。');
+  const authEmulator = String(env.FIREBASE_AUTH_EMULATOR_HOST || '').trim();
+  const authBase = authEmulator
+    ? 'http://' + authEmulator.replace(/^https?:\/\//, '') + '/identitytoolkit.googleapis.com/v1'
+    : 'https://identitytoolkit.googleapis.com/v1';
   const response = await fetch(
-    'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(env.FIREBASE_API_KEY),
+    authBase + '/accounts:lookup?key=' + encodeURIComponent(env.FIREBASE_API_KEY),
     {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -682,7 +691,11 @@ async function reserveExistingWaitingSeat(env, token, code, generation, uid, pla
 
 async function requireProjectConfig(env) {
   if (!env.FIREBASE_API_KEY) throw new HttpError(503, 'Worker 尚未設定 FIREBASE_API_KEY。');
-  if (!env.FIREBASE_SERVICE_ACCOUNT) throw new HttpError(503, 'Worker 尚未設定 FIREBASE_SERVICE_ACCOUNT Secret。');
+  // The emulator Admin REST path uses its documented owner token and never
+  // exchanges a service-account JWT. Keep the secret mandatory in production.
+  if (!String(env.FIRESTORE_EMULATOR_HOST || '').trim() && !env.FIREBASE_SERVICE_ACCOUNT) {
+    throw new HttpError(503, 'Worker 尚未設定 FIREBASE_SERVICE_ACCOUNT Secret。');
+  }
 }
 
 async function ensureSeat(request, env, uid, body, tokenOverride) {
@@ -873,7 +886,39 @@ async function ensureSeat(request, env, uid, body, tokenOverride) {
   if (freshHostReservationPending && String(root.reservationUid) !== uid) {
     throw new HttpError(409, '這個房號正在由另一位玩家重新建立，請稍後再試。');
   }
-  const mapped = await firestoreGet(env, token, uidDocPath(code, uid, generation));
+  let mapped = await firestoreGet(env, token, uidDocPath(code, uid, generation));
+
+  // Recover a lost UID index only from the immutable Worker-owned Seat record.
+  // This handles a vanished tab/partial cleanup without treating a display name
+  // as identity. A different Firebase UID can never inherit this mapping.
+  if (!mapped) {
+    const seatDocs = await firestoreList(env, token, seatCollectionPath(code, generation), 1000);
+    const ownedSeats = seatDocs.filter(item => {
+      const data = item && item.data || {};
+      return String(data.authUid || '') === uid &&
+        String(data.roomId || '') === code &&
+        String(data.playerId || '') !== '' &&
+        Number(data.schema) === 2 &&
+        generationMatches(data, generation);
+    });
+    if (ownedSeats.length > 1) {
+      throw new HttpError(409, '此 Firebase 帳號對應多筆原座位紀錄，為保護座位身分，請聯絡房主處理。');
+    }
+    if (ownedSeats.length === 1) {
+      const recovered = ownedSeats[0].data;
+      const recoveredPlayerId = String(recovered.playerId || '');
+      const recoveredUid = Object.assign({}, recovered, {
+        roomId: code, playerId: recoveredPlayerId, authUid: uid,
+        active: recovered.active === true,
+        pendingUntil: Number(recovered.pendingUntil || 0),
+        schema: 2
+      });
+      await firestoreCommit(env, token, [
+        createWrite(env, uidDocPath(code, uid, generation), recoveredUid)
+      ]);
+      mapped = { data: recoveredUid, updateTime: null };
+    }
+  }
 
   if (mapped) {
     const playerId = String(mapped.data.playerId || '');
@@ -1125,7 +1170,8 @@ async function deactivateSeat(env, token, uid, code) {
     firestoreGet(env, token, roomDocPath(code)),
     firestoreGet(env, token, rootDocPath(code))
   ]);
-  if (!rootSnap) return { roomCode: code, deactivated: false };
+  if (!roomSnap || !rootSnap) throw new HttpError(404, '找不到需要同步撤銷的房間授權。');
+  const room = roomSnap.data || {};
   const root = rootSnap.data || {};
   const generation = rootGeneration(root);
   const uidSnap = await firestoreGet(env, token, uidDocPath(code, uid, generation));
@@ -1152,7 +1198,7 @@ async function deactivateSeat(env, token, uid, code) {
     (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []).filter(id => String(id) !== playerId));
   const activeBindings = Object.assign({}, root.activeBindings || {});
   delete activeBindings[playerId];
-  const currentRoom = (roomSnap || {}).data || {};
+  const currentRoom = room;
   const reclaimable = currentRoom.status !== 'waiting' && currentRoom.status !== 'gameover' &&
     hasReclaimableBot(currentRoom, playerId);
   if (seatSnap.data.active !== true && uidSnap.data.active !== true &&
@@ -1160,13 +1206,15 @@ async function deactivateSeat(env, token, uid, code) {
       !activePlayerIds.includes(playerId) && !activeBindings[playerId]) {
     return { roomCode: code, playerId: playerId, deactivated: false, alreadyInactive: true };
   }
+  const touchedAt = Date.now();
   await firestoreCommit(env, token, [
+    patchWrite(env, roomDocPath(code), { updatedAt: touchedAt, lastActivityAt: touchedAt }, roomSnap.updateTime),
     patchWrite(env, rootDocPath(code), {
       activeSeats: Math.max(0, Number(root.activeSeats || 0) - (wasActive ? 1 : 0)),
       pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
       activePlayerIds: activePlayerIds,
       activeBindings: activeBindings,
-          activeUids: activeUidList(activeBindings)
+      activeUids: activeUidList(activeBindings)
     }, rootSnap.updateTime),
     patchWrite(env, seatDocPath(code, playerId, generation), Object.assign({}, seatSnap.data, {
       active: false, pendingUntil: 0, reclaimable: reclaimable,
@@ -1231,13 +1279,15 @@ const seatSnap = await firestoreGet(env, token, seatDocPath(code, targetPlayerId
     (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []).filter(id => String(id) !== targetPlayerId));
   const activeBindings = Object.assign({}, root.activeBindings || {});
   delete activeBindings[targetPlayerId];
+  const touchedAt = Date.now();
   await firestoreCommit(env, token, [
+    patchWrite(env, roomDocPath(code), { updatedAt: touchedAt, lastActivityAt: touchedAt }, roomSnap.updateTime),
     patchWrite(env, rootDocPath(code), {
       activeSeats: Math.max(0, Number(root.activeSeats || 0) - (wasActive ? 1 : 0)),
       pendingSeats: Math.max(0, Number(root.pendingSeats || 0) - (wasPending ? 1 : 0)),
       activePlayerIds: activePlayerIds,
       activeBindings: activeBindings,
-          activeUids: activeUidList(activeBindings)
+      activeUids: activeUidList(activeBindings)
     }, rootSnap.updateTime),
     patchWrite(env, seatDocPath(code, targetPlayerId, generation), Object.assign({}, seatSnap.data, {
       active: false, pendingUntil: 0, reclaimable: reclaimable,
@@ -2173,6 +2223,12 @@ function redactRosterDiagnosticValue(value, field) {
   return value;
 }
 
+function sameRosterMembers(expected, actual) {
+  if (!Array.isArray(expected) || !Array.isArray(actual) || expected.length !== actual.length) return false;
+  const canonical = values => values.map(value => stableRosterStringify(value)).sort();
+  return stableRosterStringify(canonical(expected)) === stableRosterStringify(canonical(actual));
+}
+
 function compareStartRosterProjection(publicData, expectedData) {
   const actual = normalizeStartRosterProjection(publicData);
   const expected = normalizeStartRosterProjection(expectedData);
@@ -2181,13 +2237,28 @@ function compareStartRosterProjection(publicData, expectedData) {
     expected: redactRosterDiagnosticValue(item.expected, item.field),
     actual: redactRosterDiagnosticValue(item.actual, item.field)
   }));
-  return { matches: differences.length === 0, differences, expected, actual };
+  const matches = differences.length === 0;
+  // Self-heal is deliberately limited to a pure permutation of all three
+  // public projections. Each array must contain exactly the same rows as the
+  // trusted internal-seat projection, including id/uid/name/seatIndex and all
+  // public row metadata. Missing, extra, duplicated, or changed identities
+  // are never repaired from one representation over another.
+  const sameMembers = ['playerIds', 'playerAuth', 'lobbyPlayers'].every(key =>
+    sameRosterMembers(expected[key], actual[key]));
+  const orderOnly = !matches && sameMembers;
+  return { matches, orderOnly, differences, expected, actual };
 }
 
 function startEligibility(room, root, uid) {
   if (!room || !root || Number(root.schema) !== 2 ||
       String(room.roomId || '') !== String(root.roomId || '')) {
     throw new HttpError(409, '開局資格不足：找不到有效且房號一致的新版房間授權資料。', false, 'START_AUTHORITY_MISSING');
+  }
+  if (Object.prototype.hasOwnProperty.call(root, 'gameId') &&
+      String(root.gameId || '') !== String(room.gameId || '')) {
+    throw new HttpError(409,
+      '開局資格不足：Room 與可信授權 Root 的 gameId 不一致，拒絕跨局使用座位授權。',
+      false, 'START_GAME_MISMATCH');
   }
   if (room.forcedClosed === true || root.forcedClosed === true) throw forceClosedError();
   if (String(room.status || '') !== 'waiting' || room.closed === true) {
@@ -2258,15 +2329,26 @@ async function authorizeRoomStartAttempt(env, token, uid, code) {
   const expected = result.roster;
   const rosterComparison = compareStartRosterProjection(publicData, expected);
   if (!rosterComparison.matches) {
-    console.error('[room-auth] public roster projection mismatch', {
-      roomId: String(code),
-      differences: rosterComparison.differences
+    if (!rosterComparison.orderOnly) {
+      const fieldPaths = rosterComparison.differences.map(item => String(item && item.field || '(unknown)'));
+      console.error('[room-auth] public roster mismatch', { code: 'START_ROSTER_IDENTITY_MISMATCH', fieldPaths });
+      throw new HttpError(409, '不能開局：公開名單身分不一致，拒絕自動修復。欄位：' + fieldPaths.join(', '),
+        false, 'START_ROSTER_IDENTITY_MISMATCH');
+    }
+    // Only a pure permutation of identical public rows is repairable. The
+    // updateTime precondition makes this ordering-only projection repair race-safe.
+    console.warn('[room-auth] public roster order repaired', {
+      code: 'START_ROSTER_ORDER_REPAIRED',
+      fieldPaths: rosterComparison.differences.map(item => String(item && item.field || '(unknown)'))
     });
-    throw new HttpError(409,
-      '不能開局：公開大廳名單與房間內部八人座位資料不同步（' +
-      rosterComparison.differences.map(item => item.field).slice(0, 8).join(', ') +
-      '）；請檢查房間名單同步狀態。',
-      false, 'START_PUBLIC_ROSTER_MISMATCH');
+    await firestoreCommit(env, token, [patchWrite(env, roomDocPath(code), {
+      playerIds: expected.playerIds,
+      playerAuth: expected.playerAuth,
+      lobbyPlayers: expected.lobbyPlayers,
+      rev: Math.max(0, Number(room.rev || 0)) + 1,
+      updatedAt: Date.now()
+    }, roomSnap.updateTime)]);
+    return { roomCode: String(code), repaired: true, repairKind: 'ordering-only', humanCount: 8 };
   }
   const activityAt = Date.now();
   const expiresAt = activityAt + 30_000;
@@ -2297,25 +2379,36 @@ async function authorizeRoomStartAttempt(env, token, uid, code) {
 
 async function authorizeRoomStart(env, token, uid, code) {
   // A start authorization is a two-document CAS (Room + trusted Root).
-  // If either document advances between the paired reads and commit, discard
-  // the entire stale attempt, re-read both documents, and re-run every host,
-  // generation, seat/UID and exact public-roster check exactly once.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  // One additional read/validate cycle is allowed after an idempotent public
+  // roster repair. CAS conflicts still force a fresh paired Room + Root read;
+  // neither a stale roster nor a stale host permit is ever reused.
+  let repairUsed = false;
+  let casRetries = 0;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
-      return await authorizeRoomStartAttempt(env, token, uid, code);
+      const result = await authorizeRoomStartAttempt(env, token, uid, code);
+      if (result && result.repaired === true) {
+        if (repairUsed) {
+          throw new HttpError(409, '公開座位名單修復後仍不一致，已停止開局。', false, 'START_PUBLIC_ROSTER_REPAIR_FAILED');
+        }
+        repairUsed = true;
+        continue;
+      }
+      return result;
     } catch (error) {
       const casConflict = error instanceof HttpError && error.retryable === true &&
         (Number(error.status) === 409 || Number(error.status) === 412) &&
         /stored version|base version|updateTime|precondition|ABORTED|FAILED_PRECONDITION/i.test(
           String(error.message || '')
         );
-      if (!casConflict || attempt === 1) throw error;
-      console.warn('[room-auth] start authorization CAS conflict; re-reading Room + trusted Root and re-running full authorization', {
-        roomId: String(code), attempt: attempt + 1, error: String(error.message || error)
+      if (!casConflict || casRetries >= 2) throw error;
+      casRetries += 1;
+      console.warn('[room-auth] start authorization CAS conflict', {
+        code: 'START_AUTH_CAS_CONFLICT', retry: casRetries
       });
     }
   }
-  throw new HttpError(409, '開局授權版本連續衝突，請確認最新座位名單後再試。', false, 'START_AUTH_CAS_RETRY_EXHAUSTED');
+  throw new HttpError(409, '開局名單修復／授權版本連續衝突，請確認最新座位名單後再試。', false, 'START_AUTH_CAS_RETRY_EXHAUSTED');
 }
 async function recordRoomPresence(env, token, uid, code) {
   const [roomSnap, rootSnap] = await Promise.all([
@@ -2863,6 +2956,10 @@ export const __test = Object.freeze({
   decodeRoomDocument,
   encodeRoomDocument,
   releaseSeat,
+  deactivateSeat,
+  deactivateSeatWithRetry,
+  deactivatePlayer,
+  deactivatePlayerWithRetry,
   transferAuthority,
   requestSeatTakeover,
   stableApplicantPlayerId,
