@@ -3,9 +3,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 const css=read('css/style.css'),html=read('index.html'),config=read('js/config.js'),sw=read('sw.js');
 assert.equal(read('VERSION.txt').trim(),'10.12.7');
-assert.match(config,/VERSION:\s*'10\.12\.6'/);
-assert.match(html,/css\/style\.css\?v=10\.12\.6/);
-assert.match(sw,/gudong-v10\.12\.6-shell/);
+assert.match(config,/VERSION:\s*'10\.12\.7'/);
+assert.match(html,/css\/style\.css\?v=10\.12\.7/);
+assert.match(sw,/gudong-v10\.12\.7-shell/);
 const humanBase=css.slice(0,css.indexOf('/* v10.12.1 MUSE rebuild'));
 assert.match(humanBase,/\.cols \{[^}]*grid-template-columns:\s*3fr\s+5fr\s+4fr/s);
 assert.match(humanBase,/#home \{ grid-template-columns:minmax\(0,5fr\) minmax\(0,7fr\); \}/);
