@@ -339,6 +339,54 @@ async function main() {
       rosterMatches: true
     }));
 
+    // Repeat the cycle at a different physical seat to catch stale seat caches
+    // and order assumptions that only work for one vacancy position.
+    const secondKickedIdentity = identities[2];
+    assert.equal(await GD.Net.act(draft => {
+      const target = draft.players.find(player => String(player.id) === String(secondKickedIdentity.playerId));
+      if (!target) return false;
+      target.name = '黃仁勳333-2';
+      return GD.Engine.kickPlayer(draft, host.playerId, secondKickedIdentity.playerId);
+    }), true, 'a second host kick at a different physical seat must commit');
+    assert.equal(GD.Net.room().players.length, 7);
+    const secondRefillPlayerId = 'p_ci-human-refill-2';
+    const secondRefillEmail = secondRefillPlayerId + '@gudong-ci.invalid';
+    GD.Net.setMyId(secondRefillPlayerId);
+    const secondRefillCredential = await auth.createUserWithEmailAndPassword(secondRefillEmail, password);
+    const secondRefillUid = String(secondRefillCredential.user.uid);
+    await secondRefillCredential.user.getIdToken(true);
+    const secondRefilledRoom = await GD.Net.join({
+      code: roomCode, name: '秋本二', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    assert.equal(secondRefilledRoom.players.length, 8,
+      'a repeated kick + refill must restore 8/8 without moving the other seats');
+    const secondRefilledPlayer = secondRefilledRoom.players.find(player =>
+      String(player.id) === secondRefillPlayerId);
+    assert.ok(secondRefilledPlayer && String(secondRefilledPlayer.authUid) === secondRefillUid);
+    assert.equal(Number(secondRefilledPlayer.seatIndex), 2,
+      'the second replacement must occupy the different released seat 2');
+    identities[2] = { playerId: secondRefillPlayerId, uid: secondRefillUid, email: secondRefillEmail };
+    await signInSeat(auth, host, password, true);
+    await GD.Net.join({
+      code: roomCode, name: '真人測試1', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    const repeatedKickRefillSnapshot = await GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId).get();
+    const repeatedKickRefillData = repeatedKickRefillSnapshot.data();
+    const repeatedCanonical = GD.Net.room().players.slice()
+      .sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
+    assert.deepEqual(repeatedKickRefillData.lobbyPlayers.map(player => ({
+      id: player.id, name: player.name, seatIndex: Number(player.seatIndex)
+    })), repeatedCanonical.map(player => ({
+      id: player.id, name: player.name, seatIndex: Number(player.seatIndex)
+    })), 'repeated kick + refill must keep every public row aligned to the authoritative physical seat');
+    console.log('[full-game] repeated kick + refill seats 5 and 2: PASS', JSON.stringify({
+      replacements: [refillPlayerId, secondRefillPlayerId],
+      seatIndexes: [refilledPlayer.seatIndex, secondRefilledPlayer.seatIndex],
+      publicSeats: repeatedKickRefillData.lobbyPlayers.map(player => player.seatIndex)
+    }));
+
     const roomRef = GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId);
     // Inject stale public rows while leaving the sealed internal seat state intact.
     const internalBySeat = GD.Net.room().players.slice().sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
