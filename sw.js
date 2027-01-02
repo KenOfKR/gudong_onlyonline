@@ -51,9 +51,25 @@ const APP_FILES = [
 const RUNTIME_HOSTS = new Set(['esm.sh', 'cdn.jsdelivr.net']);
 
 self.addEventListener('message', event => {
-  if (event.data && event.data.type === 'GUDONG_ACTIVATE_UPDATE') {
-    event.waitUntil(self.skipWaiting());
-  }
+  if (!event.data || event.data.type !== 'GUDONG_ACTIVATE_UPDATE') return;
+  event.waitUntil((async () => {
+    const source = event.source;
+    if (!source || !source.id) return;
+    // skipWaiting changes the controller of every open tab in this scope.
+    // Older clients still reload unconditionally on controllerchange, so only
+    // activate when this is the sole open app tab. Other tabs may be mid-game.
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const otherClients = windows.filter(client => client.id !== source.id);
+    if (otherClients.length) {
+      source.postMessage({
+        type: 'GUDONG_UPDATE_DEFERRED',
+        reason: 'other-app-tabs-open',
+        openClientCount: windows.length
+      });
+      return;
+    }
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('install', event => {
