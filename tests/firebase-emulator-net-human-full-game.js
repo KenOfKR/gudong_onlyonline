@@ -692,6 +692,17 @@ async function main() {
       'the returning player must recover the exact original physical seat');
     assert.equal(String(reboundSeat.authUid), returningIdentity.uid);
     assert.equal(String(GD.Net.me().id), returningIdentity.playerId);
+    const reboundSnapshot = await GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId).get();
+    const reboundData = reboundSnapshot.data() || {};
+    const reboundCanonical = GD.Net.room().players.slice()
+      .sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex));
+    assert.deepEqual(reboundData.lobbyPlayers.map(player => ({
+      id: player.id, name: player.name, seatIndex: Number(player.seatIndex)
+    })), reboundCanonical.map(player => ({
+      id: player.id, name: player.name, seatIndex: Number(player.seatIndex)
+    })), 'same-identity ghost-seat rebind must republish lobbyPlayers in exact internal physical-seat order');
+    assert.deepEqual(reboundData.playerIds, reboundCanonical.map(player => player.id),
+      'same-identity ghost-seat rebind must keep playerIds aligned with the internal roster');
     console.log('[full-game] 7/8 full-close/reopen rebind PASS', JSON.stringify({
       newTabPlayerId: 'p_ci_reopened_tab_new_id',
       reboundPlayerId: reboundSeat.id,
