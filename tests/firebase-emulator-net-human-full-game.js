@@ -647,6 +647,24 @@ async function main() {
       html() {}
     };
     require('../js/room-security.js');
+    const originalDemoteToSpectator = GD.Net.demoteToSpectator;
+    GD.Net.demoteToSpectator = function (reason) {
+      console.error('[full-game][diagnostic] demoteToSpectator invoked', JSON.stringify({
+        reason: String(reason || ''), uid: auth.currentUser && auth.currentUser.uid,
+        playerId: String(GD.Net.myId || ''), stack: new Error().stack
+      }));
+      return originalDemoteToSpectator.call(this, reason);
+    };
+    const originalSetMyId = GD.Net.setMyId;
+    GD.Net.setMyId = function (nextId) {
+      if (/^obs_/.test(String(nextId || ''))) {
+        console.error('[full-game][diagnostic] observer ID assigned', JSON.stringify({
+          nextId: String(nextId), uid: auth.currentUser && auth.currentUser.uid,
+          previousPlayerId: String(GD.Net.myId || ''), stack: new Error().stack
+        }));
+      }
+      return originalSetMyId.call(this, nextId);
+    };
     // The preceding Rules/round regressions intentionally spend several
     // minutes on one fixture. Refresh only the Worker-owned presence markers
     // before exercising the real activation path so this test measures session
