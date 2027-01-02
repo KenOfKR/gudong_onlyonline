@@ -31,6 +31,8 @@ assert.match(security, /await refreshOwnSeatAuthorization\(room, 6, true\);\s*aw
   'afterJoin must verify Root before Seat/UID reads and again after Worker registration completes');
 assert.match(security, /const latestRoot = authority \|\| \{\};[\s\S]*if \(!authority \|\| !ownPlayer \|\| !rootGameMatchesRoom \|\|/,
   'the final afterJoin gate must use the server-refreshed Root object, not a potentially stale listener cache');
+assert.match(security, /watchAuthority\(room\);[\s\S]*authorityCache\.set\(docId\(room\.roomId\), authority\);[\s\S]*watchOwnBinding\(room\);/,
+  'afterJoin must restore the server-verified Root after attaching its listener');
 assert.doesNotMatch(security, /UID-matched human seat remains in room; observer fallback blocked/,
   'session fencing diagnostics must not leak the old identity-bearing message');
 assert.match(rules, /allow create, update, delete: if false/);
