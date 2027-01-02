@@ -23,6 +23,9 @@ assert.match(security, /demoteCurrentSessionToSpectator[\s\S]*spectatorOnly: tru
 // Preserve the v10.11.78 anti-false-downgrade rule: public roster is a retry
 // hint only and never independently grants trusted seat authority.
 assert.match(security, /function hasOwnPublicHumanSeat\(roomData, uid\)/);
-assert.match(security, /UID-matched human seat remains in room; observer fallback blocked/);
+assert.match(security, /console\.error\('\[room-security\] observer fallback blocked', \{[\s\S]*code: String\(retryError && retryError\.code \|\| 'SEAT_RESTORE_DENIED'\)/,
+  'the still-present human seat guard must fail closed and emit only a denial code');
+assert.doesNotMatch(security, /UID-matched human seat remains in room; observer fallback blocked/,
+  'session fencing diagnostics must not leak the old identity-bearing message');
 assert.match(rules, /allow create, update, delete: if false/);
 console.log('PASS v10.11.79 Worker session lease, superseded-tab demotion and v10.11.78 guard regression.');
