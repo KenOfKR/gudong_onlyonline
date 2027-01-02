@@ -52,6 +52,7 @@
   const MID_GAME_JOIN_REJECTION = '賽局已開始，新帳號不能中途加入。';
   const OWN_SEAT_REJOIN_REJECTION = '原座位目前無法恢復，改以唯讀觀戰身分重新加入。';
   const OBSERVER_SESSION_KEY = 'gudong_v10_observer_id';
+  const WORKER_REQUEST_TIMEOUT_MS = 15000;
   const PAGE_SESSION_ID = (() => { try { return 'sess_' + (root.crypto && root.crypto.randomUUID ? root.crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`); } catch (_) { return `sess_${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } })();
   const PAGE_OBSERVER_NONCE = (() => { try { return root.crypto && root.crypto.randomUUID ? root.crypto.randomUUID().replace(/-/g, '') : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } catch (_) { return `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`; } })();
   let pageObserverId = '';
@@ -160,11 +161,26 @@
     if (!base) throw new Error('尚未設定房間授權 Worker URL。請先部署 gudong-room-auth，再設定 CONFIG.ROOM_AUTH_URL。');
     const user = await waitForFirebaseUser();
     const idToken = await user.getIdToken();
-    const response = await fetch(base + path, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + idToken },
-      body: JSON.stringify(Object.assign({}, payload || {}, { sessionId: PAGE_SESSION_ID }))
-    });
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    let timeoutId = null;
+    let response;
+    if (controller) timeoutId = root.setTimeout(() => controller.abort(), WORKER_REQUEST_TIMEOUT_MS);
+    try {
+      response = await fetch(base + path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + idToken },
+        body: JSON.stringify(Object.assign({}, payload || {}, { sessionId: PAGE_SESSION_ID })),
+        ...(controller ? { signal: controller.signal } : {})
+      });
+    } catch (networkError) {
+      const detail = String(networkError && networkError.message || networkError || '未知連線錯誤');
+      if (networkError && networkError.name === 'AbortError') {
+        throw new Error(`房間授權服務連線逾時（${path}，${Math.round(WORKER_REQUEST_TIMEOUT_MS / 1000)} 秒）。原始錯誤：${detail}。請確認網路後點擊「回到牌桌」重試。`);
+      }
+      throw new Error(`房間授權服務連線失敗（${path}）。原始錯誤：${detail}。請確認網路後點擊「回到牌桌」重試。`);
+    } finally {
+      if (timeoutId !== null) root.clearTimeout(timeoutId);
+    }
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result || result.ok !== true) {
       if (String(result && result.code || '') === 'SESSION_SUPERSEDED' &&
