@@ -53,6 +53,8 @@ assert.match(authorityWatch, /moduleDisposed \|\| watcherEpoch !== moduleEpoch[\
 assert.match(security, /stop\(\) \{[\s\S]*moduleDisposed = true;[\s\S]*moduleEpoch \+= 1/);
 assert.match(security, /async afterJoin\([^)]*\)[\s\S]*moduleDisposed = false/,
   'a fresh successful join may reactivate the module while its old callbacks stay fenced');
+assert.match(security, /roomPresenceEpoch \+= 1[\s\S]*async function sendRoomPresence\(room, expectedEpoch = roomPresenceEpoch\)[\s\S]*expectedEpoch !== roomPresenceEpoch[\s\S]*presenceEpoch !== roomPresenceEpoch/,
+  'queued presence timer callbacks must be fenced before an Auth UID switch');
 assert.match(authorityWatch, /previousLease\.uid \|\| ''\) === watcherUid/);
 
 
