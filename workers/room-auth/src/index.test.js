@@ -16,7 +16,7 @@ test('start authorization re-reads Room and Root after one CAS conflict and re-r
   // is now the trusted successor before the new host presses Start.
   let room = {
     roomId: '1357', gameId: 'game_cas_1357', status: 'waiting', closed: false,
-    hostId: players[0].id, players, rev: 8, lastActivityAt: Date.now()
+    hostId: players[0].id, players, rev: 8, lastActivityAt: Date.now() + 60_000
   };
   let root = {
     schema: 2, roomId: '1357', gameId: room.gameId,
@@ -25,7 +25,7 @@ test('start authorization re-reads Room and Root after one CAS conflict and re-r
     activeSeats: 8, pendingSeats: 0,
     activePlayerIds: players.map(player => player.id),
     activeBindings: Object.fromEntries(players.map(player => [player.id, player.authUid])),
-    lastActivityAt: Date.now()
+    lastActivityAt: Date.now() + 60_000
   };
   let roomReads = 0, rootReads = 0, commits = 0;
   const originalFetch = globalThis.fetch;
@@ -89,12 +89,12 @@ test('start authorization CAS retry rejects a changed host and never reuses the 
     authUid: 'uid_casdeny_' + index, seatStatus: 'active', seatIndex: index
   }));
   let room = { roomId: '1358', gameId: 'game_cas_1358', status: 'waiting',
-    hostId: players[2].id, players, lastActivityAt: Date.now() };
+    hostId: players[2].id, players, lastActivityAt: Date.now() + 60_000 };
   let root = { schema: 2, roomId: '1358', gameId: room.gameId,
     generation: 'generation_cas_1358_current',
     hostUid: players[2].authUid, hostPlayerId: players[2].id,
     activeSeats: 8, pendingSeats: 0, activePlayerIds: players.map(p => p.id),
-    activeBindings: Object.fromEntries(players.map(p => [p.id, p.authUid])), lastActivityAt: Date.now() };
+    activeBindings: Object.fromEntries(players.map(p => [p.id, p.authUid])), lastActivityAt: Date.now() + 60_000 };
   let commits = 0, reads = 0;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, options = {}) => {
