@@ -192,6 +192,22 @@ async function main() {
         { appVersion: '10.12.4' }, { merge: true });
     });
 
+    // A genuinely new Firebase UID has no existing seat binding and must not
+    // inherit the legacy-room exception. This verifies that version recovery
+    // is not a general compatibility bypass for newcomers or spectators.
+    const unboundEmail = 'p_ci-update-unbound@gudong-ci.invalid';
+    await auth.createUserWithEmailAndPassword(unboundEmail, password);
+    await auth.currentUser.getIdToken(true);
+    GD.Net.setMyId('p_ci-update-unbound');
+    await assert.rejects(
+      GD.Net.join({
+        code: roomCode, name: '未綁定更新測試', asMode: 'online',
+        fillBots: false, requireExistingRoom: true
+      }),
+      error => /版本不一致/.test(String(error && error.message || error)),
+      'a new UID without an existing active human seat must still be rejected by the strict room-version gate'
+    );
+
     // Restore the original host account and re-enter through Net so the actual
     // online client state and Firestore snapshot are aligned before starting.
     const host = identities[0];
