@@ -747,6 +747,75 @@ async function releaseFixture(fixture) {
   return __test.releaseSeat(env, token, 'uid-host', CODE, 'p_old', GAME);
 }
 
+test('300 randomized kick/refill interleavings never leave Room 8 with Root 7', async () => {
+  for (let iteration = 0; iteration < 300; iteration += 1) {
+    const players = Array.from({ length: 8 }, (_, index) => ({
+      id: 'p_stress_' + iteration + '_' + index,
+      name: '壓測座位' + index,
+      authUid: 'uid_stress_' + iteration + '_' + index,
+      isBot: false, seatStatus: 'active', seatIndex: index
+    }));
+    const kicked = players[7];
+    const room = {
+      roomId: CODE, gameId: GAME, status: 'playing', hostId: players[0].id,
+      players: players.slice(0, 7), playerIds: players.slice(0, 7).map(player => player.id),
+      playerAuth: players.slice(0, 7).map(player => ({ id: player.id, uid: player.authUid })),
+      rev: 80 + iteration, updatedAt: Date.now(), lastActivityAt: Date.now()
+    };
+    const root = {
+      schema: 2, roomId: CODE, generation: GENERATION, gameId: GAME,
+      hostPlayerId: players[0].id, hostUid: players[0].authUid,
+      activeSeats: 8, pendingSeats: 0,
+      activePlayerIds: players.map(player => player.id),
+      activeBindings: Object.fromEntries(players.map(player => [player.id, player.authUid]))
+    };
+    const docs = new Map([
+      [roomPath, { data: __test.encodeRoomDocument(room), updateTime: 'room-' + iteration }],
+      [rootPath, { data: root, updateTime: 'root-' + iteration }]
+    ]);
+    for (const player of players) {
+      const seat = { roomId: CODE, playerId: player.id, authUid: player.authUid,
+        active: true, pendingUntil: 0, schema: 2, generation: GENERATION };
+      docs.set(seatPath(player.id), { data: seat, updateTime: 'seat-' + player.id });
+      docs.set(uidPath(player.authUid), { data: seat, updateTime: 'uid-' + player.id });
+    }
+    const replacement = {
+      id: 'p_refill_' + iteration, name: '補位真人',
+      authUid: 'uid_refill_' + iteration, isBot: false, seatStatus: 'active', seatIndex: 7
+    };
+    installFirestoreMock(docs, async () => {
+      await new Promise(resolve => setTimeout(resolve, Math.floor(Math.random() * 4)));
+      const latest = __test.decodeRoomDocument(docs.get(roomPath).data);
+      latest.players.push(replacement);
+      latest.playerIds.push(replacement.id);
+      latest.playerAuth.push({ id: replacement.id, uid: replacement.authUid });
+      docs.set(roomPath, { data: __test.encodeRoomDocument(latest), updateTime: 'room-interleaved-' + iteration });
+      const latestRoot = docs.get(rootPath).data;
+      latestRoot.activeSeats = 9;
+      latestRoot.activePlayerIds.push(replacement.id);
+      latestRoot.activeBindings[replacement.id] = replacement.authUid;
+      docs.set(rootPath, { data: latestRoot, updateTime: 'root-interleaved-' + iteration });
+      const newSeat = { roomId: CODE, playerId: replacement.id, authUid: replacement.authUid,
+        active: true, pendingUntil: 0, schema: 2, generation: GENERATION };
+      docs.set(seatPath(replacement.id), { data: newSeat, updateTime: 'seat-refill-' + iteration });
+      docs.set(uidPath(replacement.authUid), { data: newSeat, updateTime: 'uid-refill-' + iteration });
+    });
+    const result = await __test.deactivatePlayerWithRetry(
+      env, token, players[0].authUid, CODE, kicked.id, false
+    );
+    assert.equal(result.deactivated, true, 'iteration ' + iteration + ' must complete deactivation after CAS re-read');
+    const finalRoom = __test.decodeRoomDocument(docs.get(roomPath).data);
+    const finalRoot = docs.get(rootPath).data;
+    const roomHumans = finalRoom.players.filter(player => player && player.isBot !== true &&
+      String(player.seatStatus || 'active') === 'active');
+    assert.equal(roomHumans.length, 8, 'iteration ' + iteration + ' must retain eight active humans in Room');
+    assert.equal(finalRoot.activeSeats, 8, 'iteration ' + iteration + ' must retain eight active seats in Root');
+    assert.equal(finalRoot.activePlayerIds.length, 8, 'iteration ' + iteration + ' must retain eight Root player IDs');
+    assert.ok(roomHumans.every(player => String(finalRoot.activeBindings[player.id] || '') === player.authUid),
+      'iteration ' + iteration + ' must keep every Room human bound to the same Root UID');
+  }
+});
+
 test('deactivatePlayer atomically CAS-locks Room with Root, Seat and UID on normal kick', async () => {
   const fixture = makeFixture();
   fixture.room.players = fixture.room.players.filter(player => player.id !== 'p_old');
