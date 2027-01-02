@@ -13,7 +13,8 @@
   let lastVersionCheckAt = 0;
 
   function currentRoom() {
-    try { return GD.Net && typeof GD.Net.room === 'function' ? GD.Net.room() : null; }
+    try { return GD.Net && typeof GD.Net.room === 'function'
+        ? (GD.Net.room() || (typeof GD.Net.bgRoom === 'function' ? GD.Net.bgRoom() : null)) : null; }
     catch (_) { return null; }
   }
 
