@@ -165,6 +165,23 @@ function createUpdaterHarness({ version = '10.12.5', latest = '10.12.6', room = 
   assert.equal(restored.calls.board, 1, 'the original seat must be restored to the board');
   assert.equal(seatStorage.has('gudong:update-seat-rejoin:v1'), false, 'the seat restore marker must be consumed once');
 
+  // If sessionStorage is unavailable, do not reload a seated waiting-room
+  // client without first preserving the exact player ID.
+  const blockedStorage = {
+    has: () => false, get: () => null,
+    set() { throw new Error('storage blocked'); },
+    delete() {}
+  };
+  const blocked = createUpdaterHarness({
+    room: { roomId: '6842', status: 'waiting', mode: 'online' },
+    me: { id: 'p_storage_blocked', name: '保存失敗玩家' },
+    storage: blockedStorage
+  });
+  await blocked.events['window:load']();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(blocked.calls.reloads.length, 0, 'a waiting seat must never be reloaded if its identity cannot be saved');
+  assert.match(blocked.calls.banner, /暫緩更新/);
+
   // A one-shot auto-reload guard must leave a working manual update button.
   const retryStorage = new Map([['gudong:update-refresh-target:v1', '10.12.6']]);
   const retry = createUpdaterHarness({ storage: retryStorage });
