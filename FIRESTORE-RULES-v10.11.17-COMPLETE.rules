@@ -823,17 +823,30 @@ service cloud.firestore {
         function isActiveRoundReceiptReader() {
           let authority = get(securityPath(roomId)).data;
           let room = get(roomPath(roomId)).data;
-          // This is a path-level gate usable for both get and list. Do not
-          // inspect resource.data here: collection-list authorization must be
-          // decidable from the trusted Root, Room and round subcollection path.
+          // Single-document reads may validate the receipt's own identity.
           return request.auth != null
+            && resource != null
+            && resource.data != null
             && authority.get('schema', 0) == 2
             && authority.get('roomId', '') == room.get('roomId', '')
             && authority.get('gameId', '') == room.get('gameId', '')
             && isRootActiveRoundPlayer(authority)
-            // The trusted seal remains readable after automatic R3 transition
-            // changes Room.status to person_voting; currentRoundIdx stays R3.
-            && roundKey == room.get('gameId', '') + '_r' + string(room.get('currentRoundIdx', 0) + 1);
+            && resource.data.roomId == room.get('roomId', '')
+            && resource.data.gameId == room.get('gameId', '')
+            && resource.data.roundNum is int
+            && roundKey == room.get('gameId', '') + '_r' + string(resource.data.roundNum);
+        }
+        function isActiveRoundReceiptListReader() {
+          let authority = get(securityPath(roomId)).data;
+          let room = get(roomPath(roomId)).data;
+          // Collection-list authorization must not inspect resource.data.
+          // Restrict it to an active UID in this exact trusted room/game; the
+          // seal helper below binds the path to one of the game's three rounds.
+          return request.auth != null
+            && authority.get('schema', 0) == 2
+            && authority.get('roomId', '') == room.get('roomId', '')
+            && authority.get('gameId', '') == room.get('gameId', '')
+            && isRootActiveRoundPlayer(authority);
         }
         function hasTrustedSeal() {
           let sealRef = roundSealPath(roomId, roundKey);
@@ -846,10 +859,15 @@ service cloud.firestore {
         function hasTrustedRoundSealForList() {
           let sealRef = roundSealPath(roomId, roundKey);
           let room = get(roomPath(roomId)).data;
+          let seal = exists(sealRef) ? get(sealRef).data : {};
           return exists(sealRef)
-            && get(sealRef).data.roomId == room.get('roomId', '')
-            && get(sealRef).data.gameId == room.get('gameId', '')
-            && get(sealRef).data.roundNum == room.get('currentRoundIdx', 0) + 1;
+            && seal.get('roomId', '') == room.get('roomId', '')
+            && seal.get('gameId', '') == room.get('gameId', '')
+            && (
+              (roundKey == room.get('gameId', '') + '_r1' && seal.get('roundNum', 0) == 1)
+              || (roundKey == room.get('gameId', '') + '_r2' && seal.get('roundNum', 0) == 2)
+              || (roundKey == room.get('gameId', '') + '_r3' && seal.get('roundNum', 0) == 3)
+            );
         }
         function validRoundSubmission() {
           let authority = exists(securityPath(roomId)) ? get(securityPath(roomId)).data : {};
@@ -879,7 +897,7 @@ service cloud.firestore {
         // Collection queries cannot rely on resource.data. The parent path
         // is pinned to this room/round and the trusted seal proves that all
         // immutable human receipts may now be revealed.
-        allow list: if isActiveRoundReceiptReader() && hasTrustedRoundSealForList();
+        allow list: if isActiveRoundReceiptListReader() && hasTrustedRoundSealForList();
         allow create: if validRoundSubmission()
           && request.resource.data.submittedAt is int
           && request.resource.data.ballot is map
