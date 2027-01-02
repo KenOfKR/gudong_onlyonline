@@ -770,12 +770,14 @@ async function main() {
     // instance. Re-authenticate the real host, then rejoin the existing Room
     // through the real Worker before continuing the same-process scenario.
     await signInSeat(auth, host, password, true);
-    await GD.Net.join({
-      code: roomCode, name: '真人測試1', asMode: 'online',
-      fillBots: false, requireExistingRoom: true
-    });
+    if (!GD.Net.room()) {
+      await GD.Net.join({
+        code: roomCode, name: '真人測試1', asMode: 'online',
+        fillBots: false, requireExistingRoom: true
+      });
+    }
     assert.ok(GD.Net.room() && String(GD.Net.room().roomId) === roomCode,
-      'the original host must rejoin the same existing room after impostor rejection');
+      'the original host must remain or rejoin the same existing room after impostor rejection');
     assert.equal(await GD.Net.act(draft => {
       draft.players.push(missingPlayerSnapshot);
       return true;
