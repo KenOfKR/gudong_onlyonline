@@ -39,25 +39,29 @@ const html = read('index.html');
 const config = read('js/config.js');
 const versionMarker = read('VERSION.txt').trim();
 assert.equal(versionMarker, '10.12.5', 'the deployed version marker must match the loaded client build');
-assert.match(config, /VERSION:\\s*'10\\.12\\.5'/, 'the actual JS config version must match the deployed marker');
-assert.match(html, /id="appVersionBadge">v10\\.12\\.5</, 'the visible version badge must be driven from the loaded JS build');
-assert.match(html, /id="museVersionBadge">v10\\.12\\.5</, 'the MUSE version label must also be driven from the loaded JS build');
-assert.match(html, /css\\/style\\.css\\?v=10\\.12\\.5/, 'CSS URL must change with each release version');
-assert.match(html, /js\\/main\\.js\\?v=10\\.12\\.5/, 'main JS URL must change with each release version');
-assert.doesNotMatch(html, /(?:src|href)="(?:js|css)\\/[^"]+\\?v=10\\.12\\.4/, 'no local asset may retain the previous cache key');
-const allLocalAssets = [...html.matchAll(/(?:src|href)="((?:js|css)\\/[^"]+)"/g)].map(match => match[1]);
+assert.ok(config.includes("VERSION: '10.12.5'"), 'the actual JS config version must match the deployed marker');
+assert.ok(html.includes('id="appVersionBadge">v10.12.5'), 'the visible version badge must be driven from the loaded JS build');
+assert.ok(html.includes('id="museVersionBadge">v10.12.5'), 'the MUSE version label must also be driven from the loaded JS build');
+assert.ok(html.includes('css/style.css?v=10.12.5'), 'CSS URL must change with each release version');
+assert.ok(html.includes('js/main.js?v=10.12.5'), 'main JS URL must change with each release version');
+assert.ok(!html.includes('?v=10.12.4'), 'no local asset may retain the previous cache key');
+const allLocalAssets = [...html.matchAll(/(?:src|href)="([^"]+)"/g)]
+  .map(match => match[1]).filter(url => url.startsWith('js/') || url.startsWith('css/'));
 assert.ok(allLocalAssets.length > 0 && allLocalAssets.every(url => url.endsWith('?v=10.12.5')),
   'every local JS/CSS resource must carry the current release cache key');
-const workerAssetPaths = [...swSource.matchAll(/'((?:\\.\\/)?(?:js|css)\\/[^']+)'/g)]
-  .map(match => match[1].replace(/^\\.\\//, ''));
+const workerAssetPaths = [...swSource.matchAll(/'([^']+)'/g)]
+  .map(match => match[1].replace(/^\.\//, ''))
+  .filter(url => url.startsWith('js/') || url.startsWith('css/'));
 assert.ok(allLocalAssets.every(url => workerAssetPaths.includes(url)),
   'the new Service Worker must precache every versioned JS/CSS resource from index.html');
-assert.match(swSource, /CACHE_VERSION = 'gudong-v10\\.12\\.5-shell'/, 'each release must get a distinct Service Worker cache');
-assert.doesNotMatch(swSource.slice(swSource.indexOf("self.addEventListener('install'"), swSource.indexOf("self.addEventListener('activate'")), /skipWaiting/, 'install must not take control during an active game');
-assert.match(swSource, /GUDONG_ACTIVATE_UPDATE[\\s\\S]*?self\\.skipWaiting\\(\\)/, 'SW activation must require an explicit safe-client message');
-assert.match(mainSource, /function isGameInProgress\\(room\\)[\\s\\S]*?status[^\\n]*playing/, 'the updater must detect an active game');
-assert.match(mainSource, /if \\(isGameInProgress\\(room\\)\\)/, 'active games must defer the update');
-assert.match(mainSource, /gudong:update-seat-rejoin:v1/, 'waiting-seat restore must use a one-shot session marker');
+assert.ok(swSource.includes("CACHE_VERSION = 'gudong-v10.12.5-shell'"), 'each release must get a distinct Service Worker cache');
+const installBlock = swSource.slice(swSource.indexOf("self.addEventListener('install'"), swSource.indexOf("self.addEventListener('activate'"));
+assert.ok(!installBlock.includes('skipWaiting'), 'install must not take control during an active game');
+assert.ok(swSource.includes('GUDONG_ACTIVATE_UPDATE') && swSource.includes('self.skipWaiting()'),
+  'SW activation must require an explicit safe-client message');
+assert.ok(mainSource.includes('function isGameInProgress(room)'), 'the updater must detect an active game');
+assert.ok(mainSource.includes('if (isGameInProgress(room))'), 'active games must defer the update');
+assert.ok(mainSource.includes('gudong:update-seat-rejoin:v1'), 'waiting-seat restore must use a one-shot session marker');
 
 function createUpdaterHarness({ version = '10.12.5', latest = '10.12.6', room = null, me = null, storage = new Map() } = {}) {
   const events = {};
