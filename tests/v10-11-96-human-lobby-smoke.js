@@ -4,7 +4,7 @@ const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 const board=read('js/ui/board.js'),home=read('js/ui/home.js'),html=read('index.html'),css=read('css/style.css');
 assert.equal(read('VERSION.txt').trim(),'10.12.7');
 assert.match(read('js/config.js'),/VERSION:\s*'10\.12\.7'/);
-assert.match(html,/css\/style\.css\?v=10\.12\.6/);
+assert.match(html,/css\/style\.css\?v=10\.12\.7/);
 for(const id of ['home','gPortrait','gTitle','inName','inRoom','btnOnline','lobbyList'])assert(html.includes('id="'+id+'"'),'human lobby node missing '+id);
 const showHome=board.slice(board.indexOf('UI.showHome = () => {'),board.indexOf("\n  UI.on('home'"));
 assert(showHome.includes("document.body.classList.remove('muse-mode', 'muse-private-open')"));
