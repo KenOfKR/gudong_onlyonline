@@ -1,59 +1,65 @@
-/* Gudong v10.12.4 MUSE one-screen workspace and private vote notebook.
+/* Gudong v10.12.5 MUSE one-screen workspace and private vote notebook.
  * Whisper weights are stored by browser-whisper in OPFS; they are not copied
  * into Cache API. This service worker caches the app and runtime JS/WASM only.
  */
-const CACHE_VERSION = 'gudong-v10.12.4-shell';
+const CACHE_VERSION = 'gudong-v10.12.5-shell';
 const APP_FILES = [
   './', './index.html',
-  './css/style.css?v=10.12.4',
-  './js/config.js?v=10.12.4',
-  './js/utils.js?v=10.12.4',
-  './js/roster.js?v=10.12.4',
-  './js/core/rules.js?v=10.12.4',
-  './js/core/claims.js?v=10.12.4',
-  './js/core/conversation.js?v=10.12.4',
-  './js/core/engine.js?v=10.12.4',
-  './js/bot/genes.js?v=10.12.4',
-  './js/bot/mind.js?v=10.12.4',
-  './js/bot/dialogueBank.js?v=10.12.4',
-  './js/bot/tactics.js?v=10.12.4',
-  './js/bot/strategy.js?v=10.12.4',
-  './js/bot/speech.js?v=10.12.4',
-  './js/bot/gemini.js?v=10.12.4',
-  './js/bot/driver.js?v=10.12.4',
-  './js/bot/learning.js?v=10.12.4',
-  './js/bot/memory.js?v=10.12.4',
-  './js/bot/review.js?v=10.12.4',
-  './js/core/firestore-retry.js?v=10.12.4',
-  './js/net.js?v=10.12.4',
-  './js/room-security.js?v=10.12.4',
-  './js/voice.js?v=10.12.4',
-  './js/offline-voice.js?v=10.12.4',
-  './js/tts.js?v=10.12.4',
-  './js/ui/art.js?v=10.12.4',
-  './js/ui/ui.js?v=10.12.4',
-  './js/ui/home.js?v=10.12.4',
-  './js/ui/round-pager-state.js?v=10.12.4',
-  './js/ui/board.js?v=10.12.4',
-  './js/ui/muse-terminal-contract.js?v=10.12.4',
-  './js/ui/muse-terminal.js?v=10.12.4',
-  './js/ui/chip-reveal.js?v=10.12.4',
-  './js/ui/material-motion.js?v=10.12.4',
-  './js/turn-notify.js?v=10.12.4',
-  './js/ui/font-scale.js?v=10.12.4',
-  './js/ui/console.js?v=10.12.4',
-  './js/ui/gameover.js?v=10.12.4',
-  './js/ui/speech.js?v=10.12.4',
-  './js/ui/muse-speech.js?v=10.12.4',
-  './js/main.js?v=10.12.4'
+  './css/style.css?v=10.12.5',
+  './js/config.js?v=10.12.5',
+  './js/utils.js?v=10.12.5',
+  './js/roster.js?v=10.12.5',
+  './js/core/rules.js?v=10.12.5',
+  './js/core/claims.js?v=10.12.5',
+  './js/core/conversation.js?v=10.12.5',
+  './js/core/engine.js?v=10.12.5',
+  './js/bot/genes.js?v=10.12.5',
+  './js/bot/mind.js?v=10.12.5',
+  './js/bot/dialogueBank.js?v=10.12.5',
+  './js/bot/tactics.js?v=10.12.5',
+  './js/bot/strategy.js?v=10.12.5',
+  './js/bot/speech.js?v=10.12.5',
+  './js/bot/gemini.js?v=10.12.5',
+  './js/bot/driver.js?v=10.12.5',
+  './js/bot/learning.js?v=10.12.5',
+  './js/bot/memory.js?v=10.12.5',
+  './js/bot/review.js?v=10.12.5',
+  './js/core/firestore-retry.js?v=10.12.5',
+  './js/net.js?v=10.12.5',
+  './js/room-security.js?v=10.12.5',
+  './js/voice.js?v=10.12.5',
+  './js/offline-voice.js?v=10.12.5',
+  './js/tts.js?v=10.12.5',
+  './js/ui/art.js?v=10.12.5',
+  './js/ui/ui.js?v=10.12.5',
+  './js/ui/home.js?v=10.12.5',
+  './js/ui/round-pager-state.js?v=10.12.5',
+  './js/ui/board.js?v=10.12.5',
+  './js/ui/muse-terminal-contract.js?v=10.12.5',
+  './js/ui/muse-terminal.js?v=10.12.5',
+  './js/ui/zodiac-art.js?v=10.12.5',
+  './js/ui/chip-reveal.js?v=10.12.5',
+  './js/ui/material-motion.js?v=10.12.5',
+  './js/turn-notify.js?v=10.12.5',
+  './js/ui/font-scale.js?v=10.12.5',
+  './js/ui/console.js?v=10.12.5',
+  './js/ui/gameover.js?v=10.12.5',
+  './js/ui/speech.js?v=10.12.5',
+  './js/ui/muse-speech.js?v=10.12.5',
+  './js/main.js?v=10.12.5'
 ];
 const RUNTIME_HOSTS = new Set(['esm.sh', 'cdn.jsdelivr.net']);
+
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'GUDONG_ACTIVATE_UPDATE') {
+    event.waitUntil(self.skipWaiting());
+  }
+});
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_VERSION);
     await Promise.all(APP_FILES.map(url => cache.add(new Request(new URL(url, self.registration.scope).href, { cache: 'reload' })).catch(() => {})));
-    await self.skipWaiting();
   })());
 });
 
