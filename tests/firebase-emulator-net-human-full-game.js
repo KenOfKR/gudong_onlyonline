@@ -249,6 +249,18 @@ async function main() {
     assert.deepEqual(publicRoom.playerIds,
       publicRoom.lobbyPlayers.map(player => player.id),
       'playerIds must use the same canonical physical-seat order as lobbyPlayers');
+    assert.deepEqual(publicRoom.playerIds,
+      GD.Net.room().players.slice().sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex))
+        .map(player => player.id),
+      'public playerIds must follow physical seat order, not original join order');
+    assert.equal(String(publicRoom.hostId), String(host.playerId),
+      'the original host identity must remain unchanged after the seat swap');
+    assert.equal(Number(GD.Net.room().players.find(player => player.id === host.playerId).seatIndex), 1,
+      'the host is deliberately moved to physical seat 1 for the ordering regression');
+    assert.equal(publicRoom.playerIds[0], identities[1].playerId,
+      'the player originally seated second must lead the canonical seat-ordered playerIds after host shifts to seat 1');
+    assert.notEqual(publicRoom.playerIds[0], publicRoom.hostId,
+      'the host must not be incorrectly forced to playerIds[0] when physical seat 0 belongs to another player');
     assert.deepEqual(new Set(publicRoom.playerIds), new Set(playerIds),
       'physical-seat serialization must preserve all eight joined player identities');
     assert.ok(publicRoom.lobbyPlayers.every(player => player.isBot === false),
