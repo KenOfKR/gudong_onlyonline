@@ -31,7 +31,7 @@ function body(source, start, end) {
 }
 
 // Net.act decorators must preserve transaction options used by fresh-room verification.
-const actWrapper = body(security, '  const originalAct = Net.act.bind(Net);', '\n\n  GD.bus');
+const actWrapper = body(security, '  const originalAct = netMethodOriginals.act.bind(Net);', '  Net.act = wrappedAct;');
 assert(actWrapper.includes('Net.act = async (fn, options = {}) => {'),
   'room-security Net.act wrapper must accept transaction options');
 assert(actWrapper.includes('originalAct(fn, options)'),
