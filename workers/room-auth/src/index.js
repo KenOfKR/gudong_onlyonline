@@ -926,9 +926,15 @@ async function ensureSeat(request, env, uid, body, tokenOverride) {
           Number(mapped.data.pendingUntil || 0) === 0 && activeIdsBefore.map(String).includes(playerId) && bindingBefore) {
         const activeUids = activeUidList(root.activeBindings);
         const currentActiveUids = Array.isArray(root.activeUids) ? root.activeUids.map(String).sort() : [];
-        if (JSON.stringify(currentActiveUids) !== JSON.stringify(activeUids)) {
+        const canonicalActivePlayerIds = orderActivePlayerIdsByRoom(room, activeIdsBefore);
+        const activePlayerIdsMatch = JSON.stringify(activeIdsBefore.map(String)) ===
+          JSON.stringify(canonicalActivePlayerIds);
+        if (JSON.stringify(currentActiveUids) !== JSON.stringify(activeUids) || !activePlayerIdsMatch) {
           await firestoreCommit(env, token, [
-            patchWrite(env, rootPath, { activeUids }, rootSnap.updateTime)
+            patchWrite(env, rootPath, {
+              activeUids,
+              activePlayerIds: canonicalActivePlayerIds
+            }, rootSnap.updateTime)
           ]);
         }
         return { roomCode: code, playerId: playerId, active: true, reservation: false, isNewRoom: false, alreadyActive: true };
@@ -1716,6 +1722,7 @@ async function transferAuthority(env, token, uid, code, newHostPlayerId) {
       // commit. activeBindings remains canonical; activeUids must not retain the
       // previous host's stale snapshot after the handoff.
       activeUids: activeUidList(root.activeBindings),
+      activePlayerIds: orderActivePlayerIdsByRoom(room, root.activePlayerIds),
       gameId: String(room.gameId || ''), heartbeatAt: timestampNow() }, rootSnap.updateTime),
     patchWrite(env, roomDocPath(code), packRoomPatch(room), roomSnap.updateTime)
   ]);
