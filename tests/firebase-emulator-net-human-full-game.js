@@ -82,6 +82,9 @@ async function signInSeat(auth, identity, password, allowDetached = false) {
   if (!activeRoom && allowDetached) return;
   assert.ok(activeRoom, 'the shared Net client must still be attached to the test room');
   if (GD.RoomSecurity) {
+    const activation = await GD.RoomSecurity.activateOwnSeat(activeRoom);
+    assert.equal(activation && activation.active, true,
+      'each switched Auth user must activate the exact human seat and page session through the Worker');
     assert.equal(await GD.RoomSecurity.afterJoin(activeRoom), true,
       'each switched Auth user must complete the production trusted Seat/UID afterJoin flow');
     assert.equal(GD.RoomSecurity.hasAuthority(activeRoom), true,
