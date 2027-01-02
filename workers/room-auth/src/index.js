@@ -882,7 +882,39 @@ async function ensureSeat(request, env, uid, body, tokenOverride) {
   if (freshHostReservationPending && String(root.reservationUid) !== uid) {
     throw new HttpError(409, '這個房號正在由另一位玩家重新建立，請稍後再試。');
   }
-  const mapped = await firestoreGet(env, token, uidDocPath(code, uid, generation));
+  let mapped = await firestoreGet(env, token, uidDocPath(code, uid, generation));
+
+  // Recover a lost UID index only from the immutable Worker-owned Seat record.
+  // This handles a vanished tab/partial cleanup without treating a display name
+  // as identity. A different Firebase UID can never inherit this mapping.
+  if (!mapped) {
+    const seatDocs = await firestoreList(env, token, seatCollectionPath(code, generation), 1000);
+    const ownedSeats = seatDocs.filter(item => {
+      const data = item && item.data || {};
+      return String(data.authUid || '') === uid &&
+        String(data.roomId || '') === code &&
+        String(data.playerId || '') !== '' &&
+        Number(data.schema) === 2 &&
+        generationMatches(data, generation);
+    });
+    if (ownedSeats.length > 1) {
+      throw new HttpError(409, '此 Firebase 帳號對應多筆原座位紀錄，為保護座位身分，請聯絡房主處理。');
+    }
+    if (ownedSeats.length === 1) {
+      const recovered = ownedSeats[0].data;
+      const recoveredPlayerId = String(recovered.playerId || '');
+      const recoveredUid = Object.assign({}, recovered, {
+        roomId: code, playerId: recoveredPlayerId, authUid: uid,
+        active: recovered.active === true,
+        pendingUntil: Number(recovered.pendingUntil || 0),
+        schema: 2
+      });
+      await firestoreCommit(env, token, [
+        createWrite(env, uidDocPath(code, uid, generation), recoveredUid)
+      ]);
+      mapped = { data: recoveredUid, updateTime: null };
+    }
+  }
 
   if (mapped) {
     const playerId = String(mapped.data.playerId || '');
