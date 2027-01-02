@@ -1587,6 +1587,10 @@
       const authority = await refreshOwnSeatAuthorization(room, 6, true);
 
       watchAuthority(room);
+      // The listener may synchronously deliver an older cached Root snapshot.
+      // Reinstall the just server-verified Root after attaching it; later stale
+      // snapshots are rejected by the gameId guard in watchAuthority.
+      authorityCache.set(docId(room.roomId), authority);
       watchOwnBinding(room);
       watchActiveSeals(room);
       const latestRoot = authority || {};
