@@ -1581,17 +1581,38 @@
       // from the Firestore server. Attaching the listener before this final
       // read can let its initial cached snapshot race activation and falsely
       // fence this newly claimed page.
-      await syncTrustedGame(room);
+      try {
+        await syncTrustedGame(room);
+      } catch (error) {
+        if (!isJoinSessionCurrent()) return true;
+        throw error;
+      }
       if (!isJoinSessionCurrent()) return true;
       // First refresh the server Root before checking the Seat/UID documents;
       // registerOwnSeat uses this verified generation to resolve those paths.
-      await refreshOwnSeatAuthorization(room, 6, true);
+      try {
+        await refreshOwnSeatAuthorization(room, 6, true);
+      } catch (error) {
+        if (!isJoinSessionCurrent()) return true;
+        throw error;
+      }
       if (!isJoinSessionCurrent()) return true;
-      await registerOwnSeat(room);
+      try {
+        await registerOwnSeat(room);
+      } catch (error) {
+        if (!isJoinSessionCurrent()) return true;
+        throw error;
+      }
       if (!isJoinSessionCurrent()) return true;
       // Re-read Root after Worker registration so the final authority check
       // cannot be satisfied by an older local cache snapshot.
-      const authority = await refreshOwnSeatAuthorization(room, 6, true);
+      let authority;
+      try {
+        authority = await refreshOwnSeatAuthorization(room, 6, true);
+      } catch (error) {
+        if (!isJoinSessionCurrent()) return true;
+        throw error;
+      }
       if (!isJoinSessionCurrent()) return true;
 
       watchAuthority(room);
