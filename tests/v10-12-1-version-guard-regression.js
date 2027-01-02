@@ -130,6 +130,8 @@ function createUpdaterHarness({ version = '10.12.6', latest = '10.12.7', room = 
     room: { roomId: '7896', status: 'playing', mode: 'online' },
     me: { id: 'p_active', name: '進行中玩家' }
   });
+  // DOMContentLoaded starts async boot; wait for GD.Net.init before simulating load.
+  await new Promise(resolve => setImmediate(resolve));
   await active.events['window:load']();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(active.calls.reloads.length, 0, 'a newer release must never force-reload a playing room');
@@ -143,6 +145,8 @@ function createUpdaterHarness({ version = '10.12.6', latest = '10.12.7', room = 
     me: { id: 'p_original_seat', name: '等待更新玩家' },
     storage: seatStorage
   });
+  // DOMContentLoaded starts async boot; wait for GD.Net.init before simulating load.
+  await new Promise(resolve => setImmediate(resolve));
   await waiting.events['window:load']();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(waiting.calls.reloads.length, 1, 'a waiting-room client must automatically reload once');
@@ -177,6 +181,8 @@ function createUpdaterHarness({ version = '10.12.6', latest = '10.12.7', room = 
     me: { id: 'p_storage_blocked', name: '保存失敗玩家' },
     storage: blockedStorage
   });
+  // DOMContentLoaded starts async boot; wait for GD.Net.init before simulating load.
+  await new Promise(resolve => setImmediate(resolve));
   await blocked.events['window:load']();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(blocked.calls.reloads.length, 0, 'a waiting seat must never be reloaded if its identity cannot be saved');
@@ -185,6 +191,8 @@ function createUpdaterHarness({ version = '10.12.6', latest = '10.12.7', room = 
   // A one-shot auto-reload guard must leave a working manual update button.
   const retryStorage = new Map([['gudong:update-refresh-target:v1', '10.12.7']]);
   const retry = createUpdaterHarness({ storage: retryStorage });
+  // DOMContentLoaded starts async boot; wait for GD.Net.init before simulating load.
+  await new Promise(resolve => setImmediate(resolve));
   await retry.events['window:load']();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(retry.calls.reloads.length, 0, 'the same build must not auto-reload indefinitely');
