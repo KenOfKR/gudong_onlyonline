@@ -690,6 +690,26 @@ async function releaseFixture(fixture) {
   return __test.releaseSeat(env, token, 'uid-host', CODE, 'p_old', GAME);
 }
 
+test('seat release cannot kick the trusted host or be invoked by a non-host', async () => {
+  const hostTarget = makeFixture();
+  installFirestoreMock(hostTarget.docs);
+  await assert.rejects(
+    __test.releaseSeat(env, token, 'uid-host', CODE, 'p_host', GAME),
+    error => error.status === 409 && error.code === 'SEAT_NOT_VACANT',
+    'even the trusted host cannot release their own host seat'
+  );
+
+  const nonHostActor = makeFixture();
+  installFirestoreMock(nonHostActor.docs);
+  await assert.rejects(
+    __test.releaseSeat(env, token, 'uid-old', CODE, 'p_host', GAME),
+    error => error.status === 403,
+    'a non-host cannot release the host or another player seat'
+  );
+  assert.equal(readRoomRecord(nonHostActor).players.length, 2,
+    'denied kick attempts must not mutate the Room roster');
+});
+
 test('release reads and writes the real _sealed room format without exposing plaintext players', async () => {
   const fixture = makeFixture();
   const originalSeatIndex = fixture.room.players.find(player => player.id === 'p_old').seatIndex;
