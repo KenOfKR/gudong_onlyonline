@@ -605,7 +605,7 @@ async function main() {
       FIRESTORE_EMULATOR_HOST: '127.0.0.1:8080',
       ALLOWED_ORIGIN: 'http://localhost'
     };
-    global.fetch = (input, init) => {
+    global.fetch = async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init);
       if (new URL(request.url).origin === workerBase) {
         if (new URL(request.url).pathname === '/v1/room/start-authorize') {
