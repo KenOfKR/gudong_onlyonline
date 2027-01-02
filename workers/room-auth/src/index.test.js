@@ -285,7 +285,7 @@ test('legacy human seats without isBot are emitted as explicit false in start pe
 });
 
 test('kick + refill exact public roster drift is repaired before the real start permit is issued', async () => {
-  const players = Array.from({ length: 8 }, (_, index) => ({
+  let players = Array.from({ length: 8 }, (_, index) => ({
     id: 'p_kickfill_' + index, name: '原座位' + index, isBot: false,
     authUid: 'uid_kickfill_' + index, seatStatus: 'active', seatIndex: index
   }));
@@ -297,12 +297,12 @@ test('kick + refill exact public roster drift is repaired before the real start 
     id: 'p_akitomo', name: '秋本', isBot: false,
     authUid: 'uid_akitomo', seatStatus: 'active', seatIndex: kicked.seatIndex
   });
-  const room = {
+  let room = {
     roomId: CODE, gameId: GAME, status: 'waiting', closed: false,
     hostId: players[0].id, players, rev: 31,
     updatedAt: Date.now(), lastActivityAt: Date.now()
   };
-  const root = {
+  let root = {
     schema: 2, roomId: CODE, gameId: GAME, generation: GENERATION,
     hostPlayerId: players[0].id, hostUid: players[0].authUid,
     activeSeats: 8, pendingSeats: 0,
@@ -310,7 +310,7 @@ test('kick + refill exact public roster drift is repaired before the real start 
     activeBindings: Object.fromEntries(players.map(player => [player.id, player.authUid])),
     lastActivityAt: Date.now()
   };
-  const expected = __test.startRosterProjection(room);
+  let expected = __test.startRosterProjection(room);
   const packed = __test.encodeRoomDocument(room);
   const staleLobby = expected.lobbyPlayers.map(player => ({ ...player }));
   [staleLobby[1], staleLobby[2]] = [staleLobby[2], staleLobby[1]];
@@ -319,6 +319,7 @@ test('kick + refill exact public roster drift is repaired before the real start 
   packed.playerIds = expected.playerIds;
   packed.playerAuth = expected.playerAuth;
 
+  const initialExpected = expected;
   const initialMismatch = __test.compareStartRosterProjection(packed, expected);
   assert.deepEqual(initialMismatch.differences.map(item => item.field), [
     'lobbyPlayers[1].id', 'lobbyPlayers[1].name', 'lobbyPlayers[1].seatIndex',
@@ -342,8 +343,27 @@ test('kick + refill exact public roster drift is repaired before the real start 
         (write.updateMask && write.updateMask.fieldPaths || []).includes('lobbyPlayers'));
       if (repairWrite) {
         repairCasConflictInjected = true;
-        const current = docs.get(roomPath);
-        docs.set(roomPath, { data: current.data, updateTime: 'room-kickfill-concurrent-v2' });
+        // A different join wins the Room + Root race after the stale roster
+        // was read. The retry must re-read both documents and include this new
+        // UID-bound player in the repaired projection and final start permit.
+        const replaced = room.players.find(player => Number(player.seatIndex) === 4);
+        const concurrentPlayer = {
+          id: 'p_concurrent_join', name: '併發加入', isBot: false,
+          authUid: 'uid_concurrent_join', seatStatus: 'active', seatIndex: 4
+        };
+        room.players = room.players.map(player => player === replaced ? concurrentPlayer : player);
+        delete root.activeBindings[replaced.id];
+        root.activeBindings[concurrentPlayer.id] = concurrentPlayer.authUid;
+        root.activePlayerIds = room.players.map(player => player.id);
+        expected = __test.startRosterProjection(room);
+        const newerRoom = __test.encodeRoomDocument(room);
+        // Keep the old public arrays to model the stale client write that raced
+        // with repair; only the sealed authoritative internal seat data changed.
+        newerRoom.playerIds = initialExpected.playerIds;
+        newerRoom.playerAuth = initialExpected.playerAuth;
+        newerRoom.lobbyPlayers = staleLobby;
+        docs.set(roomPath, { data: newerRoom, updateTime: 'room-kickfill-concurrent-v2' });
+        docs.set(rootPath, { data: root, updateTime: 'root-kickfill-concurrent-v2' });
         return new Response(JSON.stringify({
           error: { message: 'FAILED_PRECONDITION updateTime mismatch' }
         }), { status: 409 });
@@ -373,6 +393,8 @@ test('kick + refill exact public roster drift is repaired before the real start 
   assert.deepEqual(repaired.playerAuth, expected.playerAuth);
   const storedRoot = docs.get(rootPath).data;
   assert.equal(storedRoot.startPermit.hostPlayerId, players[0].id);
+  assert.ok(storedRoot.startPermit.playerIds.includes('p_concurrent_join'),
+    'the start permit must include the concurrent replacement UID from the re-read Room + Root');
   assert.deepEqual(storedRoot.startPermit.lobbyPlayers, expected.lobbyPlayers,
     'start permit must be issued only from the repaired canonical roster');
   assert.equal(__test.compareStartRosterProjection(repaired, expected).matches, true,
