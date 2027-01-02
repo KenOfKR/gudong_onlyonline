@@ -199,6 +199,33 @@ async function main() {
     assert.ok(room.players.every(player => !player.isBot), 'room must contain eight human seats and zero bots');
     assert.equal(new Set(room.players.map(player => player.authUid)).size, 8);
 
+    // Reproduce the actual legacy split shape: private sealed player records
+    // omit isBot, while packRoom must still emit public lobbyPlayers.isBot=false
+    // for human seats. Persist through the real Net client and Rules (not Admin),
+    // so this catches the production projection bug rather than bypassing Rules.
+    assert.equal(await GD.Net.act(draft => {
+      draft.players.forEach(player => { delete player.isBot; });
+      return true;
+    }), true, 'legacy human Room records without isBot must persist as valid public human seats');
+    assert.ok(GD.Net.room().players.every(player =>
+      !Object.prototype.hasOwnProperty.call(player, 'isBot')),
+    'the live private Room records must truly omit isBot before start');
+
+    // Exercise the real waiting-room seat-shift transaction before issuing the
+    // start permit. A successful reorder must keep this client attached to the
+    // same foreground room and preserve its player identity.
+    const hostSeatBeforeShift = Number((GD.Net.room().players || []).find(player =>
+      String(player.id) === String(host.playerId)).seatIndex);
+    assert.equal(await GD.Net.act(draft => GD.Engine.shiftSeat(draft, host.playerId, 1)), true,
+      'a valid online seat shift must commit');
+    assert.ok(GD.Net.room(), 'seat shift must not clear the foreground room');
+    assert.equal(String(GD.Net.room().roomId), roomCode,
+      'seat shift must retain the same foreground room');
+    assert.equal(Number(GD.Net.me().seatIndex), (hostSeatBeforeShift + 1) % 8,
+      'the shifted player must remain the current local player at the new seat');
+    assert.equal(Number(GD.Net.me().seatIndex), (hostSeatBeforeShift + 1) % 8,
+      'the host remains at the shifted physical seat for the subsequent start test');
+
     const roomRef = GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId);
     const roomSnap = await roomRef.get();
     assert.ok(roomSnap.exists, 'Net.join must have persisted the room in Firestore Emulator');
@@ -214,9 +241,32 @@ async function main() {
       }
     }));
     const playerIds = identities.map(item => item.playerId);
-    assert.deepEqual(publicRoom.playerIds, playerIds);
     assert.equal(publicRoom.playerAuth.length, 8);
     assert.equal(publicRoom.lobbyPlayers.length, 8);
+    assert.deepEqual(publicRoom.lobbyPlayers.map(player => player.seatIndex),
+      [0, 1, 2, 3, 4, 5, 6, 7],
+      'serialized lobbyPlayers must be ordered by physical seatIndex after a seat swap');
+    assert.deepEqual(publicRoom.playerIds,
+      publicRoom.lobbyPlayers.map(player => player.id),
+      'playerIds must use the same canonical physical-seat order as lobbyPlayers');
+    assert.deepEqual(publicRoom.playerIds,
+      GD.Net.room().players.slice().sort((a, b) => Number(a.seatIndex) - Number(b.seatIndex))
+        .map(player => player.id),
+      'public playerIds must follow physical seat order, not original join order');
+    assert.equal(String(publicRoom.hostId), String(host.playerId),
+      'the original host identity must remain unchanged after the seat swap');
+    assert.equal(Number(GD.Net.room().players.find(player => player.id === host.playerId).seatIndex), 1,
+      'the host is deliberately moved to physical seat 1 for the ordering regression');
+    assert.equal(publicRoom.playerIds[0], identities[1].playerId,
+      'the player originally seated second must lead the canonical seat-ordered playerIds after host shifts to seat 1');
+    assert.notEqual(publicRoom.playerIds[0], publicRoom.hostId,
+      'the host must not be incorrectly forced to playerIds[0] when physical seat 0 belongs to another player');
+    assert.deepEqual(new Set(publicRoom.playerIds), new Set(playerIds),
+      'physical-seat serialization must preserve all eight joined player identities');
+    assert.ok(publicRoom.lobbyPlayers.every(player => player.isBot === false),
+      'legacy private players missing isBot must serialize as explicit public human rows');
+    assert.deepEqual(publicRoom.playerAuth.map(binding => binding.id), publicRoom.playerIds,
+      'playerAuth bindings must follow the same physical-seat order as public playerIds');
 
     // Seed the same trusted Root/seat/UID shape that the Worker owns in production.
     // Admin access is used only for test fixtures; all room/game writes below go
@@ -228,8 +278,8 @@ async function main() {
     // (missing isBot remains denied at the Rules boundary).
     const roomAuthWorker = await import('../workers/room-auth/src/index.js');
     const legacyWorkerRoom = {
-      ...room,
-      players: room.players.map(({ isBot, ...player }) => player)
+      ...GD.Net.room(),
+      players: GD.Net.room().players.map(({ isBot, ...player }) => player)
     };
     const workerRootFixture = {
       schema: 2,
@@ -296,6 +346,53 @@ async function main() {
       }
     });
 
+    // Negative Rules proof: preserve every identity and valid UID binding, but
+    // deliberately submit the original players[]/join order after the host has
+    // moved from seat 0 to seat 1. Even with a matching permit in that same
+    // incorrect order, Rules must reject it because lobby[seatIndex] is not
+    // the physical seat represented by that array position.
+    const insertionOrderPlayers = GD.Net.room().players.slice();
+    const unsortedPermit = {
+      ...permit,
+      playerIds: insertionOrderPlayers.map(player => player.id),
+      playerAuth: insertionOrderPlayers
+        .filter(player => player && player.isBot !== true && player.authUid)
+        .map(player => ({ id: player.id, uid: String(player.authUid) })),
+      lobbyPlayers: insertionOrderPlayers.map(player => ({
+        id: player.id,
+        name: player.name,
+        isBot: player.isBot === true,
+        seatStatus: player.seatStatus || 'active',
+        seatIndex: Number(player.seatIndex),
+        replacedHumanId: player.replacedHumanId || '',
+        reclaimable: player.reclaimable === true
+      }))
+    };
+    assert.notDeepEqual(unsortedPermit.playerIds, permit.playerIds,
+      'the negative fixture must differ from the canonical seat order');
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .set({ startPermit: unsortedPermit }, { merge: true });
+    });
+    let unsortedRosterDenied = false;
+    try {
+      await roomRef.update({
+        status: 'playing',
+        rev: Number(publicRoom.rev || 0) + 1,
+        playerIds: unsortedPermit.playerIds,
+        playerAuth: unsortedPermit.playerAuth,
+        lobbyPlayers: unsortedPermit.lobbyPlayers
+      });
+    } catch (error) {
+      unsortedRosterDenied = String(error && error.code || '').includes('permission-denied');
+    }
+    assert.equal(unsortedRosterDenied, true,
+      'Firestore Rules must deny the same eight identities when lobbyPlayers/playerIds are in join order rather than seatIndex order');
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .set({ startPermit: permit }, { merge: true });
+    });
+
     await signInSeat(auth, host, password);
     const startRootSnapshot = await GD.Net.firestore().doc('GudongRoomSecurity/' + roomDocId).get();
     const startRootData = startRootSnapshot.data() || {};
@@ -306,8 +403,63 @@ async function main() {
       activePlayerIds: startRootData.activePlayerIds, activeBindings: startRootData.activeBindings,
       activeUids: startRootData.activeUids, startPermit: startRootData.startPermit
     }));
-    const started = await GD.Net.act(draft => GD.Engine.start(draft));
-    assert.equal(started, true, 'Net transaction must start the eight-human Firestore room');
+    // Load the production start handler and invoke its registered UI action.
+    // Worker authorization is represented by the already-seeded permit fixture;
+    // the Rules Emulator still validates the real Room transaction and Root.
+    GD.UI = {
+      state: {},
+      _acts: {},
+      on(name, fn) { this._acts[name] = fn; },
+      me() { return GD.Net.me(); },
+      toast(message) { this.lastToast = String(message || ''); },
+      render() {},
+      byId() { return null; },
+      html() {}
+    };
+    // Preserve the raw Net join before RoomSecurity installs its production wrapper.
+    const joinForEmulatorSubscription = GD.Net.join.bind(GD.Net);
+    GD.CONFIG.ROOM_AUTH_URL = '';
+    require('../js/room-security.js');
+    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
+      'host must complete the production trusted Seat/UID binding before pressing Start');
+    const authorizeStartFromFixture = GD.RoomSecurity.authorizeStart.bind(GD.RoomSecurity);
+    GD.RoomSecurity.authorizeStart = async () => ({ authorized: true, humanCount: 8 });
+    require('../js/ui/console.js');
+    assert.equal(typeof GD.UI._acts.startNow, 'function',
+      'the production start button handler must be registered');
+
+    // Prime the real trusted Root cache, then exercise the non-host button
+    // path without invoking any external Worker endpoint from Emulator Auth.
+    assert.equal((await GD.RoomSecurity.preflightStart(GD.Net.room())).ok, true);
+    GD.Net.setMyId(identities[1].playerId);
+    await auth.signInWithEmailAndPassword(identities[1].email, password);
+    await auth.currentUser.getIdToken(true);
+    await GD.UI._acts.startNow();
+    assert.match(GD.UI.lastToast, /目前.*房主|可信座位授權的房主/,
+      'a non-host pressing Start must receive a visible host-only error');
+
+    // Stale-generation permit UI path: keep the old permit otherwise valid,
+    // but change only its generation. The real Net transaction must be denied
+    // by Firestore Rules and the production handler must surface the error.
+    GD.Net.setMyId(host.playerId);
+    await auth.signInWithEmailAndPassword(host.email, password);
+    await auth.currentUser.getIdToken(true);
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .set({ startPermit: { ...permit, generation: 'stale_ci_generation_0001' } }, { merge: true });
+    });
+    await GD.UI._acts.startNow();
+    assert.match(GD.UI.lastToast, /permission-denied|Firestore 權限遭拒|開局失敗/,
+      'an old-generation permit must produce a visible production-handler error');
+    await env.withSecurityRulesDisabled(async context => {
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .set({ startPermit: permit }, { merge: true });
+    });
+
+    await GD.UI._acts.startNow();
+    assert.equal(GD.Net.room().status, 'playing',
+      'the production start button handler must commit the eight-human room to playing');
+    GD.RoomSecurity.authorizeStart = authorizeStartFromFixture;
     assert.equal(GD.Net.room().status, 'playing');
     // The Worker start permit is intentionally expired after the initial start.
     // R1 -> R2 is a trusted sealed-round advance, not a second game start.
@@ -330,10 +482,6 @@ async function main() {
     // integration uses seeded trusted Root/Seat/UID fixtures and intentionally has no
     // production Worker URL; use the underlying Firestore join only to reattach the
     // coordinator subscription, while all seat verification still runs via afterJoin.
-    const joinForEmulatorSubscription = GD.Net.join.bind(GD.Net);
-    GD.CONFIG.ROOM_AUTH_URL = '';
-    require('../js/room-security.js');
-
     // Reproduce the formal same-UID/multiple-tab observer case through the real
     // Net join/write path. Two distinct per-tab IDs must collapse to one public
     // presence row for the same authenticated UID.
@@ -980,9 +1128,23 @@ async function main() {
     assert.equal(await GD.RoomSecurity.afterJoin(reusedJoined), true,
       'new-generation successor host must pass trusted Seat/UID verification');
     assert.equal(GD.RoomSecurity.hasAuthority(reusedJoined), true);
-    const reusedStarted = await GD.Net.act(draft => GD.Engine.start(draft));
-    assert.equal(reusedStarted, true,
-      'new-generation trusted host must start the reused room with eight humans');
+
+    // The former host must be denied by the production button handler with a
+    // visible message after Root/public-host succession.
+    const realAuthorizeStart = GD.RoomSecurity.authorizeStart.bind(GD.RoomSecurity);
+    GD.RoomSecurity.authorizeStart = async () => ({ authorized: true, humanCount: 8 });
+    GD.Net.setMyId(identities[0].playerId);
+    await auth.signInWithEmailAndPassword(identities[0].email, password);
+    await auth.currentUser.getIdToken(true);
+    await GD.UI._acts.startNow();
+    assert.match(GD.UI.lastToast, /可信座位授權的房主|目前.*房主/,
+      'former host pressing Start must receive a visible denial');
+
+    await signInSeat(auth, reuseHost, password);
+    await GD.UI._acts.startNow();
+    assert.equal(GD.Net.room().status, 'playing',
+      'new-generation trusted host must start the reused room through the production button handler');
+    GD.RoomSecurity.authorizeStart = realAuthorizeStart;
     const reusedPersisted = await reusedRoomRef.get();
     assert.equal(reusedPersisted.data().status, 'playing',
       'reused room must persist the second game transition to playing');

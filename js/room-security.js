@@ -216,9 +216,12 @@
         return true;
       })
       .catch(error => {
+        const detail = String(error && (error.code || error.message) || error || '未知錯誤');
         console.warn('[room-security][presence] worker heartbeat failed', {
-          roomId: String(room.roomId), error: String(error && error.message || error)
+          roomId: String(room.roomId), error: detail
         });
+        GD.bus.emit('netwarn', '房間真人在席更新失敗（' + detail +
+          '）；請確認網路與座位授權，避免房間因逾時被清理。');
         return false;
       })
       .finally(() => { if (roomPresenceInFlight === task) roomPresenceInFlight = null; });
@@ -329,7 +332,8 @@
   // records (not positional tuples): Firestore startPermit stores these exact
   // object arrays, and JSON serialization must preserve the same structure.
   function startPermitRosterProjection(room) {
-    const players = Array.isArray(room && room.players) ? room.players : [];
+    const players = (Array.isArray(room && room.players) ? room.players : [])
+      .slice().sort((a, b) => Number(a && a.seatIndex) - Number(b && b.seatIndex));
     return {
       playerIds: players.map(player => String(player && player.id || '')).filter(Boolean),
       playerAuth: players.filter(player => player && player.isBot !== true && player.authUid)
@@ -1392,6 +1396,9 @@
 
   const Security = {
     isNewMidGameJoinRejection,
+    refreshRoomPresence(room) {
+      return sendRoomPresence(room);
+    },
     startPermitRosterProjection(room) {
       return startPermitRosterProjection(room);
     },

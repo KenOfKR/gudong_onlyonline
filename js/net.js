@@ -1581,6 +1581,11 @@
 
   function packRoom(r) {
     if (!r) return r;
+    // Rules validates the eight lobby rows by physical seat index. Keep all
+    // public identity projections in that canonical order even after
+    // Engine.shiftSeat swaps seatIndex values without reordering players[].
+    const publicRoster = (Array.isArray(r.players) ? r.players : [])
+      .slice().sort((a, b) => Number(a && a.seatIndex) - Number(b && b.seatIndex));
     const pub = {
       roomId: r.roomId, gameId: r.gameId, status: r.status, mode: r.mode, appVersion: String(r.appVersion || C.VERSION || ''),
       closed: !!r.closed, rev: r.rev || 0, updatedAt: r.updatedAt || Date.now(),
@@ -1593,15 +1598,15 @@
       ...(r.forceCloseReason ? { forceCloseReason: String(r.forceCloseReason) } : {}),
       hostId: r.hostId,
       hostAuthUid: ((r.players || []).find(p => p && p.id === r.hostId && !p.isBot) || {}).authUid || '',
-      playerAuth: (r.players || []).filter(p => p && !p.isBot && p.authUid).map(p => ({ id: p.id, uid: p.authUid })),
+      playerAuth: publicRoster.filter(p => p && !p.isBot && p.authUid).map(p => ({ id: p.id, uid: p.authUid })),
       currentRoundIdx: r.currentRoundIdx || 0,
       personVoteSealGameId: String(r.personVoteSealGameId || ''),
-      playerIds: (r.players || []).map(p => p && p.id).filter(Boolean),
+      playerIds: publicRoster.map(p => p && p.id).filter(Boolean),
       turnStartTime: r.turnStartTime || Date.now(),
       spectators: r.spectators || [],
       voteProgress: r.voteProgress || null,
-      lobbyPlayers: (r.players || []).map(p => ({
-        id: p.id, name: p.name, isBot: p.isBot,
+      lobbyPlayers: publicRoster.map(p => ({
+        id: p.id, name: p.name, isBot: p.isBot === true,
         seatStatus: p.seatStatus || 'active',
         seatIndex: p.seatIndex !== null && p.seatIndex !== undefined && Number.isInteger(Number(p.seatIndex)) && Number(p.seatIndex) >= 0 && Number(p.seatIndex) < 8 ? Number(p.seatIndex) : null,
         replacedHumanId: p.replacedHumanId || '', reclaimable: p.reclaimable === true

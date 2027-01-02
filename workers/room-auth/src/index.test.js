@@ -93,6 +93,26 @@ test('legacy human seats without isBot are emitted as explicit false in start pe
   assert.equal(projection.lobbyPlayers.length, 8);
   assert.ok(projection.lobbyPlayers.every(player => player.isBot === false),
     'every omitted legacy isBot field must be normalized to false before Rules evaluate the permit');
+
+  const shiftedPlayers = players.map(player => ({ ...player }));
+  [shiftedPlayers[0].seatIndex, shiftedPlayers[1].seatIndex] =
+    [shiftedPlayers[1].seatIndex, shiftedPlayers[0].seatIndex];
+  const shiftedProjection = __test.startRosterProjection({ ...room, players: shiftedPlayers });
+  assert.deepEqual(shiftedProjection.lobbyPlayers.map(player => player.seatIndex),
+    [0, 1, 2, 3, 4, 5, 6, 7],
+    'Worker start permit lobby rows must be ordered by physical seat, not players[] insertion order');
+  assert.equal(shiftedProjection.playerIds[0], shiftedPlayers.find(player => player.seatIndex === 0).id,
+    'Worker playerIds must use the same physical-seat order as lobbyPlayers');
+  const oldUnsortedPublicProjection = {
+    playerIds: shiftedPlayers.map(player => player.id),
+    playerAuth: shiftedPlayers.map(player => ({ id: player.id, uid: player.authUid })),
+    lobbyPlayers: shiftedPlayers.map(player => ({
+      id: player.id, name: player.name, isBot: false, seatStatus: 'active',
+      seatIndex: player.seatIndex, replacedHumanId: '', reclaimable: false
+    }))
+  };
+  assert.equal(__test.compareStartRosterProjection(oldUnsortedPublicProjection, shiftedProjection).matches,
+    true, 'Worker must compare existing pre-normalization public rows by physical seat order');
 });
 
 test('Worker start authorization requires exactly eight active real humans', () => {
