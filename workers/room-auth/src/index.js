@@ -101,7 +101,7 @@ function pathSegment(value) {
 function docsBase(env) {
   const project = env.FIREBASE_PROJECT_ID || PROJECT_ID;
   const emulator = String(env.FIRESTORE_EMULATOR_HOST || '').trim();
-  const base = emulator ? 'http://' + emulator.replace(/^https?:\\/\\//, '') : 'https://firestore.googleapis.com';
+  const base = emulator ? 'http://' + emulator.replace(/^https?:\/\//, '') : 'https://firestore.googleapis.com';
   return base + '/v1/projects/' + project + '/databases/(default)/documents';
 }
 
