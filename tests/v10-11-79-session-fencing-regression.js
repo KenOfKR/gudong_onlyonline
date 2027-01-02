@@ -27,8 +27,8 @@ assert.match(security, /console\.error\('\[room-security\] observer fallback blo
   'the still-present human seat guard must fail closed and emit only a denial code');
 assert.match(security, /previousGameId === activeGameId && nextGameId !== activeGameId[\s\S]*STALE_AUTHORITY_GAME_SNAPSHOT/,
   'a delayed Root snapshot for another game must not overwrite the server-verified active-game authority cache');
-assert.match(security, /await registerOwnSeat\(room\);\s*const authority = await refreshOwnSeatAuthorization\(room, 6, true\);/,
-  'afterJoin must verify Root from the server after Worker seat registration completes');
+assert.match(security, /await refreshOwnSeatAuthorization\(room, 6, true\);\s*await registerOwnSeat\(room\);\s*\/\/ Re-read Root after Worker registration[\s\S]*const authority = await refreshOwnSeatAuthorization\(room, 6, true\);/,
+  'afterJoin must verify Root before Seat/UID reads and again after Worker registration completes');
 assert.doesNotMatch(security, /UID-matched human seat remains in room; observer fallback blocked/,
   'session fencing diagnostics must not leak the old identity-bearing message');
 assert.match(rules, /allow create, update, delete: if false/);
