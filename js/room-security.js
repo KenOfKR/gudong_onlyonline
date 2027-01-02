@@ -1578,7 +1578,12 @@
       // read can let its initial cached snapshot race activation and falsely
       // fence this newly claimed page.
       await syncTrustedGame(room);
+      // First refresh the server Root before checking the Seat/UID documents;
+      // registerOwnSeat uses this verified generation to resolve those paths.
+      await refreshOwnSeatAuthorization(room, 6, true);
       await registerOwnSeat(room);
+      // Re-read Root after Worker registration so the final authority check
+      // cannot be satisfied by an older local cache snapshot.
       const authority = await refreshOwnSeatAuthorization(room, 6, true);
 
       watchAuthority(room);
