@@ -647,6 +647,24 @@ async function main() {
       html() {}
     };
     require('../js/room-security.js');
+    // On CI failures, identify the exact production Net mutation and caller
+    // that Firestore Rules rejected; keep the original rejection unchanged.
+    const originalNetActForDiagnostics = GD.Net.act.bind(GD.Net);
+    GD.Net.act = async function (mutator, ...args) {
+      try {
+        return await originalNetActForDiagnostics(mutator, ...args);
+      } catch (error) {
+        console.error('[full-game][net-act-failure]', JSON.stringify({
+          playerId: String(GD.Net.myId || ''),
+          uid: String(auth.currentUser && auth.currentUser.uid || ''),
+          roomId: String(GD.Net.room() && GD.Net.room().roomId || ''),
+          status: String(GD.Net.room() && GD.Net.room().status || ''),
+          error: String(error && error.message || error),
+          stack: String(error && error.stack || '')
+        }));
+        throw error;
+      }
+    };
     const originalDemoteToSpectator = GD.Net.demoteToSpectator;
     GD.Net.demoteToSpectator = function (reason) {
       console.error('[full-game][diagnostic] demoteToSpectator invoked', JSON.stringify({
