@@ -29,6 +29,7 @@
   let roomPresenceTimer = null;
   let roomPresenceInFlight = null;
   let moduleDisposed = false;
+  let workerRequestEpoch = 0;
   let roomPresenceRoomId = '';
   const explicitAuthorityHandoffs = new Set();
   const gameSyncInFlight = new Map();
@@ -174,6 +175,7 @@
     const requestRoomId = String(payload && payload.roomCode ||
       ((Net.room() || Net.bgRoom() || {}).roomId) || '');
     const requestSessionId = PAGE_SESSION_ID;
+    const requestEpoch = workerRequestEpoch;
     const idToken = await user.getIdToken();
     // Auth may switch while getIdToken() is pending. Never send an old user's
     // token with this page's current room/session context.
@@ -203,7 +205,7 @@
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result || result.ok !== true) {
       const activeRoom = Net.room() || Net.bgRoom();
-      const sameRequestIdentity = !moduleDisposed &&
+      const sameRequestIdentity = !moduleDisposed && requestEpoch === workerRequestEpoch &&
         nowUid() === requestUid &&
         String(Net.myId || '') === requestPlayerId &&
         PAGE_SESSION_ID === requestSessionId &&
@@ -1509,6 +1511,9 @@
     },
     async afterJoin(room) {
       if (!room || Net.mode() !== 'online') return true;
+      // A new successful join reactivates this module after an ordinary leave;
+      // pending requests from the previous join remain fenced by the epoch.
+      moduleDisposed = false;
       if (Net.isSpectator && Net.isSpectator(room)) {
         this.stop();
         return true;
@@ -1757,6 +1762,7 @@
     },
     stop() {
       moduleDisposed = true;
+      workerRequestEpoch += 1;
       // A full browser reload naturally discards these closures. Test harnesses,
       // hot reloaders and embedded clients may dispose/recreate this module in
       // one JS realm; restore only wrappers still owned by this instance.
