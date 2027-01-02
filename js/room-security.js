@@ -1589,20 +1589,22 @@
       watchAuthority(room);
       watchOwnBinding(room);
       watchActiveSeals(room);
-      if (!authority || !this.hasAuthority(room)) {
-        const latestRoot = authorityCache.get(docId(room.roomId)) || {};
-        const ownPlayer = (room.players || []).find(player =>
-          player && !player.isBot && String(player.id || '') === String(Net.myId || ''));
+      const latestRoot = authority || {};
+      const ownPlayer = (room.players || []).find(player =>
+        player && !player.isBot && String(player.id || '') === String(Net.myId || ''));
+      const rootGameMatchesRoom = String(latestRoot.gameId || '') === String(room.gameId || '');
+      const rootActive = !!(ownPlayer && Array.isArray(latestRoot.activePlayerIds) &&
+        latestRoot.activePlayerIds.map(String).includes(String(ownPlayer.id)));
+      const rootBindingMatches = !!(ownPlayer && latestRoot.activeBindings &&
+        String(latestRoot.activeBindings[String(ownPlayer.id)] || '') === nowUid());
+      const localBindingVerified = !!(ownPlayer && boundKeys.has(
+        String(room.roomId) + '|' + nowUid() + '|' + String(ownPlayer.id)));
+      if (!authority || !ownPlayer || !rootGameMatchesRoom || !rootActive ||
+          !rootBindingMatches || !localBindingVerified) {
         console.error('[room-security][after-join] trusted seat verification incomplete', {
           code: 'TRUSTED_SEAT_VERIFICATION_INCOMPLETE',
-          rootGameMatchesRoom: String(latestRoot.gameId || '') === String(room.gameId || ''),
-          ownSeatPresent: !!ownPlayer,
-          rootActive: !!(ownPlayer && Array.isArray(latestRoot.activePlayerIds) &&
-            latestRoot.activePlayerIds.map(String).includes(String(ownPlayer.id))),
-          rootBindingMatches: !!(ownPlayer && latestRoot.activeBindings &&
-            String(latestRoot.activeBindings[String(ownPlayer.id)] || '') === nowUid()),
-          localBindingVerified: !!(ownPlayer && boundKeys.has(
-            String(room.roomId) + '|' + nowUid() + '|' + String(ownPlayer.id)))
+          rootGameMatchesRoom, ownSeatPresent: !!ownPlayer,
+          rootActive, rootBindingMatches, localBindingVerified
         });
         throw new Error('此帳號尚未完成新版可信座位綁定；請檢查房間授權 Worker 與座位文件。');
       }
