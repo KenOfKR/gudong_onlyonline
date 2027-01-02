@@ -10,7 +10,7 @@ const css = read('css/style.css');
 
 assert.match(html, /<span class="pill mono" id="bRoom"><\/span>\s*<strong class="room-host-label" id="bHostName" role="status" aria-live="polite" hidden><\/strong>/,
   'host name must sit in the top-left board status row immediately beside the room identity');
-assert.match(board, /const currentHost = \(room\.players \|\| \[\]\)\.find\(player =>[\s\S]*?String\(player\.id \|\| ''\) === String\(room\.hostId \|\| ''\'\)\);/,
+assert.match(board, /const currentHost = \(room\.players \|\| \[\]\)\.find\(player =>[\s\S]*?String\(player\.id \|\| ''\) === String\(room\.hostId \|\| ''\)\);/,
   'host display must resolve the current host from the latest Room.hostId, not a cached host');
 assert.match(board, /UI\.text\('bHostName', currentHost \? '房主：' \+ String\(currentHost\.name \|\| '未命名'\) : '房主：同步中'\);/,
   'host label must display 房主：暱稱 and a safe syncing fallback');
