@@ -1010,7 +1010,9 @@ async function main() {
       roomPlayerIds: afterRealStartRoom.playerIds,
       roomRev: afterRealStartRoom.rev
     }));
-    global.fetch = originalFetch;
+    // Keep the in-process Worker bridge installed for subsequent trusted
+    // seat activation/rejoin checks; only its non-Worker requests delegate to
+    // originalFetch. Restoring native fetch here would break later Worker calls.
     // The Worker start permit is intentionally expired after the initial start.
     // R1 -> R2 is a trusted sealed-round advance, not a second game start.
     await env.withSecurityRulesDisabled(async context => {
