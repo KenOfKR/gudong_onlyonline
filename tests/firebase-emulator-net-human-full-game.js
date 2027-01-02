@@ -184,6 +184,14 @@ async function main() {
     assert.equal(new Set(identities.map(item => item.uid)).size, 8,
       'eight seats must have eight distinct Firebase Auth UIDs');
 
+    // Simulate a release landing while this player is still seated in a
+    // v10.12.4 waiting room. The same authenticated UID may reclaim its exact
+    // active human seat; a different UID must still pass the strict version gate.
+    await env.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'GudongOnlineGame', roomDocId),
+        { appVersion: '10.12.4' }, { merge: true });
+    });
+
     // Restore the original host account and re-enter through Net so the actual
     // online client state and Firestore snapshot are aligned before starting.
     const host = identities[0];
@@ -196,6 +204,8 @@ async function main() {
       requireExistingRoom: true
     });
     assert.equal(room.players.length, 8);
+    assert.equal(room.appVersion, GD.CONFIG.VERSION,
+      'the UID-bound legacy waiting-room rejoin must upgrade the room projection to the loaded client version');
     assert.ok(room.players.every(player => !player.isBot), 'room must contain eight human seats and zero bots');
     assert.equal(new Set(room.players.map(player => player.authUid)).size, 8);
 
