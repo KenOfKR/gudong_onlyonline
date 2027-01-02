@@ -1149,26 +1149,15 @@ async function main() {
       await signInSeat(auth, host, password);
       // The harness switches eight UIDs through one Auth/Net instance, unlike
       // production where the coordinator remains a separate authenticated client.
-      // Re-enter as the host so Net.join reattaches the coordinator-only marker
-      // subscription; the production listener must publish aggregate progress
-      // from the eight real commitment documents before settlement is retried.
-      const coordinatorRoom = await joinForEmulatorSubscription({
-        code: roomCode,
-        name: '真人測試1',
-        asMode: 'online',
-        fillBots: false,
-        requireExistingRoom: true
-      });
-      assert.equal(coordinatorRoom.roomId, roomCode,
-        'host reconnect must restore the production coordinator room subscription');
-      // This test deliberately uses the raw Net.join to avoid the production
-      // Worker reservation wrapper. Raw join calls leave() first, so it must
-      // reproduce the wrapper's post-join activation/afterJoin sequence before
-      // expecting the coordinator listener to run.
-      assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
-        'raw coordinator rejoin must refresh the trusted host Seat/UID binding before listener attachment');
-      assert.equal(GD.RoomSecurity.hasAuthority(GD.Net.room()), true,
-        'coordinator listener must not start until the rejoined host has fresh trusted authority');
+      // signInSeat above performs the real Worker activation and afterJoin
+      // flow. afterJoin commits the refreshed trusted Root/Seat state, which
+      // re-evaluates the production coordinator subscription; a second raw
+      // Net.join here would unnecessarily leave/rewrite a live voting room.
+      const coordinatorRoom = GD.Net.room();
+      assert.equal(coordinatorRoom && coordinatorRoom.roomId, roomCode,
+        'host re-authentication must retain the production coordinator room subscription');
+      assert.equal(GD.RoomSecurity.hasAuthority(coordinatorRoom), true,
+        'coordinator listener must start only after the host has fresh trusted authority');
       let publishedProgress = null;
       for (let attempt = 0; attempt < 60; attempt++) {
         const latest = GD.Net.room();
