@@ -618,9 +618,23 @@
     if (!room || !db()) return;
     const key = docId(room.roomId);
     const retryKey = `authority|${key}`;
-    if (authorityWatchers.has(key) || listenerPermanentFailures.has(retryKey)) return;
+    const watcherUid = nowUid();
+    const watcherPlayerId = String(Net.myId || '');
+    const existingWatcher = authorityWatchers.get(key);
+    if (existingWatcher) {
+      if (existingWatcher.__uid === watcherUid &&
+          existingWatcher.__playerId === watcherPlayerId) return;
+      // A same-room Auth/player switch must not keep the prior identity's
+      // listener. Its snapshots could otherwise demote the newly joined user.
+      try { existingWatcher(); } catch (_) {}
+      authorityWatchers.delete(key);
+      authorityCache.delete(key);
+    }
+    if (listenerPermanentFailures.has(retryKey)) return;
     const ref = rootRef(room);
-    const off = ref.onSnapshot(snapshot => {
+    let off = null;
+    off = ref.onSnapshot(snapshot => {
+      if (nowUid() !== watcherUid || String(Net.myId || '') !== watcherPlayerId) return;
       const previous = authorityCache.get(key) || null;
       if (!snapshot.exists) {
         authorityCache.delete(key);
@@ -633,13 +647,13 @@
       // Once this tab has held the trusted lease, a later Root update that
       // replaces it is authoritative proof that this tab was superseded.
       // Do not compare an unclaimed tab against an older lease during join.
-      const playerKey = String(Net.myId || '');
+      const playerKey = watcherPlayerId;
       const previousLease = previous && previous.activeSessions && previous.activeSessions[playerKey];
       const nextLease = next.activeSessions && next.activeSessions[playerKey];
       const activeClient = Net.room() || Net.bgRoom();
-      if (previousLease && String(previousLease.uid || '') === nowUid() &&
+      if (previousLease && String(previousLease.uid || '') === watcherUid &&
           String(previousLease.sessionId || '') === PAGE_SESSION_ID &&
-          nextLease && String(nextLease.uid || '') === nowUid() &&
+          nextLease && String(nextLease.uid || '') === watcherUid &&
           String(nextLease.sessionId || '') !== PAGE_SESSION_ID &&
           activeClient && String(activeClient.roomId || '') === String(room.roomId || '') &&
           Net.demoteToSpectator) {
@@ -670,9 +684,12 @@
         void ensureTrustedSeals(latest);
       }
     }, error => {
-      authorityWatchers.delete(key);
+      if (authorityWatchers.get(key) === off) authorityWatchers.delete(key);
+      if (nowUid() !== watcherUid || String(Net.myId || '') !== watcherPlayerId) return;
       scheduleSecurityListenerRetry(retryKey, room, error, latest => watchAuthority(latest));
     });
+    off.__uid = watcherUid;
+    off.__playerId = watcherPlayerId;
     authorityWatchers.set(key, off);
   }
 
