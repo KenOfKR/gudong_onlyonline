@@ -55,6 +55,8 @@ assert.match(security, /async afterJoin\([^)]*\)[\s\S]*moduleDisposed = false/,
   'a fresh successful join may reactivate the module while its old callbacks stay fenced');
 assert.match(security, /roomPresenceEpoch \+= 1[\s\S]*async function sendRoomPresence\(room, expectedEpoch = roomPresenceEpoch\)[\s\S]*expectedEpoch !== roomPresenceEpoch[\s\S]*presenceEpoch !== roomPresenceEpoch/,
   'queued presence timer callbacks must be fenced before an Auth UID switch');
+assert.match(security, /requestPresenceEpoch === null \|\| requestPresenceEpoch === roomPresenceEpoch/,
+  'an in-flight stale presence response must not demote the Auth identity after its epoch is stopped');
 assert.match(authorityWatch, /previousLease\.uid \|\| ''\) === watcherUid/);
 
 
