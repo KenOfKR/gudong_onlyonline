@@ -7,6 +7,126 @@ globalThis.crypto ||= webcrypto;
 const originalFetch = globalThis.fetch;
 test.afterEach(() => { globalThis.fetch = originalFetch; });
 
+test('start authorization re-reads Room and Root after one CAS conflict and re-runs full roster/host checks', async () => {
+  const players = Array.from({ length: 8 }, (_, index) => ({
+    id: 'p_cas_' + index, name: 'CAS座位' + index, isBot: false,
+    authUid: 'uid_cas_' + index, seatStatus: 'active', seatIndex: index
+  }));
+  let room = {
+    roomId: '1357', gameId: 'game_cas_1357', status: 'waiting', closed: false,
+    hostId: players[2].id, players, rev: 8
+  };
+  let root = {
+    schema: 2, roomId: '1357', gameId: room.gameId,
+    generation: 'generation_cas_1357_current',
+    hostUid: players[2].authUid, hostPlayerId: players[2].id,
+    activeSeats: 8, pendingSeats: 0,
+    activePlayerIds: players.map(player => player.id),
+    activeBindings: Object.fromEntries(players.map(player => [player.id, player.authUid]))
+  };
+  let roomReads = 0, rootReads = 0, commits = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.endsWith('/GudongOnlineGame/v9_room_1357')) {
+      roomReads++;
+      return new Response(JSON.stringify({
+        name: 'projects/demo/databases/(default)/documents/GudongOnlineGame/v9_room_1357',
+        updateTime: roomReads === 1 ? '2027-01-02T00:00:01.000Z' : '2027-01-02T00:00:03.000Z',
+        fields: __test.encodeFields(__test.encodeRoomDocument(room))
+      }), { status: 200 });
+    }
+    if (target.endsWith('/GudongRoomSecurity/v9_room_1357')) {
+      rootReads++;
+      return new Response(JSON.stringify({
+        name: 'projects/demo/databases/(default)/documents/GudongRoomSecurity/v9_room_1357',
+        updateTime: rootReads === 1 ? '2027-01-02T00:00:01.000Z' : '2027-01-02T00:00:03.000Z',
+        fields: __test.encodeFields(root)
+      }), { status: 200 });
+    }
+    if (target.endsWith(':commit')) {
+      commits++;
+      if (commits === 1) {
+        // Simulate a host handoff + seat movement winning the CAS race after
+        // the first paired reads. The second attempt must fetch both new docs.
+        [players[0].seatIndex, players[1].seatIndex] = [1, 0];
+        room = { ...room, players: players.slice(), hostId: players[2].id, rev: 9 };
+        root = { ...root, activePlayerIds: players.slice().sort((a,b) => a.seatIndex-b.seatIndex).map(p => p.id) };
+        return new Response(JSON.stringify({
+          error: { message: 'the stored version does not match the required base version' }
+        }), { status: 409 });
+      }
+      const body = JSON.parse(options.body || '{}');
+      const rootWrite = (body.writes || []).find(write =>
+        String(write.update && write.update.name || '').endsWith('/GudongRoomSecurity/v9_room_1357'));
+      assert.ok(rootWrite, 'retry must write a new trusted Root permit');
+      const permit = __test.decodeFields(rootWrite.update.fields).startPermit;
+      assert.deepEqual(permit.playerIds, players.slice().sort((a,b) => a.seatIndex-b.seatIndex).map(p => p.id),
+        'permit must be built from the re-read physical seat order');
+      assert.equal(permit.hostUid, players[2].authUid);
+      return new Response(JSON.stringify({ writeResults: [{ updateTime: '2027-01-02T00:00:04.000Z' }] }), { status: 200 });
+    }
+    throw new Error('Unexpected mocked Worker fetch: ' + target);
+  };
+  try {
+    const result = await __test.authorizeRoomStart({ FIREBASE_PROJECT_ID: 'demo' }, 'test-token',
+      players[2].authUid, '1357');
+    assert.equal(result.authorized, true);
+    assert.equal(roomReads, 2, 'Room must be re-read after the first CAS conflict');
+    assert.equal(rootReads, 2, 'trusted Root must be re-read in the same retry attempt');
+    assert.equal(commits, 2, 'exactly one retry is allowed');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('start authorization CAS retry rejects a changed host and never reuses the prior permit', async () => {
+  const players = Array.from({ length: 8 }, (_, index) => ({
+    id: 'p_casdeny_' + index, name: '拒絕座位' + index, isBot: false,
+    authUid: 'uid_casdeny_' + index, seatStatus: 'active', seatIndex: index
+  }));
+  let room = { roomId: '1358', gameId: 'game_cas_1358', status: 'waiting',
+    hostId: players[2].id, players };
+  let root = { schema: 2, roomId: '1358', gameId: room.gameId,
+    generation: 'generation_cas_1358_current',
+    hostUid: players[2].authUid, hostPlayerId: players[2].id,
+    activeSeats: 8, pendingSeats: 0, activePlayerIds: players.map(p => p.id),
+    activeBindings: Object.fromEntries(players.map(p => [p.id, p.authUid])) };
+  let commits = 0, reads = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.endsWith('/GudongOnlineGame/v9_room_1358')) {
+      reads++;
+      return new Response(JSON.stringify({ updateTime: '2027-01-02T00:00:0' + reads + '.000Z',
+        fields: __test.encodeFields(__test.encodeRoomDocument(room)) }), { status: 200 });
+    }
+    if (target.endsWith('/GudongRoomSecurity/v9_room_1358')) {
+      return new Response(JSON.stringify({ updateTime: '2027-01-02T00:00:0' + reads + '.000Z',
+        fields: __test.encodeFields(root) }), { status: 200 });
+    }
+    if (target.endsWith(':commit')) {
+      commits++;
+      assert.equal(commits, 1, 'a non-host retry must be rejected before another permit write');
+      root = { ...root, hostUid: players[0].authUid, hostPlayerId: players[0].id };
+      return new Response(JSON.stringify({
+        error: { message: 'the stored version does not match the required base version' }
+      }), { status: 409 });
+    }
+    throw new Error('Unexpected mocked Worker fetch: ' + target);
+  };
+  try {
+    await assert.rejects(
+      __test.authorizeRoomStart({ FIREBASE_PROJECT_ID: 'demo' }, 'test-token', players[2].authUid, '1358'),
+      error => error.status === 403 && error.code === 'START_HOST_REQUIRED'
+    );
+    assert.equal(reads, 2, 'retry must re-read the latest Room and Root');
+    assert.equal(commits, 1, 'old host must not receive a permit after takeover');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('Worker writes rebuild public roster arrays from internal seats in physical-seat order', () => {
   const players = Array.from({ length: 8 }, (_, index) => ({
     id: 'p_roster_' + index, name: '座位' + index, isBot: false,
