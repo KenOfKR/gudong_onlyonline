@@ -48,7 +48,7 @@ assert(rootWatcher.includes('syncOwnBindingFromAuthority(room, next)') &&
   rootWatcher.includes('localBindingChanged'),
   'trusted Root snapshots must update local binding without waking unrelated clients');
 
-const afterJoin = body(security, '    async afterJoin(room) {', '    registerOwnSeat,');
+const afterJoin = body(security, '    async afterJoin(room, options = {}) {', '    registerOwnSeat,');
 assert(afterJoin.indexOf('await registerOwnSeat(room)') >= 0,
   'afterJoin must run trusted registration');
 assert(afterJoin.indexOf('watchOwnBinding(room)') > afterJoin.indexOf('await registerOwnSeat(room)'),
