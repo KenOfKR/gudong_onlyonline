@@ -2187,7 +2187,9 @@
         await Security.afterJoin(Net.room() || target);
         observerPromotionKey = key;
       } catch (error) {
-        console.warn('[room-security] approved seat promotion deferred; observer identity retained', error);
+        console.warn('[room-security] approved seat promotion deferred', {
+          code: String(error && error.code || 'SEAT_PROMOTION_DEFERRED')
+        });
       } finally {
         observerPromotionPending.delete(key);
       }
