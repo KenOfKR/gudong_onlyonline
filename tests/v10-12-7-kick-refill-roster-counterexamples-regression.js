@@ -7,7 +7,7 @@ const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
 const net = read('js/net.js');
 const engine = read('js/core/engine.js');
-const security = read('js/room-security.js');
+const worker = read('workers/room-auth/src/index.js');
 
 // Exact production failure shapes, preserved as independent fixtures. Each
 // shape represents a different kick/re-entry/host-succession seat arrangement.
@@ -23,7 +23,7 @@ assert.match(net, /const publicRoster = \(Array\.isArray\(r\.players\) \? r\.pla
   'every committed Room snapshot must rebuild lobbyPlayers from authoritative internal players in physical seat order');
 assert.match(engine, /Engine\.kickPlayer = function[\s\S]*room\.players\.splice\(idx, 1\)[\s\S]*room\.hostId === targetId[\s\S]*room\.hostId = nextHost \? nextHost\.id : null/,
   'kick and host succession must update the authoritative internal seat roster before public projection');
-assert.match(security, /function buildStartPermitProjection[\s\S]*lobbyPlayers: players\.map/,
+assert.match(worker, /function startRosterProjection[\s\S]*lobbyPlayers: players\.map/,
   'the start permit projection must compare the same authoritative roster shape');
 
 for (const fixture of counterexamples) {
