@@ -980,8 +980,8 @@
     stopRoundVoteSubscription();
     watchedRoundVoteKey = listenerKey;
     const collection = sealed
-      ? roundVoteCollection(target, rd).where('gameId', '==', target.gameId).where('roundNum', '==', Number(rd.roundNum))
-      : roundVoteCommitmentCollection(target, rd).where('gameId', '==', target.gameId).where('roundNum', '==', Number(rd.roundNum));
+      ? roundVoteCollection(target, rd).where('roomId', '==', target.roomId).where('gameId', '==', target.gameId).where('roundNum', '==', Number(rd.roundNum))
+      : roundVoteCommitmentCollection(target, rd).where('roomId', '==', target.roomId).where('gameId', '==', target.gameId).where('roundNum', '==', Number(rd.roundNum));
     try {
       unsubRoundVotes = collection.onSnapshot(snapshot => {
         const latest = room || bgRoom;
@@ -1236,8 +1236,8 @@
     stopRoundVoteSubscription();
     watchedRoundVoteKey = key;
     const collection = sealed
-      ? personVoteCollection(target).where('gameId', '==', gameId)
-      : personVoteCommitmentCollection(target).where('gameId', '==', gameId);
+      ? personVoteCollection(target).where('roomId', '==', target.roomId).where('gameId', '==', gameId)
+      : personVoteCommitmentCollection(target).where('roomId', '==', target.roomId).where('gameId', '==', gameId);
     try {
       unsubRoundVotes = collection.onSnapshot(snapshot => {
         const latest = room || bgRoom;
