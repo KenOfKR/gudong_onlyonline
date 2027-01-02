@@ -645,6 +645,17 @@ async function main() {
       html() {}
     };
     require('../js/room-security.js');
+    // The preceding Rules/round regressions intentionally spend several
+    // minutes on one fixture. Refresh only the Worker-owned presence markers
+    // before exercising the real activation path so this test measures session
+    // fencing, not the independent idle-room timeout.
+    await env.withSecurityRulesDisabled(async context => {
+      const now = Date.now();
+      await context.firestore().collection('GudongOnlineGame').doc(roomDocId)
+        .update({ lastActivityAt: now });
+      await context.firestore().collection('GudongRoomSecurity').doc(roomDocId)
+        .update({ lastActivityAt: now });
+    });
     // This harness joined the Room before installing the Worker bridge and
     // RoomSecurity module. Reproduce the real join sequence explicitly:
     // Worker activation claims the page session lease before afterJoin starts
