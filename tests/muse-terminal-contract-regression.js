@@ -40,7 +40,7 @@ assert.match(homeSource,/if \(enabled\) loadMuseSpeechModule\(\)/,'MUSE speech m
 assert.match(homeSource,/script\.src = 'js\/ui\/muse-speech\.js/);
 assert.match(speechSource,/scanSpeech\(\{/,'actual speech submit must run the MUSE private/instruction scan');
 
-const room={roomId:'4536',gameId:'g1',version:'10.12.4',status:'playing',currentRoundIdx:0,currentTurnPlayerId:'p1',players:[
+const room={roomId:'4536',gameId:'g1',version:'10.12.5',status:'playing',currentRoundIdx:0,currentTurnPlayerId:'p1',players:[
  {id:'p1',name:'MUSE甲',seatIndex:0,color:'藍',role:'方震',inspectionHistory:[{beastName:'虎',result:'真'}]},
  {id:'p2',name:'小華',seatIndex:1,color:'紅',role:'老朝奉',isAmbushed:true}
 ],rounds:[{roundNum:1,beasts:[{name:'虎',isReal:false},{name:'馬',isReal:true}],turnLogs:{p1:{step:'a',inspect:[{beastName:'虎',result:'真'}]},p2:{step:'b',inspect:[{beastName:'馬',result:'假'}]}},speeches:[{playerId:'p2',speakerName:'小華',text:'我認為虎是真',p:{speakerClaims:[{beast:'虎',real:true}]}}]}]};
@@ -93,7 +93,7 @@ assert.ok(C.r3Gate({pan1R1:'真',pan1R2:'贗',pan2:'2',pan3:'查驗',pan4Budget:
 assert.equal(C.classifyFirebaseError({code:'permission-denied'}).kind,'permission');
 assert.equal(C.classifyFirebaseError({code:'unavailable'}).kind,'uncertain');
 assert.equal(C.entryGate(room,'p1','10.12.3').kind,'version');
-assert.equal(C.entryGate(room,'p1','10.12.4').ok,true);
+assert.equal(C.entryGate(room,'p1','10.12.5').ok,true);
 assert.equal(C.maskPrivateText('我知道方震和小明的底牌',['方震','小明']),'我知道〔私密資訊已遮蔽〕和〔私密資訊已遮蔽〕的底牌','private terms must be masked before MUSE public publishing');
 assert.equal(C.maskPrivateText('我知道FANG和小明',['fang','小明']),'我知道〔私密資訊已遮蔽〕和〔私密資訊已遮蔽〕','private masking must be case-insensitive');
 

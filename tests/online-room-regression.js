@@ -9,6 +9,7 @@ const net = fs.readFileSync(path.join(root, 'js/net.js'), 'utf8');
 const security = fs.readFileSync(path.join(root, 'js/room-security.js'), 'utf8');
 const engine = fs.readFileSync(path.join(root, 'js/core/engine.js'), 'utf8');
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const main = fs.readFileSync(path.join(root, 'js/main.js'), 'utf8');
 const config = fs.readFileSync(path.join(root, 'js/config.js'), 'utf8');
 const fixtureVersionMatch = config.match(/VERSION:\s*'([^']+)'/);
 assert(fixtureVersionMatch, 'cloud-room fixtures must use the configured application version');
@@ -406,7 +407,7 @@ assert.match(board, /data-act="reject-host-transfer"/,
 assert.match(board, /房主已拒絕你的接任申請/,
   'the host handoff applicant must receive a rejection notice');
 
-assert.match(index, /VERSION\.txt\?check=/,
+assert.match(main, /VERSION\.txt\?check=/,
   'the client must compare its loaded version with an uncached release marker');
 const appVersionMatch = config.match(/VERSION:\s*'([^']+)'/);
 assert(appVersionMatch, 'application version must be declared in config.js');

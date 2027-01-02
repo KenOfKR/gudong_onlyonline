@@ -54,7 +54,7 @@ GD.FIREBASE_CONFIG.projectId = projectId;
 GD.FIREBASE_CONFIG.authDomain = projectId + '.firebaseapp.com';
 
 
-async function signInSeat(auth, identity, password) {
+async function signInSeat(auth, identity, password, allowDetached = false) {
   // Update the local seat identity before Auth emits its account-change event.
   // Otherwise the shared single-client Emulator harness briefly tries to restore
   // the previous seat's receipt using the incoming user's UID, which correctly
@@ -72,6 +72,7 @@ async function signInSeat(auth, identity, password) {
   // Net instance. Each switched user must execute the same trusted post-join
   // Seat/UID refresh that a separate real browser performs after Net.join.
   const activeRoom = GD.Net.room();
+  if (!activeRoom && allowDetached) return;
   assert.ok(activeRoom, 'the shared Net client must still be attached to the test room');
   if (GD.RoomSecurity) {
     assert.equal(await GD.RoomSecurity.afterJoin(activeRoom), true,
@@ -184,10 +185,34 @@ async function main() {
     assert.equal(new Set(identities.map(item => item.uid)).size, 8,
       'eight seats must have eight distinct Firebase Auth UIDs');
 
+    // Simulate a release landing while this player is still seated in a
+    // v10.12.4 waiting room. The same authenticated UID may reclaim its exact
+    // active human seat; a different UID must still pass the strict version gate.
+    await env.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'GudongOnlineGame', roomDocId),
+        { appVersion: '10.12.4' }, { merge: true });
+    });
+
+    // A genuinely new Firebase UID has no existing seat binding and must not
+    // inherit the legacy-room exception. This verifies that version recovery
+    // is not a general compatibility bypass for newcomers or spectators.
+    const unboundEmail = 'p_ci-update-unbound@gudong-ci.invalid';
+    await auth.createUserWithEmailAndPassword(unboundEmail, password);
+    await auth.currentUser.getIdToken(true);
+    GD.Net.setMyId('p_ci-update-unbound');
+    await assert.rejects(
+      GD.Net.join({
+        code: roomCode, name: '未綁定更新測試', asMode: 'online',
+        fillBots: false, requireExistingRoom: true
+      }),
+      error => /版本不一致/.test(String(error && error.message || error)),
+      'a new UID without an existing active human seat must still be rejected by the strict room-version gate'
+    );
+
     // Restore the original host account and re-enter through Net so the actual
     // online client state and Firestore snapshot are aligned before starting.
     const host = identities[0];
-    await signInSeat(auth, host, password);
+    await signInSeat(auth, host, password, true);
     const room = await GD.Net.join({
       code: roomCode,
       name: '真人測試1',
@@ -196,6 +221,23 @@ async function main() {
       requireExistingRoom: true
     });
     assert.equal(room.players.length, 8);
+    // RoomSecurity is loaded later in this harness, then its real afterJoin
+    // verification is asserted below before the start permit is exercised.
+    assert.equal(room.appVersion, '10.12.4',
+      'the existing room retains its immutable original appVersion while the same UID reclaims its seat');
+    assert.equal(String(GD.Net.me() && GD.Net.me().id), String(host.playerId),
+      'the upgraded client must reclaim the exact original UID-bound player seat');
+    // Restore the fixture version after proving the legacy-seat exception so
+    // later unrelated spectator/gameplay cases continue to test current-version
+    // policy rather than inheriting the deliberately downgraded test setup.
+    await env.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'GudongOnlineGame', roomDocId),
+        { appVersion: GD.CONFIG.VERSION }, { merge: true });
+    });
+    assert.equal(await GD.Net.act(draft => {
+      draft.appVersion = GD.CONFIG.VERSION;
+      return true;
+    }), true, 'the fixture must return to the current appVersion before later join scenarios');
     assert.ok(room.players.every(player => !player.isBot), 'room must contain eight human seats and zero bots');
     assert.equal(new Set(room.players.map(player => player.authUid)).size, 8);
 
