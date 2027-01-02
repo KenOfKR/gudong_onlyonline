@@ -186,7 +186,7 @@ function compare(a,b,label){
 (async()=>{
   fs.mkdirSync(outDir,{recursive:true});
   const server=await startServer(),port=server.address().port,browser=await chromium.launch({headless:true});
-  const evidence={version:'10.12.6',engine:'Playwright Chromium',liveFirebase:false,viewports:[],frame:{},turnBlink:'CSS trigger PASS; live player turn UNTESTED'};
+  const evidence={version:'10.12.7',engine:'Playwright Chromium',liveFirebase:false,viewports:[],frame:{},turnBlink:'CSS trigger PASS; live player turn UNTESTED'};
   try{
     await verifyRuntimeModeToggle(browser,port,outDir);
     for(const vp of viewports){
@@ -364,7 +364,7 @@ function compare(a,b,label){
           const board=document.getElementById('board'),terminal=document.getElementById('museTerminalTop');
           board.dataset.myTurn='1';terminal.hidden=false;terminal.classList.add('is-my-turn');document.getElementById('museR3Checklist').hidden=true;
           document.getElementById('museTerminalTurnAlert').textContent='輪到你了！請完成陳詞';
-          document.getElementById('museTerminalStatus').innerHTML='<b>房 4536</b><b>v10.12.6</b><b>ONLINE</b><b>藍／MUSE甲／1座</b><b>R3/3</b><b>公開陳詞</b><b>輪到 #1 MUSE甲</b>';
+          document.getElementById('museTerminalStatus').innerHTML='<b>房 4536</b><b>v10.12.7</b><b>ONLINE</b><b>藍／MUSE甲／1座</b><b>R3/3</b><b>公開陳詞</b><b>輪到 #1 MUSE甲</b>';
           document.getElementById('museTerminalSeats').innerHTML=Array.from({length:8},(_,i)=>'<li class="'+(i===0?'is-active is-me':'')+'"><b>'+(i+1)+'</b><i></i><span>'+(i===0?'MUSE甲':'玩家'+(i+1))+'</span><small>真人</small></li>').join('');
           const send=document.getElementById('museSpeechSend');send.disabled=false;send.hidden=false;send.textContent='送出 MUSE 陳詞';
         });
@@ -420,6 +420,6 @@ function compare(a,b,label){
     }
     evidence.layoutParity='PASS'; evidence.frameEdges='PASS'; evidence.turnBlink='CSS trigger PASS; live player turn UNTESTED';
     fs.writeFileSync(path.join(outDir,'measurements.json'),JSON.stringify(evidence,null,2));
-    console.log('v10.12.6 MUSE terminal layout PASS; screenshots and measurements saved.');
+    console.log('v10.12.7 MUSE terminal layout PASS; screenshots and measurements saved.');
   }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);process.exitCode=1;});
