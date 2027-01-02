@@ -811,8 +811,8 @@ async function main() {
     const restoredSeatActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
     assert.equal(restoredSeatActivation.active, true,
       'the original human UID must reactivate its restored exact seat through the production Worker');
-    assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
-      'the restored human must refresh its trusted Seat/UID binding before the host start test');
+    // Do not start a second page-presence heartbeat for this temporary
+    // single-process Auth switch; the real host afterJoin below owns the page.
     await signInSeat(auth, host, password, true);
 
     // Forced Worker rejection must propagate the original error text with an
