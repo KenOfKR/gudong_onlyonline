@@ -1747,10 +1747,17 @@ async function main() {
     GD.Net.setMyId(identities[0].playerId);
     await auth.signInWithEmailAndPassword(identities[0].email, password);
     await auth.currentUser.getIdToken(true);
-    // The reused room has a new Trusted Root generation. The former host
-    // remains an ordinary human seat, so refresh that exact seat/session before
-    // asserting that host-only Start is denied; a stale old-generation lease
-    // must not turn this into an unrelated spectator/session error.
+    // The reused room has a new Trusted Root generation. Rejoin the former
+    // host's exact public seat first (it may have been marked away by the prior
+    // page/session handoff), then refresh its own Seat/UID lease. It remains a
+    // normal player, but must not regain host authority.
+    const formerHostJoined = await joinForEmulatorSubscription({
+      code: roomCode, name: '真人測試1', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    assert.ok((formerHostJoined.players || []).some(player =>
+      player && player.id === identities[0].playerId && !player.isBot),
+      'former host must rejoin only their exact existing human seat');
     const formerHostActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
     assert.equal(formerHostActivation && formerHostActivation.active, true,
       'former host must retain/reactivate their own seat in the new generation');
