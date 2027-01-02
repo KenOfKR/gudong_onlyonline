@@ -218,10 +218,8 @@ async function main() {
       'seat shift must retain the same foreground room');
     assert.equal(Number(GD.Net.me().seatIndex), (hostSeatBeforeShift + 1) % 8,
       'the shifted player must remain the current local player at the new seat');
-    assert.equal(await GD.Net.act(draft => GD.Engine.shiftSeat(draft, host.playerId, -1)), true,
-      'the seat-shift fixture must restore the original seat order');
-    assert.equal(Number(GD.Net.me().seatIndex), hostSeatBeforeShift,
-      'the seat-shift fixture must restore the original host seat');
+    assert.equal(Number(GD.Net.me().seatIndex), (hostSeatBeforeShift + 1) % 8,
+      'the host remains at the shifted physical seat for the subsequent start test');
 
     const roomRef = GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId);
     const roomSnap = await roomRef.get();
@@ -241,6 +239,12 @@ async function main() {
     assert.deepEqual(publicRoom.playerIds, playerIds);
     assert.equal(publicRoom.playerAuth.length, 8);
     assert.equal(publicRoom.lobbyPlayers.length, 8);
+    assert.deepEqual(publicRoom.lobbyPlayers.map(player => player.seatIndex),
+      [0, 1, 2, 3, 4, 5, 6, 7],
+      'serialized lobbyPlayers must be ordered by physical seatIndex after a seat swap');
+    assert.deepEqual(publicRoom.playerIds,
+      publicRoom.lobbyPlayers.map(player => player.id),
+      'playerIds must use the same canonical physical-seat order as lobbyPlayers');
 
     // Seed the same trusted Root/seat/UID shape that the Worker owns in production.
     // Admin access is used only for test fixtures; all room/game writes below go
