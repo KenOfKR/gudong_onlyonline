@@ -986,8 +986,8 @@ async function ensureSeat(request, env, uid, body, tokenOverride) {
       const wasAlreadyPending = Number(seat.data.pendingUntil || 0) > now;
       const pendingSeats = Math.max(0, Number(root.pendingSeats || 0) + (wasAlreadyPending ? 0 : 1));
       const activeSeats = Math.max(0, Number(root.activeSeats || 0) - (seat.data.active === true ? 1 : 0));
-      const activePlayerIds = (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : [])
-        .filter(id => String(id) !== playerId);
+      const activePlayerIds = orderActivePlayerIdsByRoom(room,
+        (Array.isArray(root.activePlayerIds) ? root.activePlayerIds : []).filter(id => String(id) !== playerId));
       const activeBindings = Object.assign({}, root.activeBindings || {});
       delete activeBindings[playerId];
       await firestoreCommit(env, token, [
