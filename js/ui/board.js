@@ -703,6 +703,8 @@
       : '';
     const currentHost = (room.players || []).find(player =>
       player && !player.isBot && String(player.id || '') === String(room.hostId || ''));
+    UI.text('bHostName', currentHost ? '房主：' + String(currentHost.name || '未命名') : '房主：同步中');
+    UI.show('bHostName', Net.mode() === 'online' || String(room.mode || '').toLowerCase() === 'online');
     const lobbyWanderText = lobbyWanderers
       .map(spectator => `・${U.esc(spectator.name || '玩家')}在大廳遊蕩`).join('');
     const awayPlayers = (room.players || []).filter(player =>

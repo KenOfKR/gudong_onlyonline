@@ -115,6 +115,21 @@ header.top .btn { padding: 5px 10px; box-shadow: 1px 2px 0 #000; border-color: #
 .lobby-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; background: #fdf8ee; border: 1.5px solid var(--edge); border-radius: 8px; }
 .lobby-item .code { font: 900 18px ui-monospace, Consolas, monospace; color: var(--red); letter-spacing: 3px; }
 
+.room-host-label {
+  display:inline-flex;
+  align-items:center;
+  max-width:min(42vw, 260px);
+  min-width:0;
+  padding:2px 8px;
+  border-left:2px solid var(--gold);
+  color:var(--red);
+  font-size:12px;
+  font-weight:900;
+  line-height:1.35;
+  overflow-wrap:anywhere;
+}
+.room-host-label[hidden] { display:none !important; }
+
 /* ---------- 牌桌版面 ---------- */
 #board { max-width: 1440px; margin: 0 auto; padding: 10px 12px 30px; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }

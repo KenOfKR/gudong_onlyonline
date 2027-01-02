@@ -97,6 +97,17 @@ function makeRoom() {
   const workerProjection = workerSandbox.workerStartRosterProjection(room);
   assert.strictEqual(JSON.stringify(clientProjection), JSON.stringify(workerProjection),
     'client and Worker must serialize the same eight-human start permit projection');
+  // Legacy Room payloads can omit isBot for human players. Worker start
+  // eligibility treats only literal true as a Bot; the permit projection must
+  // therefore emit explicit false to satisfy the deliberately strict Rules.
+  const legacyRoom = {
+    ...room,
+    players: room.players.map(({ isBot, ...player }) => player)
+  };
+  const legacyProjection = workerSandbox.workerStartRosterProjection(legacyRoom);
+  assert.strictEqual(legacyProjection.lobbyPlayers.length, 8);
+  assert.ok(legacyProjection.lobbyPlayers.every(player => player.isBot === false),
+    'legacy human seats without isBot must be serialized as explicit false');
   assert.strictEqual(clientProjection.playerIds.length, 8, 'permit must contain all eight player IDs');
   assert.strictEqual(clientProjection.playerAuth.length, 8, 'permit must contain all eight UID bindings');
   assert.strictEqual(clientProjection.lobbyPlayers.length, 8, 'permit must contain all eight public seat projections');
@@ -287,6 +298,10 @@ assert(startRules.includes("permit.get('priorGameId', '') == normalizedCurrentGa
   'a start permit must be bound to the normalized Room gameId it was issued against');
 assert(worker.includes("priorGameId: String(room.gameId || '')"),
   'Worker start authorization must stamp the prior Room gameId into its permit');
+assert(worker.includes("generation: String(rootGeneration(root) || '')"),
+  'Worker start authorization must stamp the current Root generation into its permit');
+assert(startRules.includes("permit.get('generation', '') == authority.get('generation', '')"),
+  'Firestore Rules must reject permits issued under an older room generation');
 const transferStart = worker.indexOf('async function transferAuthority(');
 const transferEnd = worker.indexOf('async function rejectAuthorityTransfer(', transferStart);
 assert(transferStart >= 0 && transferEnd > transferStart &&

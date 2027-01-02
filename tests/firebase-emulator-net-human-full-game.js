@@ -222,16 +222,45 @@ async function main() {
     // Admin access is used only for test fixtures; all room/game writes below go
     // through the real Net client under the configured Firestore Rules.
     const bindings = Object.fromEntries(identities.map(item => [item.playerId, item.uid]));
+    // Build the permit roster with the production Worker projection from a
+    // legacy Room shape whose eight human rows omit isBot. This reproduces the
+    // compatibility edge that Rules must accept without weakening its default
+    // (missing isBot remains denied at the Rules boundary).
+    const roomAuthWorker = await import('../workers/room-auth/src/index.js');
+    const legacyWorkerRoom = {
+      ...room,
+      players: room.players.map(({ isBot, ...player }) => player)
+    };
+    const workerRootFixture = {
+      schema: 2,
+      roomId: roomCode,
+      gameId: String(publicRoom.gameId || ''),
+      hostUid: host.uid,
+      hostPlayerId: host.playerId,
+      activeSeats: 8,
+      pendingSeats: 0,
+      activePlayerIds: playerIds,
+      activeBindings: bindings
+    };
+    const workerEligibility = roomAuthWorker.__test.startEligibility(
+      legacyWorkerRoom, workerRootFixture, host.uid
+    );
+    assert.equal(workerEligibility.humanCount, 8,
+      'Worker must authorize eight legacy human seats with omitted isBot');
+    const workerProjection = roomAuthWorker.__test.startRosterProjection(legacyWorkerRoom);
+    assert.ok(workerProjection.lobbyPlayers.every(player => player.isBot === false),
+      'Worker permit generation must normalize all eight legacy humans to isBot=false');
     const permit = {
       schema: 1,
       roomId: roomCode,
       hostUid: host.uid,
       hostPlayerId: host.playerId,
+      generation,
       priorGameId: String(publicRoom.gameId || ''),
       expiresAt: Timestamp.fromMillis(Date.now() + 5 * 60 * 1000),
-      playerIds: publicRoom.playerIds,
-      playerAuth: publicRoom.playerAuth,
-      lobbyPlayers: publicRoom.lobbyPlayers
+      playerIds: workerProjection.playerIds,
+      playerAuth: workerProjection.playerAuth,
+      lobbyPlayers: workerProjection.lobbyPlayers
     };
     await env.withSecurityRulesDisabled(async context => {
       const adminDb = context.firestore();
@@ -784,6 +813,182 @@ async function main() {
       identities.some(identity => identity.playerId === receipt.playerId && identity.uid === receipt.authUid)));
     assert.ok(Number(finalData.rev) > Number(publicRoom.rev || 0));
 
+
+    // Reuse the exact room document after a completed game. The new generation
+    // starts with a blank gameId, which intentionally makes priorGameId alone
+    // insufficient to distinguish the old permit: Rules must also bind the
+    // permit to Root.generation.
+    const reuseGeneration = 'ci_net_human_full_game_reuse_v2';
+    const reuseHost = identities[1];
+    const reusePlayers = identities.map((identity, index) => ({
+      id: identity.playerId,
+      name: '重用房號真人' + (index + 1),
+      authUid: identity.uid,
+      isBot: false,
+      seatStatus: 'active',
+      seatIndex: index
+    }));
+    const reusePlayerIds = reusePlayers.map(player => player.id);
+    const reuseBindings = Object.fromEntries(identities.map(item => [item.playerId, item.uid]));
+    const reuseRoom = {
+      ...finalData,
+      roomId: roomCode,
+      gameId: '',
+      status: 'waiting',
+      closed: false,
+      forcedClosed: false,
+      rev: Number(finalData.rev || 0) + 1,
+      hostId: identities[0].playerId,
+      hostAuthUid: identities[0].uid,
+      players: reusePlayers,
+      playerIds: reusePlayerIds,
+      playerAuth: identities.map(item => ({ id: item.playerId, uid: item.uid })),
+      lobbyPlayers: reusePlayers.map(player => ({
+        id: player.id, name: player.name, isBot: false,
+        seatStatus: 'active', seatIndex: player.seatIndex,
+        reclaimable: false, replacedHumanId: ''
+      })),
+      spectators: [],
+      rounds: [],
+      currentRoundIdx: 0,
+      plan: null,
+      gameOver: null,
+      voteSealRound: 0,
+      personVoteSealGameId: ''
+    };
+    const staleGenerationPermit = {
+      ...permit,
+      generation,
+      priorGameId: '',
+      expiresAt: Timestamp.fromMillis(Date.now() + 60000)
+    };
+    await GD.Net.leave(true, true);
+    await env.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      await setDoc(doc(adminDb, 'GudongOnlineGame', roomDocId), reuseRoom);
+      await setDoc(doc(adminDb, 'GudongRoomSecurity', roomDocId), {
+        schema: 2,
+        roomId: roomCode,
+        generation: reuseGeneration,
+        hostUid: identities[0].uid,
+        hostPlayerId: identities[0].playerId,
+        activeSeats: 8,
+        pendingSeats: 0,
+        activePlayerIds: reusePlayerIds,
+        activeBindings: reuseBindings,
+        activeUids: identities.map(item => item.uid),
+        startPermit: staleGenerationPermit
+      });
+      for (const identity of identities) {
+        const seat = {
+          roomId: roomCode, playerId: identity.playerId, authUid: identity.uid,
+          generation: reuseGeneration, schema: 2, active: true
+        };
+        await setDoc(doc(adminDb, 'GudongRoomSecurity', roomDocId,
+          'generations', reuseGeneration, 'seats', identity.playerId), seat);
+        await setDoc(doc(adminDb, 'GudongRoomSecurity', roomDocId,
+          'generations', reuseGeneration, 'uids', identity.uid), { ...seat, playerId: identity.playerId });
+      }
+    });
+
+    // Same old host + same room + same blank priorGameId: the old generation's
+    // still-unexpired permit must fail specifically at the generation check.
+    GD.Net.setMyId(identities[0].playerId);
+    await auth.signInWithEmailAndPassword(identities[0].email, password);
+    await auth.currentUser.getIdToken(true);
+    const reusedRoomRef = GD.Net.firestore().doc('GudongOnlineGame/' + roomDocId);
+    await assert.rejects(
+      reusedRoomRef.update({ status: 'playing', rev: reuseRoom.rev + 1 }),
+      error => error && error.code === 'permission-denied',
+      'a valid-looking prior-generation permit must be rejected after room reuse'
+    );
+    console.log('[room-reuse] old-generation permit denied for same room/host/roster: PASS');
+
+    // Simulate host succession in the reused room. A permit for the former host
+    // is rejected even when its generation field is rewritten to the new one.
+    const oldHostPermit = {
+      ...staleGenerationPermit,
+      generation: reuseGeneration,
+      hostUid: identities[0].uid,
+      hostPlayerId: identities[0].playerId
+    };
+    await env.withSecurityRulesDisabled(async context => {
+      const adminDb = context.firestore();
+      await setDoc(doc(adminDb, 'GudongOnlineGame', roomDocId), {
+        hostId: reuseHost.playerId,
+        hostAuthUid: reuseHost.uid
+      }, { merge: true });
+      await setDoc(doc(adminDb, 'GudongRoomSecurity', roomDocId), {
+        hostUid: reuseHost.uid,
+        hostPlayerId: reuseHost.playerId,
+        startPermit: oldHostPermit
+      }, { merge: true });
+    });
+    await auth.signInWithEmailAndPassword(identities[0].email, password);
+    await auth.currentUser.getIdToken(true);
+    await assert.rejects(
+      reusedRoomRef.update({ status: 'playing', rev: reuseRoom.rev + 2 }),
+      error => error && error.code === 'permission-denied',
+      'the former host permit must be rejected after trusted host succession'
+    );
+    console.log('[room-reuse] former-host permit denied after host succession: PASS');
+
+    const reuseWorkerRoom = { ...reuseRoom, hostId: reuseHost.playerId };
+    const reuseRootForPermit = {
+      schema: 2,
+      roomId: roomCode,
+      generation: reuseGeneration,
+      gameId: '',
+      hostUid: reuseHost.uid,
+      hostPlayerId: reuseHost.playerId,
+      activeSeats: 8,
+      pendingSeats: 0,
+      activePlayerIds: reusePlayerIds,
+      activeBindings: reuseBindings
+    };
+    const reuseEligibility = roomAuthWorker.__test.startEligibility(
+      reuseWorkerRoom, reuseRootForPermit, reuseHost.uid
+    );
+    assert.equal(reuseEligibility.humanCount, 8);
+    const reuseProjection = roomAuthWorker.__test.startRosterProjection(reuseWorkerRoom);
+    const reusePermit = {
+      schema: 1,
+      roomId: roomCode,
+      hostUid: reuseHost.uid,
+      hostPlayerId: reuseHost.playerId,
+      generation: reuseGeneration,
+      priorGameId: '',
+      expiresAt: Timestamp.fromMillis(Date.now() + 60000),
+      playerIds: reuseProjection.playerIds,
+      playerAuth: reuseProjection.playerAuth,
+      lobbyPlayers: reuseProjection.lobbyPlayers
+    };
+    await env.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'GudongRoomSecurity', roomDocId), {
+        startPermit: reusePermit
+      }, { merge: true });
+    });
+    GD.Net.setMyId(reuseHost.playerId);
+    await auth.signInWithEmailAndPassword(reuseHost.email, password);
+    await auth.currentUser.getIdToken(true);
+    const reusedJoined = await joinForEmulatorSubscription({
+      code: roomCode, name: '重用房號真人2', asMode: 'online',
+      fillBots: false, requireExistingRoom: true
+    });
+    assert.equal(reusedJoined.players.length, 8);
+    assert.equal(reusedJoined.hostId, reuseHost.playerId);
+    assert.equal(await GD.RoomSecurity.afterJoin(reusedJoined), true,
+      'new-generation successor host must pass trusted Seat/UID verification');
+    assert.equal(GD.RoomSecurity.hasAuthority(reusedJoined), true);
+    const reusedStarted = await GD.Net.act(draft => GD.Engine.start(draft));
+    assert.equal(reusedStarted, true,
+      'new-generation trusted host must start the reused room with eight humans');
+    const reusedPersisted = await reusedRoomRef.get();
+    assert.equal(reusedPersisted.data().status, 'playing',
+      'reused room must persist the second game transition to playing');
+    assert.notEqual(String(reusedPersisted.data().gameId || ''), '',
+      'reused room must receive a fresh gameId after successful second start');
+    console.log('[room-reuse] same roomId new generation 8/8 host start → playing: PASS');
 
     // Separate Emulator fixture: a new UID has already been approved for a
     // vacant seat in an active game. The real Net join + RoomSecurity afterJoin

@@ -2025,7 +2025,7 @@ function publicLobbyPlayer(player) {
   return {
     id: player.id,
     name: player.name,
-    isBot: player.isBot,
+    isBot: player.isBot === true,
     seatStatus: player.seatStatus || 'active',
     seatIndex: player.seatIndex !== null && player.seatIndex !== undefined &&
       Number.isInteger(Number(player.seatIndex)) && Number(player.seatIndex) >= 0 && Number(player.seatIndex) < 8
@@ -2253,6 +2253,7 @@ async function authorizeRoomStart(env, token, uid, code) {
     roomId: String(code),
     hostUid: String(uid),
     hostPlayerId: String(root.hostPlayerId),
+    generation: String(rootGeneration(root) || ''),
     // Bind this start permit to the game currently stored in the Room. A
     // later gameId transition makes this permit unusable for replay.
     priorGameId: String(room.gameId || ''),

@@ -71,6 +71,30 @@ test('force-closed tombstone rejects joining from either room or trusted Root', 
     error => error.status === 410 && error.code === 'ROOM_FORCE_CLOSED');
 });
 
+test('legacy human seats without isBot are emitted as explicit false in start permits', () => {
+  const players = Array.from({ length: 8 }, (_, index) => ({
+    id: 'p_legacy_' + index,
+    name: '舊版真人' + index,
+    authUid: 'uid_legacy_' + index,
+    seatStatus: 'active',
+    seatIndex: index
+  }));
+  const room = { roomId: '7391', status: 'waiting', closed: false, hostId: players[0].id, players };
+  const root = {
+    schema: 2, roomId: '7391', generation: 'generation_7391_current', gameId: '',
+    hostPlayerId: players[0].id, hostUid: players[0].authUid,
+    activeSeats: 8, pendingSeats: 0,
+    activePlayerIds: players.map(player => player.id),
+    activeBindings: Object.fromEntries(players.map(player => [player.id, player.authUid]))
+  };
+  assert.equal(__test.startEligibility(room, root, players[0].authUid).humanCount, 8,
+    'legacy seats without isBot remain eligible as humans');
+  const projection = __test.startRosterProjection(room);
+  assert.equal(projection.lobbyPlayers.length, 8);
+  assert.ok(projection.lobbyPlayers.every(player => player.isBot === false),
+    'every omitted legacy isBot field must be normalized to false before Rules evaluate the permit');
+});
+
 test('Worker start authorization requires exactly eight active real humans', () => {
   const players = Array.from({ length: 8 }, (_, index) => ({
     id: 'p_start_' + index, name: '玩家' + index, isBot: false,
