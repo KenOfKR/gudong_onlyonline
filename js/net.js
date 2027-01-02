@@ -695,7 +695,7 @@
     if (voteSealInFlight.has(key) || voteSealPermanentFailures.has(key)) return;
     voteSealInFlight.add(key);
     Promise.resolve(GD.RoomSecurity.ensureTrustedSeals(target))
-      .catch(error => console.warn('[vote-seal] trusted round seal deferred', error && (error.code || error.message) || 'unknown'))
+      .catch(error => console.warn('[vote-seal] trusted round seal deferred', String(error && error.code || 'ROUND_SEAL_DEFERRED')))
       .finally(() => voteSealInFlight.delete(key));
   }
 
