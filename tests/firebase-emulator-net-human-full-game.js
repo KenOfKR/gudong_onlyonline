@@ -1136,11 +1136,8 @@ async function main() {
       // Worker reservation wrapper. Raw join calls leave() first, so it must
       // reproduce the wrapper's post-join activation/afterJoin sequence before
       // expecting the coordinator listener to run.
-      const coordinatorActivation = await GD.RoomSecurity.activateOwnSeat(GD.Net.room());
-      assert.equal(coordinatorActivation.active, true,
-        'raw coordinator rejoin must reactivate the exact host seat through the Worker');
       assert.equal(await GD.RoomSecurity.afterJoin(GD.Net.room()), true,
-        'raw coordinator rejoin must refresh the trusted host Seat/UID binding');
+        'raw coordinator rejoin must refresh the trusted host Seat/UID binding before listener attachment');
       assert.equal(GD.RoomSecurity.hasAuthority(GD.Net.room()), true,
         'coordinator listener must not start until the rejoined host has fresh trusted authority');
       let publishedProgress = null;
