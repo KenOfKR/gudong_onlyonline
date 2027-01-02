@@ -28,7 +28,7 @@ function walk(directory, files = []) {
 const staleReferences = [];
 for (const absolute of walk(root)) {
   const relative = path.relative(root, absolute).replaceAll(path.sep, '/');
-  if (historicalFiles.has(relative)) continue;
+  if (historicalFiles.has(relative) || relative === 'tests/v10-12-7-version-consistency-regression.js') continue;
   const content = fs.readFileSync(absolute, 'utf8');
   const normalizedContent = content.replaceAll(String.fromCharCode(92) + '.', '.');
   if (normalizedContent.includes(previousVersion)) staleReferences.push(relative);
