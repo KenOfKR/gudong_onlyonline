@@ -222,6 +222,34 @@ async function main() {
     // Admin access is used only for test fixtures; all room/game writes below go
     // through the real Net client under the configured Firestore Rules.
     const bindings = Object.fromEntries(identities.map(item => [item.playerId, item.uid]));
+    // Build the permit roster with the production Worker projection from a
+    // legacy Room shape whose eight human rows omit isBot. This reproduces the
+    // compatibility edge that Rules must accept without weakening its default
+    // (missing isBot remains denied at the Rules boundary).
+    const roomAuthWorker = await import('../workers/room-auth/src/index.js');
+    const legacyWorkerRoom = {
+      ...room,
+      players: room.players.map(({ isBot, ...player }) => player)
+    };
+    const workerRootFixture = {
+      schema: 2,
+      roomId: roomCode,
+      gameId: String(publicRoom.gameId || ''),
+      hostUid: host.uid,
+      hostPlayerId: host.playerId,
+      activeSeats: 8,
+      pendingSeats: 0,
+      activePlayerIds: playerIds,
+      activeBindings: bindings
+    };
+    const workerEligibility = roomAuthWorker.__test.startEligibility(
+      legacyWorkerRoom, workerRootFixture, host.uid
+    );
+    assert.equal(workerEligibility.humanCount, 8,
+      'Worker must authorize eight legacy human seats with omitted isBot');
+    const workerProjection = roomAuthWorker.__test.startRosterProjection(legacyWorkerRoom);
+    assert.ok(workerProjection.lobbyPlayers.every(player => player.isBot === false),
+      'Worker permit generation must normalize all eight legacy humans to isBot=false');
     const permit = {
       schema: 1,
       roomId: roomCode,
@@ -229,9 +257,9 @@ async function main() {
       hostPlayerId: host.playerId,
       priorGameId: String(publicRoom.gameId || ''),
       expiresAt: Timestamp.fromMillis(Date.now() + 5 * 60 * 1000),
-      playerIds: publicRoom.playerIds,
-      playerAuth: publicRoom.playerAuth,
-      lobbyPlayers: publicRoom.lobbyPlayers
+      playerIds: workerProjection.playerIds,
+      playerAuth: workerProjection.playerAuth,
+      lobbyPlayers: workerProjection.lobbyPlayers
     };
     await env.withSecurityRulesDisabled(async context => {
       const adminDb = context.firestore();
